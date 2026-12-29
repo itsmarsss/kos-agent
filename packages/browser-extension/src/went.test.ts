@@ -195,4 +195,29 @@ describe("messages that went from the panel", () => {
     expect(went.sentWithId("one")).toBe(false);
     expect(words(went.late(TAKE_MS))).toEqual(["one"]);
   });
+
+  it("gives back nothing with an id before KOS was asked of it, over the line that is up", () => {
+    const went = new Wents();
+    went.add("a", { words: "one" }, 0, "id-one-1");
+    expect([went.late(12_001, true), went.toAsk(12_001)]).toEqual([[], ["id-one-1"]]);
+    went.waitAgain(20_000);
+    expect(went.late(40_000, true)).toEqual([]);
+    expect(went.toAsk(40_000)).toEqual(["id-one-1"]);
+    expect(words(went.late(52_001, true))).toEqual(["one"]);
+  });
+
+  it("sends one given back under its own id only as it was, and once", () => {
+    const went = new Wents();
+    const quote = { text: "the lid", from: "Mugs" };
+    const n = went.add("a", { words: "one", quote }, 0, "id-one-1");
+    went.toAsk(12_000);
+    went.late(24_000, true);
+    expect(went.again(n, { words: "one", quote }, "b")).toBeUndefined();
+    expect([went.again(n, { words: "one" }, "a"), went.again(n, { words: "one!", quote }, "a"), went.again(n, { words: "one", quote }, "a"), went.again(n, { words: "one", quote }, "a")]).toEqual([undefined, undefined, "id-one-1", undefined]);
+    expect(went.hadAfterAll("id-one-1")).toBeUndefined();
+    // KOS said it never had this one: sent again it is another message.
+    const refused = went.add("a", { words: "two" }, 0, "id-two-2");
+    went.lapse([went.byId("id-two-2")!]);
+    expect(went.again(refused, { words: "two" }, "a")).toBeUndefined();
+  });
 });

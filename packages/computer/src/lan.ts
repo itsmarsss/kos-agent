@@ -339,7 +339,8 @@ export class DeviceLan {
     const listened = await new Promise<string | undefined>((resolve) => {
       server.once("error", (err) => resolve(err.message));
       server.listen(this.options.port, this.options.host, () => resolve(undefined));
-    });
+      // A port that is none (two over the dashboard's own, of 65534 or more) throws.
+    }).catch((err: Error) => err.message);
     if (listened) {
       sockets.close();
       server.close();
