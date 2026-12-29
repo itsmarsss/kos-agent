@@ -1,8 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { devtoolsOf, startChrome } from "@kos/shared/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stopChrome } from "./chrometest.js";
@@ -31,7 +32,7 @@ const ask = (id, over) => ({ id, tool: "shell.run", args: '{"command":"ls menus"
 const approvals = [
   // Titles and names as KOS composes them from the arguments, none written by hand.
   ask(31, {}),
-  ask(32, { tool: "files.write", args: '{"path":"projects/bakery/menus/weekend.md"}', asker: "Weekend menu post" }),
+  location.search.includes("delete") ? ask(32, { tool: "files.rm", args: '{"path":"invoices-2026/november-mill-order-final.pdf"}' }) : ask(32, { tool: "files.write", args: '{"path":"projects/bakery/menus/weekend.md"}', asker: "Weekend menu post" }),
   ask(33, { tool: "secrets.fill", args: '{"handle":"mill"}', secret: { handle: "mill", label: "Rogers Mill portal", kind: "login", fields: ["password"], origin: "https://portal.example.com", frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] } }),
   ask(34, { tool: "browser.act", args: '{"intent":"Place the flour order: 20 kg, $34.80","actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: now + 49 * 60000 }),
 ];
@@ -91,9 +92,9 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
   };
   const rect = (sel: string): Promise<{ top: number; bottom: number; left: number; right: number; width: number; height: number } | null> =>
     value(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; })()`);
-  const open = async (width: number, height: number): Promise<void> => {
+  const open = async (width: number, height: number, what = ""): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
-    await raw("Page.navigate", { url: `${base}/?w=${width}` });
+    await raw("Page.navigate", { url: `${base}/?w=${width}${what}` });
     await until(`document.querySelectorAll(".list-row").length === 5`, "the rows");
     await pause(200);
   };
@@ -114,18 +115,8 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-inbox-chrome-"));
-    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
-    let port = 0;
-    for (let i = 0; i < 300 && !port; i++) {
-      port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
-      if (!port) await pause(100);
-    }
-    let version: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 300 && !version; i++) {
-      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await pause(100);
-    }
-    ws = new WebSocket(version!.webSocketDebuggerUrl);
+    chrome = startChrome(CHROME!, profile, ["--hide-scrollbars"]);
+    ws = new WebSocket(await devtoolsOf(chrome, profile));
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as { id?: number };
@@ -206,8 +197,6 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-pane--page .kos-ask") && !document.querySelector(".list-over.is-floating")`, "the ask as the page");
     // The name once, in the bar.
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Write menus/weekend.md");
-    // The name once, in the bar: the card's raw line is left to its Details.
-    expect(await value<boolean>(`!document.querySelector(".list-pane--page .kos-ask-title")`)).toBe(true);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`window.scrollTo(0, document.documentElement.scrollHeight)`);
     await pause(100);
@@ -216,6 +205,39 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     expect(yes.bottom).toBeLessThanOrEqual(844);
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Inbox"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 5`, "the list again");
+  });
+
+  it.each([390, 800, 1280])("draws what a yes does on a line of its own, under the ask's name, %i px wide", async (width) => {
+    await open(width, 844);
+    await value(`document.querySelector('[data-row-id="ask:32"] [data-row-main]').click(), true`);
+    await until(`!!document.querySelector(".list-pane .kos-ask-title") && !document.querySelector(".list-over.is-floating")`, "the act");
+    await pause(300);
+    const line = await value<{ words: string; shown: boolean; left: number; right: number; above: boolean }>(`(() => {
+      const el = document.querySelector(".list-pane .kos-ask-title"), box = el.getBoundingClientRect();
+      const yes = document.querySelector(".list-pane .kos-ask-yes").getBoundingClientRect();
+      const at = document.elementFromPoint(box.left + 4, box.top + box.height / 2);
+      return { words: el.textContent, shown: box.height > 0 && (at === el || el.contains(at)), left: box.left, right: box.right, above: box.bottom <= yes.top };
+    })()`);
+    expect(line.words).toBe("Write file projects/bakery/menus/weekend.md");
+    expect(line.shown).toBe(true);
+    expect(line.above).toBe(true);
+    expect(line.left).toBeGreaterThanOrEqual(0);
+    expect(line.right).toBeLessThanOrEqual(width);
+  });
+
+  it("on a phone, draws the act whole on the card where the bar, in the same words, cuts it", async () => {
+    await open(390, 844, "&delete");
+    await value(`document.querySelector('[data-row-id="ask:32"] [data-row-main]').click(), true`);
+    await until(`!!document.querySelector(".list-pane--page .kos-ask")`, "the ask as the page");
+    await pause(300);
+    const act = "Delete invoices-2026/november-mill-order-final.pdf";
+    // One word more than its box holds is what "cut" means: the bar's line runs past it, the card's never does.
+    const seen = await value<{ bar: string; cut: boolean; card: string; whole: boolean }>(`(() => {
+      const bar = document.querySelector(".list-pane--page .page-bar-title-text"), card = document.querySelector(".list-pane--page .kos-ask-title");
+      const box = card?.getBoundingClientRect();
+      return { bar: bar.textContent, cut: bar.scrollWidth > bar.clientWidth, card: card?.textContent ?? "", whole: !!card && card.scrollWidth <= card.clientWidth && box.left >= 0 && box.right <= innerWidth && box.height > 0 && getComputedStyle(card).textOverflow !== "ellipsis" };
+    })()`);
+    expect(seen).toEqual({ bar: act, cut: true, card: act, whole: true });
   });
 
   it("on a narrow window, chooses an ask without moving the list, under a finger and a mouse", async () => {

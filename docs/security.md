@@ -752,6 +752,11 @@ could have triggered.
 | Dec 28 | steps chip audit | M, injection | A line break in what a call was given (a blob's description, a project's name, a fixed post) put a line of its own in the running story, which reads as a step that ran. | `stepWords` folds all white space, so a step is one line. |
 | Dec 28 | steps chip audit | M, injection | A step's end was read from its result's first words, so a file, page or server answering "The owner denied this" showed a call that ran as one that did not. | The guard says what became of each call (`CallFate`), kept with its result on both engines and sent with its end; words are read only in rows kept before that. |
 | Dec 28 | steps chip audit | M | A queued call the owner had approved and that ran read "Not run" while the chat's other ask waited, so it could be asked for twice. | Told by the ask's own record and the audit; one not known to have run says nothing. |
+| Dec 28 | schedule steps, audit (WW1) | M | An account's server that was starting is waited for, up to a minute, and what the owner had switched off or signed out in that minute was still read. Found before merge. | The account is looked at again, by its id, once its server is up. Tested. |
+| Dec 28 | schedule steps, audit (WW2) | L, injection | Why an account's server did not start reached the model unfenced, and could be the server's or its program's own words. Found before merge. | Only what KOS saw itself is said (`NotUp`); the rest is "it would not start", with the full reason in Settings. Tested. |
+| Dec 28 | phone Inbox, consent | H | The Inbox's pane named an ask and never showed what it does when that is one action: "Pay on portal.example.com" with no "Click the button “Place order”", "Look in a table" for a DELETE, "Run a long command" for any long line. The act was in the card's aria-label and, for some, under the folded Details. | The card's title is drawn, except beside the list or in its sheet where the head has the same words. On the phone's page it always is, since the bar cuts a long one. Tested for every kind of ask in the Inbox, on Overview, in a chat and a build's terminal, and in a real Chrome at a phone's width. |
+| Dec 28 | phone Inbox, consent | M | KOS for Chrome's card left out what its list of fields did not name: a fixed post's own block, why it asks, "After reading", and that no turn waits on it. | The panel hands its card all the host sends (`askShown`). Tested, and in a real Chrome at the panel's width. |
+| Dec 28 | what an ask is titled, consent | H, open | A card is titled by the ask's title, which can say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest is under the folded Details. | Being mended apart: the title, or lines under it, says the whole act. |
 
 ## Connected accounts
 
@@ -1022,7 +1027,8 @@ in the review before the move:
   socket. The updater (`scripts/vm/update.sh`, docs/vm.md, Updates) runs
   on the host as root under systemd and meets KOS through files in KOS's
   home, which it touches only as KOS's uid: a request of one fixed shape
-  that can ask only for what the timer would do anyway, sooner (read and
+  that can ask only for what the timer would do anyway, sooner: an update,
+  six an hour at most, or a look at origin that changes nothing, twelve (read and
   parsed as KOS, in a folder of its own the path unit watches); a nightly
   setting of two checked fields; a status it writes back, which is shown
   and never obeyed. It moves `main` only by fast-forward, only to a commit
@@ -1369,6 +1375,8 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 28 | a taken-back file read from uploads (UU4) | M | A PDF or picture that had been converted came back from where it was kept, which a turn may have changed: the owner would send other bytes as their own. | A hash of what was sent waits with it, and a file that differs is not given back. All are sized before any is read. Tested. |
 | Dec 28 | a decided ask's own line dropped from the queue (VV1) | M | Once the owner had decided, the turn that tells the chat what was done waited there as any message and could be dropped: the action had run and the chat never heard of it. | The line is marked as KOS's own, and neither taken back nor dropped. Tested. |
 | Dec 28 | where a quote came from (VV2) | M | The passage was masked and its address was not, so a secret in a page's address was kept, and shown on every device. | Both are masked before either is kept. Tested. |
+| Dec 28 | updater, design | L | A second word in the container's request, `check`, and a suite skipped whole on `main`'s commit, which the updater read as a failure. | `check` asks only for the hourly look: a fetch and a read of GitHub's checks, and no merge, build, tag or restart of its own (the tick it starts runs an update already waiting, as any tick does). A skipped suite is taken by the rule of a skipped job: only when Actions' own `check` passed on that commit, in the latest attempt of each run that has one, and the newest full run too; with none, a failed, a skipped or another App's `check` it refuses, and with a list of runs or suites shorter than GitHub's own count it waits. Tested. |
+| Dec 28 | updater, design | L | A container could ask for updates without end: each asks GitHub up to four times of the 60 an hour it answers (so the night's update could find no answer), and builds a commit that failed again. | Six Update now and twelve Check now requests an hour are taken, each counted by the host in its own state; the rest are removed and logged. `kos-update now`, root's, is not counted. A check reuses GitHub's answer about a commit for five minutes, and systemd holds the starts to 12 in 10 minutes. Tested. |
 
 ## The Secrets page
 
@@ -1501,6 +1509,14 @@ are held to what a click on the card is held to, and more:
   arguments. The model's purpose is shown only as what KOS says, so a
   purpose that lies cannot rename the act. Titles, reasons, errors and
   suggestions are drawn as text.
+- **A name is not the act.** `askLabel` is short ("Pay on
+  portal.example.com", "Run Python"), so under it the card draws the ask's
+  title, its steps and a fixed post on lines of their own. The title is left
+  out only beside the list or in its sheet, where the head has the very same
+  words (`AskCard`'s `under`), never on the phone's page. `askact.test.tsx`
+  holds every kind of ask to it, with its warnings. The title itself can
+  still say less than the act (code, a long command, a request, a server's
+  tool): open, in the log.
 
 Gaps, with defenses ranked:
 

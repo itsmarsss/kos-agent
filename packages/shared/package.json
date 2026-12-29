@@ -29,6 +29,10 @@
     "./sheetformula": {
       "types": "./dist/sheetformula.d.ts",
       "default": "./dist/sheetformula.js"
+    },
+    "./testing": {
+      "types": "./dist/testchrome.d.ts",
+      "default": "./dist/testchrome.js"
     }
   },
   "scripts": {
