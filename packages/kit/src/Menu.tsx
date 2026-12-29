@@ -126,6 +126,10 @@ export interface MenuProps {
   /** A card on a phone too: one row at the button a pointer pressed. */
   card?: boolean;
   items?: MenuItem[];
+  /** Before the rows: what it says, where it is opened to be read (`role` dialog). */
+  lead?: ReactNode;
+  /** `dialog` where it is opened to be read, its rows, if any, what to do about it. */
+  role?: "menu" | "dialog";
   /** Rows of its own (a confirm), after the items; each a `.kos-menu-row` with a menu role. */
   children?: ReactNode;
   className?: string;
@@ -169,7 +173,7 @@ if (typeof window !== "undefined") {
 const LIFT_MS = 150;
 const GAP = 6;
 const MARGIN = 8;
-const ROWS = "[role^='menuitem']:not(:disabled), [role='switch'], .kos-menu-list a[href]";
+const ROWS = "[role^='menuitem']:not(:disabled), [role='dialog'] .kos-menu-row:not(:disabled), [role='switch'], .kos-menu-list a[href]";
 
 /** Where the menu's box goes: against its side of the anchor, flipped when there is no room, kept inside the window. */
 export function menuPlace(box: { width: number; height: number }, anchor: DOMRect | null, at: { x: number; y: number } | undefined, side: MenuSide, align: "start" | "end"): { left: number; top: number; origin: string } {
@@ -215,12 +219,12 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  * name of what it is about; a press on the dimmed page, a pull down and Back
  * shut it too.
  */
-export function Menu({ open, onClose, label, anchor, clear, at, over, side = "below", align = "end", head, about, card = false, items = [], children, className }: MenuProps): ReactElement {
+export function Menu({ open, onClose, label, anchor, clear, at, over, side = "below", align = "end", head, about, card = false, items = [], lead, role = "menu", children, className }: MenuProps): ReactElement {
   return createPortal(
     <AnimatePresence>
       {open && (
         <Leaves back={false}>
-          <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} over={over} side={side} align={align} head={head} about={about} card={card} items={items} className={className}>
+          <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} over={over} side={side} align={align} head={head} about={about} card={card} items={items} lead={lead} role={role} className={className}>
             {children}
           </MenuBox>
         </Leaves>
@@ -230,7 +234,7 @@ export function Menu({ open, onClose, label, anchor, clear, at, over, side = "be
   );
 }
 
-function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, about, card, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "card" | "items">> & Pick<MenuProps, "anchor" | "clear" | "at" | "over" | "head" | "about" | "children" | "className">): ReactElement {
+function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, about, card, items, lead, role, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "card" | "items" | "role">> & Pick<MenuProps, "lead" | "anchor" | "clear" | "at" | "over" | "head" | "about" | "children" | "className">): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
@@ -302,7 +306,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
     // A sheet a finger opened has it itself, no row lit as if it were chosen: the arrows go in from there.
     if (!placed || !here) return;
     if (sheet && list.current) list.current.scrollTop = 0;
-    (sheet && !openedByKeys() ? box.current : box.current?.querySelector<HTMLElement>(ROWS))?.focus({ preventScroll: true });
+    ((sheet && !openedByKeys()) || role === "dialog" ? box.current : box.current?.querySelector<HTMLElement>(ROWS))?.focus({ preventScroll: true });
   }, [placed, here, sheet && name]);
   const ticks = items.some((item) => item.checked !== undefined);
 
@@ -325,7 +329,10 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
       e.stopPropagation();
       if (sheet && onBack) onBack();
       else shut(true);
-    } else if (e.key === "Tab") shut(false);
+    } else if (e.key === "Tab") {
+      if (role === "dialog" && !e.shiftKey && now < stops.length - 1) go(now + 1);
+      else shut(false);
+    }
   };
 
   const presses = {
@@ -362,11 +369,12 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
   };
   const rows = (
     <>
+      {lead}
       {items.map((item, i) => (
         <button
           key={item.id ?? (items.filter((other) => other.label === item.label).length > 1 ? `${i}:${item.label}` : item.label)}
           type="button"
-          role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
+          role={role === "dialog" ? undefined : item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
           aria-checked={item.checked}
           tabIndex={-1}
           className={["kos-menu-row", item.danger && "is-danger", item.divided && "is-divided"].filter(Boolean).join(" ")}
@@ -399,7 +407,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
     return (
       <div className="kos-menu-over kos-pop" {...presses}>
         <m.div ref={dim} className="kos-menu-dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => shut(true)} />
-        <m.div ref={box} className="kos-menu kos-menu--sheet kos-sheet" role="menu" aria-label={label} tabIndex={-1} variants={fromFoot} initial="hidden" animate="show" exit="hidden" transition={spring} onKeyDown={keys}>
+        <m.div ref={box} className="kos-menu kos-menu--sheet kos-sheet" role={role} aria-label={label} tabIndex={-1} variants={fromFoot} initial="hidden" animate="show" exit="hidden" transition={spring} onKeyDown={keys}>
           <div className="kos-menu-about">
             {onBack ? (
               <IconButton className="kos-menu-back" label="Back" onClick={onBack}>
@@ -430,8 +438,9 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
     <m.div
       ref={box}
       className={["kos-menu", "kos-pop", className].filter(Boolean).join(" ")}
-      role="menu"
+      role={role}
       aria-label={label}
+      tabIndex={-1}
       style={spot ? { left: spot.left, top: spot.top, transformOrigin: spot.origin } : { left: 0, top: 0, visibility: "hidden" }}
       variants={float}
       initial="hidden"
