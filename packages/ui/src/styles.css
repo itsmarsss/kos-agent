@@ -5609,6 +5609,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .browserwin-edge--se { bottom: -5px; right: -5px; cursor: nwse-resize; }
 .side-live { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); margin-left: auto; }
 .side-link.is-live { color: var(--text); }
+/* A dot needs less room than a word: closer to the label, so the longest one is whole at the sidebar's narrowest. */
+:root:not([data-sidebar="rail"]) .side-live { margin-left: -0.35rem; }
 .quickask-head {
   display: flex;
   align-items: center;
