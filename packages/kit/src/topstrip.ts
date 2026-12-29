@@ -20,6 +20,8 @@ import { useCallback, type Ref, type RefObject } from "react";
 
 /** How long after the last change the strip is still followed, frame by frame: past a fade's wait and its slowest end. */
 const SETTLE_MS = 400;
+/** And for how many frames: after one long frame the time is past before the fade has drawn its next. */
+const SETTLE_FRAMES = 4;
 
 /** Red, green and blue of 255, and how much of what is under shows none of itself. */
 interface Colour {
@@ -44,6 +46,7 @@ let following = false;
 let page: Colour["rgb"] = [0, 0, 0];
 let frame = 0;
 let followUntil = 0;
+let still = 0;
 
 /** How much of `el` shows: its own fade and those it is drawn in, a pull's filter among them. */
 function shown(el: HTMLElement): number {
@@ -100,10 +103,15 @@ function say(): boolean {
 export function followTop(): void {
   if (!following) return;
   followUntil = performance.now() + SETTLE_MS;
+  still = 0;
   if (frame) return;
   const step = (): void => {
-    if (say()) followUntil = performance.now() + SETTLE_MS;
-    frame = performance.now() < followUntil ? requestAnimationFrame(step) : 0;
+    still += 1;
+    if (say()) {
+      still = 0;
+      followUntil = performance.now() + SETTLE_MS;
+    }
+    frame = still < SETTLE_FRAMES || performance.now() < followUntil ? requestAnimationFrame(step) : 0;
   };
   frame = requestAnimationFrame(step);
 }

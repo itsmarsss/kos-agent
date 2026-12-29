@@ -53,6 +53,18 @@ describe("the strip at the window's top", () => {
     expect(strip()).toBe("#ffffff");
   });
 
+  it("follows a fade on past a frame that took a second, though the fade draws after it", async () => {
+    const dim = cover("background-color: rgb(0, 0, 0); opacity: 0");
+    await frames(32);
+    const now = performance.now.bind(performance);
+    const late = vi.spyOn(performance, "now").mockImplementation(() => now() + 1000);
+    requestAnimationFrame(() => (dim.el.style.opacity = "1"));
+    await frames();
+    late.mockRestore();
+    expect(strip()).toBe("#000000");
+    dim.off();
+  });
+
   it("lightens with a dim under a finger's pull", async () => {
     const dim = cover("background-color: rgb(0, 0, 0)");
     await frames();
