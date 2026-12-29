@@ -92,13 +92,13 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
     unregisterTool: (name) => tools.delete(name),
   };
   void computerModule({ hub, chrome: new OwnerChrome(hub), caller: () => caller, titleOf: () => "Chrome", panelChrome: (c) => panel.deviceOf(c) }).activate(ctx);
-  const pair = (platform = "chrome", kind: "device" | "cloud" = "device"): FakeDevice => {
+  const pair = (platform = "chrome", kind: "device" | "cloud" = "device", said: Record<string, unknown> = {}): FakeDevice => {
     const fake = new FakeDevice();
     fake.id = hub.pair({ code: hub.issueCode(kind).code, name: platform === "chrome" ? "Chrome on macOS" : "Studio MacBook", platform, publicKey: fake.publicKey }).device;
     for (const m of ["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.standing", "chat.chats", "chat.models", "chat.glance", "chat.artifacts", "chat.artifact", "chat.read", "dashboard.reply", "chat.voice", "chat.heard"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
     hub.accept(fake.socket);
-    if (platform === "chrome") fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] });
-    else fake.hello();
+    if (platform === "chrome") fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [], ...said });
+    else fake.hello(said);
     return fake;
   };
   return {
@@ -366,7 +366,16 @@ describe("KOS for iPhone's dashboard pages", () => {
       { call: 1, status: 200, body: [{ id: 41, tool: "files.write" }] },
       { call: 2, error: "A phone cannot ask the dashboard for that." },
     ]);
-    expect(asked).toEqual([{ method: "GET", path: "/api/approvals", url: "/api/approvals" }]);
+    expect(asked).toEqual([{ method: "GET", path: "/api/approvals", url: "/api/approvals", plainAsks: true }]);
+  });
+
+  it("asks for an ask's blocks only for a phone that draws them", async () => {
+    const { asked, dashboard } = handler();
+    const { pair } = setup({ place: PHONE_PANEL, dashboard });
+    const phone = pair("ios", "device", { blocks: 1 });
+    phone.event("dashboard.request", { call: 1, method: "GET", path: "/api/inbox" });
+    await flush();
+    expect(asked).toEqual([{ method: "GET", path: "/api/inbox", url: "/api/inbox" }]);
   });
 
   it("decides from a page as chat.decide does, the phone as decider, and writes each action down as the phone's", async () => {
@@ -1743,5 +1752,31 @@ describe("messages by their ids", () => {
     expect(ids(chrome, "chat.standing").map((p) => p["standings"])).toEqual([{ [A]: { standing: "answered" } }, { [B]: { standing: "notrun" } }, { [B]: { standing: "waiting" } }]);
     expect(ids(chrome, "chat.status").filter((p) => p["error"])).toEqual([expect.objectContaining({ said: "something else", mid: A, error: OTHER_WORDS })]);
     expect(heard.map((m) => [m.text, m.id, m.again])).toEqual([["later", B, true]]);
+  });
+});
+
+describe("an ask on a device", () => {
+  const command = `rm -rf build && ${"echo rye; ".repeat(20)}`;
+  const ask = { id: "20", text: "x", tool: "shell.run", args: { command }, asker: { name: "Chrome", conversationId: "chrome:owner" } };
+
+  it("comes with its blocks where the hello says they are drawn, else with them as steps under the whole title", async () => {
+    for (const [said, drawn] of [[{ blocks: 1 }, true], [{}, false], [{ blocks: "1" }, false]] as const) {
+      const { panel, pair, setChat } = setup();
+      const chrome = pair("chrome", "device", said);
+      setChat({ id: "chrome:owner", title: "Chrome" });
+      await flush();
+      await panel.requestApproval("owner", ask);
+      const got = (chrome.calls.filter((c) => c.method === "chat.ask").at(-1)?.params as { approval: Record<string, unknown> }).approval;
+      expect(got).toMatchObject(drawn ? { title: "Run a command", blocks: [{ label: "Command", text: command }] } : { title: expect.stringMatching(/^Run: rm -rf build && /), steps: [[{ text: `Command: ${command}` }]] });
+      expect("blocks" in got).toBe(drawn);
+    }
+  });
+
+  it("counts its words once for what a device is sent, and sends no post with one too long", () => {
+    const asked = (chars: number) => approvalOf({ id: "21", text: "x", tool: "notify", args: { template: true, post: "y".repeat(chars) } });
+    expect(asked(150_000)).toMatchObject({ post: expect.any(String), blocks: expect.any(Array) });
+    expect(asked(250_000)).toMatchObject({ tooLong: true });
+    expect(asked(250_000)).not.toHaveProperty("post");
+    expect(JSON.stringify(asked(250_000)).length).toBeLessThan(2_000);
   });
 });

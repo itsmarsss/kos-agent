@@ -311,6 +311,7 @@ export class DevicePanel implements ChannelAdapter {
       ? new DashboardRelay({
           ask: deps.dashboard,
           scope: PAGES[place.kind],
+          drawsBlocks: (device) => this.hub?.drawsBlocks(device) === true,
           // As chat.decide decides, the phone as its decider.
           decide: (decision) => (this.decisions ? Promise.resolve(this.decisions(decision)) : undefined),
           ...(deps.audit ? { audit: deps.audit } : {}),
@@ -504,7 +505,7 @@ export class DevicePanel implements ChannelAdapter {
     const there = chat ? this.showing(chat) : [];
     if (!chat || !there.length) return;
     this.showAsk(req.id, chat);
-    await Promise.all(there.map((d) => this.tell(d, "chat.ask", { chat, approval: approvalOf(req) })));
+    await Promise.all(there.map((d) => this.tell(d, "chat.ask", { chat, approval: this.askFor(d, req) })));
     this.tellState();
   }
 
@@ -850,12 +851,17 @@ export class DevicePanel implements ChannelAdapter {
     await mine;
   }
 
+  /** An ask as this device can draw it. */
+  private askFor(device: string, req: ApprovalRequest): Record<string, unknown> {
+    return approvalOf(req, this.hub?.drawsBlocks(device) === true);
+  }
+
   /** What waits on the owner in the chat a device shows, to decide there. */
   private async asksOf(device: string): Promise<void> {
     const chat = this.on(device)?.id;
     for (const req of (chat && this.deps.waiting?.(chat)) || []) {
       this.showAsk(req.id, chat!);
-      await this.tell(device, "chat.ask", { chat, approval: approvalOf(req) });
+      await this.tell(device, "chat.ask", { chat, approval: this.askFor(device, req) });
     }
   }
 
@@ -1131,7 +1137,7 @@ export class DevicePanel implements ChannelAdapter {
       case "chat.glance": {
         const glance = this.deps.glance?.();
         // Each ask as chat.ask carries it, so the phone decides it as it would one of its own chat's.
-        if (glance) void this.tell(device, "chat.glance", { ...glance, asks: glanceAsks(glance.asks) });
+        if (glance) void this.tell(device, "chat.glance", { ...glance, asks: glanceAsks(glance.asks, (req) => this.askFor(device, req)) });
         return;
       }
       case "chat.artifacts":
@@ -1577,27 +1583,29 @@ const ASK_MAX = 200_000;
  * An approval as the panel shows it, laid out as every card lays one out
  * (askView): what KOS wants to do, where, each action it takes, why it
  * asks, what a remembered yes keeps; then the arguments whole, for the
- * details, and who asks.
+ * details, and who asks. A device that draws no blocks is sent them as steps.
  */
-export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
+export function approvalOf(req: ApprovalRequest, blocksDrawn = true): Record<string, unknown> {
   const args = req.args === undefined ? "" : typeof req.args === "string" ? req.args : JSON.stringify(req.args);
   const asksAlways = req.asksAlways ?? usesSecret(req.tool ?? "", req.args ?? {});
   const view =
     req.tool && req.args !== undefined
-      ? askView({ tool: req.tool, args: req.args, reason: req.reason ?? null, rule: req.rule ?? null, ...(req.yours ? { yours: true } : {}), asksAlways, ...(req.beyondAuto ? { beyondAuto: true } : {}), ...(req.fullAccess ? { fullAccess: true } : {}), ...(req.detached ? { detached: req.detached } : {}), ...(req.taint ? { taint: req.taint } : {}), ...(req.heldByTaint ? { heldByTaint: true } : {}), ...(req.targets ? { targets: req.targets } : {}), ...(req.secret ? { secret: req.secret } : {}), ...(req.names ? { names: req.names } : {}), ...(req.where ? { where: req.where } : {}), platform: HOST_KEYS })
+      ? askView({ tool: req.tool, args: req.args, reason: req.reason ?? null, rule: req.rule ?? null, ...(req.yours ? { yours: true } : {}), asksAlways, ...(req.beyondAuto ? { beyondAuto: true } : {}), ...(req.fullAccess ? { fullAccess: true } : {}), ...(req.detached ? { detached: req.detached } : {}), ...(req.taint ? { taint: req.taint } : {}), ...(req.heldByTaint ? { heldByTaint: true } : {}), ...(req.targets ? { targets: req.targets } : {}), ...(req.secret ? { secret: req.secret } : {}), ...(req.names ? { names: req.names } : {}), ...(req.where ? { where: req.where } : {}), ...(blocksDrawn ? {} : { plain: true }), platform: HOST_KEYS })
       : undefined;
   const mechanics = req.tool && req.args !== undefined ? stepMechanics(req.tool, req.args, HOST_KEYS) : undefined;
-  const whole = args.length + JSON.stringify([view?.steps, view?.blocks]).length + (mechanics?.length ?? 0) > ASK_MAX;
-  const { steps, blocks, ...rest } = view ?? {};
+  // Its words counted once: the steps and blocks say the arguments again, and are longer only by what they mark in them.
+  const tooLong = Math.max(args.length + (mechanics?.length ?? 0), JSON.stringify([view?.steps, view?.blocks]).length / 2) > ASK_MAX;
+  const { steps, blocks, post, ...rest } = view ?? {};
+  const summary = (tool: string, args: string | Record<string, unknown>): string => summarizeAction(tool, args, req.names, req.where, HOST_KEYS, req.targets);
   return {
     id: req.id,
     tool: req.tool ?? "",
     // In words, with its ids named: a phone lists the ask by its summary, and a card leads with its title.
-    ...(req.tool && req.args !== undefined ? { summary: summarizeAction(req.tool, req.args, req.names, req.where, HOST_KEYS, req.targets) } : {}),
+    ...(req.tool && req.args !== undefined ? { summary: tooLong ? middle(summary(req.tool, req.args), 200) : summary(req.tool, req.args) } : {}),
     ...rest,
-    ...(whole
+    ...(tooLong
       ? { tooLong: true, title: middle(view?.title ?? req.tool ?? "An ask", 200), ...(view?.said ? { said: view.said } : {}) }
-      : { ...(steps ? { steps } : {}), ...(blocks ? { blocks } : {}), ...(args ? { args } : {}), ...(mechanics ? { mechanics } : {}) }),
+      : { ...(steps ? { steps } : {}), ...(blocks ? { blocks } : {}), ...(post ? { post } : {}), ...(args ? { args } : {}), ...(mechanics ? { mechanics } : {}) }),
     ...(req.why ? { why: req.why } : {}),
     ...(req.reason ? { reason: req.reason } : {}),
     ...(req.asker ? { asker: req.asker.name } : {}),
@@ -1606,11 +1614,11 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
 }
 
 /** The asks a glance sends: the first to lapse, as chat.ask carries each, with its chat when it has one. */
-function glanceAsks(asks: Glance["asks"]): Record<string, unknown>[] {
+function glanceAsks(asks: Glance["asks"], drawn: (req: ApprovalRequest) => Record<string, unknown>): Record<string, unknown>[] {
   return [...asks]
     .sort((a, b) => (a.request.expiresAt ?? Infinity) - (b.request.expiresAt ?? Infinity))
     .slice(0, GLANCE_ASKS)
-    .map((a) => ({ ...(a.chat ? { chat: a.chat } : {}), approval: approvalOf(a.request) }));
+    .map((a) => ({ ...(a.chat ? { chat: a.chat } : {}), approval: drawn(a.request) }));
 }
 
 /** Where the owner's words were said, as the host's log names it: the kind of place, never its address. */

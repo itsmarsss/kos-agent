@@ -102,7 +102,7 @@ describe("an ask's notification", () => {
     const push = askPush(ask(), (t) => t);
     expect(push.headers).toEqual({ "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": "kos.ask.41", "apns-expiration": "1761800001" });
     expect(push.payload).toEqual({
-      aps: { alert: { title: "Garden asks", body: expect.stringContaining("notes/list.md") }, sound: "default", category: ASK_CATEGORY, "thread-id": "kos.asks" },
+      aps: { alert: { title: "Garden asks", body: expect.stringContaining("notes/list.md") }, sound: "default", category: ASK_OPEN_CATEGORY, "thread-id": "kos.asks" },
       kos: { ask: "41" },
     });
     // The card's line, never what the call would write.
@@ -140,11 +140,12 @@ describe("an ask's notification", () => {
 
   it("is unchanged for an ask a turn waits on, and for a secret's, which never runs detached", () => {
     const aps = (r: ApprovalRequest) => askPush(r, (t) => t).payload.aps as { alert: { body: string }; category: string };
+    // One with more to read than its line is opened before a yes.
     const held = aps(ask());
-    expect(held.category).toBe(ASK_CATEGORY);
+    expect(held.category).toBe(ASK_OPEN_CATEGORY);
     // The file's content is not in it, and it says so.
     expect(held.alert.body).toMatch(/list\.md\nThere is more to read in KOS\.$/);
-    expect(aps(ask({ tool: "files.rm", args: { path: "a.md" } })).alert.body).toBe("Delete a.md");
+    expect(aps(ask({ tool: "files.rm", args: { path: "a.md" } }))).toMatchObject({ alert: { body: "Delete a.md" }, category: ASK_CATEGORY });
     const secret = aps(ask({ tool: "secrets.fill", args: { secret: "visa", fields: [] }, asksAlways: true }));
     expect(secret.category).toBe(ASK_CATEGORY);
     expect(secret.alert.body).not.toMatch(/approving runs it now/);
