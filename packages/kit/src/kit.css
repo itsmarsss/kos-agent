@@ -1702,7 +1702,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-rows--bare:not(.list-rows--fold) > .list-row + .list-row::after { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .list-rows--bare .list-row-tile { width: 20px; height: 20px; background: none; }
 .list-rows--bare > .list-row.is-open::before { display: none; }
-.list-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.list-col { position: relative; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 @media (max-width: 640px) { .list-col { gap: var(--stack-gap, 14px); } }
 
 /* The one row under the page bar: filters with counts and a quiet tail; the BulkBar in its place at its height. */
@@ -1813,6 +1813,10 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* Under the sub-pages, the filters stay one row that scrolls sideways, not a second and third row of boxes. */
   .list-filter-bar--pages .chips--scroll { flex-wrap: nowrap; overflow-x: auto; }
 }
+/* A row that has just left, over the others for the moment it fades (rowMoves.ts). */
+.list-rows--leaving { position: absolute; left: 0; pointer-events: none; }
+/* The bar over chosen rows comes in as the filters it stands for go. */
+.list-bulk { animation: kos-wait-in 140ms ease-out; }
 /* Sub-pages moving past each other (SubPager.tsx): the one coming is over the page at rest, its bar and its tabs drawn by that one. Clipped at the window's edges, never a second scroller. */
 .sub-pager, .sub-page { min-width: 0; }
 @media (max-width: 640px) {

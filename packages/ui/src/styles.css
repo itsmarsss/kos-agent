@@ -5283,7 +5283,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 /* The filter row and the bar that takes its place while asks are chosen, in one cell: choosing never moves the list. */
 .inbox-filters { display: grid; min-width: 0; }
 .inbox-filters > * { grid-area: 1 / 1; min-width: 0; }
-.inbox-filters > [inert] { visibility: hidden; }
+.inbox-filters .list-filter-bar > * { transition: opacity 140ms ease-out, visibility 140ms; }
+.inbox-filters > [inert] .list-filter-bar > * { opacity: 0; visibility: hidden; }
 .inbox-filters > .list-bulk { align-self: start; }
 /* The bar's own cell is the filters' (78 px), too short to stick in: the cell sticks instead, while it holds the bar, under the page bar as the kit's bar does (the bar's own 4 px pull up taken back, a pixel tucked). */
 .inbox-filters:has(> .list-bulk) { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px); z-index: 5; pointer-events: none; }
@@ -5291,9 +5292,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .inbox-filters > .list-bulk { position: static; pointer-events: auto; }
 @media (max-width: 640px) {
   /* A phone's filter row is two lines, the tabs over the chips: the bar takes the chips' line, the tabs stay where they were (resting while asks are chosen), and no empty band is left under it. */
-  .inbox-filters > [inert] { visibility: visible; }
-  .inbox-filters > [inert] .list-filter-bar > :not(.list-pages) { visibility: hidden; }
-  .inbox-filters > [inert] .list-pages { opacity: 0.5; }
+  .inbox-filters > [inert] .list-filter-bar > .list-pages { opacity: 0.5; visibility: visible; }
   /* The tabs' line (a tab and the segment's 2 px round it) and the gap under it, as the kit draws them at this density. */
   .inbox-filters { --tabs-line: calc(var(--list-page-h, 26px) + 4px + var(--filter-row-gap, 8px)); }
   /* The bar fills the chips' line and adds nothing to the cell, so choosing never moves the list at any density: what a finger's controls overhang, they overhang. */

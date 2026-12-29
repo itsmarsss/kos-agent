@@ -9,6 +9,7 @@ import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
 import { PagePushContext, usePagePush } from "./PagePush.js";
 import { PaneHead } from "./PageParts.js";
 import { usePaneShift } from "./paneShift.js";
+import { usePaneMoves, useRowMoves } from "./rowMoves.js";
 import { useFocusTrap } from "./useFocusTrap.js";
 
 /**
@@ -75,6 +76,9 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
   const open = pane !== undefined && pane !== null && pane !== false;
   const push = usePagePush(mode === "page", open, pane);
   const shift = usePaneShift(mode === "beside", open, pane);
+  const col = useRef<HTMLDivElement>(null);
+  useRowMoves(col);
+  usePaneMoves(mode === "page" ? push.root : shift.root, pane);
   if (mode === "page") {
     const { stage } = push;
     const moving = stage !== "list" && stage !== "page";
@@ -86,7 +90,7 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
             {bar}
             {filter}
             <div className="list-split">
-              <div className="list-col">{children}</div>
+              <div className="list-col" ref={col}>{children}</div>
             </div>
           </div>
         )}
@@ -106,7 +110,7 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
       {bar}
       {filter}
       <div className="list-split">
-        <div className="list-col">{children}</div>
+        <div className="list-col" ref={col}>{children}</div>
         <PaneModeContext.Provider value={mode}>
           <div className="list-aside" {...(open ? {} : { inert: true, "aria-hidden": true })}>
             {shift.pane}
