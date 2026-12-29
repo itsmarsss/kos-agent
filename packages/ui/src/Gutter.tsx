@@ -5,7 +5,8 @@ import { useRef, useState, type ReactElement } from "react";
  *
  * It sits in the gap and reports a new width for the column it belongs to
  * as the pointer moves; the page sets the width and remembers it. Arrow
- * keys move it too, and a double-click puts it back to its default.
+ * keys move it too, folding a column at its narrowest and opening one that
+ * is shut, and a double-click puts it back to its default, open.
  */
 export interface GutterProps {
   /** What is being resized, for the screen reader. */
@@ -62,7 +63,7 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
   return (
     <button
       type="button"
-      className={`chats-gutter ${active ? "is-active" : ""} ${className ?? ""}`}
+      className={`resize-handle ${active ? "is-active" : ""} ${className ?? ""}`}
       role="separator"
       aria-orientation="vertical"
       aria-label={`Resize ${label}`}
@@ -108,8 +109,10 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
         onChange(width);
         onDone(width);
       }}
-      onPointerCancel={() => {
-        const width = start.current?.keep ?? value;
+      // Cancelled, or the pointer taken from it with no release: the drag is over all the same, as it was before it.
+      onLostPointerCapture={() => {
+        if (!start.current) return;
+        const width = start.current.keep;
         start.current = null;
         folded.current = false;
         setActive(false);
@@ -117,6 +120,7 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
         onDone(width);
       }}
       onDoubleClick={() => {
+        if (collapsed) onExpand?.();
         onChange(fallback);
         onDone(fallback);
       }}
@@ -124,7 +128,11 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
         const dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (dir === 0) return;
         e.preventDefault();
-        const width = clamp(value + sign * dir * STEP);
+        const grown = sign * dir * STEP;
+        // Shut, it opens at the width it had; at its narrowest, one more folds it.
+        if (collapsed) return grown > 0 ? onExpand?.() : undefined;
+        if (onCollapse && grown < 0 && value <= min) return onCollapse();
+        const width = clamp(value + grown);
         onChange(width);
         onDone(width);
       }}

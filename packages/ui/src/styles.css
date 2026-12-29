@@ -1585,7 +1585,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
      its bar, filters, list and pane share these two edges, and with the
      pane open the list keeps 1000 px. */
   --list-max: 1400px;
-  --side-w: 11.5rem;
+  /* As the owner dragged it (sidewidth.ts), or where it starts. */
+  --side-w: var(--side-wide, 11.5rem);
   --page-side: max(var(--page-gutter), (100vw - var(--side-w) - var(--list-max)) / 2);
   /* Under the last control of what is docked at a window's foot (a rail's
      foot row, the sidebar's status, a composer, Files' Trash): the same
@@ -2198,7 +2199,7 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 /* The handles straddle the column edges: invisible until hovered, and
    then the column's own border line lights up, not a second line beside
    it. Each is 9px wide with its 1px line on the pixel the border is on. */
-.chats-gutter {
+.resize-handle {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -2210,7 +2211,7 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   cursor: col-resize;
   touch-action: none;
 }
-.chats-gutter::after {
+.resize-handle::after {
   content: "";
   position: absolute;
   top: 0;
@@ -2220,24 +2221,23 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   background: transparent;
   transition: background var(--hover);
 }
-.chats-gutter:hover::after,
-.chats-gutter:focus-visible::after,
-.chats-gutter.is-active::after { background: var(--accent); }
-.chats-gutter:focus { outline: none; }
+.resize-handle:hover::after,
+.resize-handle:focus-visible::after,
+.resize-handle.is-active::after { background: var(--accent); }
+.resize-handle:focus { outline: none; }
 
 /* The list's border-right is its last pixel, at --rail-w minus one; the
    panel's border-left is its first, at --panel-w from the right. */
 .chats-gutter--rail { left: calc(var(--rail-w, 240px) - 5px); }
 .chats-gutter--panel { right: calc(var(--panel-w, 300px) - 5px); }
+/* The sidebar's border is the pixel past its padding box. */
+.side-handle { right: -5px; }
 /* Shut, the handle waits at the edge the column folded to, so it can be
    dragged back out from there; where exactly is set with the folded
    states below. (Hidden instead, it would also let go of a drag mid-fold:
    a handle that vanishes loses the pointer.) */
-.chats.is-collapsed .chats-gutter--rail::after,
 .chats.panel-hidden .chats-gutter--panel::after { background: var(--line); }
-.chats.is-collapsed .chats-gutter--rail:hover::after,
 .chats.panel-hidden .chats-gutter--panel:hover::after,
-.chats.is-collapsed .chats-gutter--rail.is-active::after,
 .chats.panel-hidden .chats-gutter--panel.is-active::after { background: var(--accent); }
 /* The page the chats sit in is a container: the panel's column folds by the
    room the chats have (the nav open or shut), not by the window. Below it the
@@ -2307,12 +2307,11 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   padding-left: 0;
   pointer-events: none;
 }
-/* Shut, the view sits against the nav: a 4px gap, and the edge handle
-   tucked into it, its line on the nav's own border so nothing shows until
-   it is hovered. */
+/* Shut, the view sits against the nav: a 4px gap, and the handle from it
+   on, clear of the nav's own, which ends where the gap starts. */
 .chats.is-collapsed { column-gap: 0.25rem; }
-.chats.is-collapsed .chats-gutter--rail { left: -0.3rem; width: 2px; }
-.chats.is-collapsed .chats-gutter--rail::after { left: 0; width: 2px; }
+.chats.is-collapsed .chats-gutter--rail { left: 0; }
+.chats.is-collapsed .chats-gutter--rail::after { left: 0; }
 /* The same on the right: the panel shut, the view runs to the window's
    edge, and its handle is a strip in the page's own margin. */
 .chats.panel-hidden { column-gap: 0.25rem; }
@@ -5754,7 +5753,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .side-brand > span:not(.blob),
   .side-search kbd,
   .side-health-text {
-    max-width: 12rem;
+    max-width: var(--side-w);
     opacity: 1;
     overflow: hidden;
     transition: opacity 200ms ease, max-width 280ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -5797,7 +5796,13 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
     .side-search kbd,
     .side-health-text { transition: none; }
   }
+  /* Its handle reaches over the page's edge, above a chat's head and a page's bar. */
+  .side { z-index: 21; }
+  /* Mid-drag it follows the pointer; easing would make it lag. */
+  :root[data-sidebar-dragged] .app { user-select: none; cursor: col-resize; }
+  :root[data-sidebar-dragged] :is(.app, .side, .side-label, .side-brand > span:not(.blob), .side-search kbd, .side-health-text) { transition: none; }
 }
+@media (max-width: 860px) { .side-handle { display: none; } }
 
 /* —— a chat's page bar —— */
 /* The two panel toggles: quiet outlines, the open one with its column

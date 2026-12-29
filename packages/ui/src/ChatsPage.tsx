@@ -29,6 +29,7 @@ import { useChatMemory } from "./chatmemory.js";
 import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chattree.js";
 import { AgentPanel, type BlobControls } from "./AgentPanel.js";
 import { ConfirmButton } from "./kit.js";
+import { type ColumnSpec, readWidth, saveWidth } from "./columnwidth.js";
 import { Gutter } from "./Gutter.js";
 import { NewProjectDialog, type NewProjectDialogProps } from "./NewProjectDialog.js";
 import { railRowKeys, railSearchKeys } from "./railkeys.js";
@@ -3598,7 +3599,10 @@ export function ChatsPage({
             }}
             // Pushed past its narrowest: shut; dragged back out: open again.
             collapsed={collapsed}
-            onCollapse={() => setCollapsed(true)}
+            onCollapse={() => {
+              setResizing(false);
+              setCollapsed(true);
+            }}
             onExpand={() => setCollapsed(false)}
           />
         )}
@@ -3621,6 +3625,7 @@ export function ChatsPage({
             }}
             collapsed={!panelOpen}
             onCollapse={() => {
+              setResizing(false);
               if (panelOpen) rememberPanel();
             }}
             onExpand={() => {
@@ -3633,13 +3638,6 @@ export function ChatsPage({
   );
 }
 
-/** A draggable column: where its width is kept, its bounds, and where it starts. */
-interface ColumnSpec {
-  key: string;
-  min: number;
-  max: number;
-  fallback: number;
-}
 /** How long a turn the stream announced is believed over a list that still says idle: three polls. */
 const FRESH_TURN_MS = 15_000;
 /**
@@ -3667,23 +3665,6 @@ const PANEL_W: ColumnSpec = { key: "kos.project.panel.w", min: 160, max: 640, fa
  * as no way to reach a schedule's thread at all.
  */
 const SHUT_BY_DEFAULT: readonly string[] = [];
-
-function readWidth(spec: ColumnSpec): number {
-  try {
-    const n = Number(localStorage.getItem(spec.key));
-    return n >= spec.min && n <= spec.max ? n : spec.fallback;
-  } catch {
-    return spec.fallback;
-  }
-}
-
-function saveWidth(spec: ColumnSpec, width: number): void {
-  try {
-    localStorage.setItem(spec.key, String(width));
-  } catch {
-    // Remembered for this visit only.
-  }
-}
 
 /** True below the width at which the two panes stop fitting side by side. */
 function useNarrow(): boolean {

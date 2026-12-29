@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Gutter } from "./Gutter.js";
@@ -44,5 +44,23 @@ describe("Gutter", () => {
     expect(low.sizes).toEqual([64]);
     fireEvent.dblClick(low.el);
     expect(low.done).toEqual([64, 160]);
+  });
+
+  it("folds by a key at its narrowest, and opens by a key or a reset at the width it had", () => {
+    const heard: string[] = [];
+    const show = (value: number, collapsed: boolean): HTMLElement => {
+      cleanup();
+      const say = (name: string) => (n?: number) => void heard.push(n === undefined ? name : `${name} ${n}`);
+      const { container } = render(<Gutter label="the thing" value={value} min={64} max={480} fallback={160} grows="right" collapsed={collapsed} onChange={say("to")} onDone={say("done")} onCollapse={say("fold")} onExpand={say("open")} />);
+      return container.querySelector("button")!;
+    };
+    fireEvent.keyDown(show(70, false), { key: "ArrowLeft" });
+    fireEvent.keyDown(show(64, false), { key: "ArrowLeft" });
+    expect(heard.splice(0)).toEqual(["to 64", "done 64", "fold"]);
+    fireEvent.keyDown(show(200, true), { key: "ArrowLeft" });
+    fireEvent.keyDown(show(200, true), { key: "ArrowRight" });
+    expect(heard.splice(0)).toEqual(["open"]);
+    fireEvent.dblClick(show(200, true));
+    expect(heard).toEqual(["open", "to 160", "done 160"]);
   });
 });

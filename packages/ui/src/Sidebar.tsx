@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { KosVersion, Status } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
+import { Gutter } from "./Gutter.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
+import { useSideWidth } from "./sidewidth.js";
 import { holdAcross, PHONE, swipedShut, watchEdgeSwipe } from "./touch.js";
 import { commitDay, commitUrl } from "./version.js";
 
@@ -102,7 +104,8 @@ export function Sidebar({
       return false;
     }
   });
-  useEffect(() => {
+  const wide = useSideWidth();
+  useLayoutEffect(() => {
     // On the document, so the .app grid can widen the page beside a thin rail.
     if (railed) document.documentElement.dataset["sidebar"] = "rail";
     else delete document.documentElement.dataset["sidebar"];
@@ -380,6 +383,24 @@ export function Sidebar({
           {/* The commit KOS runs, on GitHub: what an update would move from. */}
           {status?.version && <VersionLine version={status.version} />}
         </div>
+        {/* Its edge is the owner's to drag; pushed past its narrowest it is the rail, as by the button. */}
+        <Gutter
+          className="side-handle"
+          label="the sidebar"
+          value={wide.width}
+          min={wide.spec.min}
+          max={wide.spec.max}
+          fallback={wide.spec.fallback}
+          grows="right"
+          onChange={wide.drag}
+          onDone={wide.settle}
+          collapsed={railed}
+          onCollapse={() => {
+            wide.ease();
+            setRailed(true);
+          }}
+          onExpand={() => setRailed(false)}
+        />
       </aside>
     </>
   );
