@@ -273,7 +273,8 @@ describe("a turn's file home", () => {
       "z.writestr('kosprobe-0.1.dist-info/RECORD', '')",
       "z.close()",
     ].join("; ");
-    const pip = await sh(`python3 -c "${wheel}" && python3 -m pip install --user --no-index --no-deps --disable-pip-version-check ./kosprobe-0.1-py3-none-any.whl && python3 -c "import kosprobe; print(kosprobe.ok)"`);
+    // Homebrew's Python (GitHub's Macs have it first) turns every install away unless told, one into KOS's own folder too: that is its rule, not the jail's.
+    const pip = await sh(`export PIP_BREAK_SYSTEM_PACKAGES=1; python3 -c "${wheel}" && python3 -m pip install --user --no-index --no-deps --disable-pip-version-check ./kosprobe-0.1-py3-none-any.whl && python3 -c "import kosprobe; print(kosprobe.ok)"`);
     expect(pip.exitCode, pip.stderr).toBe(0);
     expect(pip.stdout.trim().split("\n").at(-1)).toBe("1");
     expect(existsSync(join(homeCache("projects-school-"), "python"))).toBe(true);
