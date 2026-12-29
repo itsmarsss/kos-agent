@@ -37,7 +37,7 @@ const CALLED: Readonly<Record<string, string>> = { "python.run code": "Python", 
 
 /** Arguments a title says in full, when they are in it word for word; any other argument is always shown. */
 const TITLED: Readonly<Record<string, readonly string[]>> = {
-  "shell.run": ["command", "cwd", "sockets", "writes"],
+  "shell.run": ["command", "cwd"],
   "python.run": ["cwd"],
   "browser.eval": ["code"],
   "browser.visit": ["url", "urls"],

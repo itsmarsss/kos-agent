@@ -12,7 +12,7 @@ const block = (tool: string, args: Record<string, unknown>, label: string): stri
 describe("an ask's blocks", () => {
   it("hold a program whole, under a short title", () => {
     const code = "import os\nos.remove('till.csv')";
-    expect(view("python.run", { code })).toMatchObject({ title: "Run Python, 2 lines", blocks: [{ label: "Python", text: code, size: "2 lines, 30 characters", code: true }] });
+    expect(view("python.run", { code })).toMatchObject({ title: "Run Python, 2 lines", blocks: [{ label: "Python", text: code, size: "2 lines, 31 characters", code: true }] });
   });
 
   it("hold a command that is cut in its title, and leave a short one to the title", () => {
@@ -30,7 +30,7 @@ describe("an ask's blocks", () => {
     const sent = view("http.fetch", { url: "https://api.example/items", method: "post", body, headers: { authorization: "Bearer {{secret:mill}}", "x-api-key": "hunter2", accept: "text/html" } });
     expect(sent.title).toBe("Send to https://api.example/items");
     expect(sent.blocks).toEqual([
-      { label: "Request", text: "POST https://api.example/items\nauthorization: Bearer [secret mill]\nx-api-key: [hidden, 7 characters]\naccept: text/html", size: "4 lines, 122 characters", code: true },
+      { label: "Request", text: "POST https://api.example/items\nauthorization: Bearer [secret mill]\nx-api-key: [hidden, 7 characters]\naccept: text/html", size: "4 lines, 118 characters", code: true },
       { label: "Body", text: body, size: `${body.length} characters`, code: true },
     ]);
     expect(view("http.fetch", { url: "https://api.example/1", method: "DELETE" })).toMatchObject({ title: "Delete https://api.example/1", blocks: [{ label: "Request", text: "DELETE https://api.example/1" }] });
