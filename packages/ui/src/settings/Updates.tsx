@@ -197,6 +197,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
         <>
           <Row
             label="Updates"
+            wide={takeable}
             pills={
               busy ? (
                 <Pill tone={busy.tone}>{busy.words}</Pill>
