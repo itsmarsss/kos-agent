@@ -1,4 +1,5 @@
 import type { ServerReach } from "../tools/mcp.js";
+import { MAINTENANCE } from "./caretaker.js";
 
 /**
  * What an orchestrator is told of the reach of the chats it starts, live
@@ -27,6 +28,7 @@ const OWN: readonly (readonly [tool: string, does: string])[] = [
 const SERVERS_NAMED = 20;
 const TOOLS_NAMED = 8;
 const NAME_MAX = 40;
+const PROJECTS_NAMED = 20;
 
 const SERVERS = "Settings > Extensions > MCP servers";
 
@@ -43,6 +45,32 @@ function keptTo(projects: readonly string[]): string {
   const others = more ? `${more} ${named.length ? "more" : `project${more === 1 ? "" : "s"}`}` : "";
   return ` (only through ${[named.map((p) => `@project:${p}`).join(", "), others].filter(Boolean).join(" and ")})`;
 }
+
+/** What reads or changes tables alone: a chat with no project that may not build one has no use for it. */
+export const TABLE_TOOLS = ["sql", "export.query", "systems.migrate"] as const;
+
+/**
+ * What a schedule's run with no project is told as it starts: whose the
+ * tables are, so it hands the work over rather than trying each. The
+ * active projects by slug alone, as its prompt lists them, and the rest
+ * counted; no table is named.
+ */
+export function noTablesNote(projects: readonly { slug: string; status: string }[]): string {
+  const theirs = projects.filter((p) => p.slug !== MAINTENANCE.slug);
+  const named = theirs.filter((p) => p.status === "active" && SLUG.test(p.slug)).slice(0, PROJECTS_NAMED);
+  const more = theirs.length - named.length;
+  return [
+    "## Not this run's to read",
+    "This run belongs to no project, so no table is its to read or write, whatever its task or a memory names. A table belongs to the project its name starts with:",
+    ...named.map(({ slug }) => `- ${slug}_... @project:${slug}`),
+    ...(more ? [`- and ${more} more project${more === 1 ? "" : "s"}, each the same way`] : []),
+    "For anything in one, hand the work over at once with chats.handoff to that project, saying what to do with the answer: it does not come back within this run. Any other table, the schema and KOS's log are @project:maintenance's.",
+  ].join("\n");
+}
+
+/** The same for a chat that stands at the root (Main): its prompt lists the projects, and an answer comes back to it. */
+export const ROOT_TABLES_NOTE =
+  "No table is this chat's to read or write. Give anything about a project's data to that project with chats.handoff to @project:<slug>, building the tables of one you have just made included; the schema and KOS's log are @project:maintenance's.";
 
 /** Each server by its name; one that reads as another before it is numbered. */
 function namedApart(servers: readonly ServerReach[]): string[] {
