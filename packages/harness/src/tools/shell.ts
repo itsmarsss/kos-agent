@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 
 import { FULL_ACCESS } from "@kos/shared";
 
@@ -12,6 +12,7 @@ import { requireServices } from "../modules/loader.js";
 import { CONTAINED_BEYOND_AUTO, destructiveCommand } from "../risk/beyondauto.js";
 import { readOnlyLine } from "../risk/readonly.js";
 import { shellBeyondAuto } from "../risk/shellauto.js";
+import { tooLong } from "../risk/shellwords.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
@@ -412,6 +413,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           beyondAuto: (input) => {
             if (contained) return CONTAINED_BEYOND_AUTO;
             const command = typeof input["command"] === "string" ? input["command"] : "";
+            if (tooLong(command)) return outside(input) ? SOCKETS_REACH : "a line too long to judge";
             const asked = typeof input["cwd"] === "string" && input["cwd"].trim() ? input["cwd"].trim() : ".";
             // Where the line runs, from the workspace root, placed as the run places it: from the turn's home.
             let cwd: string;
@@ -420,20 +422,23 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
             } catch {
               return outside(input) ? SOCKETS_REACH : "runs in a folder the jail refuses";
             }
-            // A file (not a folder) that is there outside scratch, by its path from the root: one the jail would not let the line reach is not there for it.
-            const exists = (path: string): boolean => {
+            // What is there outside scratch, by its path from the root, a link in scratch to what is not included: what the jail would not let the line reach is not there for it.
+            const there = (path: string): "file" | "folder" | undefined => {
               try {
-                return outsideScratch(path) && statSync(ws.resolve(path)).isFile();
+                const real = realpathSync(ws.resolve(path));
+                if (!outsideScratch(path) && !outsideScratch(relative(ws.root, real))) return undefined;
+                return statSync(real).isDirectory() ? "folder" : "file";
               } catch {
-                return false;
+                return undefined;
               }
             };
+            const exists = (path: string): boolean => there(path) === "file";
             // A target as the line names it, from the root: ~ and $HOME are the root, the child's home.
             const fromRoot = (path: string): string => {
               const home = /^(?:~|\$HOME|\$\{HOME\})(?:\/(.*))?$/.exec(path);
               return home ? home[1] || "." : join(cwd, path);
             };
-            const own = destructiveCommand(command, (path) => exists(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, exists, cwd);
+            const own = destructiveCommand(command, (path) => exists(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, exists, cwd, (path) => there(path) === "folder");
             // Both are said: what it destroys, and what it reaches.
             return outside(input) ? [own, SOCKETS_REACH].filter(Boolean).join(", ") : own;
           },

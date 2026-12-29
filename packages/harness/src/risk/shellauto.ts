@@ -1,401 +1,495 @@
 import { posix } from "node:path";
 
 import { foldName } from "../kernel/files.js";
+import { callsOf, homeRest, inWorkspace, mayBeOption, namesVariable, shown, varies, type Call } from "./shellwords.js";
 import { quotedIn } from "./words.js";
 
 /**
  * Which shell lines a chat's Auto may run unasked: an allow-list, not a
- * deny-list. A line is covered only when every program in it (through
- * pipes, &&, || and ;) is one that reads, or builds and tests inside the
- * workspace, called in a way that stays so. Anything else asks, whatever
- * the chat is set to: a deny-list is a list of the bypasses not yet found.
+ * deny-list. A line is covered only when it can be surely read
+ * (shellwords.ts) and every program in it is one that reads, or builds and
+ * tests inside the workspace, called in a way that stays so and that
+ * neither changes nor removes a file that is there. Anything else asks,
+ * whatever the chat is set to: a deny-list is a list of the bypasses not
+ * yet found.
  */
 
-/** One program call of a line: its words with quotes and backslashes taken away. */
-type Call = string[];
-
-/**
- * A line split into its program calls, or why it cannot be judged: a
- * substitution or a here-document hides what runs, so it is never covered.
- */
-export function callsOf(line: string): Call[] | string {
-  const calls: Call[] = [];
-  let words: string[] = [];
-  let word = "";
-  let started = false;
-  const endWord = (): void => {
-    if (started) words.push(word);
-    word = "";
-    started = false;
-  };
-  const endCall = (): void => {
-    endWord();
-    if (words.length) calls.push(words);
-    words = [];
-  };
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]!;
-    if (c === "\\") {
-      // A backslash takes the next character as it is: \rm is rm, \\n a line break no more.
-      if (line[i + 1] === "\n") i++;
-      else if (i + 1 < line.length) {
-        word += line[++i];
-        started = true;
-      }
-      continue;
-    }
-    if (c === "'") {
-      const end = line.indexOf("'", i + 1);
-      if (end < 0) return "an unclosed quote";
-      word += line.slice(i + 1, end);
-      started = true;
-      i = end;
-      continue;
-    }
-    if (c === '"') {
-      let j = i + 1;
-      for (; j < line.length && line[j] !== '"'; j++) {
-        if (line[j] === "\\" && j + 1 < line.length) j++;
-        else if (line[j] === "`" || (line[j] === "$" && line[j + 1] === "(")) return "a command substitution";
-      }
-      if (j >= line.length) return "an unclosed quote";
-      word += line.slice(i + 1, j).replace(/\\(.)/g, "$1");
-      started = true;
-      i = j;
-      continue;
-    }
-    if (c === "`" || (c === "$" && line[i + 1] === "(")) return "a command substitution";
-    if ((c === "<" || c === ">") && line[i + 1] === "(") return "a process substitution";
-    if (c === "<" && line[i + 1] === "<") return "a here-document";
-    if (c === "|" || c === ";" || c === "&" || c === "\n") {
-      // >& and &> are redirects, not a split.
-      if (c === "&" && (word.endsWith(">") || line[i + 1] === ">")) {
-        word += c;
-        started = true;
-        continue;
-      }
-      endCall();
-      continue;
-    }
-    if (c === " " || c === "\t") {
-      endWord();
-      continue;
-    }
-    word += c;
-    started = true;
-  }
-  endCall();
-  return calls;
+/** What a call does to the files it names itself: those it writes, adds to and takes away. */
+interface Touched {
+  writes: string[];
+  adds: string[];
+  removes: string[];
 }
 
-/**
- * What a path names under the child's home, which is the workspace root:
- * ~/x, $HOME/x and ${HOME}/x are the root's x. Null for any other path.
- */
-function homeRest(path: string): string | null {
-  const m = /^(?:~|\$HOME|\$\{HOME\})(?:\/(.*))?$/.exec(path);
-  return m ? m[1] || "." : null;
+/** Why a call is beyond Auto, or what it touches. */
+type Verdict = string | Partial<Touched>;
+
+/** What is there now outside scratch, by path from the workspace root. */
+interface There {
+  file: (path: string) => boolean;
+  folder: (path: string) => boolean;
 }
 
-/** A path that stays in the workspace: relative or under ~, with no way up and out and no other variable in it. */
-function inWorkspace(path: string): boolean {
-  const p = homeRest(path) ?? path;
-  return !p.startsWith("/") && !p.startsWith("~") && !p.includes("$") && !p.split("/").includes("..");
+/** A program's options that Auto covers. Any other asks, a covered one cut short among them, as what it stands for is the program's to say. */
+interface Options {
+  /** Short letters that stand alone, and those that take a value. */
+  letters?: string;
+  valued?: string;
+  long?: readonly string[];
+  /** Long options that take a value, after = or as the next word. */
+  longValued?: readonly string[];
 }
 
-/**
- * Whether an argument names this long option: exactly (with or without
- * =value), or, for a program whose getopt takes abbreviations (`abbrev`:
- * GNU's tools, rg, make), by any prefix of it (--targ for
- * --target-directory). Programs that read long options whole (git, cargo,
- * tsc) are matched exactly, so --text is never --textconv.
- */
-function longNamed(arg: string, name: string, abbrev = false): boolean {
-  if (!arg.startsWith("--") || !name.startsWith("--")) return false;
-  const given = arg.slice(2).split("=")[0]!;
-  if (given === name.slice(2)) return true;
-  return abbrev && given.length >= 1 && name.slice(2).startsWith(given);
+interface Parsed {
+  /** Each option's name with its value, in order. */
+  options: { name: string; value?: string }[];
+  operands: string[];
+  /** An option, or a --, stands after an operand: GNU's programs take it as one, a Mac's as an operand. */
+  late: boolean;
 }
 
-/** git's own options of the commands Auto runs that a cut-short barred name could otherwise be taken for: an exact one wins. */
-const GIT_EXACT = new Set(["text", "exit-code", "config-env"]);
-
-/**
- * A git command's option (after the command), which git's parse-options
- * takes cut short when the prefix is unique: --textc is --textconv, but
- * --text is its own option. git's global options (before the command) are
- * read whole, and matched with `longNamed` alone.
- */
-function gitNamed(arg: string, name: string): boolean {
-  const given = arg.startsWith("--") ? arg.slice(2).split("=")[0]! : "";
-  return longNamed(arg, name, !GIT_EXACT.has(given));
-}
-
-/** The letters of a short-option cluster, past a leading count, up to the first digit: -fn5 gives f and n, -5lf l and f, -zA2 z and A. */
-function clusterLetters(arg: string): string {
-  return /^-\d*([A-Za-z]+)/.exec(arg)?.[1] ?? "";
-}
-
-/** How a program's options are read: whether its long ones may be cut short, and which short letters take a value (the rest of a cluster is that value). */
-interface OptionStyle {
-  abbrev?: boolean;
-  takesValue?: string;
-}
-
-/**
- * The values a call gives an option, however spelled: -o v, -ov, a cluster
- * reaching the letter (-vt dir, -vtdir) before any letter that takes a value
- * of its own (in -Sxt, x is -S's suffix and there is no -t), and a long one
- * as n v or n=v, by a prefix where the program allows it.
- */
-function valuesOf(args: readonly string[], names: readonly string[], style: OptionStyle = {}): string[] {
-  const out: string[] = [];
+/** The call's options and operands, or the option that is not one of these. */
+function parse(args: readonly string[], known: Options): Parsed | { unknown: string } {
+  const out: Parsed = { options: [], operands: [], late: false };
   for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    for (const n of names) {
-      if (/^-[A-Za-z]$/.test(n)) {
-        if (!/^-[A-Za-z]/.test(a) || a.startsWith("--")) continue;
-        for (let at = 1; at < a.length; at++) {
-          const letter = a[at]!;
-          if (letter === n[1]) {
-            out.push(a.slice(at + 1) || (args[i + 1] ?? ""));
-            break;
-          }
-          if (!/[A-Za-z]/.test(letter) || style.takesValue?.includes(letter)) break;
-        }
-      } else if (n.startsWith("--") && longNamed(a, n, style.abbrev)) {
-        out.push(a.includes("=") ? a.slice(a.indexOf("=") + 1) : (args[i + 1] ?? ""));
-      } else if (a === n) out.push(args[i + 1] ?? "");
-      else if (a.startsWith(`${n}=`)) out.push(a.slice(n.length + 1));
+    const arg = args[i]!;
+    if (out.operands.length && arg.startsWith("-") && arg !== "-") out.late = true;
+    if (arg === "--") {
+      out.operands.push(...args.slice(i + 1));
+      break;
     }
-  }
-  return out;
-}
-
-/** The first value of these options outside the workspace, or undefined. */
-function awayValue(args: readonly string[], names: readonly string[], style: OptionStyle = {}): string | undefined {
-  return valuesOf(args, names, style).find((v) => !inWorkspace(v));
-}
-
-/** A program an option runs: one in the workspace by its path, not a name looked up on PATH. */
-function workspaceProgram(value: string): boolean {
-  return value.includes("/") && inWorkspace(value);
-}
-
-/** Why pytest loads a plugin from the line (-p name), or false; -p no:name only turns one off. */
-function pytestPlugin(args: readonly string[]): string | false {
-  return valuesOf(args, ["-p"]).some((v) => !v.startsWith("no:")) ? "pytest loading a plugin named on the line" : false;
-}
-
-/** The words of a call past its redirects, and the files it writes to with them. */
-function withoutRedirects(call: Call): { words: string[]; targets: { path: string; truncates: boolean }[] } {
-  const words: string[] = [];
-  const targets: { path: string; truncates: boolean }[] = [];
-  for (let i = 0; i < call.length; i++) {
-    const w = call[i]!;
-    const m = /^(\d*|&)(>>?|<)(&?)(.*)$/.exec(w);
-    if (!m) {
-      words.push(w);
+    if (!arg.startsWith("-") || arg === "-") {
+      out.operands.push(arg);
       continue;
     }
-    const target = m[4] || call[++i] || "";
-    // >&2 and >&- name a descriptor; >&file, like &>file, is a file.
-    if (m[2] !== "<" && !(m[3] === "&" && /^(\d+|-)$/.test(target))) targets.push({ path: target, truncates: m[2] === ">" });
-  }
-  return { words, targets };
-}
-
-/**
- * The files a call writes by its own operands, judged as a redirect is: tee's
- * files, -o of sort, uniq and tree, uniq's output operand, the target of cp
- * and mv, and an option's value that names a path (--output=/x).
- */
-function writesOf(words: string[]): { path: string; truncates: boolean }[] {
-  const at = words.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
-  if (at < 0) return [];
-  const program = words[at]!;
-  const args = words.slice(at + 1);
-  const operands = args.filter((a) => !a.startsWith("-"));
-  const out: { path: string; truncates: boolean }[] = [];
-  // An option's value that is a path outside the workspace, whatever the option.
-  for (const a of args) {
-    const v = /^--?[A-Za-z][\w-]*=(.+)$/.exec(a)?.[1];
-    if (v && !inWorkspace(v)) out.push({ path: v, truncates: false });
-  }
-  if (program === "tee") {
-    const append = args.some((a) => a === "-a" || a === "--append");
-    for (const w of operands) out.push({ path: w, truncates: !append });
-  }
-  if (program === "sort" || program === "uniq" || program === "tree") {
-    for (let i = 0; i < args.length; i++) {
-      const a = args[i]!;
-      if (a === "-o" || a === "--output") out.push({ path: args[i + 1] ?? "", truncates: true });
-      else if (/^-o.+/.test(a)) out.push({ path: a.slice(2), truncates: true });
-      else if (a.startsWith("--output=")) out.push({ path: a.slice("--output=".length), truncates: true });
+    if (arg.startsWith("--")) {
+      const at = arg.indexOf("=");
+      const name = at < 0 ? arg : arg.slice(0, at);
+      const takes = known.longValued?.includes(name.slice(2)) ?? false;
+      if (takes) out.options.push({ name, value: at < 0 ? (args[++i] ?? "") : arg.slice(at + 1) });
+      else if (at < 0 && known.long?.includes(name.slice(2))) out.options.push({ name });
+      else return { unknown: name };
+      continue;
     }
-    if (program === "uniq" && operands.length >= 2) out.push({ path: operands[1]!, truncates: true });
-  }
-  if (program === "cp" || program === "mv") {
-    // -t dir and --target-directory=dir name where they write; the last operand is checked too, whatever -t said,
-    // as -S takes a value of its own (-Sxt is a suffix of "xt", not -t).
-    for (const dir of valuesOf(args, ["-t", "--target-directory"], { abbrev: true, takesValue: "St" })) out.push({ path: dir, truncates: true });
-    if (operands.length >= 2) out.push({ path: operands.at(-1)!, truncates: true });
+    for (let at = 1; at < arg.length; at++) {
+      const letter = arg[at]!;
+      if (known.valued?.includes(letter)) {
+        out.options.push({ name: `-${letter}`, value: arg.slice(at + 1) || (args[++i] ?? "") });
+        break;
+      }
+      if (!known.letters?.includes(letter)) return { unknown: arg };
+      out.options.push({ name: `-${letter}` });
+    }
   }
   return out;
 }
+
+/** The values given to these options. */
+const valuesOf = (parsed: Parsed, ...names: string[]): string[] => parsed.options.filter((o) => names.includes(o.name)).map((o) => o.value ?? "");
+
+const asksFor = (what: string): string => `runs ${what}, which a chat's Auto does not run unasked`;
+
+/** Judges by the call's options, once every one is known. */
+const withOptions = (program: string, known: Options, judge: (parsed: Parsed) => Verdict) => (args: readonly string[]): Verdict => {
+  const parsed = parse(args, known);
+  return "unknown" in parsed ? asksFor(`${program} ${shown(parsed.unknown)}`) : judge(parsed);
+};
+
+/**
+ * Whether an argument names one of these options of a program that reads
+ * whatever else it is given: a long one by any prefix, as getopt and git
+ * take it cut short, a short one anywhere in a cluster.
+ */
+function names(args: readonly string[], barred: readonly string[], own: readonly string[] = []): boolean {
+  const end = args.indexOf("--");
+  return (end < 0 ? args : args.slice(0, end)).some((arg) => {
+    if (arg.startsWith("--")) {
+      const given = arg.split("=")[0]!;
+      return !own.includes(given) && barred.some((name) => name.startsWith(given));
+    }
+    return arg.startsWith("-") && barred.some((name) => name.length === 2 && arg.includes(name[1]!));
+  });
+}
+
+const PLAIN = (): Verdict => ({});
+
+/**
+ * A word that is the same to a second shell. A package manager puts a
+ * script's arguments into a line it hands to one (pnpm in double quotes,
+ * where $(…) still runs), and make puts names and values into its commands.
+ */
+const SAME_AGAIN = /^[\w@%+=:,./ -]*$/;
+
+/** Programs that change nothing but by a redirect, whatever their options, so a word only the shell knows is no matter either. mkdir and touch make what is not there. */
+const HARMLESS = new Set(["ls", "cat", "head", "wc", "grep", "egrep", "fgrep", "diff", "cmp", "comm", "echo", "pwd", "true", "false", "which", "stat", "du", "df", "date", "basename", "dirname", "realpath", "tr", "cut", "nl", "mkdir", "touch"]);
 
 /** Assignments before a program that change nothing about what runs. */
 const SAFE_ASSIGNMENTS = /^(CI|NODE_ENV|FORCE_COLOR|NO_COLOR|TZ|LANG|LC_[A-Z_]+|DEBUG)$/;
 
-/** Programs that read, and nothing else, however they are called. */
-const READS = new Set(["ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq", "diff", "echo", "printf", "pwd", "true", "false", "test", "[", "which", "file", "stat", "du", "df", "date", "basename", "dirname", "realpath", "tr", "cut", "nl", "tree", "cmp", "comm"]);
-/**
- * Whether an argument is one of these options of a reading program (GNU's
- * tools and rg, whose getopt takes abbreviations), however it is spelled: a
- * long one exactly or by any prefix of it (--co=sh for --compress-program, --f
- * for --follow), and a short one anywhere in a cluster's letters (-fn5,
- * -5lf, -zA2).
- */
-function hasOption(args: readonly string[], names: readonly string[]): boolean {
-  return args.some((a) => names.some((n) => (/^-[A-Za-z]$/.test(n) ? !a.startsWith("--") && clusterLetters(a).includes(n[1]!) : longNamed(a, n, true))));
-}
-
-/** The options of a reading program that make it run another, write, or never end: each bars the line. */
-const READ_OPTIONS_BEYOND: Readonly<Record<string, (args: readonly string[]) => string | false>> = {
-  rg: (args) => (hasOption(args, ["--pre", "--pre-glob"]) ? "rg running a preprocessor program" : hasOption(args, ["--search-zip", "-z"]) ? "rg running decompression programs" : false),
-  sort: (args) => (hasOption(args, ["--compress-program"]) ? "sort running a compression program" : false),
-  file: (args) => (hasOption(args, ["-C", "--compile"]) ? "file compiling a magic file, which writes one" : hasOption(args, ["-z", "-Z", "--uncompress", "--uncompress-noreport"]) ? "file running decompression programs" : false),
-  // -5f and -10F follow too: tail's old form, a count and the letter, which a cluster's letters read.
-  tail: (args) => (hasOption(args, ["-f", "-F", "--follow", "--retry"]) ? "tail following a file, which never ends" : false),
-};
-
-/** Programs that build or test the workspace, called plainly. */
-const BUILDS = new Set(["mkdir", "touch", "tee"]);
 /** The package managers' scripts that build, test or check. */
 const SCRIPTS = new Set(["build", "test", "lint", "typecheck", "check", "format"]);
-/** What git may do unasked: read, and record work locally. */
-const GIT_OK = new Set(["status", "log", "diff", "show", "add", "commit", "switch", "rev-parse", "ls-files", "blame", "shortlog", "describe"]);
+
 /** Git that reaches out: under Auto a line runs with no network, so these ask, saying why. */
 const GIT_NETWORK = new Set(["fetch", "pull", "clone", "push", "ls-remote", "submodule"]);
 
-/** Node's options that run code from the line, a module or stdin rather than a script. */
-const NODE_CODE = ["--eval", "--print", "--require", "--import", "--loader", "--experimental-loader", "--interactive"];
+/** A git command that reads, unless told to run a program or write a file. */
+const gitReads = (args: readonly string[]): Verdict => {
+  if (names(args, ["--ext-diff"], ["--exit-code"])) return "git running an external diff program";
+  if (names(args, ["--textconv", "--upload-pack", "--exec", "--config"], ["--text"])) return "git with a program or config set on the line";
+  return names(args, ["--output"]) || args.some((a) => /^-o/.test(a)) ? "git writing its output to a file" : {};
+};
 
-/** Why one call is beyond Auto, or false. */
-function callBeyond(call: Call): string | false {
-  // An assignment before the program changes its environment, and some (GIT_CONFIG_*, PATH, LD_PRELOAD) change what runs: only a few harmless ones are covered.
-  let at = 0;
-  while (at < call.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(call[at]!)) {
-    const name = call[at]!.slice(0, call[at]!.indexOf("="));
-    if (!SAFE_ASSIGNMENTS.test(name)) return `sets ${name}, which a chat's Auto does not set unasked`;
-    at++;
-  }
-  const words = call.slice(at);
-  if (!words.length) return false;
-  // A program named by its path is not the one on the list, whatever it is called.
-  if (words[0]!.includes("/")) return `runs ${words[0]}, a program by its path`;
-  const program = words[0]!;
-  const args = words.slice(1);
-  const runs = `runs ${program}, which a chat's Auto does not run unasked`;
-  // A reading program with an option that runs another program, writes a file of its own or never ends is no longer only reading.
-  const optionBeyond = READ_OPTIONS_BEYOND[program]?.(args);
-  if (optionBeyond) return optionBeyond;
-  if (READS.has(program) || BUILDS.has(program)) return false;
-  switch (program) {
-    case "find":
-      return args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(a)) ? "find that runs or deletes" : false;
-    case "git": {
-      // git's own options come before its command: switch -c and log -C after it are the command's.
-      const at = args.findIndex((a) => !a.startsWith("-"));
-      const sub = at < 0 ? undefined : args[at];
-      if (args.slice(0, at < 0 ? args.length : at).some((a) => /^-[Cc]/.test(a) || ["--git-dir", "--work-tree", "--exec-path", "--config-env", "--namespace", "--super-prefix"].some((n) => longNamed(a, n)))) return "git pointed elsewhere or reconfigured";
-      if (sub === "checkout") return args.includes("-b") ? false : "git checkout, which can throw work away";
-      if (sub === "branch") return args.some((a) => /^-[a-zA-Z]*[dDmMcCf]/.test(a) || a === "--delete" || a === "--force") ? "git branch that deletes, moves or resets one" : false;
-      if (sub === "stash") return ["list", "show", "push", "save", undefined].includes(args[args.indexOf("stash") + 1]) ? false : "git stash that drops work";
-      if (sub && GIT_NETWORK.has(sub)) return `git ${sub} needs the network, which a line Auto runs does not have`;
-      if (sub === "switch" && args.some((a) => a === "-f" || a === "--force" || a === "--discard-changes")) return "git switch that throws away changes";
-      if (sub === "commit" && args.includes("--amend")) return "git commit --amend, which rewrites a commit";
-      if (sub === "switch" && args.some((a) => a === "--orphan" || a === "-C" || a === "--force-create")) return "git switch that resets a branch or starts one with no history";
-      if (args.some((a) => gitNamed(a, "--ext-diff"))) return "git running an external diff program";
-      // The commands that reach another repository (and so take -u for upload-pack) are refused above, for the network.
-      if (args.some((a) => ["--upload-pack", "--receive-pack", "--exec", "--config", "--textconv"].some((n) => gitNamed(a, n)))) return "git with a program or config set on the line";
-      if (args.some((a) => a === "--output" || a.startsWith("--output=")) || (["diff", "show", "log"].includes(sub ?? "") && args.some((a) => /^-o/.test(a)))) return "git writing its output to a file";
-      return sub && GIT_OK.has(sub) ? false : `git ${sub ?? ""}, which a chat's Auto does not run unasked`.replace("  ", " ");
-    }
-    case "node":
-      // -pe and -re fuse their letters; each long form also takes its value after =.
-      return args.some((a) => a === "-" || /^-[a-zA-Z]*[epri]/.test(a) || NODE_CODE.some((o) => a === o || a.startsWith(`${o}=`))) ? "node with code on the line" : !args.length ? "node with no script" : false;
-    case "python":
-    case "python3":
-      // -c takes its code fused too: -cimport os, -Ic'...'.
-      if (args.some((a) => a === "-" || /^-[a-zA-Z]*c/.test(a))) return "python with code on the line";
-      if (args[0] === "-m" && args[1] === "pytest") return pytestPlugin(args.slice(2));
-      return args[0] === "-m" && args[1] !== "unittest" ? "python running a module" : !args.length ? "python with no script" : false;
-    case "pytest":
-      return pytestPlugin(args);
-    case "make": {
-      if (args.some((a) => /^(SHELL|\.SHELLFLAGS)=/.test(a))) return "make with its shell set on the line";
-      const away = awayValue(args, ["-f", "--file", "--makefile", "-C", "--directory"], { abbrev: true, takesValue: "fCIjlo" });
-      return away === undefined ? false : `make pointed at ${away}, outside the workspace`;
-    }
-    case "tsc": {
-      // tsc reads its options in any case: --outdir is --outDir.
-      const away = awayValue(args.map((a) => a.toLowerCase()), ["--outdir", "--outfile", "--declarationdir", "--tsbuildinfofile"]);
-      return away === undefined ? false : `tsc writing to ${away}, outside the workspace`;
-    }
-    case "npm":
-    case "pnpm":
-    case "yarn": {
-      const plain = args.filter((a) => !a.startsWith("-"));
-      const script = plain[0] === "run" ? plain[1] : plain[0];
-      if (plain[0] === "install" || plain[0] === "i" || plain[0] === "add" || plain[0] === "ci") return `${program} ${plain[0]} needs the network, which a line Auto runs does not have`;
-      return script && SCRIPTS.has(script) ? false : `${program} ${plain.join(" ")}, which a chat's Auto does not run unasked`;
-    }
-    case "cargo":
-    case "go": {
-      if (!["build", "test", "check", "vet", "fmt"].includes(args.find((a) => !a.startsWith("-")) ?? "")) return runs;
-      if (program === "cargo") {
-        if (args.some((a) => a === "--config" || a.startsWith("--config="))) return "cargo with config set on the line";
-        const away = awayValue(args, ["--target-dir"]);
-        return away === undefined ? false : `cargo building into ${away}, outside the workspace`;
-      }
-      const ran = valuesOf(args, ["-exec", "--exec", "-toolexec", "--toolexec"]).find((v) => !workspaceProgram(v));
-      if (ran !== undefined) return `go running ${ran}, a program outside the workspace`;
-      const away = awayValue(args, ["-o", "--o"]);
-      return away === undefined ? false : `go building into ${away}, outside the workspace`;
-    }
-    case "cp":
-    case "mv":
-      return args.filter((a) => !a.startsWith("-")).every(inWorkspace) ? false : `${program} to or from outside the workspace`;
-    default:
-      return runs;
-  }
+const STASH = { letters: "ukqS", valued: "m", long: ["include-untracked", "keep-index", "no-keep-index", "quiet", "staged"], longValued: ["message"] };
+
+/** What git may do unasked: read, and record work locally, where git keeps what was there. */
+const GIT: Readonly<Record<string, (args: readonly string[]) => Verdict>> = {
+  status: PLAIN,
+  log: gitReads,
+  diff: gitReads,
+  show: gitReads,
+  shortlog: gitReads,
+  blame: gitReads,
+  describe: gitReads,
+  "rev-parse": PLAIN,
+  "ls-files": PLAIN,
+  add: PLAIN,
+  commit: withOptions("git commit", { letters: "aqsvn", valued: "mF", long: ["all", "quiet", "signoff", "verbose", "no-verify", "allow-empty", "only", "include"], longValued: ["message", "file", "author", "date"] }, PLAIN),
+  switch: withOptions("git switch", { letters: "qdt", valued: "c", long: ["quiet", "detach", "track", "no-track", "guess", "no-guess", "progress", "no-progress"], longValued: ["create"] }, PLAIN),
+  checkout: withOptions("git checkout", { letters: "qt", valued: "b", long: ["quiet", "track", "no-track"] }, (parsed) => (valuesOf(parsed, "-b").length ? {} : "git checkout, which can throw work away")),
+  branch: withOptions(
+    "git branch",
+    { letters: "arvilqt", long: ["all", "remotes", "verbose", "list", "show-current", "ignore-case", "no-color", "no-column", "track", "no-track", "quiet"], longValued: ["sort", "format", "contains", "no-contains", "merged", "no-merged", "points-at"] },
+    PLAIN,
+  ),
+  stash: ([action, ...rest]) => {
+    if (action === undefined) return {};
+    if (action === "list" || action === "show") return gitReads(rest);
+    return action === "push" || action === "save" ? withOptions("git stash", STASH, PLAIN)(rest) : "git stash that drops work";
+  },
+};
+
+/** Options of git's own, before its command, that point it at nothing else. */
+const GIT_OWN = new Set(["--no-pager", "-P", "--no-optional-locks", "--literal-pathspecs"]);
+
+function git(args: readonly string[]): Verdict {
+  const at = args.findIndex((a) => !a.startsWith("-"));
+  if (args.slice(0, at < 0 ? args.length : at).some((a) => !GIT_OWN.has(a))) return "git pointed elsewhere or reconfigured";
+  const sub = args[at];
+  if (sub === undefined) return asksFor("git alone");
+  if (GIT_NETWORK.has(sub)) return `git ${sub} needs the network, which a line Auto runs does not have`;
+  const rest = args.slice(at + 1);
+  if (sub !== "add" && hidesOption(rest)) return hidden("git");
+  return Object.hasOwn(GIT, sub) ? GIT[sub]!(rest) : asksFor(`git ${shown(sub)}`);
 }
 
+/** A program's script and what comes before it: `own` are the program's options that change nothing about what runs. */
+function script(program: string, args: readonly string[], own: RegExp): Verdict | { rest: readonly string[] } {
+  const at = args.findIndex((a) => !own.test(a));
+  const file = args[at];
+  // With none it runs what it is piped, but for a word that is all it does.
+  if (file === undefined) return args.some((a) => /^(--test|--version|-[vV])$/.test(a)) ? {} : `${program} with no script`;
+  if (file.startsWith("-")) return `${program} with code or a module on the line, or an option Auto does not know`;
+  if (varies(file)) return hidden(program);
+  return inWorkspace(file) ? { rest: args.slice(at + 1) } : `runs ${shown(file)}, a program outside the workspace`;
+}
+
+const PYTEST = withOptions(
+  "pytest",
+  {
+    letters: "qvslx",
+    valued: "kmrpn",
+    long: ["quiet", "verbose", "exitfirst", "lf", "last-failed", "ff", "failed-first", "nf", "new-first", "sw", "stepwise", "co", "collect-only", "no-header", "no-summary", "strict-markers", "strict-config", "showlocals"],
+    longValued: ["tb", "maxfail", "durations", "color", "timeout", "deselect", "ignore", "cov"],
+  },
+  (parsed) => {
+    if (!valuesOf(parsed, "-p").every((v) => v.startsWith("no:"))) return "pytest loading a plugin named on the line";
+    // @file is more options, read from it.
+    if ([...parsed.operands, ...parsed.options.map((o) => o.value ?? "")].some((v) => v.startsWith("@"))) return "pytest reading its options from a file";
+    const away = parsed.operands.find((v) => !inWorkspace(v));
+    return away === undefined ? {} : `pytest testing ${shown(away)}, outside the workspace`;
+  },
+);
+
+const UNITTEST = withOptions(
+  "python -m unittest",
+  { letters: "vqfcb", valued: "kspt", long: ["verbose", "quiet", "failfast", "catch", "buffer", "locals"], longValued: ["start-directory", "pattern", "top-level-directory", "durations"] },
+  (parsed) => ([...parsed.operands, ...valuesOf(parsed, "-s", "-t", "--start-directory", "--top-level-directory")].every(inWorkspace) ? {} : "python testing outside the workspace"),
+);
+
+function python(args: readonly string[]): Verdict {
+  const m = args.findIndex((a) => !/^-[uBIsSEOqb]+$/.test(a));
+  if (args[m] === "-m") {
+    const rest = args.slice(m + 2);
+    const tests = args[m + 1] === "unittest" ? UNITTEST : args[m + 1] === "pytest" ? PYTEST : undefined;
+    if (!tests) return "python running a module";
+    return hidesOption(rest) ? hidden("python testing") : tests(rest);
+  }
+  const ran = script("python", args, /^(-[uBIsSEOqb]+|-V|--version)$/);
+  return typeof ran === "object" && "rest" in ran ? {} : ran;
+}
+
+function node(args: readonly string[]): Verdict {
+  // Its own test runner takes files, not one script.
+  if (args[0] === "--test" && args.slice(1).every((a) => !a.startsWith("-") && !mayBeOption(a) && inWorkspace(a))) return {};
+  const ran = script("node", args, /^(--test|--test-only|--check|--version|-v|--no-warnings|--enable-source-maps|--trace-warnings|--experimental-strip-types|--max-old-space-size=\d+)$/);
+  return typeof ran === "object" && "rest" in ran ? {} : ran;
+}
+
+const makeCalled = withOptions(
+  "make",
+  { letters: "jksBnw", valued: "Cf", long: ["keep-going", "silent", "quiet", "always-make", "dry-run", "no-print-directory"], longValued: ["file", "makefile", "directory"] },
+  (parsed) => {
+    for (const operand of parsed.operands) {
+      // A variable's value is put into the makefile's commands, or is a command itself.
+      const set = /^([^=]*?)[:+?!]*=(.*)$/s.exec(operand);
+      if (set && !(SAFE_ASSIGNMENTS.test(set[1]!) || /^(V|VERBOSE)$/.test(set[1]!))) return `make with ${shown(set[1]!)} set on the line`;
+      if (!SAME_AGAIN.test(operand) || (set && !operand.startsWith(`${set[1]}=`))) return "make with more than a name on the line";
+    }
+    const from = valuesOf(parsed, "-C", "-f", "--file", "--makefile", "--directory").find((v) => v === "-" || !inWorkspace(v) || !SAME_AGAIN.test(v));
+    return from === undefined ? {} : `make pointed at ${shown(from)}, outside the workspace`;
+  },
+);
+
+/** -j takes a count only right after it. */
+const make = (args: readonly string[]): Verdict => makeCalled(args.map((a) => a.replace(/^(?:-j|--jobs=)\d+$/, "-j")));
+
+/** tsc reads its options in any case, by one dash or two, each value the next word. */
+function tsc(args: readonly string[]): Verdict {
+  const writes: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg.startsWith("@")) return "tsc reading its options from a file";
+    if (!arg.startsWith("-")) continue;
+    const name = arg.replace(/^--?/, "").toLowerCase();
+    if (["clean", "init", "w", "watch"].includes(name)) return asksFor(`tsc ${arg}`);
+    const value = args[i + 1] ?? "";
+    if (["outdir", "declarationdir", "generatetrace"].includes(name) && !inWorkspace(value)) return `tsc writing to ${shown(value)}, outside the workspace`;
+    if (["outfile", "out", "tsbuildinfofile", "generatecpuprofile"].includes(name)) writes.push(value);
+  }
+  return { writes };
+}
+
+/** Options of a package's script and its manager's that say how it runs, not what. */
+const SCRIPT_OPTIONS = /^(--|-s|--silent|--if-present|-r|--recursive|--run|--coverage|--fix|--watch=false|--no-watch|-t|--testNamePattern|--filter=[\w@./-]+)$/;
+
+const packages = (manager: string) => (args: readonly string[]): Verdict => {
+  const plain = args.filter((a) => !a.startsWith("-"));
+  const script = plain[0] === "run" ? plain[1] : plain[0];
+  if (plain[0] !== undefined && ["install", "i", "add", "ci"].includes(plain[0])) return `${manager} ${plain[0]} needs the network, which a line Auto runs does not have`;
+  if (!script || !SCRIPTS.has(script)) return asksFor(shown([manager, ...plain].join(" ")));
+  const strange = args.find((a) => (a.startsWith("-") ? !SCRIPT_OPTIONS.test(a) : !inWorkspace(a) || !SAME_AGAIN.test(a)));
+  return strange === undefined ? {} : asksFor(`${manager} ${script} with ${shown(strange)}`);
+};
+
+const cargoOwn = withOptions(
+  "cargo",
+  {
+    letters: "vqr",
+    valued: "pFj",
+    long: ["release", "all", "workspace", "all-targets", "all-features", "no-default-features", "locked", "offline", "frozen", "verbose", "quiet", "lib", "bins", "tests", "examples", "benches", "no-run", "no-fail-fast", "keep-going", "doc", "check"],
+    longValued: ["package", "features", "bin", "test", "example", "profile", "target", "jobs", "color", "message-format", "exclude", "target-dir"],
+  },
+  (parsed) => {
+    const away = valuesOf(parsed, "--target-dir").find((v) => !inWorkspace(v));
+    return away === undefined ? {} : `cargo building into ${shown(away)}, outside the workspace`;
+  },
+);
+
+function cargo(args: readonly string[]): Verdict {
+  if (!["build", "test", "check", "fmt"].includes(args[0] ?? "")) return asksFor("cargo");
+  // Past the --, the options of the tests or of rustfmt.
+  const end = args.indexOf("--");
+  const strange = end < 0 ? undefined : args.slice(end + 1).find((a) => a.startsWith("-") && !/^--(nocapture|exact|ignored|include-ignored|test-threads=\d+|check)$/.test(a));
+  return strange === undefined ? cargoOwn(args.slice(1, end < 0 ? undefined : end)) : asksFor(`cargo ${args[0]} -- ${shown(strange)}`);
+}
+
+const GO_FLAGS = new Set(["v", "race", "short", "cover", "benchmem", "failfast", "json", "x", "n", "a", "trimpath"]);
+const GO_VALUES = new Set(["run", "skip", "bench", "count", "timeout", "parallel", "p", "cpu", "tags", "mod", "shuffle", "covermode"]);
+
+/** go takes its options by one dash or two, a value after = or as the next word. */
+function go(args: readonly string[]): Verdict {
+  if (!["build", "test", "vet", "fmt"].includes(args[0] ?? "")) return asksFor("go");
+  const writes: string[] = [];
+  for (let i = 1; i < args.length; i++) {
+    const m = /^--?([^=]*)(?:=(.*))?$/s.exec(args[i]!);
+    if (!m) continue;
+    const name = m[1]!;
+    const given = args[i]!;
+    if (GO_FLAGS.has(name)) continue;
+    const value = m[2] ?? args[++i] ?? "";
+    if (name === "exec" || name === "toolexec") {
+      // go splits it into words, so a space would make it a program and its arguments.
+      if (!/^[\w./-]+$/.test(value) || !value.includes("/") || !inWorkspace(value)) return `go running ${shown(value)}, a program outside the workspace`;
+    } else if (name === "o" || name === "coverprofile") writes.push(value);
+    else if (!GO_VALUES.has(name)) return asksFor(`go ${args[0]} ${shown(given)}`);
+  }
+  return { writes };
+}
+
+/** Where cp and mv put each source: at the target, or in it where that is a folder. */
+function moved(sources: readonly string[], target: string, there: There, cwd: string): Verdict {
+  if (varies(target)) return "a target only the shell knows";
+  if (sources.some(varies) && there.folder(rootPath(target, cwd))) return `writes files only the shell knows into ${quotedIn(shown(target))}`;
+  return { writes: [target, ...sources.filter((s) => !varies(s)).map((s) => `${target.replace(/\/+$/, "")}/${posix.basename(s)}`)] };
+}
+
+/** Whether two sources may have one last name, so the second is written over, or through, the first: named so, or found by globs. */
+function sharesName(sources: readonly string[]): boolean {
+  const names = sources.map((s) => foldName(posix.basename(s)));
+  return new Set(names).size < names.length || (sources.some(varies) && (sources.length > 1 || varies(posix.dirname(sources[0]!))));
+}
+
+const copies = (program: "cp" | "mv", there: There, cwd: string) =>
+  withOptions(program, { letters: program === "cp" ? "rRpvnfiaPLH" : "fnvi", valued: "tS", longValued: ["target-directory"], long: ["verbose", "no-clobber", "force", "interactive", ...(program === "cp" ? ["recursive", "archive", "preserve"] : [])] }, (parsed) => {
+    const into = valuesOf(parsed, "-t", "--target-directory");
+    const sources = into.length ? parsed.operands : parsed.operands.slice(0, -1);
+    const target = into.at(-1) ?? parsed.operands.at(-1) ?? "";
+    const verdict = moved(sources, target, there, cwd);
+    if (typeof verdict === "string") return verdict;
+    if (into.length > 1 || parsed.late || valuesOf(parsed, "-S").length) return asksFor(`${program} with options not every ${program} reads alike`);
+    if (!sources.every(inWorkspace)) return `${program} to or from outside the workspace`;
+    if (sharesName(sources)) return `${program} of files that may share a name`;
+    const deep = program === "mv" || parsed.options.some((o) => /^(-[rRa]|--recursive|--archive)$/.test(o.name));
+    // What a folder holds lands on what a folder of that name there holds, or, named with a slash or a dot at its end, on the target's own.
+    const onto = deep && there.folder(rootPath(target, cwd)) ? sources.find((s) => /(^|\/)\.{0,2}$/.test(s) || there.folder(rootPath(`${target}/${posix.basename(s)}`, cwd))) : undefined;
+    if (onto !== undefined) return `writes ${quotedIn(shown(onto))} into a folder that is there`;
+    if (program === "cp") return verdict;
+    return sources.some(varies) ? "moves files only the shell knows" : { ...verdict, removes: [...sources] };
+  });
+
+const SORT = withOptions(
+  "sort",
+  {
+    letters: "bcCdfghiMmnRrsuVz",
+    valued: "kotST",
+    long: ["numeric-sort", "reverse", "unique", "ignore-case", "human-numeric-sort", "version-sort", "general-numeric-sort", "stable", "check", "zero-terminated", "month-sort", "ignore-leading-blanks", "dictionary-order", "merge", "random-sort"],
+    longValued: ["key", "field-separator", "output", "parallel", "buffer-size"],
+  },
+  (parsed) => ({ writes: valuesOf(parsed, "-o", "--output") }),
+);
+
+const UNIQ = withOptions(
+  "uniq",
+  { letters: "cdiuz", valued: "fsw", long: ["count", "repeated", "unique", "ignore-case", "zero-terminated"], longValued: ["skip-fields", "skip-chars", "check-chars"] },
+  // One glob may be both the file it reads and the one it writes.
+  (parsed) => (parsed.late || parsed.operands.some(varies) ? asksFor("uniq with files the line does not show") : { writes: parsed.operands.slice(1) }),
+);
+
+/** An older tree reads -Lo 2 f as -L 2 -o f, so an option that takes a value ends its cluster. */
+const TREE = withOptions("tree", { letters: "adfilpsughDtrFCNSqnXJAvcQ", valued: "LPIo", long: ["dirsfirst", "noreport", "prune", "gitignore", "du"] }, (parsed) => {
+  const fused = parsed.options.some((o) => o.name === "-L" && !/^\d+$/.test(o.value ?? ""));
+  return fused ? asksFor("tree with its options run together") : { writes: valuesOf(parsed, "-o") };
+});
+
+const TEE = withOptions("tee", { letters: "ai", long: ["append", "ignore-interrupts"] }, (parsed) => (parsed.late ? asksFor("tee with an option after its file") : { [valuesOf(parsed, "-a", "--append").length ? "adds" : "writes"]: parsed.operands }));
+
+/** Programs judged by how they are called; each word is one the line itself shows. */
+const JUDGED: Readonly<Record<string, (args: readonly string[], there: There, cwd: string) => Verdict>> = {
+  rg: (args) => (names(args, ["--pre", "--pre-glob", "--hostname-bin"]) ? "rg running a program" : names(args, ["--search-zip", "-z"]) ? "rg running decompression programs" : {}),
+  file: (args) => (names(args, ["--compile", "-C"]) ? "file compiling a magic file, which writes one" : names(args, ["--uncompress", "--uncompress-noreport", "-z", "-Z"]) ? "file running decompression programs" : {}),
+  // -5f and -10F follow too: tail's old form, a count and the letter.
+  tail: (args) => (names(args, ["--follow", "--retry", "-f", "-F"]) ? "tail following a file, which never ends" : {}),
+  find: (args) => (args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(a)) ? "find that runs or deletes" : {}),
+  printf: PLAIN,
+  test: PLAIN,
+  "[": PLAIN,
+  sort: SORT,
+  uniq: UNIQ,
+  tree: TREE,
+  tee: TEE,
+  cp: (args, there, cwd) => copies("cp", there, cwd)(args),
+  mv: (args, there, cwd) => copies("mv", there, cwd)(args),
+  python,
+  python3: python,
+  node,
+  pytest: PYTEST,
+  make,
+  tsc,
+  npm: packages("npm"),
+  pnpm: packages("pnpm"),
+  yarn: packages("yarn"),
+  cargo,
+  go,
+};
+/** Programs that say themselves which of their words the shell may fill in: a script takes any, and so does a format. */
+const OWN_WORDS = new Set(["python", "python3", "node", "printf"]);
+
+/** Whether a word before the -- may come to an option the line does not show. */
+function hidesOption(args: readonly string[]): boolean {
+  const end = args.indexOf("--");
+  return (end < 0 ? args : args.slice(0, end)).some(mayBeOption);
+}
+
+const hidden = (program: string): string => `${program} with a word only the shell knows, which may be an option`;
+
+/** Why one call is beyond Auto, or what it touches. */
+function judge(call: Call, there: There, cwd: string): Verdict {
+  let words = call.words;
+  // An assignment before the program changes its environment, and some (GIT_CONFIG_*, PATH, LD_PRELOAD) change what runs: only a few harmless ones are covered.
+  for (let set; (set = /^([A-Za-z_]\w*)=(.*)$/s.exec(words[0] ?? "")); words = words.slice(1)) {
+    // make reads its environment as variables, so a value is held to what is the same again; a * is DEBUG's.
+    if (!SAFE_ASSIGNMENTS.test(set[1]!) || !SAME_AGAIN.test(shown(set[2]!).replaceAll("*", ""))) return `sets ${set[1]}, which a chat's Auto does not set unasked`;
+  }
+  const [program, ...args] = words;
+  if (program === undefined) return {};
+  // A program named by its path is not the one on the list, whatever it is called.
+  if (program.includes("/")) return `runs ${shown(program)}, a program by its path`;
+  // An option's value that is a path outside the workspace, whatever the option.
+  const away = args.map((a) => /^--?[A-Za-z][\w-]*=(.+)$/s.exec(a)?.[1]).find((v) => v !== undefined && !inWorkspace(v));
+  if (away !== undefined) return `writes ${quotedIn(shown(away))}, outside the workspace`;
+  if (HARMLESS.has(program)) return {};
+  if (program === "git") return git(args);
+  if (namesVariable(program, args)) return `${program} naming a variable, which can run what the name holds`;
+  if (!Object.hasOwn(JUDGED, program)) return asksFor(shown(program));
+  if (!OWN_WORDS.has(program) && hidesOption(args)) return hidden(program);
+  return JUDGED[program]!(args, there, cwd);
+}
+
+const rootPath = (path: string, cwd: string): string => (homeRest(path) ?? posix.join(cwd, path)).replace(/(?<=.)\/+$/, "");
+
+/** Why a write to `path` is beyond Auto, or false. */
+function writeBeyond(path: string, there: There, cwd: string, does: "overwrites" | "adds to"): string | false {
+  if (varies(path)) return `writes ${quotedIn(shown(path))}, a name only the shell knows`;
+  if (!inWorkspace(path)) return `writes ${quotedIn(shown(path))}, outside the workspace`;
+  // git's own folder holds config and hooks git runs: a line that writes there changes what runs next.
+  if ((homeRest(path) ?? path).split("/").some((part) => foldName(part) === ".git")) return `writes ${quotedIn(shown(path))}, inside git's own folder`;
+  return there.file(rootPath(path, cwd)) && `${does} ${quotedIn(shown(path))}`;
+}
+
+/** Whether a call puts a link where another write on the line would go through it. */
+const placesLinks = ({ words }: Call): boolean => words.includes("mv") || words.includes("cp") && words.some((w) => /^-[A-Za-z]*[rRaP]/.test(w) || w === "--recursive" || w === "--archive");
+
 /**
- * Why a shell line is beyond a chat's Auto, or false: a program not on the
- * list, called in a way that runs code, deletes or reaches the network, a
- * substitution that hides what runs, or a redirect that writes outside the
- * workspace or onto a file that exists outside scratch (`overwrites`, given
- * the path from the workspace root). `cwd` is where the line runs, from the
- * root; ~ and $HOME are the root, the child's home.
+ * Why a shell line is beyond a chat's Auto, or false: it cannot be surely
+ * read, it runs a program not on the list or one in a way that runs code,
+ * deletes or reaches the network, or it writes outside the workspace or
+ * changes, replaces or moves away what is there. `file` and `folder` say
+ * what is there now outside scratch, given the path from the workspace
+ * root; `cwd` is where the line runs, from the root; ~ and $HOME are the
+ * root, the child's home. A `folder` not given takes all that is there for
+ * one as well.
  */
-export function shellBeyondAuto(line: string, overwrites: (path: string) => boolean, cwd = "."): string | false {
-  // overwrites: a file (not a folder) is there now outside scratch, so writing it loses what it held.
+export function shellBeyondAuto(line: string, file: (path: string) => boolean, cwd = ".", folder = file): string | false {
   const calls = callsOf(line);
   if (typeof calls === "string") return `${calls}, which hides what runs`;
+  const there = { file, folder };
+  let writing = 0;
   for (const call of calls) {
-    const { words, targets } = withoutRedirects(call);
-    targets.push(...writesOf(words));
-    for (const { path, truncates } of targets) {
-      if (path === "/dev/null" || path === "/dev/stdout" || path === "/dev/stderr") continue;
-      if (!inWorkspace(path)) return `writes ${path}, outside the workspace`;
-      // git's own folder holds config and hooks git runs: a line that writes there changes what runs next.
-      if ((homeRest(path) ?? path).split("/").some((part) => foldName(part) === ".git")) return `writes ${path}, inside git's own folder`;
-      if (truncates && overwrites(homeRest(path) ?? posix.join(cwd, path))) return `overwrites ${quotedIn(path)}`;
+    const targets = call.redirects.filter((r) => r.does !== "reads" && !["/dev/null", "/dev/stdout", "/dev/stderr"].includes(r.target));
+    for (const { target, does } of targets) {
+      const beyond = writeBeyond(target, there, cwd, does === "changes" ? "adds to" : "overwrites");
+      if (beyond) return beyond;
     }
-    const beyond = callBeyond(words);
-    if (beyond) return beyond;
+    const verdict = judge(call, there, cwd);
+    if (typeof verdict === "string") return verdict;
+    const { writes = [], adds = [], removes = [] } = verdict;
+    for (const path of [...writes, ...adds]) {
+      const beyond = writeBeyond(path, there, cwd, adds.includes(path) ? "adds to" : "overwrites");
+      if (beyond) return beyond;
+    }
+    const gone = removes.find((path) => file(rootPath(path, cwd)) || folder(rootPath(path, cwd)));
+    if (gone !== undefined) return `moves away ${quotedIn(shown(gone))}`;
+    if (targets.length || writes.length || adds.length) writing++;
   }
-  return false;
+  return writing > 1 && calls.some(placesLinks) ? "writes beside a copy or a move that may place a link" : false;
 }

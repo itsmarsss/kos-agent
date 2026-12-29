@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { callsOf, shellBeyondAuto } from "./shellauto.js";
+import { shellBeyondAuto } from "./shellauto.js";
 
 const none = (): boolean => false;
 const beyond = (line: string, overwrites: (p: string) => boolean = none): string | false => shellBeyondAuto(line, overwrites);
@@ -208,26 +208,22 @@ describe("which shell lines a chat's Auto runs", () => {
 
   it("finds every way a line writes a file that is there", () => {
     const exists = (p: string): boolean => p === "notes.md";
-    for (const line of ["echo hi >&notes.md", "echo hi &>notes.md", "sort -o notes.md a.txt", "sort -onotes.md a.txt", "uniq a.txt notes.md", "tree -o notes.md", "cp a.txt notes.md", "mv a.txt notes.md", "ls | tee notes.md"]) {
+    for (const line of ["echo hi &>notes.md", "sort -o notes.md a.txt", "sort -onotes.md a.txt", "uniq a.txt notes.md", "tree -o notes.md", "cp a.txt notes.md", "mv a.txt notes.md", "ls | tee notes.md", "sort -ro notes.md a.txt", "uniq -f 1 a.txt notes.md"]) {
       expect(beyond(line, exists), line).toBe("overwrites “notes.md”");
     }
-    for (const line of ["echo hi >&2", "echo hi 2>&1", "exec >&-", "cp a.txt new.md", "ls | tee -a notes.md", "find . -fprint notes.md"]) {
+    for (const line of ["echo hi >&2", "echo hi 2>&1", "exec >&-", "cp a.txt new.md", "find . -fprint notes.md"]) {
       expect(beyond(line, exists) === "overwrites “notes.md”", line).toBe(false);
     }
     expect(beyond("find . -fprint0 x", exists)).toMatch(/find/);
   });
 
-  it("says a redirect onto a file that exists outside scratch overwrites it, and an append does not", () => {
+  it("says a redirect onto a file that exists outside scratch overwrites it, and an append adds to it", () => {
     const exists = (p: string): boolean => p === "notes.md";
     expect(beyond("echo hi > notes.md", exists)).toBe("overwrites “notes.md”");
     expect(beyond("echo hi >notes.md", exists)).toBe("overwrites “notes.md”");
-    expect(beyond("echo hi >> notes.md", exists)).toBe(false);
+    for (const line of ["echo hi >> notes.md", "ls | tee -a notes.md", "echo hi 1<>notes.md"]) expect(beyond(line, exists), line).toBe("adds to “notes.md”");
+    expect(beyond("echo hi >> new.md", exists)).toBe(false);
     expect(beyond("echo hi > new.md", exists)).toBe(false);
-  });
-
-  it("splits a line into its calls, quotes and backslashes taken away", () => {
-    expect(callsOf("a 'b c' \"d\\\"e\" f\\ g | h && i;j")).toEqual([["a", "b c", 'd"e', "f g"], ["h"], ["i"], ["j"]]);
-    expect(callsOf("make 2>&1")).toEqual([["make", "2>&1"]]);
   });
 
   it("bars a reading program's options that run another program, write, or never end", () => {
@@ -269,9 +265,10 @@ describe("which shell lines a chat's Auto runs", () => {
   });
 
   it("bars a line that writes into git's own folder, where config and hooks run next", () => {
-    for (const line of ["printf '[core]\\n\\tfsmonitor = sh\\n' >> .git/config", "cp scratch/h .git/hooks/pre-commit", "echo x > sub/.git/hooks/post-commit", "echo x > .GIT/config", "cp -t .Git/hooks scratch/h", "mv --target-directory=.git/hooks scratch/h", "cp -vt .git/hooks scratch/h", "cp --target=.git/hooks scratch/h", "mv --targ .git/hooks scratch/h", "cp -Sxt scratch/h .git/hooks/pre-commit", "mv -Sxt scratch/h .git/hooks/pre-commit"]) {
+    for (const line of ["printf '[core]\\n\\tfsmonitor = sh\\n' >> .git/config", "cp scratch/h .git/hooks/pre-commit", "echo x > sub/.git/hooks/post-commit", "echo x > .GIT/config", "cp -t .Git/hooks scratch/h", "mv --target-directory=.git/hooks scratch/h", "cp -vt .git/hooks scratch/h", "echo a>.git/hooks/post-commit", "cp -r x/.git ."]) {
       expect(beyond(line), line).toMatch(/git's own folder/);
     }
+    for (const line of ["cp -Sxt scratch/h .git/hooks/pre-commit", "mv -Sxt scratch/h .git/hooks/pre-commit", "cp --target=.git/hooks scratch/h", "mv --targ .git/hooks scratch/h"]) expect(beyond(line), line).toBeTruthy();
     expect(beyond("find . -newer x -print")).toBe(false);
     expect(beyond("rg -n foo src")).toBe(false);
     expect(beyond("tail -n 20 log.txt")).toBe(false);
@@ -282,5 +279,80 @@ describe("which shell lines a chat's Auto runs", () => {
     expect(beyond("cargo build --target x86_64-unknown-linux-gnu")).toBe(false);
     expect(beyond("git --git-dir=/x status")).not.toBe(false);
     expect(beyond("sort -o out.txt in.txt")).toBe(false);
+  });
+});
+
+describe("daily work, which a chat's Auto runs unasked", () => {
+  /** A project as it stands: these are there, and nothing else. */
+  const files = new Set(["a", "b", "package.json", "src/a.ts", "README.md"]);
+  const folders = new Set([".", "src", "docs"]);
+  it.each([
+    "git status", "git status --short", "git diff --stat", "git log --oneline -20", "git log -Sneedle --oneline", "git show HEAD@{1}", "git add src/*.ts", "git commit -am 'fix: a thing'", 'git commit -m "it\'s done (really)"', "git branch -a", "git branch feat/x", "git switch -", "git switch -c feat/x", "git stash", "git stash push -u -m wip",
+    "npm test", "npm test -- --coverage", "DEBUG=app:* npm test", "TZ=America/Toronto pnpm test 'a name'", "pnpm test src/a.test.ts", "pnpm run build 2>&1 | tail -20", "pnpm --filter=@kos/ui build", "npm run lint -- --fix", "node --test", "node --test src/*.test.js", "node scripts/x.mjs --all", "python3 -u tools/x.py --out '$HOME'", "python -m unittest discover -v -s tests -p 'test_*.py'", "pytest -q -k 'a and b' tests", "make -j8 test CI=1", "make -C sub", "cargo test -- --nocapture", "cargo build --release", "go test -run TestA -v ./...", "tsc -p . --noEmit",
+    "ls | head", "ls *.md", "cat a b", "cat a b 2>/dev/null", "ls nope 2>&1", "ls >/dev/null 2>&1", "grep -r foo .", "grep -rn 'a$' src | wc -l", "grep -E '(a|b){2}' a", "rg -n foo src", "rg --pretty foo", "find . -name '*.ts' -not -path './node_modules/*'", "head -n 5 a; tail -n 5 b", "sort -u a | uniq -c | sort -rn", "sort -t, -k2 a", "wc -l src/*", "diff a b || true", "test -f a && echo yes", "[ -d src ] && ls src", "printf '%s\\n' \"$HOME\"", 'echo "exit $?"', "echo \"it's fine\"", "echo a#b", "ls \\\n  -la",
+    "echo hi > new.txt", "echo hi > ~/docs/new.txt", "cp a docs/a", "cp a docs", "cp -r src lib", "mkdir -p out && cp src/*.ts out/", "cat a | tee docs/log.txt", "mkdir -p out/x && cp a out/x/",
+  ])("%s", (line) => {
+    expect(shellBeyondAuto(line, (p) => files.has(p), ".", (p) => folders.has(p))).toBe(false);
+  });
+});
+
+describe("what a line would do to what is there", () => {
+  const files = new Set(["important.txt", "sub/a.txt", "docs/sub/a.txt"]);
+  const folders = new Set([".", "sub", "docs", "docs/sub"]);
+  const judged = (line: string): string | false => shellBeyondAuto(line, (p) => files.has(p), ".", (p) => folders.has(p));
+
+  it.each([
+    ["mv important.txt gone.txt", "moves away “important.txt”"],
+    ["mv sub gone", "moves away “sub”"],
+    ["mv sub --", /not every mv reads alike/],
+    ["cp a.txt -- new.md", /not every cp reads alike/],
+    ["uniq a.txt --", /uniq/],
+    ["echo hi >&important.txt", /descriptor/],
+    ["cp a.txt important.txt", "overwrites “important.txt”"],
+    ["cp x/a.txt sub", "overwrites “sub/a.txt”"],
+    ["cp x/a.txt sub/", "overwrites “sub/a.txt”"],
+    ["cp -t sub x/a.txt", "overwrites “sub/a.txt”"],
+    ["cp x/important.txt .", "overwrites “./important.txt”"],
+    ["cp x/*.txt sub", /only the shell knows/],
+    ["mkdir out && cp -P links/to x/to out", /share a name/],
+    ["mkdir out && cp -P links/to x/TO out", /share a name/],
+    ["mkdir out && cp links/* x/* out", /share a name/],
+    ["mkdir out && cp s*/to out", /share a name/],
+    ["cp -r x/sub docs", "writes “x/sub” into a folder that is there"],
+    ["cp -R x/. sub", "writes “x/.” into a folder that is there"],
+    ["cp -R x/ sub", "writes “x/” into a folder that is there"],
+    ["mv x/* new", /only the shell knows/],
+    ["cp a.txt $TZ", /only the shell knows/],
+    ["echo hi > *.txt", /only the shell knows/],
+    ["sort --out=important.txt a", /sort --out,/],
+    ["cp -s important.txt l", /cp -s/],
+    ["cp -R links new && echo x > new/l", /may place a link/],
+    ["go test -coverprofile=important.txt ./...", "overwrites “important.txt”"],
+    ["tsc --outFile important.txt a.ts", "overwrites “important.txt”"],
+  ])("%s", (line, why) => {
+    const said = judged(line);
+    if (typeof why === "string") expect(said).toBe(why);
+    else expect(said).toMatch(why);
+  });
+
+  it("reads a quoted ~ or $HOME as the name it is", () => {
+    const literal = (line: string): string | false => shellBeyondAuto(line, (p) => p === "~/x" || p === "$HOME/x");
+    expect(literal("echo hi > '~/x'")).toBe("overwrites “~/x”");
+    expect(literal("echo hi > '$HOME/x'")).toBe("overwrites “$HOME/x”");
+    expect(literal("echo hi > ~/x")).toBe(false);
+  });
+});
+
+describe("a program's options, however they are written", () => {
+  it.each([
+    "git branch --del x", "git branch --forc x", "git branch -vd x", "git switch --discard x", "git switch --forc x", "git checkout -f -b x", "git checkout -b x --forc", "git diff --outp=x", "git log --out x", "git commit --ame", "git stash dro",
+    "rg --hostname-bin=./x foo", "sort *", "sort $DEBUG a", "TZ=-oimportant.txt sort $TZ a", "tree -Lo 2 important.txt", "uniq a -c b", "uniq sub/*", "tee a -a b",
+    "make 'x:=$(shell rm a)'", "make CC='rm a;'", "make -f - ", "make --eval='$(shell rm a)'", "make -E x",
+    "python3 -Bm pip install x", "python3 -u", "python3 /dev/stdin", "node --no-warnings", "node /dev/stdin", "node --test-reporter=./x --test", "node --cpu-prof x.js",
+    "pytest --basetemp=src", "pytest --junitxml=a", "cargo test -- --logfile a", "cargo build --manifest-path=x", "go vet -vettool=x", "go build -ldflags", "npm test --script-shell=./x", "pnpm test -- --outputFile=a", "tsc @args", "pytest @args", "pytest -k @args", "pytest /tmp/x", "pytest ../x", "python -m unittest discover -s /tmp", "python -m unittest -s/tmp/x", "python -m unittest -vt/tmp", "tsc --build --clean",
+    "pnpm test '$(rm a)'", "pnpm run build -- '`rm a`'", "npm test 'a;rm b'", "yarn test 'a\nb'", "pnpm test src/*", "npm test -t '$(rm a)'", "make '$(rm a)'", "make 'a;rm b'", "make -C 'a;rm b'", "make '`rm a`'", "LANG='$(shell rm a)' make", "go test -exec 'rm ./a' ./...", "go build -toolexec 'rm ./a'",
+    "printf -v 'a[$(rm x)]' y", "printf %n 'a[$(rm x)]'", "printf $TZ x", "test -v 'a[$(rm x)]'", "[ -v 'a[$(rm x)]' ]", "[ $TZ ]",
+  ])("%s asks", (line) => {
+    expect(beyond(line)).toBeTruthy();
   });
 });
