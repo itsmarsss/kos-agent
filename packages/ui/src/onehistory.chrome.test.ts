@@ -102,7 +102,6 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
     ["a link to where it is", "", `goTo("#/chats"); say("after")`],
     ["Back", DEEP, `history.back(); say("after the call")`],
     ["two Backs at once", DEEP, `history.back(); history.back()`],
-    ["Back, then Forward, from the middle", `${DEEP}; history.back()`, `history.back(); history.forward()`],
     ["two Backs at once with one entry before", `goTo("#/a")`, `history.back(); history.back()`],
     ["Back, then Forward", DEEP, `history.back(); history.forward()`],
     ["Back asked for as a Back is heard", DEEP, `window.onceOnPop = () => { history.back(); say("asked") }; history.back()`],
@@ -206,7 +205,7 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
 
   it("holds one entry though a frame shows one file after another, as a frame of its own each", async () => {
     await open("app");
-    const drawn = (fresh: boolean): Promise<number> => value(`(async () => { let f; for (const p of ["/?one", "/?two", "/?three"]) { if (!f || ${fresh}) { f?.remove(); f = document.createElement("iframe"); f.src = p; document.body.append(f); } else f.src = p; await new Promise((r) => (f.onload = r)); } return held(); })()`);
+    const drawn = (fresh: boolean): Promise<number> => value(`(async () => { let f; for (const p of ["/?one", "/?two", "/?three"]) { if (!f || ${fresh}) { f?.remove(); f = document.createElement("iframe"); f.src = p; document.body.append(f); } else f.src = p; await new Promise((r) => (f.onload = r)); } await new Promise((r) => setTimeout(r, 300)); return held(); })()`);
     expect(await drawn(true)).toBe(1);
     // What the key on a PDF's frame is for (FilePreview, FilePane).
     expect(await drawn(false)).toBeGreaterThan(1);

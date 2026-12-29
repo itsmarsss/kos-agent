@@ -46,12 +46,29 @@ safe-area insets (the foot keeps none: `--safe-bottom` is 0, the home
 indicator drawn over what ends there), and fills the status bar's strip
 with the page's background.
 
-An app on an iPhone's Home Screen takes its left edge from the system
-(`takeEdges`, `touch.ts`): iOS reads a finger that starts there as Back and
-slides the page away, and only a prevented `touchstart` stops it. The cost,
-in a strip 24 px wide at the left: a tap is clicked by the page, and a drag
-down scrolls by the finger's travel with no glide after it lifts.
-A touch that starts inside an artifact's frame is not covered: it never reaches the page.
+An app on an iPhone's Home Screen keeps **one entry in the browser's
+history** (`keepOneEntry`, kit's `onehistory.ts`, started by `main.tsx`
+before `startHistory`). iOS slides the whole page away for a finger that
+comes in from either edge, but only where the browser has an entry before
+or after the one shown, so KOS leaves it none: every address and overlay is
+put in the one entry's place, and the entries round it are KOS's own, kept
+in `sessionStorage` so a reload keeps them, a hundred at most. It stands
+under `window.history`: Back, Forward, their events and their order are a
+browser's, and nothing above it knows. In a tab and on a desk it never starts.
+
+- An address is gone to by `goTo`, never by writing `location.hash`, which
+  is an entry the browser makes itself (`addresses.test.ts`). A pressed link
+  to `#/…` is taken; one that asks for another window or a download is not.
+- A page opened at another address in the same window (a notification) comes
+  after the entries kept; where what was kept is broken they begin anew.
+- An entry the browser makes all the same (a frame that follows a link, a
+  page KOS was left for and come back from) is somewhere to slide to. While
+  there is one the left edge is taken from the system instead (`takeEdges`,
+  `touch.ts`): a touch that starts in a strip 24 px wide is prevented, a tap
+  there is clicked by the page, and a drag down scrolls with no glide after
+  it lifts. A touch that starts inside a frame is not covered, nor the right
+  edge. An artifact's page makes none (`HISTORY_GUARD`), and a PDF shown
+  after another is a frame of its own.
 
 **The service worker** (`packages/ui/sw/worker.ts`, its routing in
 `src/swroute.ts`) keeps one thing: the dashboard's own built files of one
