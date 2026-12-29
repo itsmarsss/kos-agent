@@ -23,6 +23,18 @@ struct AskKeysTests {
     #expect(AskKeys.decision(.return, command: false, focused: true, byTab: true, canApprove: false, keyApproves: false) == nil)
   }
 
+  /// On Approve, a key presses it, but not at once.
+  @Test func aKeyPressesTheButtonOnceItHasStoodThere() {
+    let came = Date(timeIntervalSince1970: 1_000)
+    func act(_ key: KeyEquivalent, after: TimeInterval, canApprove: Bool = true) -> AskKeys.Act? {
+      AskKeys.decision(key, command: false, focused: true, byTab: true, canApprove: canApprove, keyApproves: false, onButton: came, now: came.addingTimeInterval(after))
+    }
+    #expect(act(.return, after: 0.1) == .wait && act(.space, after: 0.1) == .wait)
+    #expect(act(.return, after: 0.6) == .press && act(.space, after: 0.6) == .press)
+    #expect(act(.return, after: 0.6, canApprove: false) == .wait && act(.escape, after: 0.1) == .deny)
+    #expect(AskKeys.decision(.space, command: false, focused: true, byTab: true, canApprove: true, keyApproves: true) == nil)
+  }
+
   @Test func escapeAndCommandDeleteDenyAFocusedCard() {
     #expect(AskKeys.decision(.escape, command: false, focused: true, byTab: false, canApprove: true, keyApproves: false) == .deny)
     #expect(AskKeys.decision(.delete, command: true, focused: true, byTab: false, canApprove: true, keyApproves: false) == .deny)

@@ -617,11 +617,9 @@ struct AskCard: View {
   @FocusState private var focused: Bool
   /// The focus came by the Tab key, not a click or the window's own first focus: only then does Return approve.
   @State private var byTab = false
-  /// Return went to Approve, which only a press of it gives: it takes the focus until that moves on.
-  @State private var toButton = false
-  /// When it did: Approve counts a press by a key only once it has had the focus a moment.
-  @State private var cameToButton = Date.distantPast
-  @FocusState private var onButton: Bool
+  /// When Return went to Approve, which it does not press where only the button may: the card's keys are Approve's until
+  /// the focus leaves the card.
+  @State private var onButton: Date?
   /// A decision has gone: a second press or a held key sends nothing more.
   @State private var decided = false
 
@@ -674,26 +672,27 @@ struct AskCard: View {
     .focusable()
     .focused($focused)
     .focusEffectDisabled()
-    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd + 2, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-3).opacity(focused ? 1 : 0))
+    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd + 2, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-3).opacity(focused && onButton == nil ? 1 : 0))
     .onChange(of: summons, initial: true) { if summons != nil, ask.secret?.asksCode != true { focused = true } }
     .onChange(of: code.isEmpty) { codeBegun(!code.isEmpty) }
     .onDisappear { codeBegun(false) }
-    .onChange(of: focused) { _, now in byTab = now && tabbed() }
+    .onChange(of: focused) { _, now in
+      byTab = now && tabbed()
+      if !now { onButton = nil }
+    }
     // Down only: a held key's repeats are other phases, and are not heard.
-    .onKeyPress(keys: [.return, .escape, .delete], phases: .down) { press in
+    .onKeyPress(keys: [.return, .space, .escape, .delete], phases: .down) { press in
       switch AskKeys.decision(
-        press.key, command: press.modifiers.contains(.command), focused: focused || onButton, byTab: byTab && !onButton, canApprove: canApprove, keyApproves: ask.keyApproves) {
+        press.key, command: press.modifiers.contains(.command), focused: focused, byTab: byTab, canApprove: canApprove, keyApproves: ask.keyApproves, onButton: onButton, now: Date()) {
       case .approve: decide(approved: true, remember: false, keyed: true)
+      case .press: decide(approved: true, remember: false)
       case .deny: decide(approved: false, remember: false)
-      case .goToButton:
-        cameToButton = Date()
-        toButton = true
+      // Too soon, the wait begins again: a key pressed over and over never comes to be a yes.
+      case .goToButton, .wait: onButton = Date()
       case nil: return .ignored
       }
       return .handled
     }
-    .onChange(of: toButton) { if toButton { onButton = true } }
-    .onChange(of: onButton) { if !onButton { toButton = false } }
   }
 
   /// Whether a yes may go now: not for an ask too long to show, nor for a code's ask before a code is in its box.
@@ -713,14 +712,7 @@ struct AskCard: View {
         .buttonStyle(KOSButtonStyle(.primary))
         .disabled(!canApprove)
         .help(ask.keyApproves ? "Approve (Return, once Tab has moved to the card)" : "Only its button approves it.")
-        .focusable(toButton)
-        .focused($onButton)
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm + 2, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-3).opacity(onButton ? 1 : 0))
-        // The button pressed by a key, not the card's Return: not at once, or a quick second Return would be a yes.
-        .onKeyPress(keys: [.return, .space], phases: .down) { _ in
-          if Settle.counts(since: cameToButton, now: Date()) { decide(approved: true, remember: false) }
-          return .handled
-        }
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm + 2, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-3).opacity(onButton == nil ? 0 : 1))
     }
   }
 
@@ -788,7 +780,8 @@ struct Switcher: View {
 /// focused by Tab (a click or the window's own first focus is no yes) and only where KOS says a key may; Escape and ⌘⌫
 /// deny with the card focused.
 enum AskKeys {
-  enum Act { case approve, deny, goToButton }
+  /// `press` is Approve's own, once Return went to it; `wait`, a key too soon after that, which does nothing.
+  enum Act { case approve, press, deny, goToButton, wait }
 
   /// The Tab key's virtual key code.
   static let tab: UInt16 = 48
@@ -800,8 +793,9 @@ enum AskKeys {
   }
 
   /// What a key on the card does; nil for nothing.
-  static func decision(_ key: KeyEquivalent, command: Bool, focused: Bool, byTab: Bool, canApprove: Bool, keyApproves: Bool) -> Act? {
+  static func decision(_ key: KeyEquivalent, command: Bool, focused: Bool, byTab: Bool, canApprove: Bool, keyApproves: Bool, onButton: Date? = nil, now: Date = Date()) -> Act? {
     guard focused else { return nil }
+    if let onButton, key == .return || key == .space { return Settle.counts(since: onButton, now: now) && canApprove ? .press : .wait }
     switch key {
     case .return: return byTab && canApprove ? (keyApproves ? .approve : .goToButton) : nil
     case .escape: return .deny

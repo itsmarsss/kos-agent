@@ -81,6 +81,8 @@ public struct AskBlockView: View {
         .fixedSize(horizontal: false, vertical: true)
       if face.left > 0 {
         Button(open ? "Show less" : "Show all, \(block.size ?? "\(block.text.count.formatted()) characters")") { open.toggle() }.buttonStyle(KOSButtonStyle(.ghost, small: true))
+          // Its words in line with the block's.
+          .padding(.leading, -8)
       }
     }
     .padding(10)
