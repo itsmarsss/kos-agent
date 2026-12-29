@@ -64,6 +64,8 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
     ["a chat's mention to a project", "/chats/primary%3Aowner", BAKERY, "Back to Main"],
     ["Runs to the Calendar", "/history", "#/calendar", "Back to Runs"],
     ["a chat to another", "/chats/primary%3Aowner", "#/chats/agent%3Aprice-watch", "Back to Main"],
+    ["a chat to an artifact", MENU.slice(1), "#/artifacts/costs", "Back to Weekend menu"],
+    ["a folder to one in it", "/files/projects", "#/files/projects/bakery", "Back to projects"],
     ["a card to a tab of Settings", "/home", "#/settings/security", "Back to Overview"],
   ])("goes back from %s by the pull and by the button", async (_what, from, to, words) => {
     await open(from);
@@ -176,6 +178,49 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
     await pull();
     await finger("touchEnd");
     await at(HOME);
+  }, 60_000);
+
+  it("goes back to the chat left by the sheet of chats", async () => {
+    await open("/chats/primary%3Aowner");
+    await value(`(document.querySelector(".chat-head-open").click(), true)`);
+    await until(`!!document.querySelector(".chats-sheet .list-row-main")`);
+    await pause(400);
+    await value(`([...document.querySelectorAll(".chats-sheet .list-row-main")].find((e) => e.textContent.includes("Weekend menu")).click(), true)`);
+    await until(`location.hash.includes("weekend-menu") && !document.querySelector(".chats-sheet")`);
+    await drawn();
+    expect(await backWords()).toBe("Back to Main");
+    await pull();
+    await finger("touchEnd");
+    await at("#/chats/primary%3Aowner");
+  }, 60_000);
+
+  it("puts the page back when its Back is refused", async () => {
+    await open("/home");
+    await link(BAKERY);
+    await value(`(history.go = () => undefined, true)`);
+    await pull();
+    await finger("touchEnd");
+    await pause(500);
+    await drawn();
+    expect(await hash()).toBe(BAKERY);
+    expect(await value(`Math.round(document.querySelector(".ops-page").getBoundingClientRect().left)`)).toBe(0);
+  }, 60_000);
+
+  it("leaves the focus where the button leaves it, never in the copy", async () => {
+    const focus: string[] = [];
+    for (const by of ["button", "pull"]) {
+      await open("/home");
+      await link(BAKERY);
+      if (by === "pull") {
+        await pull();
+        await finger("touchEnd");
+      } else await value(`(document.querySelector(".ops-page .page-bar-back").click(), true)`);
+      await at(HOME);
+      await drawn();
+      focus.push(await value(`(() => { const e = document.activeElement; return e.tagName + "." + e.className + (e.closest("[inert]") ? " inert" : ""); })()`));
+    }
+    expect(focus[1]).toBe(focus[0]);
+    expect(focus[1]).not.toContain("inert");
   }, 60_000);
 
   it("keeps no copy of the Secrets page, nor of one with a field for a secret", async () => {

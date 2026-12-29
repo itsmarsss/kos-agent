@@ -4,7 +4,7 @@ import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, PageBar, pointe
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
-import { goUp } from "./navhistory.js";
+import { goBack } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { innerOf, placeLabel, searchSettings, TABS, type InnerTab, type SettingHit, type SettingsTab } from "./settingsindex.js";
 import { SettingsProvider, useSettingsData, type SettingsData } from "./settings/data.js";
@@ -201,7 +201,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
   );
   const View = TAB_VIEWS[active];
   const label = TABS.find((t) => t.id === active)!.label;
-  const back = (): void => goUp(hrefFor({ name: "settings" }));
+  const back = (): void => goBack(hrefFor({ name: "settings" }));
 
   /* The phone's list of tabs, the page itself until one is opened. */
   const index = (
