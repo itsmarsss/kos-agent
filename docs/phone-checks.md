@@ -113,7 +113,10 @@ How a transition is seen: what entered the screen is watched for 700 ms.
 (which is where motion's own show), view transitions, and its box and
 opacity sampled every 16 ms; three or more boxes on the way in is a move,
 three or more opacities a fade. Only place, size and opacity count: a
-colour answering a press is not an arrival. Under reduced motion a fade
+colour answering a press is not an arrival. Under reduced motion only what ran a
+transition or animation of its place or size, or went in small steps, moves:
+reads landing one after another lay a page out again and do not. That misses a slide a script draws itself in
+steps of over 16 px a sample, with no slow end. A fade
 that stays is not a violation (nothing moves); it is noted in what `phone:look` writes.
 
 ## The settings search (`settingsfound.chrome.test.ts`)

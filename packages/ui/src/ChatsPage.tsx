@@ -29,6 +29,7 @@ import { useChatMemory } from "./chatmemory.js";
 import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chattree.js";
 import { AgentPanel, type BlobControls } from "./AgentPanel.js";
 import { ConfirmButton } from "./kit.js";
+import { type ColumnSpec, useColumn } from "./columnwidth.js";
 import { Gutter } from "./Gutter.js";
 import { NewProjectDialog, type NewProjectDialogProps } from "./NewProjectDialog.js";
 import { railRowKeys, railSearchKeys } from "./railkeys.js";
@@ -1365,10 +1366,9 @@ export function ChatsPage({
     // Once per project, and again only if its thread goes missing.
   }, [project?.slug, needsOrchestrator]);
   /** Column widths the owner set by dragging, remembered per browser. */
-  const [railW, setRailW] = useState(() => readWidth(RAIL_W));
-  const [panelW, setPanelW] = useState(() => readWidth(PANEL_W));
-  /** Mid-drag: the columns follow the pointer with no easing in the way. */
-  const [resizing, setResizing] = useState(false);
+  const railCol = useColumn(RAIL_W);
+  const panelCol = useColumn(PANEL_W);
+  const railW = railCol.width;
   /** Whether the project's files, pages and tables are shown beside the thread. */
   const [panelOpen, setPanelOpen] = useState<boolean>(() => {
     try {
@@ -1397,7 +1397,7 @@ export function ChatsPage({
   /** The panel as drawn, and as wide as a drag may take it: the chat keeps its room beside it. */
   /** No rail: shut by the owner, or a blob's page, whose chats are in its panel. */
   const shut = (collapsed || agent !== undefined) && !narrow;
-  const panelShownW = panelWidthFor(panelW, pageW, shut ? 0 : railW, PANEL_W.min);
+  const panelShownW = panelWidthFor(panelCol.width, pageW, shut ? 0 : railW, PANEL_W.min);
   const panelMaxW = panelWidthFor(PANEL_W.max, pageW, shut ? 0 : railW, PANEL_W.min);
   const drawer = usePanelDrawer(root, panelFits);
   const panelShown = panelFits ? panelOpen : drawer.open;
@@ -2783,7 +2783,7 @@ export function ChatsPage({
   return (
     <ArtifactOpen.Provider value={artifactOpeners}>
       <div
-        className={`chats ${shut ? "is-collapsed" : ""} ${narrow ? "is-narrow" : ""} ${hasView ? "has-view" : ""} ${project || agent ? "is-project" : ""} ${(project || agent) && panelFits && !panelOpen ? "panel-hidden" : ""} ${(project || agent) && drawer.open ? "is-panel-drawer" : ""} ${resizing ? "is-resizing" : ""}`}
+        className={`chats ${shut ? "is-collapsed" : ""} ${narrow ? "is-narrow" : ""} ${hasView ? "has-view" : ""} ${project || agent ? "is-project" : ""} ${(project || agent) && panelFits && !panelOpen ? "panel-hidden" : ""} ${(project || agent) && drawer.open ? "is-panel-drawer" : ""} ${railCol.follows || panelCol.follows ? "is-resizing" : ""}`}
         ref={root}
         style={{ "--rail-w": `${railW}px`, "--panel-w": `${panelShownW}px` } as CSSProperties}
       >
@@ -3588,17 +3588,13 @@ export function ChatsPage({
             max={RAIL_W.max}
             fallback={RAIL_W.fallback}
             grows="right"
-            onChange={(w) => {
-              setResizing(true);
-              setRailW(w);
-            }}
-            onDone={(w) => {
-              setResizing(false);
-              saveWidth(RAIL_W, w);
-            }}
+            {...railCol.handle}
             // Pushed past its narrowest: shut; dragged back out: open again.
             collapsed={collapsed}
-            onCollapse={() => setCollapsed(true)}
+            onCollapse={() => {
+              railCol.fold();
+              setCollapsed(true);
+            }}
             onExpand={() => setCollapsed(false)}
           />
         )}
@@ -3611,16 +3607,10 @@ export function ChatsPage({
             max={panelMaxW}
             fallback={PANEL_W.fallback}
             grows="left"
-            onChange={(w) => {
-              setResizing(true);
-              setPanelW(w);
-            }}
-            onDone={(w) => {
-              setResizing(false);
-              saveWidth(PANEL_W, w);
-            }}
+            {...panelCol.handle}
             collapsed={!panelOpen}
             onCollapse={() => {
+              panelCol.fold();
               if (panelOpen) rememberPanel();
             }}
             onExpand={() => {
@@ -3633,13 +3623,6 @@ export function ChatsPage({
   );
 }
 
-/** A draggable column: where its width is kept, its bounds, and where it starts. */
-interface ColumnSpec {
-  key: string;
-  min: number;
-  max: number;
-  fallback: number;
-}
 /** How long a turn the stream announced is believed over a list that still says idle: three polls. */
 const FRESH_TURN_MS = 15_000;
 /**
@@ -3667,23 +3650,6 @@ const PANEL_W: ColumnSpec = { key: "kos.project.panel.w", min: 160, max: 640, fa
  * as no way to reach a schedule's thread at all.
  */
 const SHUT_BY_DEFAULT: readonly string[] = [];
-
-function readWidth(spec: ColumnSpec): number {
-  try {
-    const n = Number(localStorage.getItem(spec.key));
-    return n >= spec.min && n <= spec.max ? n : spec.fallback;
-  } catch {
-    return spec.fallback;
-  }
-}
-
-function saveWidth(spec: ColumnSpec, width: number): void {
-  try {
-    localStorage.setItem(spec.key, String(width));
-  } catch {
-    // Remembered for this visit only.
-  }
-}
 
 /** True below the width at which the two panes stop fitting side by side. */
 function useNarrow(): boolean {

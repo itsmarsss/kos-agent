@@ -55,6 +55,7 @@ export { useDismiss, type DismissOptions } from "./useDismiss.js";
 export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
 export { MenuMore } from "./MenuMore.js";
+export { PANE_ROOM, PaneRoom } from "./paneroom.js";
 export { pointerMoved } from "./pointer.js";
 export { Menu, MenuFacts, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";

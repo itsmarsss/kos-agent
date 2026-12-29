@@ -29,6 +29,7 @@ import { PageBar, PageBarShell } from "@kos/kit";
 import kitCss from "@kos/kit/kit.css";
 import appCss from "./styles.css";
 import { PhoneMenuButton, Sidebar } from "./Sidebar.js";
+import { SideFrame } from "./sideframe.js";
 window.fetch = async () => new Response("{}", { headers: { "content-type": "application/json" } });
 const style = document.createElement("style");
 style.textContent = kitCss + appCss;
@@ -50,7 +51,7 @@ function Shell() {
           h(PageBar, { title: deep ? "Ingredient costs" : "Inbox", crumbs: deep ? [{ label: "Artifacts", href: "#/" }] : [], ...(deep ? { back: { label: "Back to Artifacts", onBack: noop } } : {}), actions: h("button", { type: "button", className: "btn btn--primary" }, "New") }),
           ...rows))));
 }
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(Shell)));
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(SideFrame, null, h(Shell))));
 `;
 
 describe.skipIf(!CHROME)("the page bar on a phone, in a real Chrome", () => {
