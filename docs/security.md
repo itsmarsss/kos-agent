@@ -752,6 +752,9 @@ could have triggered.
 | Dec 28 | steps chip audit | M, injection | A line break in what a call was given (a blob's description, a project's name, a fixed post) put a line of its own in the running story, which reads as a step that ran. | `stepWords` folds all white space, so a step is one line. |
 | Dec 28 | steps chip audit | M, injection | A step's end was read from its result's first words, so a file, page or server answering "The owner denied this" showed a call that ran as one that did not. | The guard says what became of each call (`CallFate`), kept with its result on both engines and sent with its end; words are read only in rows kept before that. |
 | Dec 28 | steps chip audit | M | A queued call the owner had approved and that ran read "Not run" while the chat's other ask waited, so it could be asked for twice. | Told by the ask's own record and the audit; one not known to have run says nothing. |
+| Dec 28 | phone Inbox, consent | H | The Inbox's pane named an ask and never showed what it does when that is one action: "Pay on portal.example.com" with no "Click the button “Place order”", "Look in a table" for a DELETE, "Run a long command" for any long line. The act was in the card's aria-label and, for some, under the folded Details. | The card's title is drawn, except beside the list or in its sheet where the head has the same words. On the phone's page it always is, since the bar cuts a long one. Tested for every kind of ask in the Inbox, on Overview, in a chat and a build's terminal, and in a real Chrome at a phone's width. |
+| Dec 28 | phone Inbox, consent | M | KOS for Chrome's card left out what its list of fields did not name: a fixed post's own block, why it asks, "After reading", and that no turn waits on it. | The panel hands its card all the host sends (`askShown`). Tested, and in a real Chrome at the panel's width. |
+| Dec 28 | what an ask is titled, consent | H, open | A card is titled by the ask's title, which can say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest is under the folded Details. | Being mended apart: the title, or lines under it, says the whole act. |
 
 ## Connected accounts
 
@@ -1501,6 +1504,14 @@ are held to what a click on the card is held to, and more:
   arguments. The model's purpose is shown only as what KOS says, so a
   purpose that lies cannot rename the act. Titles, reasons, errors and
   suggestions are drawn as text.
+- **A name is not the act.** `askLabel` is short ("Pay on
+  portal.example.com", "Run Python"), so under it the card draws the ask's
+  title, its steps and a fixed post on lines of their own. The title is left
+  out only beside the list or in its sheet, where the head has the very same
+  words (`AskCard`'s `under`), never on the phone's page. `askact.test.tsx`
+  holds every kind of ask to it, with its warnings. The title itself can
+  still say less than the act (code, a long command, a request, a server's
+  tool): open, in the log.
 
 Gaps, with defenses ranked:
 
