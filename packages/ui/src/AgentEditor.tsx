@@ -35,6 +35,8 @@ interface Draft {
   /** Whether each run's answer is sent to the owner, or only what the brief says. */
   report: "always" | "brief";
   face: FaceLook;
+  /** The project it is of, carried back as it came. */
+  project?: string;
 }
 
 const BLANK: Draft = { name: "", description: "", brief: "", tools: null, memory: "own", task: "reasoning", schedule: "", prompt: "", report: "brief", face: {} };
@@ -46,7 +48,7 @@ function toDraft(a: AgentInfo): Draft {
     name: a.name,
     description: a.description,
     brief: a.brief,
-    tools: a.tools?.length ? a.tools : null,
+    tools: a.tools ?? null,
     memory: a.memory,
     // Whose it is rides along, so an edit does not hand a project's blob to the root.
     ...(a.project ? { project: a.project } : {}),
@@ -65,7 +67,9 @@ function fromDraft(d: Draft): AgentDraft {
     brief: d.brief.trim(),
     memory: d.memory,
     task: d.task,
-    ...(d.tools && d.tools.length ? { tools: d.tools } : {}),
+    // An empty list is None; only no list at all is Everything.
+    ...(d.tools ? { tools: d.tools } : {}),
+    ...(d.project ? { project: d.project } : {}),
     ...(d.schedule.trim() ? { schedule: d.schedule.trim() } : {}),
     ...(d.prompt.trim() ? { prompt: d.prompt.trim() } : {}),
     ...(d.report === "always" ? { report: "always" as const } : {}),
