@@ -30,7 +30,7 @@ const now = Date.now();
 const ask = (id, over) => ({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
 const approvals = [
   // Titles and names as KOS composes them from the arguments, none written by hand.
-  ask(31, {}),
+  location.search.includes("blocks") ? ask(31, { tool: "python.run", args: JSON.stringify({ code: ["import csv, shutil", ...Array.from({ length: 30 }, (_, i) => "total" + i + " = count('till-" + i + ".csv', 'a longer name for the day it was counted on')"), "shutil.rmtree('invoices')"].join("\\n"), why: "x".repeat(900) }) }) : ask(31, {}),
   location.search.includes("delete") ? ask(32, { tool: "files.rm", args: '{"path":"invoices-2026/november-mill-order-final.pdf"}' }) : ask(32, { tool: "files.write", args: '{"path":"projects/bakery/menus/weekend.md"}', asker: "Weekend menu post" }),
   ask(33, { tool: "secrets.fill", args: '{"handle":"mill"}', secret: { handle: "mill", label: "Rogers Mill portal", kind: "login", fields: ["password"], origin: "https://portal.example.com", frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] } }),
   ask(34, { tool: "browser.act", args: '{"intent":"Place the flour order: 20 kg, $34.80","actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: now + 49 * 60000 }),
@@ -232,6 +232,33 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     expect(line.above).toBe(true);
     expect(line.left).toBeGreaterThanOrEqual(0);
     expect(line.right).toBeLessThanOrEqual(width);
+  });
+
+  it.each([390, 1280])("shuts a long part of what a yes does at a line, says how much it is, and opens it in place, %i px wide", async (width) => {
+    await raw("Emulation.setTouchEmulationEnabled", width < 600 ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    try {
+      await open(width, 844, "&blocks");
+      await value(`document.querySelector('[data-row-id="ask:31"] [data-row-main]').click(), true`);
+      await until(`document.querySelectorAll(".list-pane .kos-ask-block-more").length === 2 && !document.querySelector(".list-over.is-floating")`, "the shut blocks");
+      await pause(300);
+      const read = `[...document.querySelectorAll(".list-pane .kos-ask-block")].map((b) => {
+        const pre = b.querySelector("pre"), more = b.querySelector("button"), box = pre.getBoundingClientRect();
+        return { head: b.querySelector("p").innerText.replace(/\\s+/g, " "), more: more?.textContent, cut: pre.scrollHeight > pre.clientHeight + 1, lines: pre.clientHeight / parseFloat(getComputedStyle(pre).lineHeight), fits: box.left >= 0 && box.right <= innerWidth && pre.scrollWidth <= pre.clientWidth, reach: more ? parseFloat(getComputedStyle(more, "::after").height) || 0 : 0 };
+      })`;
+      const shut = await value<{ head: string; more: string; cut: boolean; lines: number; fits: boolean; reach: number }[]>(read);
+      expect(shut.map((b) => b.head)).toEqual([expect.stringMatching(/^Python 32 lines, [\d,]+ characters$/), "Why 900 characters"]);
+      for (const b of shut) {
+        expect(b).toMatchObject({ cut: true, fits: true, lines: 9 });
+        expect(b.more).toBe(`Show all, ${b.head.replace(/^(Python|Why) /, "")}`);
+        if (width < 600) expect(b.reach).toBeGreaterThanOrEqual(44);
+      }
+      await value(`document.querySelectorAll(".list-pane .kos-ask-block-more").forEach((b) => b.click())`);
+      await pause(200);
+      for (const b of await value<typeof shut>(read)) expect(b).toMatchObject({ cut: false, fits: true, more: "Show less" });
+      expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(width);
+    } finally {
+      await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
   });
 
   it("on a phone, draws the act whole on the card where the bar, in the same words, cuts it", async () => {

@@ -114,7 +114,7 @@ describe("the approval card", () => {
     const { container } = render(<AskCard view={{ title: "Run it" }} tool="shell.run" args={{ command: long }} onDecide={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(container.querySelector(".ask-value")?.textContent).toBe(`${"x".repeat(240)}…Show all, 400 characters`);
-    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Show all/ }));
     expect(container.querySelector(".ask-value")?.textContent).toBe(`${long}Show less`);
     cleanup();
     const cut = render(<AskCard view={{ title: "Run it" }} tool="shell.run" args={'{"command":"ls -la /very/long…'} onDecide={vi.fn()} />);
