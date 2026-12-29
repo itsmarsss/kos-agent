@@ -10,6 +10,7 @@ import { scheduleWords } from "./schedule.js";
 import { isCoarse } from "./touch.js";
 import type { Theme } from "./theme.js";
 import { placeLabel, searchSettings, TABS } from "./settingsindex.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * One box that gets you anywhere.
@@ -316,7 +317,7 @@ export function buildActions(ctx: PaletteContext): Action[] {
         ["new-schedule", "New schedule", "make create cron job timer", { name: "crons" }],
         ["new-claim", "New claim", "make create memory fact remember", { name: "memory" }],
       ] as const
-    ).map(([id, label, keywords, route]): Action => ({ id, label, group: "Actions", keywords, run: () => void (window.location.hash = createHref(route)) })),
+    ).map(([id, label, keywords, route]): Action => ({ id, label, group: "Actions", keywords, run: () => goTo(createHref(route)) })),
   ];
   if (ctx.quickAsk) actions.push({ id: "quick-ask", label: "Quick ask", hint: "⌘⇧K", group: "Actions", keywords: "btw aside question", run: ctx.quickAsk });
   if (ctx.openBrowser) actions.push({ id: "browser", label: "KOS's browser", hint: "⌘⇧B", group: "Actions", keywords: "web tab watch window", run: ctx.openBrowser });

@@ -436,7 +436,8 @@ fingertip does not scale with the density setting.
   `overscroll-behavior-x: none` on the root at 860 px and under, nothing
   wider than the window; a desk keeps the trackpad's Back and Forward); the menu drawer under a finger stops dead at
   open and at shut (`acrossAt`), and a swipe the browser takes for its own
-  Back (`touchcancel`) opens nothing. A finger pans the page and its
+  Back (`touchcancel`) opens nothing. An iPhone's Home Screen app gives iOS
+  no page to slide to, from either edge (docs/pwa.md). A finger pans the page and its
   scrollers up and down alone (`touch-action: pan-y pinch-zoom`, let go
   while the page is pinched in), and a scroller contains its overscroll up
   and down alone: one that contained it across kept the swipe from the

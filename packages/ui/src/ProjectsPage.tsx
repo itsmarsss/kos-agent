@@ -13,6 +13,7 @@ import { useProjectOps } from "./projectops.js";
 import { deleteWords, ProjectPane } from "./ProjectPane.js";
 import { attentionOf, chatsOf, groupWords, lastMoved, projectGroups, statusChip, useFailingJobs } from "./projectstate.js";
 import { hrefFor } from "./routes.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * Projects as cards, because each has a figure: the mark, the name over one
@@ -151,7 +152,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         { label: "Details", act: () => setShown(p.slug) },
         own && { label: "Edit", act: () => setEditing(p.slug) },
         { label: "New schedule", act: () => onEditCron(undefined, p.slug) },
-        { label: "Open in Files", act: () => void (location.hash = hrefFor({ name: "files", path: `projects/${p.slug}` })) },
+        { label: "Open in Files", act: () => goTo(hrefFor({ name: "files", path: `projects/${p.slug}` })) },
         own && { label: archived ? "Unarchive" : "Archive", act: () => void ops.setStatus(p, archived ? "active" : "archived") },
       ]),
       rows: own ? <ConfirmRow label="Delete project" confirmLabel="Delete for good" text={deleteWords(p.name)} onConfirm={() => remove(p.slug)} onDone={() => held.close()} /> : null,

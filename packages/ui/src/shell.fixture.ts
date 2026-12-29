@@ -42,6 +42,7 @@ import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
 import { App } from "./App.js";
 import { isIosApp } from "./pwa.js";
+import { keepOneEntry } from "./navhistory.js";
 import { takeEdges } from "./touch.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
@@ -75,7 +76,7 @@ window.fetch = async (input, init) => {
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
 // As main.tsx does.
-if (isIosApp()) takeEdges();
+if (isIosApp()) takeEdges(keepOneEntry().more);
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
 `;
 
@@ -91,7 +92,12 @@ const PAGE = `
 window.boxOf = (sel) => { const e = [...document.querySelectorAll(sel)].filter((x) => x.getBoundingClientRect().height > 0).at(-1); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 window.footInset = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--foot-inset"));
 // An installed app, as iOS says it; and each touch's start, kept as the window first hears it, so whether the page prevented it is read once it has been through the page (a pushed page stops it going back up).
-if (new URLSearchParams(location.search).has("installed")) Object.defineProperty(navigator, "standalone", { value: true });
+if (new URLSearchParams(location.search).has("installed")) {
+  Object.defineProperty(navigator, "standalone", { value: true });
+  // How many entries the browser says it holds: a test opens its pages one after another in one tab.
+  const held = Number(new URLSearchParams(location.search).get("installed"));
+  Object.defineProperty(History.prototype, "length", { get: () => held });
+}
 window.TOUCHES = [];
 window.starts = () => window.TOUCHES.map((t) => ({ x: t.x, prevented: t.e.defaultPrevented }));
 addEventListener("touchstart", (e) => window.TOUCHES.push({ x: e.touches[0].clientX, e }), { capture: true, passive: true });
@@ -125,9 +131,9 @@ export const frame = async (size: { width: number; height: number }, safe = 0): 
   await raw("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: safe } });
   await raw("Emulation.setEmulatedMedia", { features: phone ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : [] });
 };
-/** A page of the dashboard, drawn: its reads in and its boxes still. */
-export const open = async (route: string, ready: string, theme = "light", installed = false): Promise<void> => {
-  await raw("Page.navigate", { url: `${page.base()}/?n=${Math.random()}&theme=${theme}${installed ? "&installed" : ""}#${route}` });
+/** A page of the dashboard, drawn: its reads in and its boxes still. `installed`: as an app on the Home Screen whose browser holds that many history entries, 0 for a tab. */
+export const open = async (route: string, ready: string, theme = "light", installed = 0): Promise<void> => {
+  await raw("Page.navigate", { url: `${page.base()}/?n=${Math.random()}&theme=${theme}${installed ? `&installed=${installed}` : ""}#${route}` });
   await until(`typeof window.boxOf === "function" && !!document.querySelector(${JSON.stringify(ready)})`, `${route} drawn`);
   await pass(300);
 };

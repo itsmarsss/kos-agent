@@ -11,6 +11,7 @@ import { Modal } from "./Modal.js";
 import { MODELS_HREF } from "./chatmodel.js";
 import { hrefFor } from "./routes.js";
 import { familiesOf, scopeAdds, scopeWords, ToolPicker, useTools } from "./ToolPicker.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * A chat's Configure sheet: its name, what answers it, its mode, its brief
@@ -146,7 +147,7 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
           void leave(() => {
             shut();
             if (blob && onEditBlob) onEditBlob(blob);
-            else window.location.hash = blob ? hrefFor({ name: "blobs", blob }) : schedule ? hrefFor({ name: "crons", job: schedule }) : hrefFor({ name: "chats", id: home! });
+            else goTo(blob ? hrefFor({ name: "blobs", blob }) : schedule ? hrefFor({ name: "crons", job: schedule }) : hrefFor({ name: "chats", id: home! }));
           })
         }
       >
@@ -344,7 +345,7 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
                 onSettings={() =>
                   void leave(() => {
                     shut();
-                    window.location.hash = MODELS_HREF;
+                    goTo(MODELS_HREF);
                   })
                 }
               />

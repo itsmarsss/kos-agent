@@ -26,6 +26,8 @@ import { arrivedByStep, position, startHistory, watchStepKeys } from "./navhisto
 startHistory();
 watchStepKeys();
 window.kosNav = { position, arrivedByStep };
+/** How many entries the browser itself holds, a frame's among them. */
+window.held = () => Object.getOwnPropertyDescriptor(History.prototype, "length").get.call(history);
 /** A page in a frame, as the viewer frames one; guarded, or bare as a frame with no guard would be. */
 window.frame = (script, guarded) => new Promise((resolve) => {
   const old = document.querySelector("iframe");
@@ -118,20 +120,20 @@ describe.skipIf(!CHROME)("Back and Forward, in a real Chrome", () => {
   it("keeps an artifact's pushes in its frame, so Back leaves the artifact", async () => {
     await link("#/artifacts/x");
     // A bare frame's pushes join the tab's history: the next Back would only step the frame.
-    const before = await value<number>("history.length");
+    const before = await value<number>("held()");
     await value(`frame("history.pushState({ tab: 2 }, ''); history.pushState({ tab: 3 }, '')", false)`);
-    expect(await value<number>("history.length")).toBe(before + 2);
+    expect(await value<number>("held()")).toBe(before + 2);
     // A page in the viewer's frame cannot: its push is a replace, and it cannot step the dashboard.
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats/a` });
     await value("new Promise((r) => setTimeout(r, 500))");
     await link("#/artifacts/x");
-    const start = await value<number>("history.length");
+    const start = await value<number>("held()");
     await value(`frame("history.pushState({ tab: 2 }, ''); history.pushState({ tab: 3 }, ''); history.back(); history.go(-1)", true)`);
-    expect(await value<number>("history.length")).toBe(start);
+    expect(await value<number>("held()")).toBe(start);
     // navigation.navigate replaces too; a bare frame's pushes.
     await value(`frame("setTimeout(function () { navigation.navigate('#three'); navigation.back() }, 50)", true)`);
     await value("new Promise((r) => setTimeout(r, 300))");
-    expect(await value<number>("history.length")).toBe(start);
+    expect(await value<number>("held()")).toBe(start);
     expect(await hash()).toBe("#/artifacts/x");
     expect(await hash()).toBe("#/artifacts/x");
     await value("history.back()");

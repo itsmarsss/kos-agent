@@ -103,6 +103,7 @@ export * from "./icons.js";
 export { useBackCloses } from "./backcloses.js";
 export { PHONE_WIDTH } from "./formfactor.js";
 export { useListPane, useOpenRow, type ListPane, type OpenRow } from "./useListPane.js";
+export { goTo, keepOneEntry } from "./onehistory.js";
 export {
   adoptLayer,
   arrivalCount,

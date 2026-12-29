@@ -4,6 +4,7 @@ import { useRef, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { startHistory } from "./navhistory.js";
+import { goTo } from "./onehistory.js";
 import { useListPane, useOpenRow, type ListPane, type OpenRow } from "./useListPane.js";
 
 let stop = (): void => {};
@@ -61,7 +62,7 @@ describe("a list and its pane", () => {
   ] as const)("at %i px Back leaves %s shown", async (at, left) => {
     width = at;
     // A page of its own, arrived at before anything is pressed.
-    location.hash = `#/${at}`;
+    goTo(`#/${at}`);
     await beat();
     render(<List rows={["a", "b"]} />);
     act(() => pane.open("b"));
