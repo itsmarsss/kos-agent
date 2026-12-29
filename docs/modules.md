@@ -92,7 +92,12 @@ its rows, as the project's own chats may, until that turn ends. The reach
 is held in memory for the running turn and never stored; the next turn in
 that chat is refused and told to hand the work to the project
 (`chats.handoff` to `@project:<slug>`). A guest's turn, the Main chat, an
-orchestrator and a schedule's thread never get it. The manifest's
+orchestrator and a schedule's thread never get it. So a schedule with no
+project is not offered `sql`, `export.query` or `systems.migrate` at all;
+its run, and a blob's, is told as it starts which project each table's name
+belongs to, and to hand that work over (`chats.handoff`). A job that works
+with a project's tables belongs in that project. `kos.log` is offered in
+Maintenance's chats alone. The manifest's
 `made_in` keeps where a project was made, as history; it gives no reach.
 `systems.migrate` keeps to the
 same reach as `sql`, so a chat can no longer make a table it is then
