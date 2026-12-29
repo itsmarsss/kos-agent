@@ -57,6 +57,8 @@ public enum PushNote: Equatable, Sendable {
   public static let cutCategory = "kos.ask"
   /// The categories the phone knows, and whether a notification of each has Approve.
   public static let categories: [(id: String, approves: Bool)] = [(wholeCategory, true), (openCategory, false), (cutCategory, false)]
+  /// Whether an Approve pressed on a notification of this category counts: one put up before this app may still have the button.
+  public static func approves(_ category: String) -> Bool { categories.contains { $0.id == category && $0.approves } }
   public static let approveAction = "kos.approve"
   public static let denyAction = "kos.deny"
 

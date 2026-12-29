@@ -499,7 +499,7 @@ struct ChatModelTests {
   @Test func decidesOnceAndForgetsAnotherChatsAsks() {
     let model = ChatModel()
     var decided: [(String, Bool, Bool)] = []
-    model.decide = { id, approved, remember, _, _ in decided.append((id, approved, remember)) }
+    model.decide = { id, approved, remember, _, _, _ in decided.append((id, approved, remember)) }
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.ask(.init(id: "7", tool: "computer.act", always: "Always in Keynote"))
     model.ask(.init(id: "7", tool: "computer.act"))
@@ -513,10 +513,28 @@ struct ChatModelTests {
     #expect(model.asks.isEmpty)
   }
 
+  @Test func aYesGivenOffTheCardSaysWhereAndComesBackToItWhenRefused() {
+    let model = ChatModel()
+    var from: [DecidedFrom?] = []
+    var opened: [String] = []
+    model.decide = { _, _, _, _, _, place in from.append(place) }
+    model.onRefused = { opened.append($0) }
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    let ask = ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"])
+    model.ask(ask)
+    #expect(!ask.opensToApprove && opened.isEmpty)
+    model.answer("1", approved: true, from: .menu)
+    let back = ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"], refused: "Approve it on its card.")
+    model.ask(back)
+    #expect(opened == ["1"] && back.opensToApprove)
+    model.answer("1", approved: true)
+    #expect(from == [.menu, nil])
+  }
+
   @Test func aKeysYesGoesMarkedAndOnlyWhereKOSSaysAKeyMay() {
     let model = ChatModel()
     var decided: [(id: String, keyed: Bool)] = []
-    model.decide = { id, _, _, _, keyed in decided.append((id, keyed)) }
+    model.decide = { id, _, _, _, keyed, _ in decided.append((id, keyed)) }
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.ask(.init(id: "1", tool: "shell.run", whole: ["Run: git status"]))
     model.ask(.init(id: "2", tool: "files.mkdir", whole: ["Make the folder notes"], keyApproves: true))
@@ -532,7 +550,7 @@ struct ChatModelTests {
   @Test func approvesAnAskForACodeOnlyWithACode() {
     let model = ChatModel()
     var decided: [(String, Bool, String?)] = []
-    model.decide = { id, approved, _, code, _ in decided.append((id, approved, code)) }
+    model.decide = { id, approved, _, code, _, _ in decided.append((id, approved, code)) }
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.ask(.init(id: "9", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true)))
     model.answer("9", approved: true)

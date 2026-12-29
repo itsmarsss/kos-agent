@@ -97,12 +97,12 @@ public enum Routes {
     /// An ask for a one-time code: decided only on its card, with the code typed there.
     public var asksCode: Bool { secret?.asksCode == true }
     /// The remembered yes its row offers: none of an ask that is its button's, which keeps it on its card.
-    public func rowAlways(large: Bool = false) -> String? { barred == .no && !rowYes(large: large).opens ? always : nil }
-    /// How its row offers a yes: by itself where the row draws the whole of it, else by opening the card. `large`: at
-    /// the accessibility sizes a row may be taller than the screen, and none is all in sight.
-    public func rowYes(large: Bool = false) -> (label: String, symbol: String, opens: Bool) {
+    public func rowAlways(onCard: Bool = false) -> String? { barred == .no && !rowYes(onCard: onCard).opens ? always : nil }
+    /// How its row offers a yes: by itself where the row draws the whole of it, else by opening the card.
+    /// `onCard` for one whose yes is given only there.
+    public func rowYes(onCard: Bool = false) -> (label: String, symbol: String, opens: Bool) {
       if asksCode { return ("Type code", "key", true) }
-      return large || (whole ?? []).isEmpty || blocks?.isEmpty == false ? ("Open to approve", "doc.text", true) : ("Approve", "checkmark", false)
+      return onCard || (whole ?? []).isEmpty || blocks?.isEmpty == false ? ("Open to approve", "doc.text", true) : ("Approve", "checkmark", false)
     }
   }
 

@@ -283,12 +283,14 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
   public let barred: AskBarred
   /// What a yes does that the title cannot hold, each whole.
   public let blocks: [AskBlock]?
+  /// Why KOS did not take the yes just given off its card, on the ask as it comes back.
+  public let refused: String?
 
   public init(
     id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
     steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool? = nil, risk: String? = nil, why: String? = nil, reason: String? = nil,
     notice: String? = nil, warns: Bool? = nil, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expiresAt: Double? = nil,
-    secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, barred: AskBarred = .unsaid, blocks: [AskBlock]? = nil
+    secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, barred: AskBarred = .unsaid, blocks: [AskBlock]? = nil, refused: String? = nil
   ) {
     self.id = id
     self.tool = tool
@@ -317,7 +319,13 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
     self.whole = whole
     self.barred = barred
     self.blocks = blocks
+    self.refused = refused
   }
+}
+
+/// Where an ask is decided other than on its card: KOS judges a yes from there again, and may send it to its card.
+public enum DecidedFrom: String, Encodable, Sendable {
+  case row, menu, push
 }
 
 /// A secret's ask as every card shows it (AskSecret, docs/secrets.md): the secret by label and handle, its fields,
@@ -579,7 +587,8 @@ public enum ChatEvent: Sendable {
   /// What an @ may name, by the start of it.
   case mentions(String)
   /// `code` is the one-time code typed on the card of an ask for one; it goes only with a yes.
-  case decide(approval: String, approved: Bool, remember: Bool, code: String? = nil, keyed: Bool = false)
+  /// `from` is where it was given, when not on the card.
+  case decide(approval: String, approved: Bool, remember: Bool, code: String? = nil, keyed: Bool = false, from: DecidedFrom? = nil)
   case list
   case switchTo(conversation: String)
   case models
@@ -620,8 +629,8 @@ public enum ChatEvent: Sendable {
     case .attach(let part): return try Outbound.chatEvent("chat.attach", data: part)
     case .stop(let chat): return try Outbound.chatEvent("chat.stop", data: Stop(chat: chat))
     case .mentions(let q): return try Outbound.chatEvent("chat.mentions", data: Mentions(q: q))
-    case .decide(let approval, let approved, let remember, let code, let keyed):
-      return try Outbound.chatEvent("chat.decide", data: Decide(approval: approval, approved: approved, remember: remember ? true : nil, code: approved ? code : nil, keyed: approved && keyed ? true : nil))
+    case .decide(let approval, let approved, let remember, let code, let keyed, let from):
+      return try Outbound.chatEvent("chat.decide", data: Decide(approval: approval, approved: approved, remember: remember ? true : nil, code: approved ? code : nil, keyed: approved && keyed ? true : nil, from: from))
     case .list: return try Outbound.chatEvent("chat.list", data: Empty())
     case .switchTo(let conversation): return try Outbound.chatEvent("chat.switch", data: Switch(conversation: conversation))
     case .models: return try Outbound.chatEvent("chat.models", data: Empty())
@@ -701,6 +710,7 @@ public enum ChatEvent: Sendable {
     let code: String?
     /// A key gave the yes and not its button: KOS judges it again.
     let keyed: Bool?
+    let from: DecidedFrom?
   }
   private struct Switch: Encodable { let conversation: String }
   private struct Model: Encodable { let model: String }

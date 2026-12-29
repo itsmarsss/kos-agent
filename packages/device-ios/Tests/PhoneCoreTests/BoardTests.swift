@@ -120,12 +120,12 @@ struct InboxTests {
     }
     let whole = try read(#","whole":["Run: git status"],"openFirst":true"#)
     #expect(!whole.rowYes().opens && whole.rowYes().label == "Approve")
-    #expect(whole.rowYes(large: true).opens)
+    #expect(whole.rowYes(onCard: true).opens)
     // Always, from its row, only of an ask KOS bars from nothing.
     for (barred, offered) in [(#","barred":null"#, true), (#","barred":{"reason":"r","category":"other"}"#, false), ("", false)] {
       let ask = try read(#","whole":["Run: git status"],"always":"Always allow git"\#(barred)"#)
       #expect(!ask.rowYes().opens && (ask.rowAlways() != nil) == offered)
-      #expect(ask.rowAlways(large: true) == nil)
+      #expect(ask.rowAlways(onCard: true) == nil)
     }
     let code = Routes.Pending(id: 43, tool: "secrets.fill", requestedAt: 1, secret: .init(handle: "code", label: "One-time code", fields: [], code: true), whole: ["Fill it"]).rowYes()
     #expect(code.opens && code.label == "Type code")
@@ -192,6 +192,21 @@ struct InboxTests {
     #expect(rig.haptics.felt == ["tap", "attention"])
     #expect(inbox.waiting.value?.approvals.count == 1)
     #expect(rig.phone.board.toasts.shown?.words == "Couldn't deny files.write. That is not one a phone does.")
+  }
+
+  @Test func aRowsYesSaysSoAndOpensItsCardWhenKOSDoesNotTakeIt() async throws {
+    let rig = try await Rig.online()
+    let kos = Routed(rig: rig)
+    let inbox = rig.phone.board.inbox
+    let ask = Routes.Pending(id: 41, tool: "shell.run", requestedAt: 1, whole: ["Run: git status"])
+    let decide = Task { await inbox.decide(ask, approved: true, from: .row) }
+    await kos.await(1)
+    #expect((kos.request("/api/approve")?["body"] as? [String: Any])?["from"] as? String == "row")
+    try await kos.refuse("/api/approve", "Approve it on its card.")
+    #expect(await decide.value == false)
+    // The card says why, no toast over it; and the row offers no second yes.
+    #expect(inbox.refused == [41: "Approve it on its card."] && rig.phone.board.toasts.shown == nil)
+    #expect(ask.rowYes(onCard: true).opens)
   }
 
   @Test func decidedInTheChatTheRowGoesHereToo() async throws {

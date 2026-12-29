@@ -109,6 +109,15 @@ struct ChatTests {
     #expect(plain["code"] == nil && plain["keyed"] == nil)
   }
 
+  @Test func saysWhereADecisionOffTheCardWasGiven() throws {
+    for (from, word) in [(DecidedFrom.row, "row"), (.menu, "menu"), (.push, "push")] {
+      let said = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, from: from).frame())["data"] as? [String: Any])
+      #expect(said["from"] as? String == word)
+    }
+    let card = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false).frame())["data"] as? [String: Any])
+    #expect(card["from"] == nil)
+  }
+
   @Test func saysAYesWasAKeys() throws {
     let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, keyed: true).frame())["data"] as? [String: Any])
     #expect(yes["keyed"] as? Bool == true)

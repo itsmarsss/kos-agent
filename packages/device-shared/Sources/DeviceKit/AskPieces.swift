@@ -41,6 +41,7 @@ public struct AskSummary: View {
       if let after = ask.after { WarnNote(after) }
       // Before any yes: no turn waits on this one, so its result goes to its chat unread.
       if let detached = ask.detached { WarnNote(detached) }
+      if let refused = ask.refused { WarnNote(refused) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }

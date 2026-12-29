@@ -160,7 +160,7 @@ struct ChatCallsTests {
   @Test func anAskWhoseKeysYesWasRefusedComesBack() throws {
     let model = ChatModel()
     var decided: [Bool] = []
-    model.decide = { _, _, _, _, keyed in decided.append(keyed) }
+    model.decide = { _, _, _, _, keyed, _ in decided.append(keyed) }
     model.show(conversation: "c1", title: "", lines: [])
     try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"9","tool":"files.write","barred":null}}"#)
     model.answer("9", approved: true, keyed: true)

@@ -217,7 +217,7 @@ final class FakeNotifier: Notifier {
   func register() { registered += 1 }
   func withdraw(_ identifiers: [String]) { withdrawn += identifiers }
   func withdrawAll() { withdrewAll += 1 }
-  func couldNotDecide(ask: String) { fallbacks.append(ask) }
+  func couldNotDecide(ask: String, why: String?) { fallbacks.append(ask) }
 }
 
 /// Pairing as a test plays KOS: the pin a probe sees, and what each pair was asked with.

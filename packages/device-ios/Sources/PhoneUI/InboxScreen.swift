@@ -50,7 +50,7 @@ struct InboxScreen: View {
     // An ask's notification tapped: opened here, once the Inbox has it.
     .task(id: inbox.revealKey) { if inbox.revealKey != nil, let ask = await inbox.revealed() { open = ask } }
     .sheet(item: $open) { ask in
-      AskBody(ask: ask.ask, more: 0, from: ask.asker) { approved, remember, code in
+      AskBody(ask: ask.card(refused: inbox.refused[ask.id]), more: 0, from: ask.asker) { approved, remember, code in
         open = nil
         Task { await inbox.decide(ask, approved: approved, remember: remember, code: code) }
       }
@@ -76,7 +76,8 @@ struct InboxScreen: View {
         .buttonStyle(.plain)
         .disabled(inbox.deciding.contains(ask.id))
         .accessibilityHint("Opens it to approve or deny")
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+        // Drawn, then pressed: a swipe across gives no yes by itself.
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
           yes(ask).tint(Theme.ok)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -84,7 +85,7 @@ struct InboxScreen: View {
         }
         .contextMenu {
           yes(ask)
-          if let always = ask.rowAlways(large: size.isAccessibilitySize) {
+          if let always = ask.rowAlways(onCard: onlyOnCard(ask)) {
             Button { decide(ask, true, remember: true) } label: { Label(always, systemImage: "checkmark.seal") }
           }
           Button(role: .destructive) { decide(ask, false) } label: { Label("Deny", systemImage: "xmark") }
@@ -93,7 +94,10 @@ struct InboxScreen: View {
     }
   }
 
-  private func rowYes(_ ask: Routes.Pending) -> (label: String, symbol: String, opens: Bool) { ask.rowYes(large: size.isAccessibilitySize) }
+  /// At the accessibility sizes a row may be taller than the screen, and none is all in sight; nor is a yes KOS did not take asked for there twice.
+  private func onlyOnCard(_ ask: Routes.Pending) -> Bool { size.isAccessibilitySize || inbox.refused[ask.id] != nil }
+
+  private func rowYes(_ ask: Routes.Pending) -> (label: String, symbol: String, opens: Bool) { ask.rowYes(onCard: onlyOnCard(ask)) }
 
   /// A row's yes: where the row does not say all of it, or there is a code to type, it opens the card and approves nothing.
   private func yes(_ ask: Routes.Pending) -> some View {
@@ -102,7 +106,7 @@ struct InboxScreen: View {
   }
 
   private func decide(_ ask: Routes.Pending, _ approved: Bool, remember: Bool = false) {
-    Task { await inbox.decide(ask, approved: approved, remember: remember) }
+    Task { if await !inbox.decide(ask, approved: approved, remember: remember, from: .row) { open = ask } }
   }
 
   @ViewBuilder
@@ -180,7 +184,8 @@ struct AskRow: View {
         } else {
           Text(ask.summary ?? ask.tool).font(.kos(.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
         }
-        if let why = ask.why ?? (ask.whole == nil ? ask.reason : nil) {
+        // KOS's own account of it is on the card, never beside a yes.
+        if ask.whole == nil, let why = ask.why ?? ask.reason {
           Text(why).font(.kos(.small)).foregroundStyle(Theme.muted).lineLimit(2)
         }
         if !foot.isEmpty { Text(foot).font(.kos(.tiny)).foregroundStyle(Theme.faint).lineLimit(1) }
@@ -221,10 +226,10 @@ struct DecidedRow: View {
 
 extension Routes.Pending {
   /// The ask as the chat's card holds it, to decide in the same sheet.
-  var ask: ChatModel.Ask {
+  func card(refused: String?) -> ChatModel.Ask {
     .init(
       id: String(id), tool: tool, summary: summary, title: title, args: args, mechanics: mechanics, steps: steps, said: said, place: place,
       risk: risk, why: why, reason: reason, notice: notice, warns: warns ?? false, detail: detail, always: always, alwaysTip: alwaysTip, alwaysNote: alwaysNote, asker: asker, expires: expiresAt?.at, chat: conversationId,
-      secret: secret, detached: detached, after: after, whole: whole, blocks: blocks ?? [])
+      secret: secret, detached: detached, after: after, whole: whole, blocks: blocks ?? [], refused: refused)
   }
 }

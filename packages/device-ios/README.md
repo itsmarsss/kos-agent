@@ -140,7 +140,7 @@ page), runs, blobs, files, memory and the phone's settings. Each tab keeps its
 place while another is shown, and pressing the shown tab goes back to its top.
 Every page reads the dashboard's own routes over the line, so it says what the
 dashboard says; pulling one reads it again. What a phone does better is there
-too: swipe an ask right to approve and left to deny, with a tap felt; long
+too: swipe an ask right for its Approve and left to deny, with a tap felt; long
 press for the remembered yes, to run a schedule now or pause it, or to share an
 artifact as its PDF, Markdown, CSV or HTML; search on the Inbox's decided,
 the artifacts, the projects and memory; files open as what they are, a

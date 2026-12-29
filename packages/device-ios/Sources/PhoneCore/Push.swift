@@ -23,7 +23,16 @@ public protocol Notifier: AnyObject {
   func withdraw(_ identifiers: [String])
   func withdrawAll()
   /// A decision from a notification that did not reach KOS: in its place, one that opens the ask.
-  func couldNotDecide(ask: String)
+  func couldNotDecide(ask: String, why: String?)
+}
+
+/// How a decision pressed on a notification went.
+public enum PushDecision: Equatable, Sendable {
+  case done
+  /// KOS was not reached, or did not settle it in time.
+  case unreached
+  /// Not taken from there, and why: it is decided on its card.
+  case refused(String)
 }
 
 /// Notifications where there are none: on a Mac, where the app runs only to be looked at, and in a build with no push.
@@ -35,7 +44,7 @@ public final class NoNotifier: Notifier {
   public func register() {}
   public func withdraw(_ identifiers: [String]) {}
   public func withdrawAll() {}
-  public func couldNotDecide(ask: String) {}
+  public func couldNotDecide(ask: String, why: String?) {}
 }
 
 /// KOS's asks on the lock screen: the owner's leave, asked once right after pairing or from Settings and never
@@ -123,8 +132,8 @@ public final class PushModel: ObservableObject {
     notifier.withdrawAll()
   }
 
-  func couldNotDecide(ask id: String) {
-    notifier.couldNotDecide(ask: id)
+  func couldNotDecide(ask id: String, why: String?) {
+    notifier.couldNotDecide(ask: id, why: why)
   }
 }
 
@@ -169,10 +178,10 @@ public final class PushModel: ObservableObject {
       center.removeAllDeliveredNotifications()
     }
 
-    public func couldNotDecide(ask id: String) {
+    public func couldNotDecide(ask id: String, why: String?) {
       let content = UNMutableNotificationContent()
-      content.title = "KOS could not be reached"
-      content.body = "Open KOS to decide it."
+      content.title = why == nil ? "KOS could not be reached" : "Open to approve"
+      content.body = why ?? "Open KOS to decide it."
       content.userInfo = ["kos": ["ask": id]]
       content.categoryIdentifier = PushNote.openCategory
       center.add(UNNotificationRequest(identifier: PushNote.identifier(ask: id), content: content, trigger: nil))

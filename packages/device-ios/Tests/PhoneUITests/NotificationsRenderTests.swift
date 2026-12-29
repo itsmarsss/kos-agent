@@ -23,7 +23,7 @@ private final class ShownNotifier: Notifier {
   func register() {}
   func withdraw(_ identifiers: [String]) {}
   func withdrawAll() {}
-  func couldNotDecide(ask: String) {}
+  func couldNotDecide(ask: String, why: String?) {}
 }
 
 /// Settings' notifications card in each of its states: a build with no push, not yet asked, refused, and on.

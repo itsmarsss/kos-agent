@@ -720,7 +720,12 @@ menu offers no Always for an ask with `barred`. A row (the iPhone's Inbox), a me
 Mac's) or a notification approves only with `whole`, every line drawn uncut;
 without it the yes there opens the card, as it does in the iPhone's Inbox at
 the accessibility text sizes. An app from before `whole` is told `openFirst`
-of every ask, which it opens. Deny is offered everywhere. The opened card
+of every ask, which it opens. Deny is offered everywhere. A row that approves
+leaves out KOS's own words for it (`why`), and a swipe draws its Approve to be
+pressed, never pressing it. A decision given off the card says where, as `from`
+(`row`, `menu` or `push`) on `chat.decide`, `/api/approve` and `/api/deny`: KOS
+judges a yes again, and one it does not take opens the card with why (the
+route's `error`, or the ask again with `refused`). The opened card
 draws what the title cannot hold as `blocks`, a long one with how much
 there is and a press that opens it in place.
 
@@ -729,7 +734,8 @@ Space on the menu's Approve, approve only where KOS says a key may (the ask's
 `barred` is null), and `chat.decide` then carries `"keyed": true` for KOS to
 judge again. Where `barred` says why not, or nothing is said, Return on the
 card goes to its Approve button and approves nothing, nor does a second press
-within half a second, and the menu's opens the card. The iPhone's card takes no
+within half a second; after it, Return on Approve is a press of that button, as
+Space or a click is. VoiceOver is told of the move. The menu's opens the card. The iPhone's card takes no
 key of its own: a keyboard there presses the buttons. A key's yes KOS refuses brings the ask back.
 
 **Settled.** However an ask settles (decided anywhere, or lapsed), each phone
@@ -739,7 +745,8 @@ it was pushed to gets a background push, `apns-push-type: background`,
 the line, and a decision in the app, take it down too.
 
 **Deciding from it.** Deny works from the lock screen as it is; Approve only
-with the phone unlocked (`.authenticationRequired`). Either wakes the app,
+with the phone unlocked (`.authenticationRequired`), and only from a
+`kos.ask.whole`: one pressed on any other notification opens the ask. Either wakes the app,
 which dials its line if it is down, proves itself as ever, sends
 `chat.decide` (never remembered), waits for KOS's `chat.settled`, and hangs
 up again if the app is still off screen. The decision is a phone's like any
