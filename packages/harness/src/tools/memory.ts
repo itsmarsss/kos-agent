@@ -7,7 +7,7 @@ import { groundedIn } from "../memory/grounded.js";
 import { importPage, listPages, pageGaps, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
 import { applyResolution, parseLean } from "../memory/resolve.js";
 import type { ReviewQueue } from "../memory/review.js";
-import { clipped, fit, inParts, KEEP_EXCHANGES, LOOK_CHARS, onlyNoted, pageClaims, readThrough, threadParts, threadsToNote, tidyList, unreadKey, type ThreadPart, type UpkeepThreads } from "../memory/upkeep.js";
+import { clipped, fit, inParts, KEEP_EXCHANGES, LOOK_CHARS, onlyNoted, readThrough, threadParts, threadsToNote, tidyList, unreadKey, type ThreadPart, type UpkeepThreads } from "../memory/upkeep.js";
 import { heardWith, ownerLines } from "../models/heard.js";
 import type { ModelMessage } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
@@ -156,7 +156,10 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     return chat;
   };
   /** The current claims a page is a view of. */
-  const claimsOf = (page: string): Fact[] => facts.all(ownerId, [pageScope(page)]);
+  const claimsOf = (page: string): Fact[] => {
+    const claims = facts.all(ownerId, [pageScope(page)]);
+    return deps.pages?.wanted(page, claims) ?? claims;
+  };
 
   /**
    * "global", "project" (this one), or a project slug; otherwise the scope in
@@ -711,8 +714,9 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
         if (lines.length) throw new Error(`not written: these lines of the page are no claim's, so they stay as they are:\n${named(lines, "\n")}`);
       }
       const page = writePage(ws, name, markdown);
-      deps.pages?.wrote(name, markdown, missing.length ? undefined : pageClaims(claims), notOurs.filter((line) => !lines.includes(line)));
-      return JSON.stringify({ wrote: page.path, bytes: page.bytes, ...(missing.length ? { missing: named(missing), note: "each needs its line \"- key: value\", the value as it stands; the page is not up to date until then" } : {}) });
+      deps.pages?.wrote(name, markdown, facts.all(ownerId, [pageScope(name)]), dropped, notOurs.filter((line) => !lines.includes(line)));
+      const lacks = missing.filter((key) => !dropped.includes(key));
+      return JSON.stringify({ wrote: page.path, bytes: page.bytes, ...(lacks.length ? { missing: named(lacks), note: "each needs its line \"- key: value\", the value as it stands; the page is not up to date until then" } : {}) });
     },
     { floor: "safe" },
     { tags: ["memory"] },

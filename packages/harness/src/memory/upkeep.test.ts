@@ -364,6 +364,48 @@ describe("a memory job's run", () => {
     expect((await write({ markdown: "Call me Sam.\n- city: Quebec\n- tea: oolong" })).isError).toBeFalsy();
   });
 
+  it("counts a claim under an older spelling as on its page", async () => {
+    claim("city", "Montreal");
+    const { id } = claim("favorite_color", "deep blue");
+    kernel.workspace.db.prepare("UPDATE memory_claims SET key = 'Favorite Color' WHERE id = ?").run(id);
+    expect(JSON.parse((await write({ markdown: "- city: Montreal" })).content)).toMatchObject({ missing: "Favorite Color" });
+    expect(JSON.parse((await write({ markdown: "- city: Montreal\n- Favorite Color: deep blue" })).content)).not.toHaveProperty("missing");
+    expect(await ran(DREAM_JOB)).toBe(false);
+  });
+
+  it.each(["in the file", "by asking in a chat"])("keeps a line the owner took out %s off the page until that claim changes", async (how) => {
+    claim("city", "Montreal");
+    claim("phone", "555 0100");
+    await write({ markdown: "- city: Montreal\n- phone: 555 0100" });
+    if (how === "in the file") {
+      writePage(kernel.workspace, "profile", "- city: Montreal");
+      await kernel.registry.execute("memory.import_page", { name: "profile" });
+    } else await asOwner(() => write({ markdown: "- city: Montreal", asked: true }));
+    expect(await ran(DREAM_JOB)).toBe(false);
+    const onPage = async (): Promise<string[]> => (JSON.parse((await kernel.registry.execute("memory.recall", { page: "profile" })).content) as { claims: { key: string }[] }).claims.map((c) => c.key).sort();
+    // Another claim changes: the page is written again, still without it.
+    claim("tea", "oolong");
+    expect(await ran(DREAM_JOB)).toBe(true);
+    expect(await onPage()).toEqual(["city", "tea"]);
+    expect(JSON.parse((await write({ markdown: "- city: Montreal\n- tea: oolong" })).content)).not.toHaveProperty("missing");
+    expect(await ran(DREAM_JOB)).toBe(false);
+    claim("phone", "555 0199");
+    expect(await onPage()).toEqual(["city", "phone", "tea"]);
+    expect(await ran(DREAM_JOB)).toBe(true);
+    expect(kernel.facts.get(kernel.profile.ownerId, "phone", "global")?.value).toBe("555 0199");
+  });
+
+  it("goes on with a backlog a run out of steps still made shorter", async () => {
+    kernel.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
+    for (let i = 0; i < 200; i++) await say(`Jar ${i}.`);
+    sdk.stopped = true;
+    sdk.play = async (o) => {
+      const { events } = JSON.parse((await o.tools.execute("memory.unread", {})).content) as { events: { id: number }[] };
+      await o.tools.execute("memory.mark_read", { cursor: events[29]!.id });
+    };
+    expect(await row(MEMORY_JOB, 6)).toEqual([true, true, true, true, true, true]);
+  });
+
   it("does not fold a note into a longer note", async () => {
     const id = long(6);
     const tools = kernel.registry;

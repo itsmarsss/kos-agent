@@ -34,8 +34,11 @@ export function atLimit({ limit }: Looks, present: string[], now: number): boole
   return limit !== undefined && limit.runs >= LOOKS && now - limit.at < REST_MS && present.every((key) => limit.keys.includes(key));
 }
 
-/** What to keep after a run that ran out of steps: nothing it was handed counts. */
-export const ranOut = (looks: Looks, present: string[], at: number): Looks => ({ things: looks.things, limit: { runs: (looks.limit?.runs ?? 0) + 1, at, keys: present } });
+/** What to keep after a run that ran out of steps: nothing it was handed counts. One that got something done all the same starts the count again. */
+export function ranOut({ things, limit }: Looks, present: string[], at: number): Looks {
+  const stuck = limit?.keys.every((key) => present.includes(key)) ?? false;
+  return { things, limit: { runs: stuck ? limit!.runs + 1 : 1, at, keys: present } };
+}
 
 /** One run of a job: what is due in it, and what its tools really handed over. */
 export class Look {

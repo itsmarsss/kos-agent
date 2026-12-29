@@ -10,7 +10,7 @@ import type { EventLog } from "./events.js";
 import { GLOBAL_SCOPE, type Fact, type FactsStore } from "./facts.js";
 import { DREAM_JOB, DREAM_JOB_PROMPT, MEMORY_JOB, MEMORY_JOB_PROMPT, OBSERVE_JOB, OBSERVE_JOB_PROMPT } from "./job.js";
 import type { ObservationStore } from "./observations.js";
-import { listPages, readPage, type PageLog } from "./pages.js";
+import { listPages, pageClaims, readPage, type PageLog } from "./pages.js";
 
 /**
  * What there is for each memory job to do, read from the store with no
@@ -186,9 +186,6 @@ const claimKey = (f: Fact, now: number): string => `${f.id}.${digest(`${f.scope}
 /** The page a claim is written on, if any. */
 const pageOf = (f: Fact): string | undefined => (f.scope === GLOBAL_SCOPE ? "profile" : f.scope.startsWith("project:") ? f.scope.slice("project:".length) : undefined);
 
-/** Claims as they stand, in a word: what a page written now is written from. */
-export const pageClaims = (claims: Fact[]): string => digest(claims.map((f) => `${f.id}\0${f.key}\0${f.value}`).sort().join("\n"));
-
 /** These in parts that are each handed over whole. */
 export function inParts<T>(items: T[], room: number): T[][] {
   const parts: T[][] = [];
@@ -216,7 +213,7 @@ function toTidy(s: TidyStores): { pairs: Map<string, Pair>; stale: Map<string, F
     if (page) on.set(page, [...(on.get(page) ?? []), f]);
   }
   for (const [page, its] of on) {
-    const claims = pageClaims(its);
+    const claims = pageClaims(s.pages?.wanted(page, its) ?? its);
     if (!there.has(page) || s.pages?.claimsOf(page) !== claims) owed.set(`claims:${page}:${there.has(page) ? "" : "none:"}${claims}`, page);
   }
   return {

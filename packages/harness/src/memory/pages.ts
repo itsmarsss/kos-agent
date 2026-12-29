@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 
 import type { Db } from "../store/db.js";
-import { GLOBAL_SCOPE, normalizeKey, projectScope, type FactsStore } from "./facts.js";
+import { GLOBAL_SCOPE, normalizeKey, projectScope, type Fact, type FactsStore } from "./facts.js";
 
 import type { Workspace } from "../store/workspace.js";
 
@@ -71,23 +71,42 @@ export class PageLog {
     if (!columns.has("text")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN text TEXT`);
     if (!columns.has("claims")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN claims TEXT`);
     if (!columns.has("kept")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN kept TEXT`);
+    if (!columns.has("out")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN out TEXT`);
   }
 
-  /** A page read back. Words typed into it that are no claim are the page's to keep. */
-  record(name: string, markdown: string): void {
-    const before = new Set(proseOf(this.written(name) ?? ""));
+  /** A page read back, against its claims as they then stand. Words typed into it that are no claim are the page's to keep; a claim's line taken out of it stays out. */
+  record(name: string, markdown: string, claims: Fact[] = []): void {
+    const written = this.written(name) ?? "";
+    const { dropped } = pageGaps(claims, written, markdown, []);
+    const before = new Set(proseOf(written));
     const kept = this.keptOf(name);
-    this.put(name, markdown, this.claimsOf(name), kept && [...new Set([...kept, ...proseOf(markdown).filter((line) => !before.has(line))])]);
+    this.put(name, markdown, claims, dropped, kept && [...new Set([...kept, ...proseOf(markdown).filter((line) => !before.has(line))])]);
   }
 
-  /** A page written. `claims`: its claims as they stood (upkeep.ts, pageClaims), when every one of them is on it. `kept`: the lines of it that are not KOS's. */
-  wrote(name: string, markdown: string, claims: string | undefined, kept: string[]): void {
-    this.put(name, markdown, claims, kept);
+  /** A page written, against its claims. `taken`: the keys of those the owner had taken off it. `kept`: the lines of it that are not KOS's. */
+  wrote(name: string, markdown: string, claims: Fact[], taken: string[], kept: string[]): void {
+    this.put(name, markdown, claims, taken, kept);
   }
 
-  private put(name: string, markdown: string, claims: string | undefined, kept: string[] | undefined): void {
-    this.db.prepare(`INSERT OR REPLACE INTO memory_pages (name, hash, written_at, text, claims, kept) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(name, hashOf(markdown), this.now(), markdown, claims ?? null, kept ? JSON.stringify(kept) : null);
+  /** What a page's claims were is kept only when every one wanted on it is there: until then it is not up to date. */
+  private put(name: string, markdown: string, claims: Fact[], taken: string[], kept: string[] | undefined): void {
+    const missing = new Set(pageGaps(claims, "", markdown, []).missing);
+    const were = this.outOf(name);
+    const out = claims.filter((c) => missing.has(c.key) && (taken.includes(c.key) || were.includes(claimMark(c))));
+    const whole = missing.size === out.length;
+    this.db.prepare(`INSERT OR REPLACE INTO memory_pages (name, hash, written_at, text, claims, kept, out) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(name, hashOf(markdown), this.now(), markdown, whole ? pageClaims(claims.filter((c) => !out.includes(c))) : null, kept ? JSON.stringify(kept) : null, JSON.stringify(out.map(claimMark)));
+  }
+
+  private outOf(name: string): string[] {
+    const r = this.db.prepare(`SELECT out FROM memory_pages WHERE name = ?`).get(name) as { out: string | null } | undefined;
+    return r?.out ? (JSON.parse(r.out) as string[]) : [];
+  }
+
+  /** These claims of a page but for those whose line the owner took off it, which stay off until the claim changes. */
+  wanted(name: string, claims: Fact[]): Fact[] {
+    const out = this.outOf(name);
+    return claims.filter((c) => !out.includes(claimMark(c)));
   }
 
   /** The lines of a page that are not KOS's; none said for a page written before that was recorded. */
@@ -145,6 +164,12 @@ export function claimLine(line: string): { key: string; value: string } | undefi
   return { key: m[1]!, value: m[2]! };
 }
 
+/** A claim as it stands: changed, it has another. */
+const claimMark = (f: Fact): string => `${f.id}\0${f.key}\0${f.value}`;
+
+/** Claims as they stand, in a word: what a page written now is written from. */
+export const pageClaims = (claims: Fact[]): string => createHash("sha256").update(claims.map(claimMark).sort().join("\n")).digest("hex").slice(0, 12);
+
 const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
 
 /** A page's lines that are no claim, blank ones aside. */
@@ -161,7 +186,8 @@ export function pageGaps(claims: { key: string; value: string }[], now: string, 
   return {
     dropped: claims.filter((c) => before.has(c.key) && !after.has(c.key)).map((c) => c.key),
     lines: notOurs.filter((line) => !prose.has(line)),
-    missing: claims.filter((c) => after.get(c.key) !== oneLine(c.value)).map((c) => c.key),
+    // A claim kept under an older spelling is no claim line, so it is looked for as the line it would be.
+    missing: claims.filter((c) => after.get(c.key) !== oneLine(c.value) && !prose.has(oneLine(`- ${c.key}: ${c.value}`))).map((c) => c.key),
   };
 }
 
@@ -216,6 +242,6 @@ export function importPage(ws: Workspace, facts: FactsStore, log: PageLog, owner
     facts.upsert(ownerId, { key: key, value: value, kind: current?.kind ?? "fact", scope, trust }, `page:${name}`);
     imported.push(key);
   }
-  log.record(name, text);
+  log.record(name, text, facts.all(ownerId, [scope]));
   return { name, scope, imported, unchanged };
 }
