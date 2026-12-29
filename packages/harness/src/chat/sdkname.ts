@@ -118,6 +118,8 @@ export function oneShotOptions(ask: Pick<SdkAsk, "system" | "model">, cwd: strin
     settingSources: [],
     maxTurns: 1,
     persistSession: false,
+    // Named, so the engine asks no model for a name.
+    title: "KOS",
     env: { ...env, ...program.env, ...NO_CLAUDE_AI_MCP, HOME: home, ENABLE_TOOL_SEARCH: "false", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
   };
 }
