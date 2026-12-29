@@ -1,0 +1,26 @@
+{
+  "//": "What a chat has used and how every surface says it; read by the TypeScript tests, and by the Swift ones once they draw it. use: what is new (input no cache held, and output) over what was read from the cache, or the count over \"tokens\" where none was; null says nothing is drawn. window: how full the model's window is, nearlyFull from 85%, drawn as an amber ring. rows: the figure opened, turn null where the chat's turns were not counted; sub-agents only where one used something in this chat.",
+  "counts": [[0, "0"], [912, "912"], [999, "999"], [1000, "1.0k"], [38200, "38.2k"], [99949, "99.9k"], [99950, "100k"], [612000, "612k"], [999499, "999k"], [999500, "1.0M"], [4200000, "4.2M"], [99950000, "100M"]],
+  "use": [
+    { "use": { "input": 0, "cached": 0, "output": 0, "agents": 0 }, "figure": null },
+    { "use": { "input": 29400, "cached": 612000, "output": 8800, "agents": 6400 }, "figure": { "count": "38.2k", "word": "new", "under": "612k cached", "said": "38.2 thousand new tokens, 612 thousand cached" } },
+    { "use": { "input": 148000, "cached": 4000000, "output": 66000, "agents": 0 }, "figure": { "count": "214k", "word": "new", "under": "4.0M cached", "said": "214 thousand new tokens, 4.0 million cached" } },
+    { "use": { "input": 34100, "cached": 0, "output": 7500, "agents": 0 }, "figure": { "count": "41.6k", "word": "", "under": "tokens", "said": "41.6 thousand tokens" } }
+  ],
+  "window": [
+    { "window": { "used": 90200, "of": 200000 }, "is": { "words": "90.2k of 200k · 45%", "percent": 45, "nearlyFull": false } },
+    { "window": { "used": 183000, "of": 200000 }, "is": { "words": "183k of 200k · 92%", "percent": 92, "nearlyFull": true } },
+    { "window": { "used": 199999, "of": 200000 }, "is": { "words": "200k of 200k · 99%", "percent": 99, "nearlyFull": true } },
+    { "is": null }
+  ],
+  "rows": [
+    {
+      "tokens": { "chat": { "input": 29400, "cached": 612000, "output": 8800, "agents": 6400 }, "turn": { "input": 2200, "cached": 88000, "output": 900, "agents": 0 } },
+      "rows": [["New", "3.1k", "38.2k", "lead"], ["Input", "2.2k", "29.4k", "part"], ["Output", "900", "8.8k", "part"], ["Cached", "88.0k", "612k", "lead"], ["Cached share", "98%", "95%", "plain"], ["New by sub-agents", "0", "6.4k", "plain"]]
+    },
+    {
+      "tokens": { "chat": { "input": 34100, "cached": 0, "output": 7500, "agents": 0 } },
+      "rows": [["New", null, "41.6k", "lead"], ["Input", null, "34.1k", "part"], ["Output", null, "7.5k", "part"], ["Cached", null, "None reported", "lead"]]
+    }
+  ]
+}

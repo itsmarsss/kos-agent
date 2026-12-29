@@ -75,7 +75,7 @@ import { hostFacts } from "./hostfacts.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
-import { parseRates, rateProblem, sumSpend, windowFor, RATES_KEY, type Rates, type SpendSummary } from "../ops/spend.js";
+import { parseRates, rateProblem, sumSpend, RATES_KEY, type Rates, type SpendSummary } from "../ops/spend.js";
 import { spendWindow, type SpendWindow } from "../ops/spendwindow.js";
 import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest, type TimelineStep } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
@@ -131,7 +131,6 @@ import { isInside, isWritableKey, WRITABLE_SETTINGS } from "../secrets/envfile.j
 import { keyStoreOf, KeyStoreError, maskedKeys, saveSettingsKeys } from "../secrets/keystore.js";
 import type { Verifiers } from "../secrets/verifiers.js";
 import type { KosVersion } from "../update/version.js";
-import { contextWindowFor } from "../models/windows.js";
 
 export interface ApiRequest {
   method: string;
@@ -3123,11 +3122,11 @@ export async function handleApiRequest(
   }
 
   if (method === "GET" && path === "/api/context") {
-    // What the last turn actually put in front of the model, as the provider
-    // counted it, plus what this conversation has cost in total.
+    // How much of the chat KOS keeps, what it recalled for the last turn, and
+    // what the chat has used, as its providers counted it.
     const id = queryParams(req.url).get("conversationId") ?? "";
     if (!id) return { status: 400, body: { error: "conversationId required" } };
-    const last = kernel.spend.lastContext(id);
+    const tokens = kernel.tokens.of(id);
     const retained = kernel.sessions.get(id);
     const retention = kernel.sessions.retention();
     // What KOS keeps is knowable for every model, and it is usually what
@@ -3147,17 +3146,8 @@ export async function handleApiRequest(
         exchanges,
         maxExchanges: retention.maxExchanges,
       },
-      ...(last ? { last } : {}),
       ...(kernel.recalled(id) ? { recalled: kernel.recalled(id) } : {}),
-      total: kernel.spend.forConversation(id),
-      window: last
-        ? windowFor(
-            last.provider,
-            last.model,
-            parseRates(kernel.settings.get(RATES_KEY)),
-            contextWindowFor,
-          )
-        : undefined,
+      ...(tokens ? { tokens } : {}),
     });
   }
 

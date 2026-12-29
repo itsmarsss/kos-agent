@@ -49,7 +49,8 @@ window.fetch = async (input, init) => {
 };
 Object.assign(window, { toast, clearToasts });
 window.EventSource = class { close() {} addEventListener() {} };
-window.WebSocket = class { close() {} addEventListener() {} send() {} };
+// Silent, until a test has the host say something on it.
+window.WebSocket = class { constructor() { window.SOCKET = this; } close() {} addEventListener() {} send() {} tell(said) { this.onmessage?.({ data: JSON.stringify(said) }); } };
 startHistory();
 keepScroll();
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "user" }, h(App))));
