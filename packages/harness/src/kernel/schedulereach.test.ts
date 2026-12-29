@@ -9,11 +9,11 @@ import type { GenerateRequest, ModelResponse } from "../models/types.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import type { McpStatus } from "../tools/mcp.js";
 
-const sdk = vi.hoisted(() => ({ asked: undefined as ((names: string[], prompt: string) => void) | undefined }));
+const sdk = vi.hoisted(() => ({ run: undefined as ((options: SdkChatOptions) => Promise<void>) | undefined }));
 vi.mock("../chat/sdkchat.js", async (original) => ({
   ...(await original<typeof import("../chat/sdkchat.js")>()),
   runSdkChat: async (options: SdkChatOptions) => {
-    sdk.asked!(options.tools.defs().map((d) => d.name), options.prompt);
+    await sdk.run!(options);
     return { text: "Done.", calls: [], usage: { inputTokens: 0, outputTokens: 0 }, models: [], costUSD: 0, stopped: false };
   },
 }));
@@ -39,7 +39,10 @@ describe.each(["api", "sdk"] as const)("a schedule's run, on the %s engine", (en
     asked = [];
     calls = [];
     results = [];
-    sdk.asked = (tools, prompt) => asked.push({ tools, prompt });
+    sdk.run = async ({ tools, prompt }) => {
+      asked.push({ tools: tools.defs().map((d) => d.name), prompt });
+      for (const c of calls) results.push((await tools.execute(c.name, c.input)).content);
+    };
     const inference = {
       async generate(_task: unknown, req: GenerateRequest): Promise<ModelResponse> {
         const last = req.messages.at(-1)!.content;
@@ -82,6 +85,14 @@ describe.each(["api", "sdk"] as const)("a schedule's run, on the %s engine", (en
     expect(prompt).not.toContain(NOTE);
   });
 
+  it("names the active projects of its note, and counts the others", async () => {
+    kernel.standUpProject({ name: "Attic", type: "project" });
+    kernel.manifest.setStatus("attic", "archived");
+    const { prompt } = await run();
+    expect(prompt).toContain("- and 1 more project, each the same way");
+    expect(prompt).not.toContain("@project:attic");
+  });
+
   it("says nothing of tables to one whose scope has none", async () => {
     const { tools, prompt } = await run({ toolAllow: ["memory"] });
     expect(tools).not.toContain("sql");
@@ -99,28 +110,27 @@ describe.each(["api", "sdk"] as const)("a schedule's run, on the %s engine", (en
     expect(asked.at(-1)!.tools).toContain("sql");
   });
 
-  if (engine === "api")
-    it("waits for an account's server that is starting, and reads once", async () => {
-      const account: AccountView = {
-        id: "acc_00000000bb", provider: "microsoft", kind: "work", address: "me@school.edu", label: "School", color: "green", capabilities: { mail: true, calendar: true, files: true },
-        primary: true, status: "connected", scopes: [], server: { connected: false }, jail: "kos", createdAt: "2026-12-08T00:00:00.000Z", connectedAt: "2026-12-08T00:00:00.000Z",
-      };
-      vi.spyOn(kernel.connections, "list").mockImplementation(() => [account]);
-      vi.spyOn(kernel.connections, "resolve").mockReturnValue(account as never);
-      vi.spyOn(kernel.connections, "providerOf").mockReturnValue({ signedOut: () => false, present: (t: string) => t, reads: { mailSearch: (call: (tool: string, args: object) => Promise<string>) => call("list", {}) } } as never);
-      const mcp = (kernel as unknown as { mcp: { status: () => McpStatus; up: (name: string) => Promise<void>; call: () => Promise<string> } }).mcp;
-      let come = (): void => undefined;
-      const up = vi.spyOn(mcp, "up").mockReturnValue(new Promise<void>((r) => (come = r)));
-      const read = vi.spyOn(mcp, "call").mockResolvedValue("two letters");
-      calls = [{ name: "connections.mail_search", input: { query: "a" } }];
-      const made = job();
-      const over = kernel.fireCron(made.id);
-      await vi.waitFor(() => expect(up).toHaveBeenCalled());
-      expect(read).not.toHaveBeenCalled();
-      come();
-      await over;
-      expect(results).toEqual([expect.stringContaining("two letters")]);
-      expect(read).toHaveBeenCalledTimes(1);
-      expect(kernel.runs.recent().find((r) => r.kind === "cron")?.status).toBe("ok");
-    });
+  it("waits for an account's server that is starting, and reads once", async () => {
+    const account: AccountView = {
+      id: "acc_00000000bb", provider: "microsoft", kind: "work", address: "me@school.edu", label: "School", color: "green", capabilities: { mail: true, calendar: true, files: true },
+      primary: true, status: "connected", scopes: [], server: { connected: false }, jail: "kos", createdAt: "2026-12-08T00:00:00.000Z", connectedAt: "2026-12-08T00:00:00.000Z",
+    };
+    vi.spyOn(kernel.connections, "list").mockImplementation(() => [account]);
+    vi.spyOn(kernel.connections, "resolve").mockReturnValue(account as never);
+    vi.spyOn(kernel.connections, "providerOf").mockReturnValue({ signedOut: () => false, present: (t: string) => t, reads: { mailSearch: (call: (tool: string, args: object) => Promise<string>) => call("list", {}) } } as never);
+    const mcp = (kernel as unknown as { mcp: { status: () => McpStatus; up: (name: string) => Promise<void>; call: () => Promise<string> } }).mcp;
+    let come = (): void => undefined;
+    const up = vi.spyOn(mcp, "up").mockReturnValue(new Promise<void>((r) => (come = r)));
+    const read = vi.spyOn(mcp, "call").mockResolvedValue("two letters");
+    calls = [{ name: "connections.mail_search", input: { query: "a" } }];
+    const made = job();
+    const over = kernel.fireCron(made.id);
+    await vi.waitFor(() => expect(up).toHaveBeenCalled());
+    expect(read).not.toHaveBeenCalled();
+    come();
+    await over;
+    expect(results).toEqual([expect.stringContaining("two letters")]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(kernel.runs.recent().find((r) => r.kind === "cron")?.status).toBe("ok");
+  });
 });

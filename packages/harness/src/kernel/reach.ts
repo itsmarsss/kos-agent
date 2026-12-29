@@ -52,14 +52,18 @@ export const TABLE_TOOLS = ["sql", "export.query", "systems.migrate"] as const;
 /**
  * What a schedule's run with no project is told as it starts: whose the
  * tables are, so it hands the work over rather than trying each. The
- * projects by slug alone, which it is told of anyway; no table is named.
+ * active projects by slug alone, as its prompt lists them, and the rest
+ * counted; no table is named.
  */
-export function noTablesNote(projects: readonly string[]): string {
-  const named = projects.filter((p) => SLUG.test(p) && p !== MAINTENANCE.slug).slice(0, PROJECTS_NAMED);
+export function noTablesNote(projects: readonly { slug: string; status: string }[]): string {
+  const theirs = projects.filter((p) => p.slug !== MAINTENANCE.slug);
+  const named = theirs.filter((p) => p.status === "active" && SLUG.test(p.slug)).slice(0, PROJECTS_NAMED);
+  const more = theirs.length - named.length;
   return [
     "## Not this run's to read",
     "This run belongs to no project, so no table is its to read or write, whatever its task or a memory names. A table belongs to the project its name starts with:",
-    ...named.map((p) => `- ${p}_... @project:${p}`),
+    ...named.map(({ slug }) => `- ${slug}_... @project:${slug}`),
+    ...(more ? [`- and ${more} more project${more === 1 ? "" : "s"}, each the same way`] : []),
     "For anything in one, hand the work over at once with chats.handoff to that project, saying what to do with the answer: it does not come back within this run. Any other table, the schema and KOS's log are @project:maintenance's.",
   ].join("\n");
 }

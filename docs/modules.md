@@ -94,8 +94,8 @@ that chat is refused and told to hand the work to the project
 (`chats.handoff` to `@project:<slug>`). A guest's turn, the Main chat, an
 orchestrator and a schedule's thread never get it. So a schedule with no
 project is not offered `sql`, `export.query` or `systems.migrate` at all;
-its run, and a blob's, is told as it starts which project each table's name
-belongs to, and to hand that work over (`chats.handoff`). A job that works
+its run, and a blob's, is told as it starts which active project each table's
+name belongs to, up to 20 of them, and to hand that work over (`chats.handoff`). A job that works
 with a project's tables belongs in that project. `kos.log` is offered in
 Maintenance's chats alone. The manifest's
 `made_in` keeps where a project was made, as history; it gives no reach.

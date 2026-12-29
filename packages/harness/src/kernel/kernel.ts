@@ -1952,7 +1952,7 @@ export class Kernel {
         // A schedule's run has nobody to say a server is down: told, it does not take missing tools for nothing to report.
         const absentNote = scheduledId !== undefined && !guest ? serversAbsentNote(this.mcp.absent().filter(({ name }) => allowsTool(allow, mcpToolName(name, "any")))) : undefined;
         // Nor is anyone there to say whose the tables are: told at its start, it hands over what is not its own.
-        const tablesNote = noProject && (noTables || scheduledId !== undefined) && allowsTool(allow, "sql") && allowsTool(allow, "chats.handoff") ? noTablesNote(this.manifest.list().map((p) => p.slug)) : undefined;
+        const tablesNote = noProject && (noTables || scheduledId !== undefined) && allowsTool(allow, "sql") && allowsTool(allow, "chats.handoff") ? noTablesNote(this.manifest.list()) : undefined;
         // How the owner's accounts stand, for a turn that may read them: only where the owner alone reads, and not when its scope leaves them out.
         const accountsNote = ownersAlone && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
         // An orchestrator holds few tools of its own: what the chats it starts can use, it learns here, where the owner alone reads.
