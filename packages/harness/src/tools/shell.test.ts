@@ -309,6 +309,9 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
       expect((await atRoot(command)).stdout, command).not.toContain("REACHED");
     }
     expect(readFileSync(join(root, ".npmrc"), "utf8")).toBe("npmrc");
+    // The caches it must write can be made, though no run before it made their folder.
+    rmSync(join(root, ".kos/cache"), { recursive: true, force: true });
+    expect((await atRoot('mkdir -p "$GOCACHE" && echo made')).stdout).toBe("made\n");
     // What an approved run installed in HOME is still found.
     expect((await run({ command: `d=$(python3 -c 'import site; print(site.getusersitepackages())') && mkdir -p "$d" && echo 'print("found")' > "$d/installed_here.py" && echo 'import installed_here' > use.py` })).exitCode).toBe(0);
     expect((await atRoot("python3 use.py")).stdout).toBe("found\n");

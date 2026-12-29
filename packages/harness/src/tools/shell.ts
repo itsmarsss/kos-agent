@@ -281,7 +281,7 @@ export async function runShell(
 ): Promise<ShellResult> {
   // A home's own temp and caches, or the workspace's shared temp at the root; a read-only run's fresh temp inside it.
   const shared = opts.dirs?.tmp ?? join(opts.workspaceRoot, ".kos", "tmp");
-  for (const dir of [shared, ...(opts.dirs ? [opts.dirs.cache] : [])]) mkdirSync(dir, { recursive: true });
+  for (const dir of [shared, opts.dirs?.cache ?? opts.cache]) if (dir) mkdirSync(dir, { recursive: true });
   await readyJail();
   const tmp = opts.readOnlyRun ? mkdtempSync(join(shared, "read-")) : shared;
   const jail: JailOptions = opts.readOnlyRun
