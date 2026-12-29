@@ -263,6 +263,8 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       git("add", "-A");
       git("commit", "-qm", "three");
       git("switch", "-q", "main");
+      writeFileSync(join(real, "important.txt"), "put away\n");
+      git("stash", "-q");
       writeFileSync(join(real, "important.txt"), "not committed\n");
       writeFileSync(join(real, "new"), "not known to git\n");
       const kept = join(root, "kept");
@@ -276,6 +278,22 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
         cpSync(kept, real, { recursive: true });
       };
       expect(swept(Object.entries(GIT).flatMap(([name, program]) => (program.acts ? [] : [[`git ${name}`, program] as const])), again)).toEqual([]);
+      again();
+
+      // An option after a --, in every place one may stand: some of git's commands read it there.
+      const read = new Set<string>();
+      for (const name of [...Object.keys(GIT), "stash list", "stash show", "reflog show"]) {
+        for (const words of ["-- X", "-p -- X", "HEAD -- X", "-- a X", "-- X a", "-- -p X", "-- -- X", "-1 -- X", "a -- X"]) {
+          const line = `git ${name} ${words.replace("X", "--output=important.txt")}`;
+          expect(plain(line) || isReadOnlyCommand(line, { gitHeld: true }), line).toBe(false);
+          run(["/bin/sh"], line);
+          if (readFileSync(join(real, "important.txt"), "utf8") === "not committed\n") continue;
+          read.add(name);
+          again();
+        }
+      }
+      console.log(`read an option after --: ${[...read].join(", ")}`);
+      expect([...read]).toEqual(expect.arrayContaining(["blame", "stash list"]));
       again();
 
       const seen = new Set<string>();

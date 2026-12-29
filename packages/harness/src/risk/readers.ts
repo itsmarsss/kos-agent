@@ -116,7 +116,7 @@ export const GIT: Readonly<Record<string, Program>> = {
   diff: log,
   show: log,
   shortlog: { grammar: grammar("-snec -# --summary --numbered --email --all --no-merges --group=text --since=text --until=text --author=text --format=text") },
-  blame: { grammar: grammar("-wselnpftc -M? -C? -L=text --porcelain --line-porcelain --show-email --show-name --show-number --date=text --since=text --ignore-rev=text", { endless: true }) },
+  blame: { grammar: grammar("-wselnpftc -M? -C? -L=text --porcelain --line-porcelain --show-email --show-name --show-number --date=text --since=text --ignore-rev=text") },
   describe: { grammar: grammar("--tags --always --all --long --contains --exact-match --dirty? --abbrev? --match=text --exclude=text") },
   "rev-parse": {
     grammar: grammar(`-q --quiet --verify --show-toplevel --git-dir --absolute-git-dir --git-common-dir --show-prefix --show-cdup --is-inside-work-tree --is-inside-git-dir --is-bare-repository

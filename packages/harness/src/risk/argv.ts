@@ -6,7 +6,9 @@ import { hasVariable, inWorkspace, isNumber, mayBeName, mayBeOption, shown, vari
  * and what each value is. What the table does not hold asks: an option it
  * does not name, one cut short, a word the shell may turn into several or
  * into an option, or a value that looks like one. So a value is never taken
- * for an option, nor an option for a value, and no `--` is a value.
+ * for an option, nor an option for a value, and no `--` is a value. Nor is a
+ * `--` trusted to end the options: git blame, git stash list and pytest read
+ * some after it, so a word there that looks like one asks too.
  *
  * The table holds for GNU's programs and a Mac's at once: the stricter
  * reading of the two is the one in it.
@@ -48,8 +50,6 @@ export interface Grammar {
   anyCase?: boolean;
   /** Its first operand ends its own options, and is a program or a command of its own. */
   stops?: boolean;
-  /** A `--` does not surely end its options: git blame reads those after the file. */
-  endless?: boolean;
   /** A word with a dot or a slash of its own is harmless here even at an option's place: no option looks so. */
   dotted?: boolean;
 }
@@ -94,22 +94,22 @@ export function parse(args: readonly string[], grammar: Grammar): Parsed | strin
     return 1;
   };
 
+  let ended = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === "--" && !grammar.whole) {
-      if (out.operands.length && !out.late.length) out.late = args.slice(i);
-      if (grammar.endless) continue;
-      out.operands.push(...args.slice(i + 1));
-      break;
-    }
-    if (!arg.startsWith("-") || arg === "-") {
+    if (!arg.startsWith("-") || arg === "-" || (ended && /^-\d+$/.test(arg))) {
       if (unsure(arg, mayBeOption)) return "with a word only the shell knows, which may be an option";
       out.operands.push(arg);
       if (!grammar.stops) continue;
       out.rest = args.slice(i + 1);
       break;
     }
+    if (ended) return `with ${shown(arg)} after --, which may be an option still`;
     if (out.operands.length && !out.late.length) out.late = args.slice(i);
+    if (arg === "--" && !grammar.whole) {
+      ended = true;
+      continue;
+    }
     if (/^-\d+$/.test(arg) && grammar.options.has("-#")) continue;
     if (grammar.whole || arg.startsWith("--")) {
       const at = arg.indexOf("=");

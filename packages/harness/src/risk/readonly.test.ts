@@ -46,10 +46,8 @@ describe("read-only command lines", () => {
     "env",
     "printenv HOME",
     "rg --pretty TODO src",
-    "rg -n TODO -- --pre",
     "sort -k2 -t, data.csv",
     "sort -ru names.txt",
-    "sort -- -o",
     "uniq -c sorted.txt",
     "ls >&-",
     "ls 2>&-",
@@ -64,7 +62,6 @@ describe("read-only command lines", () => {
     "git show --output-indicator-new=+ HEAD",
     "git grep -n needle",
     "git grep -e-Opattern",
-    "git grep -e pattern -- -O",
     "git branch -a",
     "git branch -vv",
     "git branch --list 'feat/*'",
@@ -281,7 +278,7 @@ describe("read-only command lines", () => {
 
   it("tells each git diff of any line --no-ext-diff, and leaves the rest of the line", () => {
     expect(withoutExtDiff("CI=1 git diff 'a b' >out && git -C sub 'diff';npm test # git diff")).toBe("CI=1 git diff --no-ext-diff 'a b' >out && git -C sub 'diff' --no-ext-diff;npm test # git diff");
-    for (const line of ["git log -p", "echo git diff", "git stash", "git diff $(rm a)"]) expect(withoutExtDiff(line)).toBe(line);
+    for (const line of ["git log -p", "echo git diff", "git stash", "git stash list -- --output=a", "git stash list HEAD -- --output=a", "rg -n TODO -- --pre", "sort -- -o", "git grep -e pattern -- -O", "git diff $(rm a)"]) expect(withoutExtDiff(line)).toBe(line);
   });
 
   it("asks for every git line where git cannot be held", () => {
