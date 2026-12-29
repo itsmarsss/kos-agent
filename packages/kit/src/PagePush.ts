@@ -1,6 +1,7 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { sheetOpen } from "./layers.js";
+import { onArrive } from "./navhistory.js";
 import { springCurve } from "./springCurve.js";
 import { motionStill } from "./still.js";
 import { EDITABLE } from "./useFocusTrap.js";
@@ -238,12 +239,13 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
 
   useEffect(() => () => moving.current.forEach((a) => a.cancel()), []);
 
-  // A step through the history may take the page at once (reduced motion, the browser's own swipe): heard before anything answers it.
+  // A step through the history may take the page at once (reduced motion, the browser's own swipe): heard before the page is drawn anew.
   useEffect(() => {
     if (!on) return;
-    const step = (): void => letGo(over.current);
-    window.addEventListener("popstate", step, { capture: true });
-    return () => window.removeEventListener("popstate", step, { capture: true });
+    // Not one off an overlay's entry: the page stays, and so does the field a choice opened in it.
+    return onArrive(({ traversed, still }) => {
+      if (traversed && !still) letGo(over.current);
+    });
   }, [on]);
 
   // A finger from the left edge pulls the page.

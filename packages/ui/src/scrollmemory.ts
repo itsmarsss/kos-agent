@@ -177,7 +177,9 @@ export function keepScroll(win: Window = window): () => void {
     // A restore's own scrolls, and the clamp as the old page goes, are not the reader's.
     if (restoring === null) keepPlace("page", win.scrollY);
   };
-  const leave = onArrive(() => {
+  const leave = onArrive(({ still }) => {
+    // A menu or a drawer came or went over it: the page is where the reader has it.
+    if (still) return;
     stop();
     const y = keptPlace("page");
     if (!y) return;

@@ -42,6 +42,8 @@ export interface Arrival {
   from: number;
   /** Back or Forward (any step through history), not a link or a push. */
   traversed: boolean;
+  /** An overlay's entry came or went over the page shown: the page itself was not left, so nothing of it is put back. */
+  still: boolean;
 }
 
 /** The addresses of the entries, by run and place, kept for the tab across a reload. */
@@ -56,6 +58,10 @@ let run = "";
 let pos = 0;
 let arrival = 0;
 let traversed = false;
+/** The entry last arrived at: its run and address, whether it is an overlay's, and the entry of the page under it (its own, with no overlay). */
+let shown = { run: "", hash: "", layer: false, page: 0 };
+/** The overlay's entry a press is leaving: what the press does with the address waits for the page's own. */
+let leaving: number | undefined;
 let hashes = new Map<string, string>();
 const places = new Map<string, unknown>();
 /** The wait on a Forward past a gone overlay's entry, cleared when history stops being kept. */
@@ -139,18 +145,36 @@ function guarded(fn: () => void): void {
   }
 }
 
-function arrive(a: Arrival): void {
+/** Whether the tab is on the page it was on, an overlay's entry having come or gone over it. */
+function samePage(w: Window, layer: boolean): boolean {
+  return run === shown.run && w.location.hash === shown.hash && (layer ? pos > shown.page : shown.layer && pos === shown.page);
+}
+
+function arrive(a: Omit<Arrival, "still">): void {
+  const w = win ?? window;
   clearTimeout(stepOff);
   passing = false;
-  arrival += 1;
-  traversed = a.traversed;
-  for (const fn of [...listeners]) guarded(() => fn(a));
+  leaving = undefined;
+  const layer = stampOf(w.history.state).kosLayer !== undefined;
+  const still = samePage(w, layer);
+  if (!still) {
+    arrival += 1;
+    traversed = a.traversed;
+  }
+  shown = { run, hash: w.location.hash, layer, page: still ? shown.page : pos };
+  if (!layer) w.history.scrollRestoration = "auto";
+  for (const fn of [...listeners]) guarded(() => fn({ ...a, still }));
   rest();
+}
+
+/** Whether the tab is on its way off an overlay's entry, or about to be. */
+function stepping(): boolean {
+  return passing || leaving !== undefined;
 }
 
 /** Runs what waited for the tab to rest. One that pushes an entry arrives there, and that runs the others: so each is taken off before it runs. */
 function rest(): void {
-  for (const then of [...waiting]) if (!passing && waiting.delete(then)) guarded(then);
+  for (const then of [...waiting]) if (!stepping() && waiting.delete(then)) guarded(then);
 }
 
 /**
@@ -172,6 +196,7 @@ export function startHistory(w: Window = window): () => void {
   // Stamped anew where it had none, and an overlay's entry reloaded is a page view: its overlay did not come back with it.
   if (first.kosRun === undefined || first.kosLayer !== undefined) replace(stamped(h.state, pos), "");
   note(w, pos);
+  shown = { run, hash: w.location.hash, layer: false, page: pos };
 
   h.pushState = (data: unknown, unused: string, url?: string | URL | null): void => {
     const from = pos;
@@ -183,6 +208,7 @@ export function startHistory(w: Window = window): () => void {
   h.replaceState = (data: unknown, unused: string, url?: string | URL | null): void => {
     replace(stamped(data, pos, stampOf(h.state).kosLayer), unused, url);
     note(w, pos);
+    shown.hash = w.location.hash;
   };
 
   const onStep = (): void => {
@@ -229,6 +255,7 @@ export function startHistory(w: Window = window): () => void {
     stepPast = undefined;
     clearTimeout(stepOff);
     passing = false;
+    leaving = undefined;
     waiting.clear();
     // Own properties over the prototype's: deleting them puts the browser's back.
     delete (h as Partial<History>).pushState;
@@ -258,7 +285,7 @@ export function onArrive(fn: (a: Arrival) => void): () => void {
  * step takes the tab off. Returns what calls it off.
  */
 export function atRest(then: () => void): () => void {
-  if (!passing) {
+  if (!stepping()) {
     then();
     return () => undefined;
   }
@@ -326,8 +353,10 @@ export function previousHash(): string | undefined {
  */
 export function goBack(fallback: string): void {
   const w = win ?? window;
-  if (previousHash() !== undefined) w.history.back();
-  else w.location.hash = fallback;
+  atRest(() => {
+    if (previousHash() !== undefined) w.history.back();
+    else w.location.hash = fallback;
+  });
 }
 
 /**
@@ -337,8 +366,10 @@ export function goBack(fallback: string): void {
  */
 export function goUp(href: string): void {
   const w = win ?? window;
-  if (previousHash() === href) w.history.back();
-  else w.location.hash = href;
+  atRest(() => {
+    if (previousHash() === href) w.history.back();
+    else w.location.hash = href;
+  });
 }
 
 /**
@@ -348,8 +379,10 @@ export function goUp(href: string): void {
  */
 export function closeTo(href: string): void {
   const w = win ?? window;
-  if (previousHash() === href) w.history.back();
-  else replaceHash(href);
+  atRest(() => {
+    if (previousHash() === href) w.history.back();
+    else replaceHash(href);
+  });
 }
 
 /**
@@ -359,9 +392,11 @@ export function closeTo(href: string): void {
  */
 export function replaceHash(href: string): void {
   const w = win ?? window;
-  if (w.location.hash === href) return;
-  w.history.replaceState(w.history.state, "", href);
-  w.dispatchEvent(new HashChangeEvent("hashchange"));
+  atRest(() => {
+    if (w.location.hash === href) return;
+    w.history.replaceState(w.history.state, "", href);
+    w.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
 }
 
 /** Where `key` (a page, a thread, a list) was on this entry: a scroll offset, or what a scroller says its place is. */
@@ -393,8 +428,32 @@ export function pushLayer(): number {
   const layer = pos + 1;
   layers.add(layer);
   held.add(layer);
+  // The page is under it all along: the step off it must not scroll it to where it was as this opened.
+  w.history.scrollRestoration = "manual";
   w.history.pushState({ kosLayer: layer }, "");
   return layer;
+}
+
+/** Waits for the step off an overlay's entry, and gives it up should it never land. */
+function awaitStep(): void {
+  clearTimeout(stepOff);
+  stepOff = setTimeout(() => {
+    passing = false;
+    leaving = undefined;
+    rest();
+  }, STEP_OFF_MS);
+}
+
+/**
+ * The overlay at `layer` shuts for what was chosen in it. The choice acts
+ * now, in the press itself: a file picker, the clipboard and a phone's
+ * keyboard are given to nothing later. What it does with the address or
+ * another overlay (`atRest`) waits for the page's own entry.
+ */
+export function leaveLayer(layer: number): void {
+  if (pos !== layer || !held.has(layer)) return;
+  leaving = layer;
+  awaitStep();
 }
 
 /** The overlay at `at` has shut by its own close: its entry goes too, if it is still the one shown. */
@@ -404,11 +463,7 @@ export function dropLayer(layer: number): void {
   held.delete(layer);
   if (pos !== layer) return;
   passing = true;
-  clearTimeout(stepOff);
-  stepOff = setTimeout(() => {
-    passing = false;
-    rest();
-  }, STEP_OFF_MS);
+  awaitStep();
   w.history.back();
 }
 

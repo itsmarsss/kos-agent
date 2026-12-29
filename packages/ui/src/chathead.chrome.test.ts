@@ -244,7 +244,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     for (const as of ["dark", "light"]) {
       await show("both", 380, as);
       await press(".chat-head-marks");
-      expect(await value<string[]>(`[...document.querySelectorAll(".kos-menu-head, .kos-menu-row")].map((e) => e.textContent + " " + (e.matches("button") ? Math.round(e.getBoundingClientRect().height) : ""))`)).toEqual(["Read outside text ", "Trust this chat again 44", "2 waiting on you 44"]);
+      expect(await value<string[]>(`[...document.querySelectorAll(".kos-menu-about p, .kos-menu-row")].map((e) => e.textContent + " " + (e.matches("button") ? Math.round(e.getBoundingClientRect().height) : ""))`)).toEqual(["Read outside text ", "Trust this chat again 44", "2 waiting on you 44"]);
       await shoot(`dash-380-card-${as}`);
       await show("outside", 380, as);
       await press(".chat-head-open", 700);

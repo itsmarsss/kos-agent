@@ -94,6 +94,10 @@ const rawText: Plugin = {
 const FOLDER = "projects/bakery/photos";
 const FILE = (i: number): string => `${FOLDER}/IMG_${String(1000 + i)}.md`;
 
+const COMMAND = "cd app && scripts/signing.sh setup";
+const BUILD = { version: "0.2.0", commit: "abc1234" };
+const LAPTOP = { id: "d1", name: "Laptop", kind: "computer", platform: "macos", os: "26.0", online: true, local: true, consent: "computer", permissions: { screen: true, input: true }, session: null, paused: false, createdAt: 1, lastSeen: 1, build: BUILD, update: { state: "behind", build: BUILD, reason: "signing", command: COMMAND } };
+
 /** Phonetaps' answers, and what these checks need on top: many schedules and agents, a long chat, a long folder. */
 function answers(): Record<string, unknown> {
   const base = JSON.parse(readFileSync(join(import.meta.dirname, "phonetaps.fixture.json"), "utf8")) as Record<string, unknown>;
@@ -112,6 +116,7 @@ function answers(): Record<string, unknown> {
     "/api/conversations": [...chats, ...agents],
     "/api/crons": [...crons, ...schedules],
     "/api/conversations/mode": { id: "primary:owner", mode: { mode: "auto" } },
+    "/api/devices": { ...(base["/api/devices"] as object), devices: [LAPTOP] },
     "/api/projects/create": { slug: "garden", name: "Garden" },
     "/api/conversations/primary%3Aowner/messages?last=200": { id: "primary:owner", messages: [], events, earlier: 0, ownerAbove: 0, pending: [] },
     [`/api/files?path=${enc(FOLDER)}`]: { path: FOLDER, entries },
@@ -311,6 +316,12 @@ for (const width of [375, 390]) {
       await value(`(${found}.click(), true)`);
       await pause(400);
     };
+    /** A finger's tap on what the expression finds: a press of the page's own, which `press` is not. */
+    const finger = async (found: string): Promise<void> => {
+      const at = await value<{ x: number; y: number }>(`(() => { const r = ${found}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
     const menus = (): Promise<{ menus: number; asks: number; head: string | undefined }> => value(`({ menus: document.querySelectorAll(".kos-menu").length, asks: document.querySelectorAll(".confirm-pop").length, head: document.querySelector(".kos-menu-about p")?.textContent })`);
     const CHAT = `[...document.querySelectorAll(".chats-sheet .list-row")].find((r) => r.textContent.startsWith("Main"))`;
 
@@ -434,6 +445,117 @@ for (const width of [375, 390]) {
       expect(seen).toEqual([0]);
       expect(await value(`innerHeight - [...document.querySelectorAll(".kos-menu-row")].at(-1).getBoundingClientRect().bottom`)).toBeGreaterThanOrEqual(34);
       await media(false);
+    }, 60_000);
+
+    it("what a menu's verb opens in a page stays open: the menu's own Back entry goes without a word to it", async () => {
+      await open("/settings");
+      await until(`!!document.querySelector(".set-index-list")`);
+      await value(`(location.hash = "#/settings/devices", true)`);
+      await until(`!!document.querySelector("[aria-label='Laptop: actions']")`);
+      await pause(700);
+      await tap("[aria-label='Laptop: actions']");
+      await until(`!!${row("Rename")}`);
+      await pause(400);
+      // The page scrolled in the press, as a field over the keyboard is, stays so too.
+      await value(`(addEventListener("click", () => scrollTo(0, 60), { once: true }), true)`);
+      await finger(row("Rename"));
+      await until(`!document.querySelector(".kos-menu")`);
+      await pause(500);
+      expect(await value(`[document.activeElement.tagName, document.activeElement.value, location.hash, scrollY]`)).toEqual(["INPUT", "Laptop", "#/settings/devices", 60]);
+      // One Back is the page's.
+      await value(`(history.back(), true)`);
+      await until(`location.hash === "#/settings"`);
+    }, 60_000);
+
+    it("a verb has the finger's own press: the clipboard and the file picker are given to nothing later", async () => {
+      await open("/settings/devices");
+      await value(`(window.took = [], Object.defineProperty(navigator, "clipboard", { value: { writeText: async (words) => void window.took.push([words, window.event?.type, window.event?.isTrusted]) } }),
+        HTMLInputElement.prototype.click = function () { window.took.push([this.type, window.event?.type, window.event?.isTrusted]); }, true)`);
+      await until(`!!document.querySelector("[aria-label='Laptop: actions']")`);
+      await pause(700);
+      await tap("[aria-label='Laptop: actions']");
+      await until(`!!${row("Copy the update command")}`);
+      await pause(400);
+      await finger(row("Copy the update command"));
+      await until(`!document.querySelector(".kos-menu")`);
+      expect(await value(`window.took`)).toEqual([[COMMAND, "click", true]]);
+      await value(`(window.took = [], location.hash = "#/chats/primary%3Aowner", true)`);
+      await until(`!!document.querySelector(".composer-plus")`);
+      await pause(700);
+      await tap(".composer-plus");
+      await until(`!!${row("Attach files")}`);
+      await pause(400);
+      await finger(row("Attach files"));
+      await until(`!document.querySelector(".kos-menu")`);
+      expect(await value(`window.took`)).toEqual([["file", "click", true]]);
+    }, 60_000);
+
+    it("a folder chosen under a held Back is where the tab is left, not the file it was held over", async () => {
+      const chosen = `#/files/${encodeURIComponent(FILE(3))}`;
+      await open(chosen.slice(1));
+      await until(`!!document.querySelector(".preview")`);
+      await value(`(location.hash = ${JSON.stringify(`${chosen}?open=1`)}, true)`);
+      await until(`!!document.querySelector(".finder-fileview") && !document.querySelector(".preview")`);
+      await hold(`document.querySelector(".finder .page-bar-back")`);
+      expect((await menus()).head).toBe(FILE(3).split("/").pop());
+      await finger(row("photos"));
+      await until(`!document.querySelector(".kos-menu") && !location.hash.includes("open=1")`);
+      await pause(700);
+      expect(await value(`[decodeURIComponent(location.hash), !!document.querySelector(".finder-fileview"), !!document.querySelector(".preview")]`)).toEqual([`#/files/${FOLDER}`, false, false]);
+    }, 60_000);
+
+    it("a menu opened and shut leaves a chat read part way where it is, and a message sent then goes to its end", async () => {
+      await open("/chats/primary%3Aowner");
+      const thread = `[...document.querySelectorAll("main *")].find((e) => e.scrollHeight > e.clientHeight + 400 && /auto|scroll/.test(getComputedStyle(e).overflowY))`;
+      await until(`!!${thread} && !!document.querySelector(".composer-plus")`);
+      await pause(700);
+      await value(`(${thread}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true })), ${thread}.scrollTop -= 900, true)`);
+      await pause(400);
+      const at = await value<number>(`${thread}.scrollTop`);
+      for (const shut of [`history.back()`, `document.querySelector(".kos-menu-dim").click()`]) {
+        await tap(".composer-plus");
+        await until(`!!document.querySelector(".kos-menu")`);
+        await pause(300);
+        await value(`(${shut}, true)`);
+        await until(`!document.querySelector(".kos-menu")`);
+        await pause(500);
+        expect(await value(`${thread}.scrollTop`)).toBeCloseTo(at, 0);
+      }
+      await tap("main textarea");
+      await raw("Input.insertText", { text: "One more thing" });
+      // Send has just come, and takes no press until it has settled.
+      await pause(800);
+      // Its answer still to come, as over a slow line.
+      await value(`(window.HOLD = "/api/", true)`);
+      await tap("main .send[data-main]");
+      await pause(1500);
+      expect(await value(`window.posted.length`)).toBeGreaterThan(0);
+      expect(await value(`(() => { const t = ${thread}; return t.scrollHeight - t.clientHeight - t.scrollTop; })()`)).toBeLessThan(5);
+    }, 60_000);
+
+    it("Back and a pull give the focus back to what opened the menu", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".composer-plus")`);
+      for (const shut of ["Back", "pull"]) {
+        await tap(".composer-plus");
+        await until(`!!document.querySelector(".kos-menu")`);
+        await pause(400);
+        if (shut === "Back") await value(`(history.back(), true)`);
+        else await pull(await value<number>(`document.querySelector(".kos-menu-about").getBoundingClientRect().top + 10`), 240);
+        await until(`!document.querySelector(".kos-menu")`);
+        await pause(400);
+        expect(await value(`document.activeElement === document.querySelector(".composer-plus")`), shut).toBe(true);
+      }
+    }, 60_000);
+
+    it("a delete confirmed in a page's own menu shuts the sheet at once, not when it lands", async () => {
+      await open("/project/bakery");
+      await until(`!!document.querySelector("main .page-bar-more")`);
+      await tap("main .page-bar-more");
+      await press(row("Delete project"));
+      await value(`(window.HOLD = "/api/", [...document.querySelectorAll(".confirm-pop button")].at(-1).click(), true)`);
+      await pause(700);
+      expect(await value(`[document.querySelectorAll(".kos-menu").length, document.querySelectorAll(".confirm-pop").length, location.hash]`)).toEqual([0, 0, "#/project/bakery"]);
     }, 60_000);
 
     it("a question asked in a page over its list gives the focus back to its button, its Back entry gone", async () => {

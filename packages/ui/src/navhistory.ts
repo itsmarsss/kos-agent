@@ -11,6 +11,7 @@ export {
   keepPlace,
   keptPlace,
   layerLeft,
+  leaveLayer,
   offOwnLayer,
   onArrive,
   onFreeLayer,

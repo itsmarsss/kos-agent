@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivedByStep, atRest, closeTo, goBack, goUp, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+import { arrivalCount, arrivedByStep, atRest, closeTo, goBack, goUp, keepPlace, keptPlace, leaveLayer, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys, type Arrival } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -170,6 +170,39 @@ describe("an overlay's entry", () => {
     dropLayer(at);
     await settle();
     expect(position()).toBe(start);
+  });
+
+  it("is not an arrival, coming or going: the page under it was not left, and nothing of it is put back", async () => {
+    await link("#/files");
+    await back();
+    const count = arrivalCount();
+    keepPlace("page", 300);
+    const heard: Arrival[] = [];
+    const off = onArrive((a) => heard.push(a));
+    dropLayer(pushLayer());
+    await settle();
+    pushLayer();
+    await back();
+    off();
+    expect(heard.map((a) => a.still)).toEqual([true, true, true, true]);
+    expect(arrivalCount()).toBe(count);
+    // The next page is one, and the way back from it.
+    await link("#/calendar");
+    expect(arrivalCount()).toBe(count + 1);
+    await back();
+    expect(keptPlace("page")).toBe(300);
+  });
+
+  it("left by a choice, has what that does with the address done on the page's own entry", async () => {
+    await link("#/files/a?open=1");
+    const page = position();
+    const layer = pushLayer();
+    leaveLayer(layer);
+    replaceHash("#/files");
+    expect(window.location.hash).toBe("#/files/a?open=1");
+    dropLayer(layer);
+    await settle();
+    expect([window.location.hash, position(), previousHash()]).toEqual(["#/files", page, "#/chats/a"]);
   });
 
   it("is stepped over once its overlay has gone, the way the reader was going", async () => {

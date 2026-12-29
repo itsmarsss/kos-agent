@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { adoptLayer, atRest, dropLayer, layerLeft, onArrive, position, pushLayer, releaseLayer } from "./navhistory.js";
+import { adoptLayer, atRest, dropLayer, layerLeft, leaveLayer, onArrive, position, pushLayer, releaseLayer } from "./navhistory.js";
 
 /**
  * Back shuts this overlay rather than leaving the page under it: an artifact
@@ -20,8 +20,11 @@ import { adoptLayer, atRest, dropLayer, layerLeft, onArrive, position, pushLayer
  * `stays`: with `keep`, it is still shown when it stops being an overlay (the
  * window widened, and the pane is beside the list now): its entry, address
  * and all, stays where it is rather than being stepped back off.
+ *
+ * Returns what an overlay of choices calls as one is made, before it acts
+ * (`leaveLayer`).
  */
-export function useBackCloses(open: boolean, close: () => void, { keep = false, stays = false }: { keep?: boolean; stays?: boolean } = {}): void {
+export function useBackCloses(open: boolean, close: () => void, { keep = false, stays = false }: { keep?: boolean; stays?: boolean } = {}): () => void {
   const latest = useRef(close);
   latest.current = close;
   /** Still shown as it stops being over the page (a window widened past a phone's): its entry is the page's now, not stepped back off. */
@@ -64,4 +67,7 @@ export function useBackCloses(open: boolean, close: () => void, { keep = false, 
       }, 0);
     };
   }, [open, keep]);
+  return () => {
+    if (entry.current) leaveLayer(entry.current.at);
+  };
 }

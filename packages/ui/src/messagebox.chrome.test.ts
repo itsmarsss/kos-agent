@@ -119,13 +119,15 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       expect(gap, what).toBeCloseTo(6, 0);
       await key("Escape");
       await until("!document.querySelector('.ac')");
-      for (const [button, menu] of [[named("Add"), ".kos-menu"], [CHIP, ".box-menu"]] as const) {
+      for (const [button, menu] of [[named("Add"), ".kos-menu"], [CHIP, width < 640 ? ".kos-menu" : ".box-menu"]] as const) {
         await pass(550);
         await press(button);
         await until(`!!document.querySelector("${menu}")`);
         await pass(300);
-        const at = await value<{ gap: number; left: number; right: number; top: number }>(`(() => { const r = document.querySelector("${menu}").getBoundingClientRect(); return { gap: ${SHELL}.top - r.bottom, left: r.left, right: innerWidth - r.right, top: r.top }; })()`);
-        expect(at.gap, `${what}: ${menu}`).toBeCloseTo(gap, 0);
+        const at = await value<{ gap: number; left: number; right: number; top: number; bottom: number }>(`(() => { const r = document.querySelector("${menu}").getBoundingClientRect(); return { gap: ${SHELL}.top - r.bottom, left: r.left, right: innerWidth - r.right, top: r.top, bottom: Math.round(innerHeight - r.bottom) }; })()`);
+        // On a phone it is a sheet, on the window's own edges.
+        if (width < 640) expect([at.left, at.right, at.bottom], `${what}: ${menu}`).toEqual([0, 0, 0]);
+        else expect(at.gap, `${what}: ${menu}`).toBeCloseTo(gap, 0);
         expect(Math.min(at.left, at.right, at.top), `${what}: ${menu} inside`).toBeGreaterThanOrEqual(0);
         await key("Escape");
         await until(`!document.querySelector("${menu}")`);
@@ -212,7 +214,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     // Real, not moved past: within the half second in which one just come takes no press.
     await pause(200);
     await press(CHIP);
-    await until("!!document.querySelector('.box-menu')");
+    await until("!!document.querySelector('.kos-menu .box-menu-body')");
   }, 30_000);
 
   it("keeps a short chat at its end while a long draft is typed right after a reply, at every row it has grown to", async () => {

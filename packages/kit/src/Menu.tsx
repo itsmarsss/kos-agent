@@ -59,6 +59,12 @@ interface SheetBox {
   tall: { now: number; going?: Animation | undefined };
 }
 const InSheet = createContext<SheetBox | null>(null);
+const Shut = createContext<() => void>(() => undefined);
+
+/** Shuts the menu a row of its own is in, as a choice does; nothing outside one. */
+export function useMenuShut(): () => void {
+  return useContext(Shut);
+}
 
 /** Takes a sheet from the height it had to the one what it holds now gives it, on the ease. Asked as it is drawn again, by whatever in it changed. */
 function sizeSheet({ box, tall }: SheetBox): void {
@@ -273,8 +279,13 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
     };
   }, []);
   useDismiss(here && !sheet, onClose, { inside: [box, ...(anchor ? [anchor] : [])], by: anchor, escape: false });
-  useSheetDrag(box, here && sheet, onClose, dim);
-  useBackCloses(here && sheet, onClose);
+  const shut = (back: boolean): void => {
+    onClose();
+    // To what opened it, unless closing it gave the focus a place of its own.
+    if (back && (box.current?.contains(document.activeElement) || document.activeElement === document.body)) anchor?.current?.focus({ preventScroll: true });
+  };
+  useSheetDrag(box, here && sheet, () => shut(true), dim);
+  const leave = useBackCloses(here && sheet, () => shut(true));
   // The page behind holds still, and a sheet under this one leaves it the keys.
   useEffect(() => (here && sheet ? openLayer(() => box.current).close : undefined), [here, sheet]);
   // Measured and placed before the first paint, then the focus goes in.
@@ -295,11 +306,6 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
   }, [placed, here, sheet && name]);
   const ticks = items.some((item) => item.checked !== undefined);
 
-  const shut = (back: boolean): void => {
-    onClose();
-    // To what opened it, unless closing it gave the focus a place of its own.
-    if (back && (box.current?.contains(document.activeElement) || document.activeElement === document.body)) anchor?.current?.focus();
-  };
   const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
     // A question one of its rows asks has its own keys.
     if (e.target instanceof Element && e.target.closest("[role='alertdialog']")) return;
@@ -367,7 +373,10 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
           disabled={item.disabled}
           onClick={() => {
             // A layer ticked on or off keeps the menu open, so the next can be ticked too.
-            if (!item.toggle) onClose();
+            if (!item.toggle) {
+              leave();
+              onClose();
+            }
             item.act();
           }}
         >
@@ -383,7 +392,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
           {item.keys && <kbd className="kos-menu-keys">{item.keys}</kbd>}
         </button>
       ))}
-      {children}
+      <Shut.Provider value={() => shut(true)}>{children}</Shut.Provider>
     </>
   );
   if (sheet) {

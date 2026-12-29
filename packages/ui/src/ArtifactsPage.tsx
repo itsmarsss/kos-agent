@@ -359,7 +359,7 @@ export function ArtifactsPage({
       mark: <NavIcon name={a.artifactKind} />,
       // While one is on its way no other is sent, as the card's own buttons hold.
       items: heldItems([{ label: "Open", act: () => onOpen(a.id) }, ...verbs.filter((item) => !item.confirm && !item.danger).map((item) => ({ ...item, divided: false, disabled: ops.busy }))], { danger: verbs.filter((item) => !item.confirm && item.danger).map((item) => ({ ...item, disabled: ops.busy })) }),
-      rows: asks.map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} disabled={ops.busy} onConfirm={item.act} onDone={() => held.close()} />),
+      rows: asks.map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} disabled={ops.busy} onConfirm={item.act} />),
     };
   });
   const card = (a: ArtifactSummary): ReactElement =>

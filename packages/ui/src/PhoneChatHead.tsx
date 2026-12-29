@@ -15,5 +15,5 @@ export interface PhoneChatHeadProps extends Omit<ChatHeadProps, "state" | "lead"
 export function PhoneChatHead({ state, back, ...head }: PhoneChatHeadProps): ReactElement {
   const { menu } = useContext(PageBarShell);
   const { down } = useReach();
-  return <ChatHead {...head} state={{ link: down ? "away" : "on", working: false, waiting: 0, held: false, outside: false, ...state }} lead={back ? <BackButton back={back} crumbs={back.parents ?? []} /> : menu} />;
+  return <ChatHead {...head} state={{ link: down ? "away" : "on", working: false, waiting: 0, held: false, outside: false, ...state }} lead={back ? <BackButton back={back} crumbs={back.parents ?? []} name={head.name} /> : menu} />;
 }

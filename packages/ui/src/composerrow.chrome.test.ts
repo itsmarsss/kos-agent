@@ -45,7 +45,7 @@ import { createElement as h, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { LazyMotion, MotionConfig, domMax } from "motion/react";
-import { MessageBox, useAutoGrow } from "@kos/kit";
+import { DeskMenus, MessageBox, useAutoGrow } from "@kos/kit";
 import { HighlightedInput } from "./HighlightedInput.js";
 const none = () => undefined;
 function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, models = 0, usable = true, note }) {
@@ -61,7 +61,7 @@ function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, m
 }
 const root = createRoot(document.getElementById("root"));
 let turn = 0;
-window.draw = (state) => flushSync(() => root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(Box, { key: ++turn, ...state })))));
+window.draw = (state) => flushSync(() => root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(DeskMenus.Provider, { value: !state.dash }, h(Box, { key: ++turn, ...state }))))));
 `;
 
 /** What stands in the box, each control by its name, where it is drawn and whether a press 44 wide and high round it is its own. */
@@ -360,8 +360,8 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       for (const opens of [".composer-plus", ".composer-left > .composer-chip"]) {
         await value(`document.querySelector(${JSON.stringify(opens)}).click()`);
         await pass(300);
-        // The window's own edge kept clear, where the box stands against it.
-        const edge = await value<number[]>(`[document.querySelector("[role=menu]").getBoundingClientRect().left, Math.max(8, document.querySelector(".composer-shell").getBoundingClientRect().left)]`);
+        // The window's own edge kept clear, where the box stands against it; a phone's sheet is on it.
+        const edge = await value<number[]>(`[document.querySelector("[role=menu]").getBoundingClientRect().left, ${finger} ? 0 : Math.max(8, document.querySelector(".composer-shell").getBoundingClientRect().left)]`);
         expect(Math.abs(edge[0]! - edge[1]!), `${what}: ${opens}'s menu from ${edge.join(" and ")}`).toBeLessThanOrEqual(1);
         if (finger && opens !== ".composer-plus") expect(await value(`document.querySelector(".box-menu-chips button").getBoundingClientRect().height`)).toBe(LOOK.menuChip);
         await value(`document.querySelector(${JSON.stringify(opens)}).click()`);
@@ -403,16 +403,16 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       const m = await value<{ top: number; bottom: number; left: number; right: number; stop: number; scrolls: boolean; more: boolean; edges: number[]; sizes: string[] }>(`(async () => {
         document.querySelector(".composer-left > .composer-chip").click();
         await window.__pass(250);
-        const menu = document.querySelector(".box-menu"), body = menu.querySelector(".box-menu-body"), r = menu.getBoundingClientRect();
+        const menu = document.querySelector("[role=menu]"), sheet = menu.querySelector(".kos-menu-list"), body = sheet ?? menu.querySelector(".box-menu-body"), r = menu.getBoundingClientRect();
         const words = [...menu.querySelectorAll(".box-menu-switch > span:first-child, .box-menu-link, .box-menu-rows span, .box-menu-short > span"), ...menu.querySelectorAll(".box-menu-chips")];
-        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, stop: document.querySelector(".send--stop").getBoundingClientRect().top, scrolls: body.scrollHeight > body.clientHeight + 1, more: !menu.querySelector(".menu-more[data-way=down]").hidden,
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, stop: sheet ? innerHeight : document.querySelector(".send--stop").getBoundingClientRect().top, scrolls: body.scrollHeight > body.clientHeight + 1, more: !menu.querySelector(".menu-more[data-way=down]").hidden,
           edges: [...new Set(words.map((w) => Math.round(w.getBoundingClientRect().left)))], sizes: [...new Set(words.map((w) => getComputedStyle(w).fontSize))] };
       })()`);
       expect(m.top, what).toBeGreaterThanOrEqual(0);
       expect(m.left, what).toBeGreaterThanOrEqual(0);
       expect(m.right, what).toBeLessThanOrEqual(width);
       expect(m.bottom, `${what}: Stop`).toBeLessThanOrEqual(m.stop + 1);
-      expect([m.edges.length, m.sizes.length], `${what}: ${m.edges.join()} ${m.sizes.join()}`).toEqual([1, 1]);
+      expect([m.edges.length, m.sizes.length], `${what}: ${m.edges.join()} ${m.sizes.join()}`).toEqual([1, surface === "dash" && width < 640 ? 2 : 1]);
       expect([m.scrolls, m.more], what).toEqual([models > 2, models > 2]);
     }
   });

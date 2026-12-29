@@ -202,7 +202,7 @@ export function PageBar(props: PageBarProps): ReactElement {
       data-narrow={narrow || undefined}
     >
       <div className="page-bar-lead">
-        {back ? <BackButton back={back} crumbs={crumbs} /> : shell.menu}
+        {back ? <BackButton back={back} crumbs={crumbs} name={props.title} /> : shell.menu}
         {props.lead}
       </div>
       <div className="page-bar-where">
@@ -508,8 +508,8 @@ function RenameField({ title, onRename, onDone }: { title: string; onRename: (ti
   );
 }
 
-/** Back, and on a long press (or a right click) the page's parents to go to instead. */
-export function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
+/** Back, and on a long press (or a right click) the page's parents to go to instead, under the page's `name` on a phone. */
+export function BackButton({ back, crumbs, name }: { back: { label: string; onBack: () => void }; crumbs: Crumb[]; name: string }): ReactElement {
   const button = useRef<HTMLButtonElement>(null);
   const [parents, setParents] = useState(false);
   const timer = useRef(0);
@@ -558,6 +558,7 @@ export function BackButton({ back, crumbs }: { back: { label: string; onBack: ()
         open={parents}
         onClose={() => setParents(false)}
         label="Go to"
+        about={{ name }}
         anchor={button}
         align="start"
         items={links.map((c) => ({ label: c.label, act: () => (c.onClick ? c.onClick() : void (window.location.hash = c.href!.replace(/^#/, ""))) }))}
