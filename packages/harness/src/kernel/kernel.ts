@@ -4369,11 +4369,13 @@ export class Kernel {
     // A yes given by a key is judged again now, as the list judged it: a file that appeared since, or anything else
     // the host no longer finds safe for a key, is refused and stays asked, for its button.
     // One that does not say whether a key gave it is judged as a key's. A one-time code typed with the yes is no stray key.
+    // An ask past its time is not judged here: it lapses, and says so.
     const { keyed, unmarked, ...given } = options;
     if (keyed || unmarked) {
       const action = this.approvals.get(id);
       const coded = action?.secret?.code === true && options.code !== undefined;
-      const bar = action?.status === "pending" && !coded ? barredFor(this, action) : null;
+      const late = action !== undefined && Date.now() >= approvalExpiry(action, this.behaviour(), this.approvals.isAwaited(action.id));
+      const bar = action?.status === "pending" && !coded && !late ? barredFor(this, action) : null;
       if (bar) return { ok: false, message: `#${id} was not approved${keyed ? ` from a key: it ${bar.reason}. Decide it with its button.` : `: ${UNMARKED[options.surface] ?? "reload the page, then decide it again"}.`}` };
     }
     // An Always is its own button's, never a key's.
