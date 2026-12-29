@@ -1,6 +1,6 @@
 import type { Driver } from "./harness.js";
 import { DESKTOP, HOME, PHONE, PRESSES, SHELL_PAGES } from "./pages.js";
-import type { Motion, PageFacts, SeenText } from "./probe.js";
+import type { Leaving, Motion, PageFacts, SeenText } from "./probe.js";
 
 /**
  * The full-page scan (docs/phone-checks.md): every page in pages.ts at a
@@ -67,6 +67,14 @@ async function open(driver: Driver, base: string, page: string): Promise<void> {
 const facts = (driver: Driver): Promise<PageFacts> => driver.evaluate<PageFacts>("window.phoneProbe.facts()");
 const act = (driver: Driver, how: string): Promise<Motion | null> => driver.evaluate<Motion | null>(`window.phoneProbe.act(${JSON.stringify(how)}).then((m) => m ?? null)`);
 
+const leave = (driver: Driver): Promise<Leaving | null> => driver.evaluate<Leaving | null>("window.phoneProbe.leave().then((l) => l ?? null)");
+
+/** What came onto the screen, and, where it was a dialog, how it went as it was shut. */
+interface Watched {
+  arrived: Motion;
+  left: Leaving | null;
+}
+
 /**
  * Text seen at a desk that a phone still holds and does not show: every
  * copy of it on the phone is hidden, and none names a button or a link
@@ -104,20 +112,23 @@ export function extraScrollers(f: PageFacts): string[] {
 }
 
 const animated = (m: Motion): boolean => m.moved || m.faded || m.ran.length > 0;
-const told = (m: Motion, calm: Motion | null): string =>
-  `${m.kind} ${m.entered[0] ?? ""}: ${animated(m) ? [m.moved ? "moves" : "", m.faded ? "fades" : "", ...m.ran].filter(Boolean).join("; ") : "no transition"}${calm ? `; reduced motion: ${calm.moved ? "moves" : calm.faded ? "fades" : "still"}` : ""}`;
+const told = ({ arrived: m, left }: Watched, calm: Motion | null): string =>
+  `${m.kind} ${m.entered[0] ?? ""}: ${animated(m) ? [m.moved ? "moves" : "", m.faded ? "fades" : "", ...m.ran].filter(Boolean).join("; ") : "no transition"}${calm ? `; reduced motion: ${calm.moved ? "moves" : calm.faded ? "fades" : "still"}` : ""}${left ? `; shut: ${left.gone ? [left.moved ? "moves" : "", left.faded ? "fades" : ""].filter(Boolean).join(", ") || "gone at once" : "stays"}` : ""}`;
 
 /**
  * What an interaction did, as violations: a press changed nothing, it
- * changed the screen with no transition, or what arrived still moved when asked not to. A fade that
+ * changed the screen with no transition, a dialog shut was gone from one frame to the next, or either still moved when asked not to. A fade that
  * stays under reduced motion is not one: nothing moves (it is told in
  * `seen`).
  */
-export function motionViolations(how: string, plain: Motion | null, reduced: Motion | null): string[] {
+export function motionViolations(how: string, watched: Watched | null, calm: Watched | null): string[] {
+  const plain = watched?.arrived, reduced = calm?.arrived;
   const out: string[] = [];
   if (plain?.kind === "nothing" && how !== "route") out.push(`${how}: the press changes nothing`);
   if (plain && plain.kind !== "nothing" && !animated(plain)) out.push(`${how}: ${plain.kind} arrives with no transition`);
   if (reduced && reduced.kind !== "nothing" && reduced.moved) out.push(`${how}: ${reduced.kind} still moves under reduced motion`);
+  if (watched?.left?.gone && !watched.left.moved && !watched.left.faded) out.push(`${how}: ${watched.left.what} is gone at once when shut`);
+  if (calm?.left?.moved) out.push(`${how}: ${calm.left.what} still moves away under reduced motion`);
   return out;
 }
 
@@ -152,13 +163,14 @@ export async function measure(driver: Driver, base: string, pages: string[], vie
 }
 
 /** Each page reached from the same one, newly opened, the change of route watched: what a page is come to from changes how it arrives. */
-async function routeChanges(driver: Driver, base: string, pages: string[], wrong: Wrong): Promise<Record<string, Motion | null>> {
-  const out: Record<string, Motion | null> = {};
+async function routeChanges(driver: Driver, base: string, pages: string[], wrong: Wrong): Promise<Record<string, Watched | null>> {
+  const out: Record<string, Watched | null> = {};
   for (const page of pages) {
     await open(driver, base, page === HOME ? SHELL_PAGES.at(-1)! : HOME);
-    out[page] = await act(driver, `#${page}`);
+    const arrived = await act(driver, `#${page}`);
     await settle(driver, page);
     await wrong(`${page}, come to from another`);
+    out[page] = arrived && { arrived, left: await leave(driver) };
   }
   return out;
 }
@@ -201,7 +213,7 @@ export async function scan(driver: Driver, base: string, pages: string[]): Promi
 
   // Interactions, on the phone: the route changing, then each kind of press a page has, each from a page newly opened.
   const routes = await routeChanges(driver, base, pages, wrong);
-  const presses: Record<string, Record<string, Motion>> = {};
+  const presses: Record<string, Record<string, Watched>> = {};
   for (const page of pages) {
     presses[page] = {};
     let fresh = false;
@@ -210,8 +222,8 @@ export async function scan(driver: Driver, base: string, pages: string[]): Promi
       const m = await act(driver, how);
       fresh = m === null;
       if (!m) continue;
-      presses[page]![how] = m;
       await wrong(`${page}, its ${how} pressed`);
+      presses[page]![how] = { arrived: m, left: await leave(driver) };
     }
   }
   await driver.reducedMotion(true);
@@ -219,15 +231,16 @@ export async function scan(driver: Driver, base: string, pages: string[]): Promi
   for (const page of pages) {
     const r = report.pages[page]!;
     r.violations.transitions.push(...motionViolations("route", routes[page] ?? null, calmRoutes[page] ?? null));
-    if (routes[page]) r.seen.interactions.route = told(routes[page], calmRoutes[page] ?? null);
+    if (routes[page]) r.seen.interactions.route = told(routes[page], calmRoutes[page]?.arrived ?? null);
     for (const [how, m] of Object.entries(presses[page]!)) {
-      let calm: Motion | null = null;
-      if (animated(m)) {
+      let calm: Watched | null = null;
+      if (animated(m.arrived)) {
         await open(driver, base, page);
-        calm = await act(driver, how);
+        const arrived = await act(driver, how);
+        calm = arrived && { arrived, left: await leave(driver) };
       }
       r.violations.transitions.push(...motionViolations(how, m, calm));
-      r.seen.interactions[how] = told(m, calm);
+      r.seen.interactions[how] = told(m, calm?.arrived ?? null);
     }
     r.violations.transitions.sort();
   }

@@ -83,13 +83,18 @@ describe("what the scan makes of a page", () => {
     expect(extraScrollers(facts([], 0))).toEqual([]);
   });
 
-  it("tells a change of screen with no transition, and one that still moves under reduced motion", () => {
-    const motion = (over: Partial<{ kind: "sheet" | "nothing" | "content"; moved: boolean; faded: boolean; ran: string[] }>) => ({ entered: ["div"], kind: "sheet" as const, ran: [], moved: false, faded: false, ...over });
+  it("tells a change of screen with no transition, and one that still moves under reduced motion, arriving or shut", () => {
+    const motion = (over: Partial<{ kind: "sheet" | "nothing" | "content"; moved: boolean; faded: boolean; ran: string[] }>, left: Partial<{ gone: boolean; moved: boolean; faded: boolean }> | null = null) => ({ arrived: { entered: ["div"], kind: "sheet" as const, ran: [], moved: false, faded: false, ...over }, left: left && { what: "aside", gone: true, moved: false, faded: false, ...left } });
     expect(motionViolations("row", motion({}), null)).toEqual(["row: sheet arrives with no transition"]);
     expect(motionViolations("row", motion({ kind: "nothing" }), null)).toEqual(["row: the press changes nothing"]);
     expect(motionViolations("route", motion({ kind: "nothing" }), null)).toEqual([]);
     expect(motionViolations("row", motion({ moved: true }), motion({ faded: true }))).toEqual([]);
     expect(motionViolations("row", motion({ moved: true }), motion({ moved: true }))).toEqual(["row: sheet still moves under reduced motion"]);
+    // As it is shut, too.
+    expect(motionViolations("row", motion({ moved: true }, {}), null)).toEqual(["row: aside is gone at once when shut"]);
+    expect(motionViolations("row", motion({ moved: true }, { moved: true }), motion({}, {}))).toEqual([]);
+    expect(motionViolations("row", motion({ moved: true }, { gone: false }), null)).toEqual([]);
+    expect(motionViolations("row", motion({ moved: true }, { moved: true }), motion({}, { moved: true }))).toEqual(["row: aside still moves away under reduced motion"]);
   });
 
   it("tells a page that shows less than half of what it did, and one with no record", () => {

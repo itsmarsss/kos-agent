@@ -1,0 +1,134 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { CHROME, chromeDriver, needsChrome, startHost, type Driver, type Host } from "./phonechecks/harness.js";
+
+/**
+ * What is over the page moves both ways (docs/design.md, Motion), in a real
+ * Chrome against the phone checks' made-up host: each is drawn between open
+ * and shut as it comes and as it goes, with the title it had, and nothing
+ * beside the window scrolls to it.
+ */
+
+/** One frame of it: where its left edge and its top are, how solid it is, its title, and how far past the window's right edge the page reaches. */
+interface Frame {
+  x: number;
+  y: number;
+  opacity: number;
+  title: string;
+  past: number;
+}
+
+const FILM = `window.film = async (selector, act, ms = 900) => {
+  const frames = [];
+  act();
+  let was = false;
+  for (const end = performance.now() + ms; performance.now() < end; await new Promise(requestAnimationFrame)) {
+    const box = document.querySelector(selector);
+    const seen = !!box && getComputedStyle(box).display !== "none";
+    if (was && !seen) break;
+    if (!seen) continue;
+    was = true;
+    const r = box.getBoundingClientRect();
+    frames.push({ x: Math.round(r.left), y: Math.round(r.top), opacity: Number(getComputedStyle(box).opacity), title: (box.getAttribute("aria-label") ? box : box.closest("[aria-label]"))?.getAttribute("aria-label") ?? "", past: Math.max(0, document.documentElement.scrollWidth - innerWidth, document.scrollingElement.scrollLeft, ...[...document.querySelectorAll(".chats, .ops-page, .drawer-backdrop")].map((e) => e.scrollLeft)) });
+  }
+  return frames;
+};`;
+
+const press = (words: string): string => `[...document.querySelectorAll("main button, main [role=button]")].find((b) => (b.getAttribute("aria-label") ?? b.textContent).trim() === ${JSON.stringify(words)})`;
+const PANEL = ".chats .project-panel[role=dialog], .chats.is-panel-drawer .project-panel";
+
+interface Over {
+  name: string;
+  width: number;
+  page: string;
+  /** The control that opens it. */
+  opens: string;
+  box: string;
+  shuts: string;
+  /** How it moves: along the window's width, up from its foot, or only a fade. */
+  way: "x" | "y" | "fade";
+}
+
+const CLOSE = (box: string): string => `document.querySelector(${JSON.stringify(box)}).querySelector('button[aria-label^="Close"]')`;
+const DRAWER = ".drawer";
+const EVERY: Over[] = [
+  { name: "a task's model, in Settings", width: 1280, page: "/settings/models", opens: press("Edit"), box: DRAWER, shuts: CLOSE(DRAWER), way: "x" },
+  { name: "a task's model, on a phone", width: 375, page: "/settings/models", opens: press("Edit"), box: DRAWER, shuts: CLOSE(DRAWER), way: "y" },
+  { name: "a new project", width: 1280, page: "/projects", opens: press("New project"), box: DRAWER, shuts: CLOSE(DRAWER), way: "x" },
+  { name: "a new schedule", width: 1280, page: "/schedule", opens: press("New schedule"), box: DRAWER, shuts: CLOSE(DRAWER), way: "x" },
+  { name: "a new blob, by its address", width: 1280, page: "/blobs", opens: `({ click: () => (location.hash = "#/blobs/new") })`, box: DRAWER, shuts: CLOSE(DRAWER), way: "x" },
+  { name: "a build's log", width: 1280, page: "/builds", opens: `document.querySelector("main .agent")`, box: ".term", shuts: `document.querySelector(".term-close")`, way: "x" },
+  { name: "a project's panel over its chat", width: 820, page: "/project/bakery/project%3Abakery", opens: `document.querySelector(".chats-panel-toggle")`, box: PANEL, shuts: `document.querySelector(".chats-panel-backdrop")`, way: "x" },
+  { name: "a project's panel, on a phone", width: 390, page: "/project/bakery/project%3Abakery", opens: `document.querySelector(".chats-panel-toggle")`, box: PANEL, shuts: `document.querySelector(".chats-panel-backdrop")`, way: "y" },
+  { name: "a new folder's name", width: 1280, page: "/files", opens: press("New folder"), box: ".modal", shuts: CLOSE(".modal"), way: "fade" },
+];
+
+const distinct = (frames: Frame[], way: Over["way"]): number => new Set(frames.map((f) => (way === "fade" ? f.opacity : f[way]))).size;
+
+needsChrome();
+describe.skipIf(!CHROME)("what is over the page, coming and going, in a real Chrome", () => {
+  let host: Host;
+  let driver: Driver;
+  beforeAll(async () => {
+    host = await startHost();
+    driver = await chromeDriver();
+  }, 60_000);
+  afterAll(async () => {
+    host?.close();
+    await driver?.close();
+  });
+
+  const open = async ({ width, page, opens }: Over): Promise<void> => {
+    await driver.viewport({ name: width < 640 ? "phone" : "desktop", width, height: 844 });
+    await driver.open(`${host.base}/?n=${Math.random()}#${page}`);
+    const ready = `(async () => { for (let i = 0; i < 300; i++) { if (document.querySelector("main") && window.phoneProbe && ${opens}) return true; await new Promise((r) => setTimeout(r, 40)); } return false; })()`;
+    expect(await driver.evaluate<boolean>(ready), "the control that opens it").toBe(true);
+    await driver.evaluate(`new Promise((r) => setTimeout(r, 400)).then(() => { ${FILM} return true; })`);
+  };
+  const film = (over: Over, control: string, ms?: number): Promise<Frame[]> => driver.evaluate(`film(${JSON.stringify(over.box)}, () => (${control}).click()${ms ? `, ${ms}` : ""})`);
+
+  it.each(EVERY)("$name is drawn on its way in and on its way out", async (over) => {
+    await open(over);
+    const coming = await film(over, over.opens);
+    const rest = coming.at(-1)!;
+    expect(distinct(coming, over.way), "places on its way in").toBeGreaterThanOrEqual(4);
+    const going = await film(over, over.shuts);
+    expect(distinct(going, over.way), "places on its way out").toBeGreaterThanOrEqual(4);
+    // Gone: the film ends as it is taken out, not at its limit.
+    expect(await driver.evaluate<boolean>(`(() => { const e = document.querySelector(${JSON.stringify(over.box)}); return !e || getComputedStyle(e).display === "none"; })()`)).toBe(true);
+    expect(new Set(going.map((f) => f.title))).toEqual(new Set([rest.title]));
+    expect(rest.title).not.toBe("");
+    expect(Math.max(...coming.map((f) => f.past), ...going.map((f) => f.past)), "the page scrolls sideways").toBe(0);
+    if (over.way === "x") {
+      expect(Math.max(...coming.map((f) => f.x))).toBeGreaterThan(rest.x + 100);
+      expect(new Set([...coming, ...going].map((f) => f.opacity)), "it does not fade").toEqual(new Set([1]));
+    }
+  }, 60_000);
+
+  it.each(EVERY.filter((o) => o.name === "a task's model, in Settings" || o.width === 820))("$name turns round from where it is when shut part way in", async (over) => {
+    await open(over);
+    const half = (await film(over, over.opens, 90)).at(-1)!;
+    const going = await film(over, over.shuts);
+    // Still short of where it rests: its width of the window's right.
+    const wide = await driver.evaluate<number>("innerWidth");
+    expect(half.x, "on its way in").toBeLessThan(wide);
+    expect(Math.abs(going[0]!.x - half.x), "a jump as it turns").toBeLessThan(over.width / 5);
+    expect(going.at(-1)!.x).toBeGreaterThan(half.x);
+  }, 60_000);
+
+  it("is there and gone at once when asked to move less", async () => {
+    await driver.reducedMotion(true);
+    try {
+      for (const over of EVERY.filter((o) => o.way !== "fade")) {
+        await open(over);
+        const way = over.way as "x" | "y";
+        const coming = await film(over, over.opens);
+        // Past its first frame, where motion draws a start it does not animate from.
+        expect(new Set(coming.slice(1).map((f) => f[way])).size, `${over.name}, in`).toBeLessThanOrEqual(1);
+        expect(distinct(await film(over, over.shuts), way), `${over.name}, out`).toBeLessThanOrEqual(2);
+      }
+    } finally {
+      await driver.reducedMotion(false);
+    }
+  }, 180_000);
+});

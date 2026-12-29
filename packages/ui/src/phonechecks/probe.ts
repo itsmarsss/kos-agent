@@ -83,6 +83,17 @@ export interface Motion {
   faded: boolean;
 }
 
+/** What a sheet or a card over the page did as it was shut. */
+export interface Leaving {
+  what: string;
+  /** Gone from the screen within the watch. */
+  gone: boolean;
+  /** Drawn in three or more places or sizes on its way out. */
+  moved: boolean;
+  /** Drawn at three or more opacities on its way out. */
+  faded: boolean;
+}
+
 const TAP = 44;
 const SLACK = 1.5;
 const FILLER = 4000;
@@ -566,4 +577,33 @@ export async function act(how: string): Promise<Motion | undefined> {
   // Three or more: two is a read arriving and the layout answering it, not a move.
   const drawn = (seen: Map<Element, Set<string>>): boolean => [...seen].some(([e, values]) => onEntered(e) && values.size >= 3);
   return { entered: top.slice(0, 3).map(describe), kind, ran: [...ran].sort().slice(0, 4), moved: drawn(places), faded: drawn(opacities) };
+}
+
+/**
+ * The dialog on top shut, by its own close or by Escape, and watched until
+ * it is gone: whether it was drawn on its way out or was there one frame
+ * and not the next. `undefined` with no dialog open.
+ */
+export async function leave(): Promise<Leaving | undefined> {
+  const seen = (e: Element): boolean => e.isConnected && !unseen(reader()(e), e.getBoundingClientRect());
+  const box = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].filter(seen).at(-1);
+  if (!box) return undefined;
+  const what = describe(box);
+  const parts = [box, ...box.children];
+  const places = new Map<Element, Set<string>>(), opacities = new Map<Element, Set<string>>();
+  const close = box.querySelector('button[aria-label^="Close"]');
+  if (close) tap(close);
+  else (box.contains(document.activeElement) ? document.activeElement! : box).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  let gone = false;
+  for (const end = performance.now() + WATCH_MS; !gone && performance.now() < end; await new Promise((r) => setTimeout(r, SAMPLE_MS))) {
+    gone = !seen(box);
+    if (gone) break;
+    for (const e of parts) {
+      const r = e.getBoundingClientRect();
+      places.set(e, (places.get(e) ?? new Set()).add(`${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`));
+      opacities.set(e, (opacities.get(e) ?? new Set()).add(getComputedStyle(e).opacity));
+    }
+  }
+  const drawn = (on: Map<Element, Set<string>>): boolean => [...on.values()].some((values) => values.size >= 3);
+  return { what, gone, moved: drawn(places), faded: drawn(opacities) };
 }
