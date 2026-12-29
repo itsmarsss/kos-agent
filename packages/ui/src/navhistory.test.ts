@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivedByStep, atRest, closeTo, goBack, goTo, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, openRoot, overPage, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, sender, startHistory, watchStepKeys } from "./navhistory.js";
+import { arrivalCount, arrivedByStep, atRest, closeTo, goBack, goTo, keepPlace, keptPlace, leaveLayer, offOwnLayer, onArrive, onEntry, onFreeLayer, openRoot, overPage, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, sender, startHistory, watchStepKeys, type Arrival } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -183,6 +183,71 @@ describe("an overlay's entry", () => {
     dropLayer(at);
     await settle();
     expect(position()).toBe(start);
+  });
+
+  it("is not an arrival, coming or going: the page under it was not left, and nothing of it is put back", async () => {
+    await link("#/files");
+    await back();
+    const count = arrivalCount();
+    keepPlace("page", 300);
+    const heard: boolean[] = [];
+    const pages: Arrival[] = [];
+    const stops = [onEntry((still) => heard.push(still)), onArrive((a) => pages.push(a))];
+    dropLayer(pushLayer());
+    await settle();
+    pushLayer();
+    await back();
+    stops.forEach((off) => off());
+    expect(heard).toEqual([true, true, true, true]);
+    expect(pages).toEqual([]);
+    expect(arrivalCount()).toBe(count);
+    // The next page is one, and the way back from it.
+    await link("#/calendar");
+    expect(arrivalCount()).toBe(count + 1);
+    await back();
+    expect(keptPlace("page")).toBe(300);
+  });
+
+  it("with an address of its own is a page, a menu over which is no arrival either", async () => {
+    await link("#/history");
+    const run = pushLayer();
+    replaceHash("#/history?run=1");
+    await link("#/chats/b");
+    releaseLayer(run);
+    await back();
+    expect(window.location.hash).toBe("#/history?run=1");
+    const count = arrivalCount();
+    dropLayer(pushLayer());
+    await settle();
+    expect([position(), arrivalCount()]).toEqual([run, count]);
+    // Off it to the list is one.
+    await back();
+    expect([window.location.hash, arrivalCount()]).toEqual(["#/history", count + 1]);
+  });
+
+  it("drops an address asked for on a page the tab has gone on from", async () => {
+    await link("#/history");
+    const layer = pushLayer();
+    leaveLayer(layer);
+    replaceHash("#/history?run=1");
+    await link("#/chats/b");
+    dropLayer(layer);
+    await settle();
+    expect(window.location.hash).toBe("#/chats/b");
+    await back();
+    expect(window.location.hash).toBe("#/history");
+  });
+
+  it("left by a choice, has what that does with the address done on the page's own entry", async () => {
+    await link("#/files/a?open=1");
+    const page = position();
+    const layer = pushLayer();
+    leaveLayer(layer);
+    replaceHash("#/files");
+    expect(window.location.hash).toBe("#/files/a?open=1");
+    dropLayer(layer);
+    await settle();
+    expect([window.location.hash, position(), previousHash()]).toEqual(["#/files", page, "#/chats/a"]);
   });
 
   it("is stepped over once its overlay has gone, the way the reader was going", async () => {

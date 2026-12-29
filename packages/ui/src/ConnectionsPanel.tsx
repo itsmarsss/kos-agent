@@ -390,7 +390,7 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
           </IconButton>
         </div>
       )}
-      <Menu open={menu} onClose={() => setMenu(false)} anchor={phone ? face : more} label={`${a.label}'s actions`} items={items.map((item) => ({ ...item, act: () => { setMenu(false); item.act(); } }))} />
+      <Menu open={menu} onClose={() => setMenu(false)} anchor={phone ? face : more} label={`${a.label}'s actions`} about={{ name: a.label }} items={items.map((item) => ({ ...item, act: () => { setMenu(false); item.act(); } }))} />
       <div className="setting-below">
         {colouring && (
           <div className="conn-colours" role="radiogroup" aria-label={`${a.label}'s colour`}>

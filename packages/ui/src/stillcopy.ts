@@ -36,6 +36,8 @@ export function stillCopy(el: HTMLElement, copies = "copy"): StillCopy | undefin
   const of = (e: Element): Element => {
     if (e.matches(HEAVY)) return roomOf(e);
     const twin = e.cloneNode(false) as Element;
+    // Lit under a menu that a choice in it has shut.
+    twin.classList.remove("is-held");
     const box = e.getBoundingClientRect();
     if (e.matches(TYPED)) {
       if (twin instanceof HTMLInputElement) {

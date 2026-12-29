@@ -1,5 +1,5 @@
 import { briefModel, MESSAGE_MENU_LOOK, ownLineState, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, readStepEnd, STEP_MARK, stepTime, timeMarks, turnFoot, writeRef, workingLine, type ChatMode, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, newMessageId, type HadMessage, CHAT_ASKS, startsChat, type ChatLink, chatAgeSaid, type StoryStep } from "@kos/shared";
-import { AskCard, backIn, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, dictated, ease, type Edited, type Editing, EditingLine, Elapsed, EMPTY_DRAFT, Face, GivenBack, type GivenWords, type HeardBox, holdWords, type MenuMessage, MessageMark, type MessageMenuWays, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, saidOfChat, KosLink, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, Steps, type StepsRow, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, turnWords, unquoted, useDismiss, useEditing, useHeardBox, useMessageMenu, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots, EmptyChat, When, CHAT_LINE_ID } from "@kos/kit";
+import { AskCard, backIn, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, DeskMenus, dictated, ease, type Edited, type Editing, EditingLine, Elapsed, EMPTY_DRAFT, Face, GivenBack, type GivenWords, type HeardBox, holdWords, type MenuMessage, MessageMark, type MessageMenuWays, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, saidOfChat, KosLink, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, Steps, type StepsRow, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, turnWords, unquoted, useDismiss, useEditing, useHeardBox, useMessageMenu, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots, EmptyChat, When, CHAT_LINE_ID } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -2219,7 +2219,9 @@ createRoot(document.getElementById("root")!).render(
   <LazyMotion features={domMax} strict>
     <MotionConfig reducedMotion="user">
       <SameCode>
-        <Panel />
+        <DeskMenus.Provider value={true}>
+          <Panel />
+        </DeskMenus.Provider>
       </SameCode>
     </MotionConfig>
   </LazyMotion>,

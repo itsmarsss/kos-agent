@@ -181,6 +181,108 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
     await at(HOME);
   }, 60_000);
 
+  it("with a menu up, has the head it had and nothing for the edge: Back shuts the menu, then goes to the sender", async () => {
+    await open("/home");
+    await link(BAKERY);
+    await value(`(document.querySelector(".ops-page .page-bar-more").click(), true)`);
+    await until(`!!document.querySelector(".kos-menu--sheet")`);
+    await pause(700);
+    expect(await backWords()).toBe("Back to Overview");
+    // Over the page above it, and over the menu itself.
+    for (const y of [90, 800]) {
+      await finger("touchStart", 6, y);
+      for (let x = 20; x <= 260; x += 40) await finger("touchMove", x, y);
+      expect(await value(`!!document.querySelector(".page-under, .is-pulled")`)).toBe(false);
+      await finger("touchEnd");
+      await pause(500);
+      expect(await menuOut()).toBe(false);
+      expect(await hash()).toBe(BAKERY);
+      if (y === 90) await until(`!!document.querySelector(".kos-menu--sheet")`);
+    }
+    await value(`(history.back(), true)`);
+    await until(`!document.querySelector(".kos-menu")`);
+    await pause(500);
+    expect([await hash(), await backWords()]).toEqual([BAKERY, "Back to Overview"]);
+    await pull();
+    await finger("touchEnd");
+    await at(HOME);
+  }, 60_000);
+
+  it.each(["pull", "button"])("goes from a menu's verb to its page, and by the %s to the page the menu was over, with no menu in the copy", async (by) => {
+    await open("/home");
+    await link("#/projects");
+    const row = `[...document.querySelectorAll(".ops-page [data-row-id]")].find((r) => r.textContent.includes("Bakery"))`;
+    await until(`!!${row}`);
+    const y = await value<number>(`(() => { const r = ${row}.getBoundingClientRect(); return r.top + r.height / 2; })()`);
+    await finger("touchStart", 120, y);
+    await until(`!!document.querySelector(".kos-menu--sheet")`);
+    await finger("touchEnd");
+    await pause(700);
+    await value(`([...document.querySelectorAll(".kos-menu-row")].find((r) => r.textContent.startsWith("Open in Files")).click(), true)`);
+    await at("#/files/projects%2Fbakery");
+    await until(`!document.querySelector(".kos-menu")`);
+    await drawn();
+    expect(await backWords()).toBe("Back to Projects");
+    if (by === "pull") {
+      await pull(200);
+      expect(await value(`[document.querySelector(".page-under").textContent.includes("Bakery"), document.querySelector(".page-under").querySelectorAll(".kos-menu, .kos-sheet, .is-held").length]`)).toEqual([true, 0]);
+      await finger("touchEnd");
+    } else await value(`(document.querySelector(".ops-page .page-bar-back").click(), true)`);
+    await at("#/projects");
+    await drawn();
+    await pause(500);
+    expect([await hash(), await backWords(), await value(`document.querySelectorAll(".kos-menu").length`)]).toEqual(["#/projects", "Back to Overview", 0]);
+    await pull();
+    await finger("touchEnd");
+    await at(HOME);
+  }, 60_000);
+
+  describe.each(["a link", "Back"])("a page come to by %s, a menu over it", (by) => {
+    it.each(["Back", "a tap outside", "a verb that stays", "a verb that goes, and Back"].flatMap((shut) => [0, 120].map((top) => [shut, top] as const)))("is where it was once the menu is shut by %s, from %i down", async (shut, top) => {
+      await open("/home");
+      // Every page taller than the window, so each can be left further down than the one before it.
+      await value(`(document.body.style.minHeight = "3000px", true)`);
+      await link(BAKERY);
+      if (by === "Back") {
+        await value(`(scrollTo(0, 300), true)`);
+        await pause(100);
+        await link("#/inbox");
+        await value(`(history.back(), true)`);
+        await at(BAKERY);
+        await drawn();
+        await until(`scrollY === 300`);
+        await pause(300);
+      }
+      await value(`(scrollTo(0, ${top}), true)`);
+      await pause(200);
+      await value(`(document.querySelector(".ops-page .page-bar-more").click(), true)`);
+      await until(`!!document.querySelector(".kos-menu--sheet")`);
+      await pause(500);
+      const verb = (words: string): Promise<unknown> => value(`([...document.querySelectorAll(".kos-menu-row")].find((r) => r.textContent.startsWith(${JSON.stringify(words)})).click(), true)`);
+      if (shut === "Back") await value(`(history.back(), true)`);
+      else if (shut === "a tap outside") await value(`(document.querySelector(".kos-menu-dim").click(), true)`);
+      else if (shut === "a verb that stays") await verb("Rename");
+      else {
+        await verb("Open in Files");
+        await at("#/files/projects%2Fbakery");
+        await drawn();
+        await value(`(scrollTo(0, 600), true)`);
+        await pause(200);
+        await value(`(history.back(), true)`);
+        await at(BAKERY);
+      }
+      await until(`!document.querySelector(".kos-menu")`);
+      await drawn();
+      await pause(400);
+      expect([await hash(), await value("scrollY")]).toEqual([BAKERY, top]);
+      expect(await backWords()).toBe("Back to Overview");
+      if (shut === "a verb that stays") expect(await value(`document.activeElement.classList.contains("page-bar-rename")`)).toBe(true);
+      // One Back more is the page's own.
+      await value(`(document.activeElement.blur(), history.back(), true)`);
+      await at(HOME);
+    }, 60_000);
+  });
+
   it("goes back to the chat left by the sheet of chats", async () => {
     await open("/chats/primary%3Aowner");
     await value(`(document.querySelector(".chat-head-open").click(), true)`);

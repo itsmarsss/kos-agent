@@ -4,7 +4,7 @@ import { AnimatePresence, m } from "motion/react";
 
 import { ChevronDown, ChevronLeft, MoreIcon, PlusIcon, SearchIcon } from "./icons.js";
 import { Count, IconButton, type DotState } from "./kit.js";
-import { Menu, menuPlace, type MenuItem } from "./Menu.js";
+import { Menu, menuPlace, type MenuAbout, type MenuItem } from "./Menu.js";
 import { ease, float } from "./motion.js";
 import { SearchField } from "./PageParts.js";
 import { Leaves } from "./Leaves.js";
@@ -266,7 +266,7 @@ export function PageBar(props: PageBarProps): ReactElement {
       data-narrow={narrow || undefined}
     >
       <div className="page-bar-lead">
-        {back ? <BackButton back={back} crumbs={crumbs} /> : shell.menu}
+        {back ? <BackButton back={back} crumbs={crumbs} name={props.title} /> : shell.menu}
         {props.lead}
       </div>
       <div className="page-bar-where">
@@ -293,7 +293,7 @@ export function PageBar(props: PageBarProps): ReactElement {
             <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} autoFocus={searchOpen} onBlur={() => setSearchOpen(false)} {...(props.search.onEscape ? { onKeyDown: searchEscape(props.search) } : {})} />
           ))}
         {props.actions}
-        {(items.length > 0 || props.menuRows) && <OverflowMenu items={items}>{props.menuRows}</OverflowMenu>}
+        {(items.length > 0 || props.menuRows) && <OverflowMenu items={items} about={{ name: props.title, mark: props.mark }}>{props.menuRows}</OverflowMenu>}
         <InNarrowBar.Provider value={narrow}>{props.primary}</InNarrowBar.Provider>
       </div>
     </header>
@@ -372,7 +372,7 @@ export function StatusChip({ tone, word, exact, onOpen, inPage = false, quiet = 
 }
 
 /** The ⋯ and the menu it opens: the page's verbs that are not on the row. */
-export function OverflowMenu({ items, label = "More", children }: { items: MenuItem[]; label?: string; children?: ReactNode }): ReactElement {
+export function OverflowMenu({ items, label = "More", about, children }: { items: MenuItem[]; label?: string; about?: MenuAbout; children?: ReactNode }): ReactElement {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -380,7 +380,7 @@ export function OverflowMenu({ items, label = "More", children }: { items: MenuI
       <IconButton ref={button} className="page-bar-more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <MoreIcon title="" />
       </IconButton>
-      <Menu open={open} onClose={() => setOpen(false)} label={label} anchor={button} items={items}>
+      <Menu open={open} onClose={() => setOpen(false)} label={label} anchor={button} items={items} {...(about ? { about } : {})}>
         {children}
       </Menu>
     </>
@@ -572,8 +572,8 @@ function RenameField({ title, onRename, onDone }: { title: string; onRename: (ti
   );
 }
 
-/** Back, and on a long press (or a right click) the page's parents to go to instead. */
-export function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
+/** Back, and on a long press (or a right click) the page's parents to go to instead, under the page's `name` on a phone. */
+export function BackButton({ back, crumbs, name }: { back: { label: string; onBack: () => void }; crumbs: Crumb[]; name: string }): ReactElement {
   const button = useRef<HTMLButtonElement>(null);
   const [parents, setParents] = useState(false);
   const timer = useRef(0);
@@ -622,6 +622,7 @@ export function BackButton({ back, crumbs }: { back: { label: string; onBack: ()
         open={parents}
         onClose={() => setParents(false)}
         label="Go to"
+        about={{ name }}
         anchor={button}
         align="start"
         items={links.map((c) => ({ label: c.label, act: () => (c.onClick ? c.onClick() : goTo(c.href!.replace(/^#/, ""))) }))}

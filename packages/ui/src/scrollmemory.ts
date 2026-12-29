@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 
-import { arrivalCount, keepPlace, keptPlace, onArrive } from "./navhistory.js";
+import { arrivalCount, keepPagePlace, keepPlace, keptPlace, onArrive, onEntry, overPage } from "./navhistory.js";
 
 /**
  * Back to a page puts you where you were on it.
@@ -180,15 +180,22 @@ export function keepScroll(win: Window = window): () => void {
   const leave = onArrive(() => {
     stop();
     const y = keptPlace("page");
-    if (!y) return;
+    if (y === undefined) return;
     restoring = restoreTo({ get: () => win.scrollY, set: (to) => win.scrollTo(0, to) }, y, win, win, () => {
       restoring = null;
     });
+  });
+  // As something opens over the page and as it shuts, where the page is, its top too: a link in it leaves from there.
+  const over = onEntry((still) => {
+    if (!still || restoring !== null) return;
+    if (overPage()) keepPagePlace("page", win.scrollY);
+    else keepPlace("page", win.scrollY);
   });
   win.addEventListener("scroll", onScroll, { passive: true });
   return () => {
     stop();
     leave();
+    over();
     win.removeEventListener("scroll", onScroll);
   };
 }

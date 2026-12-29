@@ -270,6 +270,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
     const { chat, job } = v;
     return {
       label: v.name,
+      mark: <RunLead view={v} size={24} />,
       items: heldItems([
         { label: "Open", act: () => latest.current?.open(id) },
         chat !== undefined && chat !== null && { label: "Open its chat", act: () => onOpenChat(chat) },

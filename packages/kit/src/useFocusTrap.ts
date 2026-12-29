@@ -28,6 +28,9 @@ if (typeof document !== "undefined") {
   }, true);
 }
 
+/** Whether what opens now was opened by a key: its first control takes the focus then, seen; a press's leaves it to the sheet itself. */
+export const openedByKeys = (): boolean => byKeys;
+
 /** Marks `el` as holding the focus without its ring (`data-focus-quiet`), until a key is pressed, the focus leaves it or what is returned is called. */
 function quiet(el: HTMLElement): () => void {
   el.dataset["focusQuiet"] = "";

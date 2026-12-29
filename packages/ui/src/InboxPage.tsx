@@ -196,6 +196,7 @@ function InboxWaiting({ inbox, read, highlight, barCounts, pages, bar, deciding,
     const item = (a: Action): MenuItem => ({ label: a.label, act: a.run });
     return {
       label: waitTitle(w),
+      mark: leadOf(w).lead,
       items: heldItems([{ label: "Open", act: () => openRow(key) }, ...offered.filter((a) => a.tone !== "danger").map(item)], {
         ...(w.kind === "ask" ? { select: () => choice.toggle(key) } : {}),
         danger: offered.filter((a) => a.tone === "danger").map(item),

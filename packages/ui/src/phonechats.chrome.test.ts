@@ -18,6 +18,8 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  *   latest on the way; reduced motion does both at once.
  * - Back from a file opened in Files lands on its folder where it was, not
  *   on Quick Look.
+ * - A menu is a sheet from the foot: a held row's, Add, and what takes the
+ *   place of its rows in it (a delete's question, the mode and model).
  * - A deck's head keeps its title readable: Present goes into ⋯.
  *
  * Nothing here reads a font's widths or a hover. Skipped without Chrome.
@@ -74,7 +76,7 @@ if (location.hash === "#/deck-head") {
   createRoot(root).render(h(MotionConfig, { reducedMotion: "always" }, h(PageBarShell.Provider, { value: { menu: h("button", { type: "button", className: "icon-btn page-bar-menu", "aria-label": "Menu" }, "=") } },
     h(ArtifactHead, { record, ownerName: "Bakery", kind: "Deck", onHistory: noop, history: false, onNotes: noop, notes: false, onPresent: () => (window.presented = true), onEdit: noop, deck, onDeck: noop }))));
 } else {
-  createRoot(root).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
+  createRoot(root).render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "user" }, h(App))));
 }
 `;
 
@@ -91,6 +93,10 @@ const rawText: Plugin = {
 
 const FOLDER = "projects/bakery/photos";
 const FILE = (i: number): string => `${FOLDER}/IMG_${String(1000 + i)}.md`;
+
+const COMMAND = "cd app && scripts/signing.sh setup";
+const BUILD = { version: "0.2.0", commit: "abc1234" };
+const LAPTOP = { id: "d1", name: "Laptop", kind: "computer", platform: "macos", os: "26.0", online: true, local: true, consent: "computer", permissions: { screen: true, input: true }, session: null, paused: false, createdAt: 1, lastSeen: 1, build: BUILD, update: { state: "behind", build: BUILD, reason: "signing", command: COMMAND } };
 
 /** Phonetaps' answers, and what these checks need on top: many schedules and agents, a long chat, a long folder. */
 function answers(): Record<string, unknown> {
@@ -109,6 +115,8 @@ function answers(): Record<string, unknown> {
     ...base,
     "/api/conversations": [...chats, ...agents],
     "/api/crons": [...crons, ...schedules],
+    "/api/conversations/mode": { id: "primary:owner", mode: { mode: "auto" } },
+    "/api/devices": { ...(base["/api/devices"] as object), devices: [LAPTOP] },
     "/api/projects/create": { slug: "garden", name: "Garden" },
     "/api/conversations/primary%3Aowner/messages?last=200": { id: "primary:owner", messages: [], events, earlier: 0, ownerAbove: 0, pending: [] },
     [`/api/files?path=${enc(FOLDER)}`]: { path: FOLDER, entries },
@@ -280,6 +288,274 @@ for (const width of [375, 390]) {
       await until(`document.querySelectorAll('[role="menu"]').length > 0`);
       await pause(200);
       expect(await value<number>(`document.querySelectorAll('[role="menu"]').length`)).toBe(1);
+    }, 60_000);
+
+    /** A finger held on what the expression finds, and let go. */
+    const hold = async (found: string): Promise<void> => {
+      await until(`!!${found}`);
+      await pause(400);
+      const at = await value<{ x: number; y: number }>(`(() => { const r = ${found}.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 120), y: r.top + r.height / 2 }; })()`);
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      await until(`!!document.querySelector(".kos-menu--sheet")`);
+      await pause(500);
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await pause(300);
+    };
+    const pull = async (from: number, by: number): Promise<void> => {
+      const at = (y: number): { x: number; y: number }[] => [{ x: 150, y }];
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) });
+      for (let i = 1; i <= 8; i++) {
+        await raw("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from + (by * i) / 8) });
+        await pause(16);
+      }
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await pause(700);
+    };
+    const row = (words: string): string => `[...document.querySelectorAll(".kos-menu-row")].find((b) => b.textContent.startsWith("${words}"))`;
+    const press = async (found: string): Promise<void> => {
+      await value(`(${found}.click(), true)`);
+      await pause(400);
+    };
+    /** A finger's tap on what the expression finds: a press of the page's own, which `press` is not. */
+    const finger = async (found: string): Promise<void> => {
+      const at = await value<{ x: number; y: number }>(`(() => { const r = ${found}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    const menus = (): Promise<{ menus: number; asks: number; head: string | undefined }> => value(`({ menus: document.querySelectorAll(".kos-menu").length, asks: document.querySelectorAll(".confirm-pop").length, head: document.querySelector(".kos-menu-about p")?.textContent })`);
+    const CHAT = `[...document.querySelectorAll(".chats-sheet .list-row")].find((r) => r.textContent.startsWith("Main"))`;
+
+    it("a held chat's menu is a sheet from the foot over the chats: named, 44 to a row, and the lift chooses nothing", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".chat-head-open")`);
+      await tap(".chat-head-open");
+      await hold(CHAT);
+      expect(await menus()).toEqual({ menus: 1, asks: 0, head: "Main" });
+      const seen = await value<{ box: number[]; short: string[]; last: string; lit: boolean }>(`(() => {
+        const r = document.querySelector(".kos-menu").getBoundingClientRect();
+        const rows = [...document.querySelectorAll(".kos-menu-row")];
+        return { box: [r.left, r.right - innerWidth, Math.round(r.bottom) - innerHeight], short: rows.filter((b) => b.offsetHeight < 44).map((b) => b.textContent), last: rows.at(-1).className, lit: ${CHAT}.classList.contains("is-held") };
+      })()`);
+      expect(seen).toMatchObject({ box: [0, 0, 0], short: [], lit: true });
+      expect(seen.last).toContain("is-danger");
+      // Back is the menu's alone, and the chats stay under it.
+      await value(`(history.back(), true)`);
+      await until(`!document.querySelector(".kos-menu") && !!document.querySelector(".chats-sheet")`);
+      expect(await value(`location.hash`)).toBe("#/chats/primary%3Aowner");
+    }, 60_000);
+
+    it("a delete asks in its menu's sheet: one sheet, Back to its rows, and Cancel too", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".chat-head-open")`);
+      await tap(".chat-head-open");
+      await hold(CHAT);
+      const tall = await value<number>(`document.querySelector(".kos-menu").offsetHeight`);
+      for (const back of [`history.back()`, `[...document.querySelectorAll(".confirm-pop button")].find((b) => b.textContent === "Cancel").click()`]) {
+        await press(row("Delete"));
+        expect(await value(`(() => { const ask = document.querySelector(".confirm-pop"); return [document.querySelectorAll(".kos-sheet").length, !!ask.closest(".kos-menu--sheet"), ${row("Open")}.offsetHeight, document.querySelector(".kos-menu").offsetHeight < ${tall}]; })()`)).toEqual([2, true, 0, true]);
+        await value(`(${back}, true)`);
+        await until(`!document.querySelector(".confirm-pop")`);
+        await pause(300);
+        expect(await value(`[document.querySelector(".kos-menu").offsetHeight, document.querySelector(".kos-menu").contains(document.activeElement)]`)).toEqual([tall, true]);
+      }
+      // Both entries go with it: one more Back is the chats' own.
+      await press(row("Delete"));
+      await value(`(document.querySelector(".kos-menu-dim").click(), true)`);
+      await until(`!document.querySelector(".kos-menu")`);
+      await pause(400);
+      await value(`(history.back(), true)`);
+      await until(`!document.querySelector(".chats-sheet")`);
+      expect(await value(`location.hash`)).toBe("#/chats/primary%3Aowner");
+    }, 60_000);
+
+    it("the mode and model take the place of Add in its sheet, and one Back returns to it", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".composer-plus")`);
+      await tap(".composer-plus");
+      await until(`!!${row("Mode and model")}`);
+      expect((await menus()).head).toBe("Add");
+      for (const back of [`history.back()`, `document.querySelector(".kos-menu-back").click()`]) {
+        await press(row("Mode and model"));
+        expect(await menus()).toEqual({ menus: 1, asks: 0, head: "Mode and model" });
+        await value(`(${back}, true)`);
+        await until(`document.querySelector(".kos-menu-about p")?.textContent === "Add"`);
+        await pause(300);
+      }
+      await press(row("Mode and model"));
+      await press(`[...document.querySelectorAll(".box-menu-chips button")].find((b) => b.textContent === "Ask")`);
+      await until(`!document.querySelector(".kos-menu")`);
+      await tap(".composer-plus");
+      await until(`document.querySelector(".kos-menu-about p")?.textContent === "Add"`);
+    }, 60_000);
+
+    it("the mode and model opened from Auto in the box has no Add behind it: no way back, and Back or Escape shuts it", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".composer-plus")`);
+      await tap(".composer-plus");
+      await until(`!!${row("Mode and model")}`);
+      await press(row("Mode and model"));
+      await press(`[...document.querySelectorAll(".box-menu-chips button")].find((b) => b.textContent === "Auto")`);
+      await until(`!!document.querySelector(".box-menu-switch")`);
+      await value(`(document.querySelector(".kos-menu-dim").click(), true)`);
+      await until(`!document.querySelector(".kos-menu") && !!document.querySelector('.composer-chip[data-mode="auto"]')`);
+      await pause(300);
+      for (const shut of ["Back", "Escape"]) {
+        await tap('.composer-chip[data-mode="auto"]');
+        await until(`!!document.querySelector(".kos-menu")`);
+        await pause(300);
+        expect(await menus()).toEqual({ menus: 1, asks: 0, head: "Mode and model" });
+        expect(await value(`!!document.querySelector(".kos-menu-back")`)).toBe(false);
+        if (shut === "Back") await value(`(history.back(), true)`);
+        else await raw("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        await until(`!document.querySelector(".kos-menu")`);
+        await pause(400);
+        expect(await value(`[document.querySelectorAll(".kos-menu").length, location.hash]`), shut).toEqual([0, "#/chats/primary%3Aowner"]);
+      }
+    }, 60_000);
+
+    it("a menu longer than the window scrolls under its head, and only a pull from its top shuts it", async () => {
+      await raw("Emulation.setDeviceMetricsOverride", { width, height: 460, deviceScaleFactor: 1, mobile: true });
+      await open(`/files/${FOLDER}`);
+      await hold(`document.querySelectorAll(".finder-main [data-row-id]")[1]`);
+      const list = `document.querySelector(".kos-menu-list")`;
+      const top = await value<number>(`document.querySelector(".kos-menu").getBoundingClientRect().top`);
+      expect(top).toBeGreaterThanOrEqual(40);
+      await value(`(${list}.scrollTop = 120, true)`);
+      await pull(250, 90);
+      expect(await value(`[!!document.querySelector(".kos-menu"), ${list}.scrollTop < 120, document.querySelector(".kos-menu").getBoundingClientRect().top]`)).toEqual([true, true, top]);
+      await value(`(${list}.scrollTop = 0, true)`);
+      await pull(200, 200);
+      expect((await menus()).menus).toBe(0);
+      await raw("Emulation.setDeviceMetricsOverride", { width, height: 667, deviceScaleFactor: 1, mobile: true });
+    }, 60_000);
+
+    it("asked to move less, a menu is there at once, and its last row is clear of the home indicator", async () => {
+      await media(true);
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".composer-plus")`);
+      await value(`(document.documentElement.style.setProperty("--safe-bottom", "34px"), true)`);
+      const seen = await value<number[]>(`(async () => {
+        document.querySelector(".composer-plus").click();
+        const at = [];
+        for (let i = 0; i < 6; i++) { await new Promise(requestAnimationFrame); const el = document.querySelector(".kos-menu"); if (el) at.push(Math.round(el.getBoundingClientRect().bottom - innerHeight)); }
+        const under = Math.round(document.querySelector(".kos-menu").offsetHeight);
+        return [...new Set(at)].filter((y) => Math.abs(y - under) > 1);
+      })()`);
+      // Out of sight for the frame it is put in, then in its place, and nowhere between.
+      expect(seen).toEqual([0]);
+      expect(await value(`innerHeight - [...document.querySelectorAll(".kos-menu-row")].at(-1).getBoundingClientRect().bottom`)).toBeGreaterThanOrEqual(34);
+      await media(false);
+    }, 60_000);
+
+    it("what a menu's verb opens in a page stays open: the menu's own Back entry goes without a word to it", async () => {
+      await open("/settings");
+      await until(`!!document.querySelector(".set-index-list")`);
+      await value(`(location.hash = "#/settings/devices", true)`);
+      await until(`!!document.querySelector("[aria-label='Laptop: actions']")`);
+      await pause(700);
+      await tap("[aria-label='Laptop: actions']");
+      await until(`!!${row("Rename")}`);
+      await pause(400);
+      // The page scrolled in the press, as a field over the keyboard is, stays so too.
+      await value(`(addEventListener("click", () => scrollTo(0, 60), { once: true }), true)`);
+      await finger(row("Rename"));
+      await until(`!document.querySelector(".kos-menu")`);
+      await pause(500);
+      expect(await value(`[document.activeElement.tagName, document.activeElement.value, location.hash, scrollY]`)).toEqual(["INPUT", "Laptop", "#/settings/devices", 60]);
+      // One Back is the page's.
+      await value(`(history.back(), true)`);
+      await until(`location.hash === "#/settings"`);
+    }, 60_000);
+
+    it("a verb has the finger's own press: the clipboard and the file picker are given to nothing later", async () => {
+      await open("/settings/devices");
+      await value(`(window.took = [], Object.defineProperty(navigator, "clipboard", { value: { writeText: async (words) => void window.took.push([words, window.event?.type, window.event?.isTrusted]) } }),
+        HTMLInputElement.prototype.click = function () { window.took.push([this.type, window.event?.type, window.event?.isTrusted]); }, true)`);
+      await until(`!!document.querySelector("[aria-label='Laptop: actions']")`);
+      await pause(700);
+      await tap("[aria-label='Laptop: actions']");
+      await until(`!!${row("Copy the update command")}`);
+      await pause(400);
+      await finger(row("Copy the update command"));
+      await until(`!document.querySelector(".kos-menu")`);
+      expect(await value(`window.took`)).toEqual([[COMMAND, "click", true]]);
+      await value(`(window.took = [], location.hash = "#/chats/primary%3Aowner", true)`);
+      await until(`!!document.querySelector(".composer-plus")`);
+      await pause(700);
+      await tap(".composer-plus");
+      await until(`!!${row("Attach files")}`);
+      await pause(400);
+      await finger(row("Attach files"));
+      await until(`!document.querySelector(".kos-menu")`);
+      expect(await value(`window.took`)).toEqual([["file", "click", true]]);
+    }, 60_000);
+
+    it("a folder chosen under a held Back is where the tab is left, not the file it was held over", async () => {
+      const chosen = `#/files/${encodeURIComponent(FILE(3))}`;
+      await open(chosen.slice(1));
+      await until(`!!document.querySelector(".preview")`);
+      await value(`(location.hash = ${JSON.stringify(`${chosen}?open=1`)}, true)`);
+      await until(`!!document.querySelector(".finder-fileview") && !document.querySelector(".preview")`);
+      await hold(`document.querySelector(".finder .page-bar-back")`);
+      expect((await menus()).head).toBe(FILE(3).split("/").pop());
+      await finger(row("photos"));
+      await until(`!document.querySelector(".kos-menu") && !location.hash.includes("open=1")`);
+      await pause(700);
+      expect(await value(`[decodeURIComponent(location.hash), !!document.querySelector(".finder-fileview"), !!document.querySelector(".preview")]`)).toEqual([`#/files/${FOLDER}`, false, false]);
+    }, 60_000);
+
+    it("a menu opened and shut leaves a chat read part way where it is, and a message sent then goes to its end", async () => {
+      await open("/chats/primary%3Aowner");
+      const thread = `[...document.querySelectorAll("main *")].find((e) => e.scrollHeight > e.clientHeight + 400 && /auto|scroll/.test(getComputedStyle(e).overflowY))`;
+      await until(`!!${thread} && !!document.querySelector(".composer-plus")`);
+      await pause(700);
+      await value(`(${thread}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true })), ${thread}.scrollTop -= 900, true)`);
+      await pause(400);
+      const at = await value<number>(`${thread}.scrollTop`);
+      for (const shut of [`history.back()`, `document.querySelector(".kos-menu-dim").click()`]) {
+        await tap(".composer-plus");
+        await until(`!!document.querySelector(".kos-menu")`);
+        await pause(300);
+        await value(`(${shut}, true)`);
+        await until(`!document.querySelector(".kos-menu")`);
+        await pause(500);
+        expect(await value(`${thread}.scrollTop`)).toBeCloseTo(at, 0);
+      }
+      await tap("main textarea");
+      await raw("Input.insertText", { text: "One more thing" });
+      // Send has just come, and takes no press until it has settled.
+      await pause(800);
+      // Its answer still to come, as over a slow line.
+      await value(`(window.HOLD = "/api/", true)`);
+      await tap("main .send[data-main]");
+      await pause(1500);
+      expect(await value(`window.posted.length`)).toBeGreaterThan(0);
+      expect(await value(`(() => { const t = ${thread}; return t.scrollHeight - t.clientHeight - t.scrollTop; })()`)).toBeLessThan(5);
+    }, 60_000);
+
+    it("Back and a pull give the focus back to what opened the menu", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".composer-plus")`);
+      for (const shut of ["Back", "pull"]) {
+        await tap(".composer-plus");
+        await until(`!!document.querySelector(".kos-menu")`);
+        await pause(400);
+        if (shut === "Back") await value(`(history.back(), true)`);
+        else await pull(await value<number>(`document.querySelector(".kos-menu-about").getBoundingClientRect().top + 10`), 240);
+        await until(`!document.querySelector(".kos-menu")`);
+        await pause(400);
+        expect(await value(`document.activeElement === document.querySelector(".composer-plus")`), shut).toBe(true);
+      }
+    }, 60_000);
+
+    it("a delete confirmed in a page's own menu shuts the sheet at once, not when it lands", async () => {
+      await open("/project/bakery");
+      await until(`!!document.querySelector("main .page-bar-more")`);
+      await tap("main .page-bar-more");
+      await press(row("Delete project"));
+      await value(`(window.HOLD = "/api/", [...document.querySelectorAll(".confirm-pop button")].at(-1).click(), true)`);
+      await pause(700);
+      expect(await value(`[document.querySelectorAll(".kos-menu").length, document.querySelectorAll(".confirm-pop").length, location.hash]`)).toEqual([0, 0, "#/project/bakery"]);
     }, 60_000);
 
     it("a question asked in a page over its list gives the focus back to its button, its Back entry gone", async () => {

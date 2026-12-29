@@ -87,6 +87,7 @@ export function TrashView({ onChanged, onDone, onError, onCount, where }: { onCh
           menu && {
             at: menu.at,
             label: `Actions for ${menu.item.name}`,
+            about: { name: menu.item.name, mark: <FileIcon name={menu.item.name} kind={menu.item.kind} size={20} /> },
             items: [
               { label: "Restore", act: () => restore(menu.item) },
               { label: "Delete forever", act: () => setAsking(menu.item), danger: true, divided: true },

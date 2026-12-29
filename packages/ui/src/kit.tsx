@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactElement, type React
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, useDismiss, useFocusTrap, Leaves } from "@kos/kit";
+import { ease, useDismiss, useFocusTrap, useMenuSheet, useMenuShut, Leaves } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 import { offOwnLayer } from "./navhistory.js";
@@ -148,13 +148,8 @@ export interface ConfirmButtonProps {
  * A destructive verb as the last row of a menu (a ⋯, a held row's): in
  * danger after a rule, asking once before it acts, as every delete does.
  */
-export function ConfirmRow({ label, text, confirmLabel, onConfirm, disabled, onDone }: Pick<ConfirmButtonProps, "label" | "text" | "confirmLabel" | "onConfirm" | "disabled"> & { onDone: () => void }): ReactElement {
-  // Confirmed, the menu shuts with it (`onDone`, its page's close): a row still listed while its delete is on its way must not take a second one.
-  const confirmed = (): void => {
-    onDone();
-    onConfirm();
-  };
-  return <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={label} text={text} {...(confirmLabel !== undefined ? { confirmLabel } : {})} {...(disabled ? { disabled } : {})} onConfirm={confirmed} />;
+export function ConfirmRow({ label, text, confirmLabel, onConfirm, disabled }: Pick<ConfirmButtonProps, "label" | "text" | "confirmLabel" | "onConfirm" | "disabled">): ReactElement {
+  return <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={label} text={text} {...(confirmLabel !== undefined ? { confirmLabel } : {})} {...(disabled ? { disabled } : {})} onConfirm={onConfirm} />;
 }
 
 /**
@@ -169,10 +164,13 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
   const button = useRef<HTMLButtonElement>(null);
   const { at, open, toggle, close, wrap, pop } = useAnchoredPop({ width: 280, height: 96 }, button);
   const textId = useId();
+  /** On a phone, a menu's row asks in the menu's own sheet, in place of its rows. */
+  const sheet = useMenuSheet();
+  const shutMenu = useMenuShut();
   // A modal choice while it is up: the keys stay in it, and go back to the button as it shuts.
   useFocusTrap(pop, at !== null, { onEscape: close });
   // Over a drawer, one Back takes the question away and leaves the drawer.
-  useBackCloses(at !== null, close);
+  useBackCloses(at !== null, close, { hangs: true });
   return (
     <div className="confirm-wrap" ref={wrap}>
       <button ref={button} type="button" role={role} className={className} disabled={disabled} title={title ?? (icon ? label : undefined)} aria-label={icon ? label : undefined} aria-expanded={open} tabIndex={tabIndex} onClick={toggle}>
@@ -183,16 +181,13 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
           {at && (
             <Leaves>
               <m.div
-                className="kos-pop confirm-pop"
+                className={sheet ? "confirm-pop" : "kos-pop confirm-pop"}
                 ref={pop}
                 role="alertdialog"
                 aria-modal="true"
                 aria-label={label}
                 aria-describedby={textId}
-                style={{ top: at.top, left: at.left }}
-                initial={{ opacity: 0, scale: 0.96, y: -4 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: -3 }}
+                {...(sheet ? { initial: { opacity: 0 }, animate: { opacity: 1 } } : { style: { top: at.top, left: at.left }, initial: { opacity: 0, scale: 0.96, y: -4 }, animate: { opacity: 1, scale: 1, y: 0 }, exit: { opacity: 0, scale: 0.97, y: -3 } })}
                 transition={ease}
               >
                 <p className="confirm-text" id={textId}>
@@ -208,6 +203,8 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
                     className="btn btn--sm btn--danger"
                     onClick={() => {
                       close();
+                      // Its menu shuts with it: a row still listed while its delete is on its way must not take a second one.
+                      shutMenu();
                       // Once its own Back entry is gone (the drawer under it keeps its own): a confirm that leaves starts from the entry under the question's.
                       offOwnLayer(onConfirm);
                     }}
@@ -219,7 +216,7 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
             </Leaves>
           )}
         </AnimatePresence>,
-        document.body,
+        sheet ?? document.body,
       )}
     </div>
   );
