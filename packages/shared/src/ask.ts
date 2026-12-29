@@ -337,7 +337,7 @@ export function alwaysTip(rule: AskRule, names?: ActionNames): string {
         keeps = `${calls} to ${what} stops asking${project}.`;
         break;
       case "cmd":
-        keeps = `running ${what} on its own stops asking${project}. A chain, a pipe, and a line that deletes, writes over a file or sends still ask.`;
+        keeps = `running ${what} on its own stops asking${project}. A chain, a pipe, and a line KOS can see deletes, writes over a file or sends still ask. What a script or a program does by itself is not seen.`;
         break;
       case "table":
         keeps = `${calls} on the table ${what} stops asking${project}.`;

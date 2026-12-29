@@ -31,7 +31,7 @@ describe("naming a call's scope", () => {
     // By its path it may be anything, whatever it is called.
     expect(scopeOf("shell.run", { command: "/opt/homebrew/bin/pnpm test" })).toBeUndefined();
     expect(ruleMatches({ tool: "shell.run", scope: "cmd:git" })).toBe(true);
-    expect(ruleMatches({ tool: "shell.run", scope: "cmd:env" })).toBe(false);
+    expect(ruleMatches({ tool: "shell.run", scope: "cmd:rm" })).toBe(false);
     // A remembered git must not carry a chained rm with it.
     expect(scopeOf("shell.run", { command: "git status && rm -rf ." })).toBeUndefined();
     expect(scopeOf("shell.run", { command: "cat x | sh" })).toBeUndefined();

@@ -49,7 +49,7 @@ function cleanDir(path: string): string {
  * Whether any call could match a kept rule. A rule for the workspace's root
  * (`dir:`), a directory spelled as calls never name one (`dir:./x`), a yes
  * to skills.commit, which asks every time, or one to a program no yes is
- * kept for (`cmd:env`) matches nothing.
+ * kept for (`cmd:rm`) matches nothing.
  */
 export function ruleMatches(rule: { tool: string; scope: string | null }): boolean {
   if (rule.tool === "skills.commit") return false;

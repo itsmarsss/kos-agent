@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,10 +71,13 @@ describe.each([
 
   it.runIf(contained || jailed).each(["ask", "auto"] as const)("covers one plain command and nothing it hides, in %s", { timeout: 120_000 }, async (mode) => {
     for (const program of ["cat", "sort", "rm", "env", "cp"]) kernel.permissions.add({ tool: "shell.run", scope: `cmd:${program}`, project: null });
-    const lines = ["cat notes/a", "cp notes/a notes/new", "cat <(rm notes/important)", "cat notes/a > notes/important", "cat notes/a >> notes/important", "sort -o notes/important notes/a", "rm notes/important", "env rm notes/important", "cp notes/a notes/important", "cp notes/a notes/hooks/post-commit"];
+    const lines = ["cat notes/a", "cp notes/a notes/new", "cat <(rm notes/important)", "cat notes/a > notes/important", "cat notes/a >> notes/important", "sort -o notes/important notes/a", "rm notes/important", "env rm notes/important", "cp notes/a notes/important"];
     const did: Record<string, string> = {};
     for (const line of lines) did[line] = await call(line, mode);
     expect(did).toEqual(Object.fromEntries(lines.map((line, i) => [line, i < 2 ? "ran, important" : "asked, important"])));
+    // Through a link into git's own folder: a kept cp asks, and Auto's jail refuses the write.
+    await call("cp notes/a notes/hooks/post-commit", mode);
+    expect(existsSync(join(root, "notes/.git/hooks/post-commit"))).toBe(false);
     expect(kernel.permissions.list()).toHaveLength(5);
   });
 });

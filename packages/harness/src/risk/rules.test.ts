@@ -190,13 +190,13 @@ describe("the program a remembered yes names", () => {
   });
 
   it("is nothing for a program by its path, or one that runs another", () => {
-    for (const line of ["./cat a", "bin/cat a", "/usr/bin/python3 x.py", "env rm a", "ENV rm a", "sudo ls", "xargs rm", "sh -c 'rm a'", "bash5.2 x", "nohup rm a", "time rm a", "npx x", "ssh host ls", "exec rm a", ". a", "! rm a", "perl5.36 -e x", "find . -exec rm {} +", "find . -delete", "python3 -c 'print(1)'", "python3.12 -c x", "node -e x", "rg --pre=./x a", "npm exec x", "pnpm dlx x"]) {
+    for (const line of ["./cat a", "bin/cat a", "/usr/bin/python3 x.py", "env rm a", "ENV rm a", "sudo ls", "xargs rm", "sh -c 'rm a'", "bash5.2 x", "nohup rm a", "time rm a", "npx x", "ssh host ls", "exec rm a", ". a", "! rm a", "perl5.36 -e x", "find . -exec rm {} +", "find . -delete", "python3 -c 'print(1)'", "python3.12 -c x", "node -e x", "rg --pre=./x a", "npm exec x", "pnpm dlx x", "fd -x rm", "tsx x.ts", "java X", "jobs -x rm a", "declare a", "genv rm a", "gxargs rm", "never-heard-of a"]) {
       expect(programOf(line, place), line).toBeUndefined();
     }
   });
 
   it("is nothing for a line that deletes, writes over what is there or sends", () => {
-    for (const line of ["rm new", "RM a", "unlink a", "truncate -s0 a", "cp a important", "CP a important", "cp -t notes *", "mv a new", "tee important", "sort -o important a", "sort --outp=important a", "sed -i s/a/b/ a", "git reset --hard", "git clean -fd", "git push", "git pull", "git clone https://example.com/x", "git fetch https://example.com/x", "git fetch git@example.com:x", "git fetch ext::x", "git fetch ./notes", "git fetch notes", "git fetch a", "git fetch origin +main:main", "git fetch origin main:main", "git fetch origin +main", "git fetch origin main -f", "git fetch origin m*", "git fetch https://example.com/x main", "git fetch ./notes main", "git fetch -f", "git fetch --upload-pack=x", "git remote add x y", "npm ci", "npm install", "npm install x", "pnpm install --frozen-lockfile", "yarn add x", "cargo run", "make X=1", "git push -f", "git switch main", "git stash drop", "git -c alias.x='!rm a' x", "chmod -R 700 x", "curl https://example.com", "gh pr create", "npm publish"]) {
+    for (const line of ["rm new", "RM a", "unlink a", "truncate -s0 a", "cp a important", "gcp a new", "gsed -i s/a/b/ a", "gfind . -delete", "ffmpeg -i a https://example.com/x", "ffmpeg -i a tcp:example.com", "CP a important", "cp -t notes *", "mv a new", "tee important", "sort -o important a", "sort --outp=important a", "sed -i s/a/b/ a", "git reset --hard", "git clean -fd", "git push", "git pull", "git clone https://example.com/x", "git fetch https://example.com/x", "git fetch git@example.com:x", "git fetch ext::x", "git fetch ./notes", "git fetch notes", "git fetch a", "git fetch origin +main:main", "git fetch origin main:main", "git fetch origin +main", "git fetch origin main -f", "git fetch origin m*", "git fetch https://example.com/x main", "git fetch ./notes main", "git fetch -f", "git fetch --upload-pack=x", "git remote add x y", "npm ci", "npm install", "npm install x", "pnpm install --frozen-lockfile", "yarn add x", "cargo run", "make X=1", "git push -f", "git switch main", "git stash drop", "git -c alias.x='!rm a' x", "chmod -R 700 x", "curl https://example.com", "gh pr create", "npm publish"]) {
       expect(programOf(line, place), line).toBeUndefined();
     }
   });
@@ -206,8 +206,8 @@ describe("the program a remembered yes names", () => {
     expect(programOf("cat new")).toBe("cat");
   });
 
-  it("may not be kept for a program that runs another, loses or sends", () => {
+  it("may be kept for a program Auto knows or an everyday one, and no other", () => {
     for (const program of ["git", "cat", "ffmpeg", "python3"]) expect(rememberable(program), program).toBe(true);
-    for (const program of ["env", "Sudo", "sh", "npx", "rm", "curl", "bash5", "./cat", ".", ""]) expect(rememberable(program), program).toBe(false);
+    for (const program of ["sudo", "Cat", "sh", "npx", "rm", "curl", "bash5", "tsx", "./cat", ".", "constructor", ""]) expect(rememberable(program), program).toBe(false);
   });
 });
