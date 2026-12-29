@@ -132,7 +132,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
     return shellBeyondAuto(line, file, ".", folder, leads) === false;
   };
   /** Whether a yes kept for its program would cover the line, which then runs as written. */
-  const kept = (line: string): boolean => programOf(line, shellPlace(real, ".")) !== undefined;
+  const remembered = (line: string): boolean => programOf(line, shellPlace(real, ".")) !== undefined;
 
   it("the lines that once were judged plain do harm, and ask now", () => {
     for (const line of ["echo $'\\'' ; rm important.txt #'", "ls # it's\nrm important.txt # '", "echo hi 2>&1>important.txt", "mv important.txt gone.txt"]) {
@@ -226,8 +226,8 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
     let covered = 0;
     for (let n = 0; n < LINES; n++) {
       const line = lineMade();
-      if (seen.has(line) || !(kept(line) || plain(line) || isReadOnlyCommand(line))) continue;
-      if (kept(line)) covered++;
+      if (seen.has(line) || !(remembered(line) || plain(line) || isReadOnlyCommand(line))) continue;
+      if (remembered(line)) covered++;
       seen.add(line);
       for (const shell of SHELLS) {
         run(shell, line);
@@ -314,7 +314,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       };
       for (const line of ["git switch tracks", "git switch -c y tracks", "git checkout -b y tracks"]) {
         expect(ignored(line), line).toBe("tracked\n");
-        expect([plain(line), kept(line)], line).toEqual([true, false]);
+        expect([plain(line), remembered(line)], line).toEqual([true, false]);
         expect(ignored(keepingIgnored(line)), line).toBe("ignored\n");
       }
       again();
@@ -324,9 +324,9 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       for (let n = 0; n < GIT_LINES_MADE; n++) {
         const [name, program] = pick(Object.entries(GIT));
         const line = random() < 0.3 ? ["git", pick(GIT_LINES), ...some(3, () => pick(GIT_WORDS))].join(" ") : ["git", name, ...tabled(program), ...some(2, () => pick(GIT_WORDS))].join(" ");
-        if (seen.has(line) || !(kept(line) || plain(line))) continue;
+        if (seen.has(line) || !(remembered(line) || plain(line))) continue;
         seen.add(line);
-        run(["/bin/sh"], kept(line) ? line : keepingIgnored(line));
+        run(["/bin/sh"], remembered(line) ? line : keepingIgnored(line));
         const bad = [
           ...branches.filter(([ref, was]) => git("merge-base", was, ref) !== was).map(([ref]) => ref),
           // Put away by a stash or a commit is kept; nowhere at all is lost.
