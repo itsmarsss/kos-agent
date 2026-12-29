@@ -21,11 +21,12 @@ const SAID: ReadonlySet<string> = new Set(["title", "place", "said", "risk", "no
  * one of them uncut; with none, a yes opens the ask. Read from the ask itself,
  * never from which tool it is: each of its arguments has to be in its title or
  * its place, as it stands and by itself, and its card may warn of nothing.
- * An ask KOS bars from keys (a payment, a delete, a secret), or has not
- * judged, is weighed on its card however few its words.
+ * An ask KOS barred for what it does (a payment, a delete, a secret, a send,
+ * something for good, access, or a thing it cannot tell), or has not judged,
+ * is weighed on its card however few its words.
  */
 export function askWhole(view: AskView, args: unknown, barred: AskBar | null | undefined): string[] | undefined {
-  if (barred !== null) return undefined;
+  if (barred === undefined || (barred && barred.category !== "other")) return undefined;
   if (Object.entries(view).some(([key, value]) => value !== undefined && !SAID.has(key))) return undefined;
   if (typeof args !== "object" || args === null || Array.isArray(args)) return undefined;
   const { intent, ...act } = args as Record<string, unknown>;
