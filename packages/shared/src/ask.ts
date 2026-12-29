@@ -5,12 +5,12 @@
  * KOS for Chrome, KOS for Mac and KOS for iPhone, which cannot.
  */
 
-import { askBlock, askBlocks, type AskBlock } from "./askblocks.js";
+import { askBlock, askBlocks, saysIntent, type AskBlock } from "./askblocks.js";
 import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle, listWords } from "./browsegrant.js";
 import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
 import { httpAct, httpVerb, namedAsRead, sqlChanges } from "./callact.js";
-import { placePath } from "./filehome.js";
-import { showInvisible } from "./invisible.js";
+import { homeWords, landing } from "./filehome.js";
+import { seenLine, showInvisible } from "./invisible.js";
 import { usesSecret } from "./secretref.js";
 import { PRIVATE_TOOLS, type AskSecret } from "./secrets.js";
 import type { KeyPlatform } from "./keys.js";
@@ -132,6 +132,12 @@ export interface AskInput {
   where?: ActionHome;
   /** Whose keyboard a browser's keys are said for. */
   platform?: KeyPlatform;
+  /**
+   * For a surface that draws no `blocks` (an app whose hello says none): the
+   * title says all it can, the place always stands, and each block is a line
+   * of the steps, its breaks as keys.
+   */
+  plain?: boolean;
 }
 
 /** Why no turn waits on an ask's answer: its chat stopped, or nothing ever waited (a schedule's ask). */
@@ -213,14 +219,18 @@ export function askPlace(input: Pick<AskInput, "tool" | "args" | "rule" | "yours
   if (tool.startsWith("computer.")) return { words: "On your Mac" };
   if (tool === "secrets.type" || tool === CLIPBOARD_READ) return { words: typeof a.device === "string" && a.device ? `On your Mac, ${a.device}` : "On your Mac" };
   if (tool === "shell.run" || tool === "python.run") {
-    const cwd = typeof a.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
-    return { words: cwd ? `In ${cwd}` : "In the workspace" };
+    // Where it runs: Python in the turn's own folder, a command in the folder it names, read from there.
+    const cwd = tool === "shell.run" && typeof a.cwd === "string" ? a.cwd.trim() : "";
+    const home = input.where?.home;
+    if (!home) return { words: cwd ? `In ${cwd}` : "In the workspace" };
+    const { path, outside } = landing(home, cwd || ".", input.where!.root);
+    return { words: `In ${path || "the workspace"}${outside && home.folder !== "" ? `, outside ${homeWords(home)}` : ""}` };
   }
   if (tool.startsWith("files.")) {
     // From the turn's home, as the file tools place it: "a.txt" in a project chat is in that project's folder.
     const raw = a.path ?? a.from;
     const where = input.where;
-    const placed = where && where.home.folder !== "" && typeof raw === "string" ? placePath(where.home, raw, where.root).path : raw;
+    const placed = where && where.home.folder !== "" && typeof raw === "string" ? landing(where.home, raw, where.root).path : raw;
     const folder = folderOf(placed);
     return { words: folder ? `In ${folder}` : "In the workspace" };
   }
@@ -556,18 +566,21 @@ function titleAndBlocks(input: AskInput, a: Record<string, unknown>, place: stri
   if (typeof input.args === "string" && input.args.trim() && !Object.keys(a).length && !/^\{\s*\}$/.test(input.args.trim())) return { title: summarizeAction(tool, a, names, where, platform), blocks: [askBlock("Given", input.args, true)] };
   // A shell command's folder is its place line, so its title is the command alone.
   const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
+  const home = tool === "shell.run" ? undefined : where;
+  const summary = summarizeAction(tool, titled, names, home, platform, input.targets ?? undefined);
   const whole =
     tool === "http.fetch"
       ? `${httpVerb(a)} ${summarizeAction(tool, { url: a.url }).slice("Fetch ".length)}`
       : tool.startsWith("mcp.")
-        ? summarizeAction(tool, titled, names, where, platform, input.targets ?? undefined).replace(/^((?:Use )?[^\s:]+ on [^\s:]+): .*$/s, "$1")
-        : summarizeAction(tool, titled, names, where, platform, input.targets ?? undefined);
+        ? summary.replace(/^((?:Use )?[^\s:]+ on [^\s:]+): .*$/s, "$1")
+        : summary;
   const said = (title: string): string => `${title}\n${place ?? ""}`;
-  const blocks = askBlocks(tool, a, said(whole));
+  const blocks = askBlocks(tool, a, said(whole), names);
+  if (input.plain) return { title: summary, blocks };
   // A fixed post is its own title, as a phone's notice carries that alone.
   if (!ENDS_WITH_IT.has(tool) || a.template === true || !blocks.some((b) => HOLDS_IT.has(b.label))) return { title: whole, blocks };
   const title = headAlone(tool, whole);
-  return { title, blocks: askBlocks(tool, a, said(title)) };
+  return { title, blocks: askBlocks(tool, a, said(title), names) };
 }
 
 /** What the blocks that hold the thing itself are called. */
@@ -588,11 +601,22 @@ export function askView(input: AskInput): AskView {
   const { secret } = view;
   return {
     ...view,
-    title: showInvisible(view.title),
-    ...(view.place ? { place: showInvisible(view.place) } : {}),
+    // A fixed post is its own title, its lines kept; a break in any other is part of a name.
+    title: view.post ? showInvisible(view.title) : seenLine(view.title),
+    ...(view.place ? { place: seenLine(view.place) } : {}),
     ...(view.post ? { post: showInvisible(view.post) } : {}),
-    ...(secret ? { secret: { ...secret, label: showInvisible(secret.label) } } : {}),
+    ...(secret ? { secret: { ...secret, label: seenLine(secret.label) } } : {}),
   };
+}
+
+/** Blocks as lines of the steps, for a surface that draws none: each under its name, a break in it as the key. */
+function plainSteps(steps: StepLine[] | undefined, blocks: AskBlock[]): { steps?: StepLine[] } {
+  const lines = blocks.map((b): StepLine => {
+    const [first = "", ...rest] = b.text.split("\n");
+    return [{ text: `${b.label}${b.hidden ? ` (${b.hidden})` : ""}: ${first}` }, ...rest.flatMap((line): StepLine => [{ key: "⏎" }, ...(line ? [{ text: line }] : [])])];
+  });
+  const all = [...(steps ?? []), ...lines];
+  return all.length ? { steps: all } : {};
 }
 
 /** Whether the title already says the place: an address in it whose host is read there as it is reached, with nothing before it or after to pass for another. */
@@ -607,12 +631,16 @@ function titleSaysPlace(tool: string, title: string, args: Record<string, unknow
 function laidOut(input: AskInput): AskView {
   const { tool, args, reason, rule, names, platform } = input;
   const a = argsOf(args);
-  if (tool === BROWSE_GRANT_TOOL) return grantView(a, input);
+  if (tool === BROWSE_GRANT_TOOL) {
+    const grant = grantView(a, input);
+    const others = askBlocks(tool, a, "", names);
+    return others.length ? { ...grant, ...(input.plain ? plainSteps(grant.steps, others) : { blocks: others }) } : grant;
+  }
   const risk = askRisk(reason);
   const acting = actionSteps(tool, args, platform, input.targets ?? undefined);
   // The model's account of a step is its words, said apart and quieter: the
   // card is titled by what the call does, which is what a yes is given for.
-  const intent = typeof a.intent === "string" ? saidWords(a.intent) : "";
+  const intent = saysIntent(tool) && typeof a.intent === "string" ? saidWords(a.intent) : "";
   // One action of words alone is the card's title ("Click the button “Create key”"); its site stays on the place line,
   // apart from a name the page chose, so no name can pass for the site. A run of them, or one pressing keys drawn as
   // caps, is listed whole under a title saying what it acts on.
@@ -620,7 +648,9 @@ function laidOut(input: AskInput): AskView {
   const alone = one !== undefined && one.length <= TITLE_STEP_MAX ? one : undefined;
   const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : tool === SERVER_TRUST ? serverLines(a) : undefined));
   const place = askPlace(input);
-  const { title, blocks } = acting ? { title: alone ?? (tool === "computer.act" ? "Use your Mac" : "Act on the page"), blocks: [] } : titleAndBlocks(input, a, place?.words);
+  const { title, blocks } = acting
+    ? { title: alone ?? (tool === "computer.act" ? "Use your Mac" : "Act on the page"), blocks: askBlocks(tool, a, "", names) }
+    : titleAndBlocks(input, a, place?.words);
   // A fixed post asked about carries the post: what the owner reads is what is sent.
   const post = tool === "notify" && a.template === true && typeof a.post === "string" && a.post ? a.post : undefined;
   const always = !(input.asksAlways ?? usesSecret(tool, a));
@@ -635,11 +665,11 @@ function laidOut(input: AskInput): AskView {
   const site = secret?.remember.includes("site") ? (secret.app ? `in ${secret.app.name}${host ? ` on ${host}` : ""}` : host ? `on ${host}` : undefined) : undefined;
   return {
     title,
-    ...(blocks.length ? { blocks } : {}),
+    ...(blocks.length && !input.plain ? { blocks } : {}),
     ...(post ? { post } : {}),
     ...(intent ? { said: intent } : {}),
-    ...(place && !titleSaysPlace(tool, title, a) ? { place: place.words } : {}),
-    ...(steps ? { steps } : {}),
+    ...(place && (input.plain || !titleSaysPlace(tool, title, a)) ? { place: place.words } : {}),
+    ...(input.plain ? plainSteps(steps, blocks.filter((b) => !post || b.label !== "Post")) : steps ? { steps } : {}),
     ...(risk ? { risk } : {}),
     ...(notice ? { notice: notice.words, ...(notice.warns ? { warns: true } : {}) } : {}),
     ...(detail ? { detail } : {}),
