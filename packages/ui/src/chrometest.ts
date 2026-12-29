@@ -1,9 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { devtoolsOf, startChrome } from "@kos/shared/testing";
 
 /**
  * A headless Chrome for a Chrome test (`*.chrome.test.ts`), which never
@@ -36,16 +36,6 @@ export interface TestChrome {
   profile: string;
   close(): Promise<void>;
 }
-
-const freePort = (): Promise<number> =>
-  new Promise((ok, fail) => {
-    const s = createServer();
-    s.once("error", fail);
-    s.listen(0, "127.0.0.1", () => {
-      const at = s.address();
-      s.close(() => ok(typeof at === "object" && at ? at.port : 0));
-    });
-  });
 
 const signalGroup = (pid: number, signal: NodeJS.Signals | 0): boolean => {
   try {
@@ -106,19 +96,14 @@ export async function stopChrome(proc: ChildProcess | undefined, ...dirs: (strin
 }
 
 export async function launchChrome(binary: string, { prefix = "kos-chrome-test-", args = [] }: { prefix?: string; args?: string[] } = {}): Promise<TestChrome> {
-  const port = await freePort();
   const profile = mkdtempSync(join(tmpdir(), prefix));
-  const proc = spawn(binary, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", ...args, "about:blank"], { stdio: "ignore", detached: true });
+  const proc = startChrome(binary, profile, ["--no-default-browser-check", ...args]);
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => (closing ??= stopChrome(proc, profile));
-  let version: { webSocketDebuggerUrl: string } | undefined;
-  for (let i = 0; i < 300 && !version && proc.exitCode === null; i++) {
-    version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-    if (!version) await sleep(100);
-  }
-  if (!version) {
+  try {
+    return { wsUrl: await devtoolsOf(proc, profile), profile, close };
+  } catch (err) {
     await close();
-    throw new Error("headless Chrome did not start");
+    throw err;
   }
-  return { wsUrl: version.webSocketDebuggerUrl, profile, close };
 }

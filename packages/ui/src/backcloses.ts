@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { adoptLayer, dropLayer, layerLeft, onArrive, position, pushLayer, releaseLayer } from "./navhistory.js";
+import { adoptLayer, atRest, dropLayer, layerLeft, onArrive, position, pushLayer, releaseLayer } from "./navhistory.js";
 
 /**
  * Back shuts this overlay rather than leaving the page under it: an artifact
@@ -31,18 +31,22 @@ export function useBackCloses(open: boolean, close: () => void, { keep = false, 
   const entry = useRef<{ at: number; letting: boolean } | null>(null);
   useEffect(() => {
     if (!open) return;
-    const held = entry.current;
-    if (held?.letting) held.letting = false;
-    else entry.current = { at: (keep ? adoptLayer() : null) ?? pushLayer(), letting: false };
-    const at = entry.current!.at;
-    const stop = onArrive(() => {
-      if (!layerLeft(at)) return;
-      entry.current = null;
-      // Its entry stays behind it: Forward comes back to it, and the overlay opening again there takes it up.
-      releaseLayer(at);
-      latest.current();
+    let stop = (): void => undefined;
+    const settled = atRest(() => {
+      const held = entry.current;
+      if (held?.letting) held.letting = false;
+      else entry.current = { at: (keep ? adoptLayer() : null) ?? pushLayer(), letting: false };
+      const at = entry.current!.at;
+      stop = onArrive(() => {
+        if (!layerLeft(at)) return;
+        entry.current = null;
+        // Its entry stays behind it: Forward comes back to it, and the overlay opening again there takes it up.
+        releaseLayer(at);
+        latest.current();
+      });
     });
     return () => {
+      settled();
       stop();
       const mine = entry.current;
       if (!mine) return;
