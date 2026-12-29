@@ -176,6 +176,30 @@ describe.skipIf(!CHROME)("what is over the page, coming and going, in a real Chr
     expect(rows).toEqual({ leaving: true, first: true, second: true, shut: true });
   }, 60_000);
 
+  it("a pane that takes another's place in the sheet stands where that one did", async () => {
+    await driver.viewport({ name: "desktop", width: 820, height: 844 });
+    await driver.open(`${host.base}/?n=${Math.random()}#/inbox`);
+    const seen = await driver.evaluate<{ titles: number; made: boolean; lefts: number[]; rest: number }>(`(async () => {
+      const until = async (f) => { for (let i = 0; i < 300; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 40)); } return null; };
+      const rows = () => [...document.querySelectorAll("main [data-row-id] .list-row-main")];
+      const pane = () => document.querySelector(".list-pane--sheet");
+      await until(() => rows().length > 1);
+      rows()[0].click();
+      await until(() => pane() && Math.round(pane().getBoundingClientRect().right) === innerWidth);
+      await new Promise((r) => setTimeout(r, 300));
+      const first = pane(), rest = Math.round(first.getBoundingClientRect().left), titles = new Set([first.getAttribute("aria-label")]), lefts = new Set();
+      rows()[1].click();
+      for (let i = 0; i < 30; i++) {
+        await new Promise(requestAnimationFrame);
+        lefts.add(pane() ? Math.round(pane().getBoundingClientRect().left) : -1);
+        if (pane()) titles.add(pane().getAttribute("aria-label"));
+      }
+      return { titles: titles.size, made: pane() !== first, lefts: [...lefts], rest };
+    })()`);
+    // Another element, so it had an arrival of its own to make.
+    expect(seen).toEqual({ titles: 2, made: true, lefts: [seen.rest], rest: seen.rest });
+  }, 60_000);
+
   it("is there and gone at once when asked to move less", async () => {
     await driver.reducedMotion(true);
     try {

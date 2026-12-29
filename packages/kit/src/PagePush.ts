@@ -3,6 +3,7 @@ import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useStat
 import { sheetOpen } from "./layers.js";
 import { springCurve } from "./springCurve.js";
 import { motionStill } from "./still.js";
+import { EDITABLE } from "./useFocusTrap.js";
 
 /**
  * A row's page on a phone, pushed over its list and taken back off it, as a
@@ -88,10 +89,10 @@ function frame(root: HTMLElement | null, over: HTMLElement | null): void {
   over.style.setProperty("--over-width", `${box.width - left - right}px`);
 }
 
-/** Lets go of the field with the focus in a page on its way off: what saves as it is left does so now, for nothing hears a field that is taken away. */
+/** Lets go of the field with the focus in a page on its way off: what saves as it is left does so now, for nothing hears a field that is taken away. A button keeps it: a Back that only shut what it opened leaves the page where it is. */
 function letGo(over: HTMLElement | null): void {
   const field = document.activeElement;
-  if (field instanceof HTMLElement && over?.contains(field)) field.blur();
+  if (field instanceof HTMLElement && field.matches(EDITABLE) && over?.contains(field)) field.blur();
 }
 
 export interface PagePush {
