@@ -150,11 +150,11 @@ export async function measure(driver: Driver, base: string, pages: string[], vie
   return out;
 }
 
-/** Each page reached from the one before it in the list, the change of route watched. */
+/** Each page reached from the same one, newly opened, the change of route watched: what a page is come to from changes how it arrives. */
 async function routeChanges(driver: Driver, base: string, pages: string[], wrong: Wrong): Promise<Record<string, Motion | null>> {
   const out: Record<string, Motion | null> = {};
-  await open(driver, base, pages.length > 1 ? pages.at(-1)! : HOME);
   for (const page of pages) {
+    await open(driver, base, page === HOME ? SHELL_PAGES.at(-1)! : HOME);
     out[page] = await act(driver, `#${page}`);
     await settle(driver, page);
     await wrong(`${page}, come to from another`);

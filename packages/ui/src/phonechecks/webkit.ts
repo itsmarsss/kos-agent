@@ -28,6 +28,7 @@ export async function webkitDriver(): Promise<Driver> {
   };
   return {
     engine: "webkit",
+    version: browser.version(),
     async viewport(next) {
       view = next;
       await fresh();

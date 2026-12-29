@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, chromeDriver, startHost, type Driver, type Host } from "./harness.js";
 import { PAGES, pagesOf } from "./pages.js";
-import { counted, judge, modeOf, readJson, writeJson, type Counts } from "./ratchet.js";
+import { counted, judge, madeBy, modeOf, readJson, writeJson, type Counts } from "./ratchet.js";
 import { CHECKS, emptied, scan, SHELL, type ScanReport, type Shown } from "./scan.js";
 import { STATIC_CHECKS } from "./static.js";
 
@@ -17,6 +17,11 @@ const LOOKED = (part: number): string => join(import.meta.dirname, `phonescan.se
 /** Judged on Linux alone, where the baseline is made: a control's width follows the fonts, and a list for every platform is two lists to keep. */
 const LOOKING = process.env.PHONE_LOOK === "1";
 const JUDGED = process.platform === "linux" && !LOOKING;
+
+/** The Chrome the baseline was made by. */
+const MADE_BY = fileOf("chrome");
+/** Whether this run writes any of the scan's lists as it finds them. */
+const RESETS = [...CHECKS, "shown"].some((check) => modeOf(check, KNOWN) === "reset");
 
 const lines = (pages: Record<string, string[]>, of: (page: string) => boolean): Counts =>
   counted(Object.entries(pages).flatMap(([page, list]) => (of(page) ? list.map((v) => `${page} | ${v}`) : [])));
@@ -44,11 +49,17 @@ export function scanPart(part: number): void {
   // A page that is gone is the first part's to tell.
   const of = (page: string): boolean => mine.has(page) || (part === 1 && page !== SHELL && !PAGES.includes(page));
 
+  it.runIf(RESETS && !JUDGED)("writes no baseline here: the scan's is made on Linux, where it is judged", () => {
+    throw new Error("The fonts and the Chrome of this computer are not the runner's. Push the branch, then: gh workflow run some.yml --ref <branch> -f phone=<checks> (docs/phone-checks.md)");
+  });
+
   describe.skipIf(!CHROME || (!JUDGED && !LOOKING))("the dashboard's pages, scanned at a desk and on a phone", () => {
     let host: Host | undefined;
     let driver: Driver | undefined;
     let found: ScanReport;
     let whole = false;
+    /** What a failure ends in: the Chrome it was judged against, and the one that ran. */
+    const against = (): string => madeBy(readJson<{ version?: string }>(MADE_BY, {}).version, driver?.version ?? "");
 
     beforeAll(async () => {
       host = await startHost();
@@ -65,6 +76,7 @@ export function scanPart(part: number): void {
     it("draws every page: none crashed, none empty, every read answered", () => {
       expect(found.broken.join("\n")).toBe("");
       whole = true;
+      if (RESETS && JUDGED) writeJson(MADE_BY, { version: driver!.version });
     });
 
     it.skipIf(!JUDGED)("shows at least half of what each page is recorded with", () => {
@@ -74,7 +86,7 @@ export function scanPart(part: number): void {
       if (modeOf("shown", KNOWN) === "reset") writeJson(fileOf("shown"), sorted({ ...Object.fromEntries(Object.entries(recorded).filter(([page]) => !of(page))), ...now }));
       else {
         whole = false;
-        expect(emptied(recorded, now).join("\n"), "a page shows far less than it did. If it is meant to, PHONE_BASELINE=reset:shown").toBe("");
+        expect(emptied(recorded, now).join("\n"), `a page shows far less than it did. If it is meant to, PHONE_BASELINE=reset:shown. ${against()}`).toBe("");
         whole = true;
       }
     });
@@ -85,7 +97,7 @@ export function scanPart(part: number): void {
       const pages = Object.fromEntries(Object.entries(found.pages).map(([page, r]) => [page, r.violations[check]]));
       const verdict = judge(check, lines(recorded, of), lines(pages, of), modeOf(check, KNOWN));
       if (verdict.write) writeJson(fileOf(check), sorted({ ...Object.fromEntries(Object.entries(recorded).filter(([page]) => !of(page))), ...unlined(verdict.write) }));
-      expect(verdict.failure ?? "").toBe("");
+      expect(verdict.failure ? `${verdict.failure}\n\n${against()}` : "").toBe("");
     });
   });
 }

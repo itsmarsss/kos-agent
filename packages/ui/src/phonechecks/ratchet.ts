@@ -63,6 +63,12 @@ export function modeOf(check: string, known: readonly string[], asked = process.
   return named.includes(check) ? "reset" : "check";
 }
 
+/** Whose Chrome made the baseline and whose is here: another one draws what no change of ours did. */
+export function madeBy(made: string | undefined, here: string): string {
+  if (made === here) return `The baseline was made by ${made}, as this run is.`;
+  return `The baseline was made by ${made ?? "a Chrome it does not name"} and this run is ${here}: what differs may be the browser's. If this change did not touch it, make the baseline again (docs/phone-checks.md).`;
+}
+
 export function readJson<T>(file: string, otherwise: T): T {
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : otherwise;
 }

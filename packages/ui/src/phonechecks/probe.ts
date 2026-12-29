@@ -62,6 +62,8 @@ export function broken(): string[] {
   const out: string[] = [];
   for (const e of document.querySelectorAll(".page-crash")) out.push(`the page crashed: ${squash(e.textContent ?? "").slice(0, 160)}`);
   for (const e of document.querySelectorAll(".kos-widget-error")) out.push(`a widget failed: ${squash(e.textContent ?? "").slice(0, 160)}`);
+  // The made-up host is asked for no error: one the page says is a read it could not use.
+  for (const e of document.querySelectorAll(".ops-alert--err")) out.push(`the page says it failed: ${squash(e.textContent ?? "").slice(0, 160)}`);
   for (const read of (window as { UNANSWERED?: string[] }).UNANSWERED ?? []) out.push(`the made-up host has no answer for ${read}`);
   return [...new Set(out)];
 }

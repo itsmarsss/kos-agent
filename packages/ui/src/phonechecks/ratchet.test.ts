@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PageFacts, SeenText } from "./probe.js";
-import { compare, counted, judge, modeOf, shrunk } from "./ratchet.js";
+import { compare, counted, judge, madeBy, modeOf, shrunk } from "./ratchet.js";
 import { emptied, extraScrollers, lostText, misaligned, motionViolations } from "./scan.js";
 
 describe("a ratchet", () => {
@@ -40,6 +40,12 @@ describe("a ratchet", () => {
     expect([modeOf("alignment", known, ""), modeOf("alignment", known, "shrink")]).toEqual(["check", "shrink"]);
     expect([modeOf("alignment", known, "reset:alignment"), modeOf("lostText", known, "reset:alignment"), modeOf("lostText", known, "reset:alignment,lostText")]).toEqual(["reset", "check", "reset"]);
     for (const asked of ["reset", "reset:", "reset:all", "yes"]) expect(() => modeOf("alignment", known, asked)).toThrow("checks by name");
+  });
+
+  it("names the Chrome the baseline was made by and the one here, and says when to make it again", () => {
+    expect(madeBy("Chrome/1", "Chrome/1")).not.toContain("again");
+    for (const said of [madeBy("Chrome/1", "Chrome/2"), madeBy(undefined, "Chrome/2")]) expect(said).toMatch(/this run is Chrome\/2.*make the baseline again/);
+    expect(madeBy("Chrome/1", "Chrome/2")).toContain("made by Chrome/1");
   });
 
   it("counts a violation found twice as two", () => {

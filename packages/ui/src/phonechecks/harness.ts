@@ -83,8 +83,8 @@ export async function startHost(): Promise<Host> {
   const { build } = await import("esbuild");
   const here = import.meta.dirname;
   const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: ["chrome120", "safari17"], logLevel: "silent", jsx: "automatic", loader: { ".css": "text", ".svg": "text", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [rawText] })).outputFiles[0]!.text;
-  // The shared made-up host, and under it this scan's own answers for the reads that host has none for (three tabs of Settings).
-  const answers = JSON.stringify({ ...(JSON.parse(readFileSync(join(here, "answers.json"), "utf8")) as object), ...(JSON.parse(readFileSync(join(here, "..", "phonetaps.fixture.json"), "utf8")) as object) });
+  // The shared made-up host, and over it this scan's own answers: the reads that host has none for, and those it answers with nothing to see.
+  const answers = JSON.stringify({ ...(JSON.parse(readFileSync(join(here, "..", "phonetaps.fixture.json"), "utf8")) as object), ...(JSON.parse(readFileSync(join(here, "answers.json"), "utf8")) as object) });
   const server = createServer((req, res) => {
     if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
     res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
@@ -96,6 +96,7 @@ export async function startHost(): Promise<Host> {
 /** A browser, as much of one as the scan asks for. */
 export interface Driver {
   engine: string;
+  version: string;
   /** The window's size and kind; set before a page is opened. */
   viewport(view: Viewport): Promise<void>;
   reducedMotion(on: boolean): Promise<void>;
@@ -127,6 +128,7 @@ export async function chromeDriver(): Promise<Driver> {
   const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
   session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
   await raw("Page.enable");
+  const { product } = (await raw("Browser.getVersion")) as { product: string };
   await raw("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
   // A page nobody looks at is still drawn: its timers and animations run as a seen one's do.
   await raw("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -135,6 +137,7 @@ export async function chromeDriver(): Promise<Driver> {
     raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: phone ? "coarse" : "fine" }, { name: "hover", value: phone ? "none" : "hover" }, { name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }, { name: "prefers-color-scheme", value: "dark" }] });
   return {
     engine: "chrome",
+    version: product.replace(/^Headless/, ""),
     async viewport(view) {
       phone = view.name === "phone";
       await raw("Emulation.setDeviceMetricsOverride", { width: view.width, height: view.height, deviceScaleFactor: 1, mobile: phone });
