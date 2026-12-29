@@ -116,8 +116,8 @@ struct PhoneTests {
 
   @Test func aKOSThatShowsChatsAndHasNotYetIsStillStarting() async throws {
     let rig = Rig(paired: Rig.pairing)
-    rig.line.chats = true
     rig.phone.start()
+    rig.line.chats = true
     rig.line.onStatus?(.connected(name: "iPhone"))
     try await until("the wait for the chat") { rig.sleeps.pending == [.seconds(6)] }
     rig.sleeps.fire()
