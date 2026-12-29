@@ -167,7 +167,8 @@ const ALL_THERE: Place = { file: () => true, folder: () => true, cwd: "." };
  * (shellwords.ts), a redirect to anything but /dev/null, an assignment, a
  * program that may not be kept, or a line that deletes, writes over what is
  * there or sends. A program Auto knows is covered as far as Auto can tell it
- * harmless; one it does not know, with whatever plain words follow it.
+ * harmless, or as reading from the network and sending nothing; one it does
+ * not know, with whatever plain words follow it.
  */
 export function programOf(command: string, place: Place = ALL_THERE): string | undefined {
   const calls = callsOf(command);
@@ -177,5 +178,5 @@ export function programOf(command: string, place: Place = ALL_THERE): string | u
   if (!rememberable(program) || args.some(hasVariable) || redirects.some(({ target }) => target !== "/dev/null")) return undefined;
   if (destructiveCommand(command, place.file, () => false)) return undefined;
   const known = namesOf(program).some((name) => Object.hasOwn(READERS, name) || Object.hasOwn(WORKERS, name));
-  return known && shellBeyondAuto(command, place.file, place.cwd, place.folder) ? undefined : program;
+  return known && shellBeyondAuto(command, place.file, place.cwd, place.folder, true) ? undefined : program;
 }

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +37,8 @@ describe.each([
     mkdirSync(base, { recursive: true });
     root = mkdtempSync(join(base, "remembered-"));
     kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { exists: () => false } });
-    mkdirSync(join(root, "notes"));
+    mkdirSync(join(root, "notes/.git/hooks"), { recursive: true });
+    symlinkSync(".git/hooks", join(root, "notes/hooks"));
   });
 
   afterEach(() => {
@@ -70,7 +71,7 @@ describe.each([
 
   it.runIf(contained || jailed).each(["ask", "auto"] as const)("covers one plain command and nothing it hides, in %s", { timeout: 120_000 }, async (mode) => {
     for (const program of ["cat", "sort", "rm", "env", "cp"]) kernel.permissions.add({ tool: "shell.run", scope: `cmd:${program}`, project: null });
-    const lines = ["cat notes/a", "cp notes/a notes/new", "cat <(rm notes/important)", "cat notes/a > notes/important", "cat notes/a >> notes/important", "sort -o notes/important notes/a", "rm notes/important", "env rm notes/important", "cp notes/a notes/important"];
+    const lines = ["cat notes/a", "cp notes/a notes/new", "cat <(rm notes/important)", "cat notes/a > notes/important", "cat notes/a >> notes/important", "sort -o notes/important notes/a", "rm notes/important", "env rm notes/important", "cp notes/a notes/important", "cp notes/a notes/hooks/post-commit"];
     const did: Record<string, string> = {};
     for (const line of lines) did[line] = await call(line, mode);
     expect(did).toEqual(Object.fromEntries(lines.map((line, i) => [line, i < 2 ? "ran, important" : "asked, important"])));

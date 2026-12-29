@@ -178,7 +178,7 @@ describe("the program a remembered yes names", () => {
   const place = { file: (path: string) => path === "a" || path === "important", folder: (path: string) => path === "notes", cwd: "." };
 
   it("is the first word of one plain command that loses and sends nothing", () => {
-    for (const line of ["cat a", "cat a 2>&1", "cat a 2>/dev/null", "ls", "sort a", "git status", "git commit -m 'a > b; c'", "pnpm test", "cp a new", "mkdir -p x", "ffmpeg -i a.mov b.mp4", "ffmpeg -i *.mov b.mp4", "python3 tools/x.py --all"]) {
+    for (const line of ["cat a", "cat a 2>&1", "cat a 2>/dev/null", "ls", "sort a", "git status", "git commit -m 'a > b; c'", "git fetch", "git fetch -q origin", "git fetch --all", "pnpm test", "cp a new", "mkdir -p x", "ffmpeg -i a.mov b.mp4", "ffmpeg -i *.mov b.mp4", "python3 tools/x.py --all"]) {
       expect(programOf(line, place), line).toBe(line.split(" ")[0]);
     }
   });
@@ -196,7 +196,7 @@ describe("the program a remembered yes names", () => {
   });
 
   it("is nothing for a line that deletes, writes over what is there or sends", () => {
-    for (const line of ["rm new", "RM a", "unlink a", "truncate -s0 a", "cp a important", "CP a important", "cp -t notes *", "mv a new", "tee important", "sort -o important a", "sort --outp=important a", "sed -i s/a/b/ a", "git reset --hard", "git clean -fd", "git push", "git push -f", "git switch main", "git stash drop", "git -c alias.x='!rm a' x", "chmod -R 700 x", "curl https://example.com", "gh pr create", "npm publish"]) {
+    for (const line of ["rm new", "RM a", "unlink a", "truncate -s0 a", "cp a important", "CP a important", "cp -t notes *", "mv a new", "tee important", "sort -o important a", "sort --outp=important a", "sed -i s/a/b/ a", "git reset --hard", "git clean -fd", "git push", "git pull", "git clone https://example.com/x", "git fetch https://example.com/x", "git fetch git@example.com:x", "git fetch ext::x", "git fetch ./notes", "git fetch notes", "git fetch a", "git fetch origin +main:main", "git fetch -f", "git fetch --upload-pack=x", "git remote add x y", "npm ci", "npm install", "npm install x", "pnpm install --frozen-lockfile", "yarn add x", "cargo run", "make X=1", "git push -f", "git switch main", "git stash drop", "git -c alias.x='!rm a' x", "chmod -R 700 x", "curl https://example.com", "gh pr create", "npm publish"]) {
       expect(programOf(line, place), line).toBeUndefined();
     }
   });

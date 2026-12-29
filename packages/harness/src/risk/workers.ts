@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
 import { foldName } from "../kernel/files.js";
-import { asksFor, done, has, options, valuesOf, type Grammar, type Place, type Program, type Verdict } from "./argv.js";
+import { asksFor, done, has, needsNetwork, options, valuesOf, type Grammar, type Place, type Program, type Verdict } from "./argv.js";
 import { homeRest, inWorkspace, mayBeOption, shown, varies } from "./shellwords.js";
 
 /**
@@ -139,7 +139,8 @@ const SCRIPT_OPTIONS = /^(--|-s|--silent|--if-present|-r|--recursive|--run|--cov
 const packages = (manager: string) => (args: readonly string[]): Verdict => {
   const plain = args.filter((a) => !a.startsWith("-"));
   const script = plain[0] === "run" ? plain[1] : plain[0];
-  if (plain[0] !== undefined && ["install", "i", "add", "ci"].includes(plain[0])) return `${manager} ${plain[0]} needs the network, which a line Auto runs does not have`;
+  // Not online, which a kept yes covers: package.json and its lock, .npmrc and .pnpmfile.cjs say what it brings in and runs, and KOS writes them unasked.
+  if (plain[0] !== undefined && ["install", "i", "add", "ci"].includes(plain[0])) return needsNetwork(`${manager} ${plain[0]}`);
   if (!script || !SCRIPTS.has(script)) return asksFor(shown([manager, ...plain].join(" ")));
   const strange = args.find((a) => (a.startsWith("-") ? !SCRIPT_OPTIONS.test(a) : !inWorkspace(a) || !SAME_AGAIN.test(a)));
   return strange === undefined ? {} : asksFor(`${manager} ${script} with ${shown(strange)}`);

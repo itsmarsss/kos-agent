@@ -1,4 +1,6 @@
-import { asksFor, done, has, options, parse, type Grammar, type Parsed, type Program, type Verdict } from "./argv.js";
+import { posix } from "node:path";
+
+import { asksFor, done, has, needsNetwork, options, parse, type Grammar, type Parsed, type Program, type Verdict } from "./argv.js";
 import { callsOf, namesVariable, shown, varies } from "./shellwords.js";
 
 /**
@@ -160,6 +162,19 @@ export const GIT: Readonly<Record<string, Program>> = {
   worktree: { grammar: grammar("-vz --porcelain --verbose"), judge: ({ operands }) => (operands[0] === "list" ? {} : asksFor("git worktree")) },
   // list and show take git log's options. Any other takes changes out of the folder, or puts them back over it.
   stash: { own: ([action = "", ...rest], place) => (action === "list" || action === "show" ? done("git stash", log, rest, place) : asksFor("git stash that moves changes")) },
+  /*
+   * From a remote its config names, and no other: with a URL, a folder or refs of the line's own it asks. The config can
+   * name programs too, but nothing that runs unasked writes it: not the file tools (gitControlRefusal), Auto's jail or a kept yes.
+   */
+  fetch: {
+    grammar: grammar("-qv --quiet --verbose --all --tags"),
+    judge: ({ operands }, { file, folder, cwd }) => {
+      const [remote = "origin", ...refs] = operands;
+      const at = posix.join(cwd, remote);
+      return refs.length || !/^[\w-]+$/.test(remote) || (operands.length && (file(at) || folder(at))) ? needsNetwork("git fetch") : { online: true };
+    },
+    acts: true,
+  },
   add: { grammar: grammar("-AunvfN --all --no-all --update --dry-run --verbose --force --intent-to-add --renormalize --refresh --ignore-errors --chmod=text", { dotted: true }), acts: true },
   commit: { grammar: grammar("-aqsvn -m=text -F=read --all --quiet --signoff --verbose --no-verify --allow-empty --only --include --message=text --file=read --author=text --date=text"), acts: true },
   switch: {
@@ -175,7 +190,7 @@ export const GIT: Readonly<Record<string, Program>> = {
 };
 
 /** Git that reaches out: under Auto a line runs with no network, so these ask, saying why. */
-const GIT_NETWORK = new Set(["fetch", "pull", "clone", "push", "ls-remote", "submodule"]);
+const GIT_NETWORK = new Set(["pull", "clone", "push", "ls-remote", "submodule"]);
 
 /** Options of git's own, before its command: where to look, and how to print. */
 const GIT_OWN = grammar("-P --no-pager --no-optional-locks --literal-pathspecs -C:read", { stops: true });
@@ -192,7 +207,7 @@ function git(args: readonly string[], place: Parameters<typeof done>[3]): Verdic
   const command = gitCommand(args);
   if (typeof command === "string") return command;
   const { name, at, elsewhere } = command;
-  if (GIT_NETWORK.has(name)) return `git ${name} needs the network, which a line Auto runs does not have`;
+  if (GIT_NETWORK.has(name)) return needsNetwork(`git ${name}`);
   const program = Object.hasOwn(GIT, name) ? GIT[name] : undefined;
   if (!program) return asksFor(`git ${shown(name)}`);
   const does = done(`git ${name}`, program, args.slice(at + 1), place);

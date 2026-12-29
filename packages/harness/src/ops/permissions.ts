@@ -1,5 +1,5 @@
 import { realpathSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 import { foldName, placePath, type FileHome } from "@kos/shared";
 
@@ -165,6 +165,8 @@ function shellPlace(input: Record<string, unknown>, context?: PermissionContext)
   if (!home || !root) return undefined;
   const there = (path: string, is: "isFile" | "isDirectory"): boolean => {
     try {
+      // Through a link into git's own folder, what is not there yet is git's all the same: its config and hooks run programs.
+      if (relative(root, realpathSync(dirname(join(root, path)))).split(sep).some((part) => foldName(part) === ".git")) return true;
       const real = realpathSync(join(root, path));
       return (outsideScratch(path) || outsideScratch(relative(realpathSync(root), real))) && statSync(real)[is]();
     } catch {
