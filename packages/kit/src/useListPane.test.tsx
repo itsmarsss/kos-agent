@@ -4,7 +4,7 @@ import { useRef, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { startHistory } from "./navhistory.js";
-import { useListPane, type ListPane } from "./useListPane.js";
+import { useListPane, useOpenRow, type ListPane, type OpenRow } from "./useListPane.js";
 
 let stop = (): void => {};
 let width = 1280;
@@ -21,10 +21,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-let pane: ListPane;
+let pane: ListPane & OpenRow;
 function List({ rows }: { rows: string[] }): ReactElement {
   const list = useRef<HTMLDivElement>(null);
-  pane = useListPane(list, (key) => rows.includes(key));
+  const row = useOpenRow();
+  pane = { ...row, ...useListPane(list, row, row.shown !== null && rows.includes(row.shown)) };
   return (
     <div ref={list} tabIndex={-1}>
       {rows.map((r) => (

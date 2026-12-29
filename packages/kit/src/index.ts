@@ -96,7 +96,7 @@ export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";
 export { useBackCloses } from "./backcloses.js";
 export { PHONE_WIDTH } from "./formfactor.js";
-export { useListPane, type ListPane } from "./useListPane.js";
+export { useListPane, useOpenRow, type ListPane, type OpenRow } from "./useListPane.js";
 export {
   adoptLayer,
   arrivalCount,
