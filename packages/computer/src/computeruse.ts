@@ -94,6 +94,8 @@ export interface ComputerUse {
   vaultDevices: VaultDevices;
   routes: ApiExtension;
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean;
+  /** KOS is up: what each device's app asked for while it was starting is answered now. */
+  up(): void;
   close(): Promise<void>;
 }
 
@@ -363,6 +365,9 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
     vaultDevices,
     routes: deviceRoutes(() => (active ? hub : undefined), options.titleOf, lan, () => (active ? updates : undefined), () => (active ? push : undefined)),
     upgrade: (req, socket, head) => sockets.upgrade(req, socket, head),
+    up() {
+      for (const each of [panel, mac, phone]) each.kosUp();
+    },
     async close() {
       hub?.closeAll();
       push?.close();

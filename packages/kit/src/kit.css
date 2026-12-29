@@ -728,7 +728,8 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 .steps-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .steps-icon { flex: none; display: grid; }
 .steps-says { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.steps [data-tone="danger"] { color: var(--danger); }
+/* The red a step darker, or lighter, by the text: on the chip's grey as on a panel it clears 4.5:1, its hover too. */
+.steps [data-tone="danger"] { color: color-mix(in srgb, var(--danger) 82%, var(--text)); }
 .steps [data-tone="text"] { color: var(--text); }
 /* At work: the step it is on, in the accent. */
 .steps-chip[data-lit] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -887,6 +888,10 @@ p.list-loading { padding: 4px 0; }
 .quoted-tip { display: -webkit-box; text-align: left; font-size: var(--text-base); font-weight: 400; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 14; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .step-picture { display: block; margin: 4px 0 6px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); cursor: zoom-in; overflow: hidden; width: 11rem; max-width: 100%; }
 .step-picture img { display: block; width: 100%; height: auto; }
+/* Under a chip its room is the same before it comes as after, so nothing moves as it does: the picture's top in it, whole on a press. */
+.step-pictures .step-picture:not(.is-open) { aspect-ratio: 16 / 10; }
+.step-pictures .step-picture:not(.is-open) img { height: 100%; object-fit: cover; object-position: top; }
+.step-picture--gone { display: grid; place-items: center; color: var(--faint); font-size: var(--text-xs); cursor: default; }
 .step-picture.is-open { width: min(40rem, 100%); cursor: zoom-out; }
 
 /* —— an approval (AskCard.tsx): what, where, the steps, why, Details, then Deny, Always, Approve at one height —— */
@@ -1645,8 +1650,14 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--text); font-size: var(--text-md); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .list-row--compact .list-row-title, .list-rows--bare .list-row-title { font-weight: 400; font-size: var(--text-base); }
 .list-row-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* One line that ends in one ellipsis where the room does: the first bits whole, the last ones gone first. */
-.list-row-meta { display: block; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; text-overflow: ellipsis; }
+.list-row-meta { color: var(--faint); font-size: var(--text-sm); }
+/* One line of bits, each whole, cut with four letters or more to read, or left out with its dot: one whose start does not fit goes to a line under this one, which is not drawn. The first grows first, so the last are cut first. */
+.list-row-meta, .tile-bits { display: flex; flex-wrap: wrap; min-width: 0; height: 1lh; overflow: hidden; }
+.list-row-bit { flex: 1 1 5.5em; max-width: max-content; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.list-row-bit:first-child { flex-grow: 1000; }
+/* A mark before its words is part of the start; a pill is never cut. */
+.list-row-bit:has(svg, .project-mark, .face, .cal-dot) { flex-basis: 7.5em; }
+.list-row-bit:has(> .pill) { flex: none; }
 .list-row-bit + .list-row-bit::before { content: "·"; padding: 0 6px; opacity: 0.6; }
 .list-row-trail { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; pointer-events: none; }
 .list-row-trail > * { pointer-events: auto; }
@@ -1709,13 +1720,13 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-split { display: flex; align-items: flex-start; min-width: 0; }
 .list-split > .list-col { flex: 1; }
 .list-aside { flex: none; align-self: stretch; width: 0; margin-bottom: calc(-1 * var(--page-foot, 0px)); overflow-x: clip; transition: width 180ms cubic-bezier(0.4, 0, 0.2, 1); }
-.has-pane > .list-split > .list-aside { width: 400px; }
+.has-pane > .list-under > .list-split > .list-aside { width: 400px; }
 /* As a sheet the pane is over the page, not in this room. */
-.list-layout--sheet > .list-split > .list-aside { display: none; }
-/* The pane's boxes that are a sheet's only below 1100 px (DetailPane.tsx). */
-.list-pane-seat { display: contents; }
+.list-layout--sheet > .list-under > .list-split > .list-aside { display: none; }
+/* Boxes kept from width to width (DetailPane.tsx): the list's, a box of its own on a phone alone, and the pane's, a sheet's only below 1100 px. */
+.list-layout:not(.list-layout--page) > .list-under, .list-pane-seat { display: contents; }
 /* What scrolls under the bar goes under a short fade, not a cut: the 12 px between the two, kept as it scrolls. */
-.list-layout--beside > .list-split > .list-col::before { content: ""; position: sticky; top: var(--page-bar-h, 48px); z-index: 4; flex: none; height: 12px; margin: -12px 0 -18px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
+.list-layout--beside > .list-under > .list-split > .list-col::before { content: ""; position: sticky; top: var(--page-bar-h, 48px); z-index: 4; flex: none; height: 12px; margin: -12px 0 -18px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
 .list-pane { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; background: var(--panel); }
 /* Beside the list, a card of its own: its whole border and radius, 8 px under the bar, 12 px over the window's foot. */
 .list-pane--beside { --pane-stick: 48px; --pane-foot: 12px; position: sticky; top: calc(var(--pane-stick) + 8px); flex: none; width: 380px; height: calc(var(--window-h, 100dvh) - var(--pane-top, calc(var(--pane-stick) + 8px)) - var(--pane-foot)); margin: 0 0 var(--pane-foot) 20px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
@@ -1764,7 +1775,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-over { display: contents; }
 .list-over.is-floating { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: 0 0 0 1px var(--line), var(--float); will-change: transform; }
 /* Placed by its margin, not the layer's padding, which would hold its sticky bar that far under the window's top. */
-.list-over.is-floating > .list-pane--page { flex: 1 0 auto; width: var(--over-width, 100%); margin: var(--over-top, 0px) 0 0 var(--over-left, 0px); }
+.list-over.is-floating .list-pane--page { flex: 1 0 auto; width: var(--over-width, 100%); margin: var(--over-top, 0px) 0 0 var(--over-left, 0px); }
 .list-layout.is-pushing .list-under { will-change: transform; pointer-events: none; }
 
 /* Edited in place: the form takes the words' and the trail's place, on the row's own tint. */
@@ -1856,15 +1867,15 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .tile:has(.tile-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile-meta, .tile-note { display: block; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--text-sm); line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
 .tile-meta { display: flex; }
-.tile-bits { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tile-time { flex: none; }
-.tile-bits:not(:empty) + .tile-time::before { content: "·"; padding: 0 6px; opacity: 0.6; }
+/* The time at the tile's own edge, as a row's is: a bit left out leaves no hole before it. */
+.tile-bits { flex: 1; }
+.tile-time { flex: none; margin-left: 10px; }
 .tile-note { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .tile-note > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tile-note[data-tone="danger"] { color: var(--danger); }
 .tile-note[data-tone="warn"] { color: var(--warn); }
 /* What a tile holds beside its words (an ask's buttons) is over the tile's own press. */
-.tile > :not(.tile-lead, .tile-words) { position: relative; z-index: 1; }
+.tile > :not(.tile-lead, .tile-words, .hold-more) { position: relative; z-index: 1; }
 /* Drawn only on a phone, where a row keeps one thing at its end: its time, after its meta. */
 @media (max-width: 640px) {
   :where([data-phone]) :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card:not(.kblock, .tile), .empty):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border: 0; border-radius: 0; background: none; box-shadow: none; }

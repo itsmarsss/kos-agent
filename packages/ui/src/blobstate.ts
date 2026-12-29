@@ -1,5 +1,5 @@
 import type { StatusTone } from "@kos/kit";
-import { errorWords, stateOfRun, timeWords } from "@kos/shared";
+import { errorWords, STATE_WORDS, stateOfRun, timeWords } from "@kos/shared";
 
 import type { AgentInfo, CronJob } from "./api.js";
 
@@ -29,14 +29,14 @@ export function lastRunOf(a: AgentInfo, job?: CronJob): LastRun | null {
   return { at, failed, error: outcome?.error ?? null, durationMs: null };
 }
 
-export type BlobState = "working" | "needs" | "failed" | "paused" | "idle";
+export type BlobState = "working" | "needs" | "failed" | "off" | "idle";
 
 export function blobStateOf(a: AgentInfo, last: LastRun | null, job?: CronJob): BlobState {
   const activity = a.thread?.activity;
   if (activity === "working" || job?.running) return "working";
   if (activity === "needs-you") return "needs";
   if (activity === "error" || last?.failed) return "failed";
-  if (a.job && !a.job.enabled) return "paused";
+  if (a.job && !a.job.enabled) return "off";
   return "idle";
 }
 
@@ -44,7 +44,7 @@ const CHIPS: Record<Exclude<BlobState, "idle">, { tone: StatusTone; word: string
   working: { tone: "working", word: "Working" },
   needs: { tone: "needs", word: "Needs you" },
   failed: { tone: "failed", word: "Failed" },
-  paused: { tone: "off", word: "Paused" },
+  off: { tone: "off", word: STATE_WORDS.off.word },
 };
 
 /** The chip a state draws; idle draws none. */
@@ -53,7 +53,7 @@ export function blobChip(state: BlobState): { tone: StatusTone; word: string } |
 }
 
 /** The order a list shows them in: working, then waiting on the owner, then failed, then the rest. */
-export const STATE_RANK: Record<BlobState, number> = { working: 0, needs: 1, failed: 2, idle: 3, paused: 3 };
+export const STATE_RANK: Record<BlobState, number> = { working: 0, needs: 1, failed: 2, idle: 3, off: 3 };
 
 /** Words cut to a line's worth: a run's error can run to pages, and the whole of it is in the blob's chat. */
 export function capWords(text: string, max = 200): string {
@@ -76,7 +76,7 @@ export function nowLine(a: AgentInfo, state: BlobState, last: LastRun | null): s
   }
   // A reply over steps some of which failed says so first.
   if (t?.lastSaid) return `${a.job?.lastOutcome?.status === "partial" ? "With errors: " : ""}“${plain(t.lastSaid)}” · ${timeWords(t.updatedAt)}`;
-  if (state === "paused") return "Its schedule is paused";
+  if (state === "off") return "Its schedule is off";
   return "Nothing said yet";
 }
 

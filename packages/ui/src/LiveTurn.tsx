@@ -53,8 +53,18 @@ const answeringNow = (live: Live): boolean => live.text !== "" && !live.resumed;
 
 type Said = Extract<LiveStep, { kind: "said" }>;
 
-/** A step at work as the transcript will keep it. A turn that is over has its kept copy on the way: a step it had not ended by then stays as it was, for that to say. */
+/** What each step at work was last made into: progress makes a step anew when it has news, so the rest keep their rows. */
+const items = new WeakMap<LiveStep, { over: boolean; item: TurnItem }>();
 function itemOf(step: Exclude<LiveStep, Said>, over: boolean): TurnItem {
+  const last = items.get(step);
+  if (last?.over === over) return last.item;
+  const item = keptAs(step, over);
+  items.set(step, { over, item });
+  return item;
+}
+
+/** A step at work as the transcript will keep it. A turn that is over has its kept copy on the way: a step it had not ended by then stays as it was, for that to say. */
+function keptAs(step: Exclude<LiveStep, Said>, over: boolean): TurnItem {
   if (step.kind === "reasoning") return step;
   const { done, tool, input, isError, summary, result, frameId, startedAt, ms, waitedMs, held, outcome, pendingId } = step;
   return {

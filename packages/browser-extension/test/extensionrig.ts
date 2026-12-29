@@ -228,6 +228,9 @@ export async function openWithClock(url: string): Promise<{ page: string; forwar
   return { page, forward: clockOf(page) };
 }
 
+/** What else the next welcome says: `chat`, that this KOS shows its chats here, which one from before panels does not. */
+export const welcoming: { chat?: true | undefined } = {};
+
 export const startExtension = (): Promise<void> => startFrom(DIST);
 
 /** The built extension in a folder of the test's own, for one that rebuilds it under Chrome. */
@@ -243,6 +246,7 @@ export async function startFrom(dist: string): Promise<void> {
   events.length = hellos.length = pressed.length = 0;
   device = deviceKey = undefined;
   gone = false;
+  welcoming.chat = undefined;
   server = createServer((req, res) => {
     // KOS's pairing, as the real one answers it (readable from any origin, no preflight); the page KOS's tab opens.
     if (req.url === "/api/devices/pair" && req.method === "POST") {
@@ -307,7 +311,7 @@ export async function startFrom(dist: string): Promise<void> {
         const key = keys.get(id);
         const ok = key && verify(null, Buffer.from(deviceProof(challenge, id)), key, Buffer.from(String(m["signature"]), "base64"));
         if (!ok) return ws.close(4003, "not a paired device");
-        ws.send(JSON.stringify({ t: "welcome", name: "Test Chrome", signature: sign(null, Buffer.from(hostProof(String(m["nonce"]), id)), host.privateKey).toString("base64") }));
+        ws.send(JSON.stringify({ t: "welcome", ...welcoming, name: "Test Chrome", signature: sign(null, Buffer.from(hostProof(String(m["nonce"]), id)), host.privateKey).toString("base64") }));
         // The device's line before this one is put out, as the real one does it, and it may hear so only later.
         const before = lines.get(id);
         if (before && before !== ws) setTimeout(() => before.close(4009, "replaced"), 200);
