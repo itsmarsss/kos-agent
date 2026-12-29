@@ -100,6 +100,16 @@ describe("what a key may approve", () => {
   });
 });
 
+describe("what a press away from the card may approve, of what is barred from a key", () => {
+  it("is a command the chat's Auto would have run, whose card names no payment, and nothing else of these", () => {
+    const plain = ([, tool, args, reason]: Case): boolean => {
+      const a = kernel.approvals.enqueue({ tool, args, riskTier: "risky", conversationId: chat, assessed: { beyond: null, reached: false, checkout: null }, ...(reason ? { reason } : {}) });
+      return barredFor(kernel, a)?.plain === true;
+    };
+    expect(CASES.filter(plain).map(([name]) => name)).toEqual(["a plain command"]);
+  });
+});
+
 describe("a yes to an ask only its button approves", () => {
   const judged = { beyond: null, reached: false, checkout: null };
   const barred = () => kernel.approvals.enqueue({ tool: "files.rm", args: { path: "invoices/2026-11" }, riskTier: "risky", conversationId: chat, assessed: judged });

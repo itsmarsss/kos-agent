@@ -43,6 +43,13 @@ export type AskBarCategory = "secret" | "money" | "deletes" | "sends" | "permane
 export interface AskBar {
   reason: string;
   category: AskBarCategory;
+  /**
+   * An act the asking chat's Auto would have run by itself, judged then and
+   * now, from a turn that read nothing from outside and reached past no
+   * folder of its own. Set for no other bar: a surface that takes a press
+   * away from the card asks for this, never for a kind.
+   */
+  plain?: true;
 }
 
 /** An ask, as a card lays it out. */

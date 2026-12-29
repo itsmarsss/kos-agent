@@ -264,9 +264,6 @@ export interface BarPlace {
   exists: boolean;
 }
 
-/** A command the asking chat's Auto would run by itself: only its button approves it, and that is all there is to say. */
-export const PLAIN_COMMAND = "runs a command on KOS's machine";
-
 /** What a list knows of an ask beside its tool and arguments. */
 export interface BarFacts {
   /** The asking turn's judgment, as raised; null or absent for an ask raised before it was kept, or outside a turn. */
@@ -365,6 +362,6 @@ function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts)
   }
   if (KEYABLE[tool]?.(facts)) return paysInWords([JSON.stringify(input), ...wordsOf(input)]) ? NAMES_A_PAYMENT : null;
   // A line the asking chat's Auto would have run by itself, judged then and read again now.
-  if (tool === "shell.run" && judged) return paysInWords(wordsOf(input)) ? NAMES_A_PAYMENT : { reason: PLAIN_COMMAND, category: "other" };
+  if (tool === "shell.run" && judged) return paysInWords(wordsOf(input)) ? NAMES_A_PAYMENT : { reason: "runs a command on KOS's machine", category: "other", plain: true };
   return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
 }

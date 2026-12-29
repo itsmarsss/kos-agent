@@ -201,10 +201,13 @@ describe("barOf, an allow-list", () => {
   it("calls a command plain only when the asking chat's Auto would have run it, then and now", () => {
     const fit = { judged: { beyond: null, reached: false, checkout: null } };
     const kind = (command: string, facts: Parameters<typeof barOf>[2]): string | undefined => barOf("shell.run", { command }, facts)?.category;
-    expect(kind("git status", fit)).toBe("other");
+    expect(barOf("shell.run", { command: "git status" }, fit)).toEqual({ reason: "runs a command on KOS's machine", category: "other", plain: true });
     expect(kind("git status", {})).toBe("unknown");
     expect(kind("git status", { ...fit, beyond: "runs a thing, which a chat's Auto does not run unasked" })).toBe("unknown");
     expect(kind("echo pay the invoice", fit)).toBe("money");
+    // The rest of what is "other", and every other kind, is never plain.
+    for (const facts of [{ ...fit, tainted: true }, { ...fit, again: true }, { ...fit, secret: true }, { judged: { ...fit.judged, reached: true } }, { ...fit, asked: "something new" }, {}]) expect(barOf("shell.run", { command: "git status" }, facts)?.plain).toBeUndefined();
+    expect(barOf("browser.act", { actions: [] }, fit)?.plain).toBeUndefined();
     expect(kind("rm -rf menus", { judged: { ...fit.judged, beyond: "deletes recursively" } })).toBe("deletes");
   });
 });

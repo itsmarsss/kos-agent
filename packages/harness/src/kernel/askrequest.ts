@@ -34,7 +34,10 @@ function parsedArgs(args: string): unknown {
  * is one whose card says a payment or an amount anywhere the owner reads.
  */
 export function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
-  return judgedFor(kernel, a) ?? (cardNamesAPayment(requestOf(kernel, a, false)) ? NAMES_A_PAYMENT : null);
+  const judged = judgedFor(kernel, a);
+  // One a key or a press away from the card may decide is read as the card reads, too.
+  if (judged && !judged.plain) return judged;
+  return cardNamesAPayment(requestOf(kernel, a, false)) ? NAMES_A_PAYMENT : judged;
 }
 
 /** Whether what the card says, and not only what the call holds, names a payment: its title, its reason, a place's own name. */
