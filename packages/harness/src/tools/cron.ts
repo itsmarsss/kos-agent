@@ -4,7 +4,7 @@ import cron from "node-cron";
 import { conditionSql } from "../cron/conditions.js";
 import { parsePostTemplate, TRUST_ROWS_OWNER_ONLY } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
-import { withAnswer } from "../cron/check.js";
+import { saysCheckFailed, UNCHECKED, withAnswer } from "../cron/check.js";
 import type { CreateCronInput, CronJob, ToolCall } from "../cron/types.js";
 import { reachesAll } from "../kernel/caretaker.js";
 import { CHECK_HOW, checkReach, runCheck, skillText } from "../skills/check.js";
@@ -225,14 +225,17 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         const name = skill.manifest.name;
         const hash = skills.assertAsked(skill, input["hash"], "Call cron.set_check again to ask anew.");
         // Another script reads other things: only the same one goes on from its last reading. What waits to be told is told either way.
-        const before = store.checkState(job.id);
-        const answer = await runCheck(skills, skill, { hash, seen: job.check === name ? before.seen : null });
+        const same = job.check === name;
+        const tables = Array.isArray(input["tables"]) ? (input["tables"] as string[]) : [];
+        const answer = await runCheck(skills, skill, { hash, tables, seen: same ? store.checkState(job.id).seen : null });
         const news = answer.news === null ? null : scrub(answer.news);
         if (!skills.isPromoted(skill)) {
           await skills.rules.promoter.commit(skill.file);
           skills.rules.markPromoted(name, hash);
         }
-        store.setCheck(job.id, name, withAnswer(before, { ...answer, news }, Date.now()));
+        // Read now: the job may have looked by itself, or told what waited, while this ran.
+        const now = store.checkState(job.id);
+        store.setCheck(job.id, name, withAnswer({ ...(same ? now : { ...UNCHECKED, waiting: now.waiting }), tables }, { ...answer, news }, Date.now()));
         return JSON.stringify({ id: job.id, name: job.name, check: name, first: news ?? "nothing new" });
       },
       {
@@ -457,7 +460,12 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         ? `ran ${job.name}`
         : `${job.name} did not succeed: ${result.error ?? "unknown error"}`;
     },
-    { floor: "safe", refuse: () => guestCannot("Running a schedule") },
+    {
+      floor: "safe",
+      refuse: () => guestCannot("Running a schedule"),
+      // Why a check failed may be the words of the page it read.
+      untrusted: (input, { content }) => (saysCheckFailed(content) ? { kind: "program", where: `skill ${store.get(Number(input.id))?.check ?? "gone"}` } : undefined),
+    },
   );
 }
 

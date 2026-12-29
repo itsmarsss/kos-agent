@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { JailError } from "../jail/resolvePath.js";
 import { Workspace } from "../store/workspace.js";
@@ -61,14 +63,50 @@ describe("runSandbox", () => {
     );
     // Where KOS has a jail of its own, the workspace is held too; the container alone does not hold that here.
     const held = ownJail();
-    const res = await runSandbox({ workspaceRoot: root, entry, jail: held ? {} : jail, check: { last: '{"n":1}', verify: () => undefined } });
+    const res = await runSandbox({ workspaceRoot: root, entry, jail: held ? {} : jail, check: { last: '{"n":1}', tables: ["shop_a"], verify: () => undefined } });
     expect(JSON.parse(res.stdout)).toEqual([{ n: 1 }, null, "as it was", "shop_a"]);
     if (held) expect(readFileSync(join(root, "note.txt"), "utf8")).toBe("as it was");
     const after = Workspace.open(root);
     expect(after.db.prepare("SELECT count(*) AS n FROM shop_a").get()).toEqual({ n: 0 });
     after.close();
-    await expect(runSandbox({ workspaceRoot: root, entry, jail, check: { last: "null", verify: () => { throw new Error("changed"); } } })).rejects.toThrow("changed");
+    await expect(runSandbox({ workspaceRoot: root, entry, jail, check: { last: "null", tables: [], verify: () => { throw new Error("changed"); } } })).rejects.toThrow("changed");
   });
+
+  // It asks the outside world, so on a runner alone.
+  it.runIf(process.env.CI && ownJail())("gives a schedule's check the network, and neither KOS's ports nor the vault nor a secret of its environment", async () => {
+    const kos = createServer((_, res) => res.end("kos"));
+    await new Promise<void>((done) => kos.listen(0, "0.0.0.0", done));
+    const { port } = kos.address() as AddressInfo;
+    const vault = mkdtempSync(join(tmpdir(), "kos-vault-"));
+    writeFileSync(join(vault, "secrets.enc"), "sealed");
+    writeFileSync(join(root, ".env"), "KEY=sekrit");
+    vi.stubEnv("KOS_PORT", String(port));
+    vi.stubEnv("KOS_VAULT_DIR", vault);
+    vi.stubEnv("SHOP_KEY", "sekrit");
+    const lan = Object.values(networkInterfaces()).flat().find((a) => a && !a.internal && a.family === "IPv4")!.address;
+    const entry = script(
+      "reach.mjs",
+      `import { readFileSync } from "node:fs";
+       import { lookup } from "node:dns/promises";
+       const tried = (work) => work().then(() => "reached", () => "refused");
+       const get = (url) => tried(() => fetch(url, { signal: AbortSignal.timeout(5000) }));
+       const read = (file) => tried(async () => readFileSync(file));
+       console.log(JSON.stringify({
+         world: await get("http://1.1.1.1/"), names: await tried(() => lookup("example.com")),
+         kos: await get("http://127.0.0.1:${port}/"), kosByLan: await get("http://${lan}:${port}/"),
+         vault: await read(${JSON.stringify(join(vault, "secrets.enc"))}), env: await read("${join(root, ".env")}"), db: await read("${join(root, "kos.sqlite")}"),
+         secrets: Object.values(process.env).filter((v) => v.includes("sekrit")).length,
+       }));`,
+    );
+    try {
+      const res = await runSandbox({ workspaceRoot: root, entry, check: { last: "null", tables: [], verify: () => undefined } });
+      expect(JSON.parse(res.stdout || JSON.stringify(res.stderr))).toEqual({ world: "reached", names: "reached", kos: "refused", kosByLan: "refused", vault: "refused", env: "refused", db: "refused", secrets: 0 });
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise((done) => kos.close(done));
+      rmSync(vault, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it("reports a non-zero exit as not ok", async () => {
     const entry = script("fail.mjs", `process.exit(3);`);

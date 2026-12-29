@@ -1,4 +1,4 @@
-import { told, withAnswer, type CheckAnswer, type Finding } from "../cron/check.js";
+import { checkFailure, told, withAnswer, withoutReason, type CheckAnswer, type CheckState, type Finding } from "../cron/check.js";
 import { cronDeferred, cronFailure, cronOutcome, endedWell, type CronExecResult } from "../cron/executor.js";
 import { CronScheduler, type FireOutcome, type KillSwitch, type Looked } from "../cron/scheduler.js";
 import { atLimit, due, Look, ranOut } from "../cron/look.js";
@@ -67,7 +67,7 @@ export interface CronServiceDeps {
    * script is, and the script itself (skills/check.ts), which throws with
    * why it failed.
    */
-  check?: { condition: (job: CronJob) => boolean; run: (skill: string, seen: unknown) => Promise<CheckAnswer> };
+  check?: { condition: (job: CronJob) => boolean; run: (skill: string, state: Pick<CheckState, "seen" | "tables">) => Promise<CheckAnswer> };
   /**
    * The conversation a job's runs speak in, which is the lane it queues on:
    * a blob's thread for a blob's job, so it waits behind the owner's turn
@@ -234,10 +234,10 @@ export class CronService {
     if (!holds) return end({ ran: false, reason: "condition" });
     let failed: string | undefined;
     try {
-      const answer = await this.deps.check!.run(skill, this.deps.crons.checkState(job.id).seen);
+      const answer = await this.deps.check!.run(skill, this.deps.crons.checkState(job.id));
       this.deps.crons.setCheckState(job.id, skill, withAnswer(this.deps.crons.checkState(job.id), answer, Date.now()));
     } catch (err) {
-      failed = `Its check, ${skill}, failed: ${err instanceof Error ? err.message : String(err)}`;
+      failed = checkFailure(err instanceof Error ? err.message : String(err));
     }
     if (scheduled && this.findings(job).length === 0) return end(failed === undefined ? { ran: false, reason: "unchanged" } : { ran: false, reason: "check", error: failed });
     return failed === undefined ? {} : { failed };
@@ -337,7 +337,7 @@ export class CronService {
       return;
     }
     if (result.ran && result.type === "self_prompt") this.deps.reached?.(job);
-    const problem = outcome.status === "error" ? outcome.error : null;
+    const problem = outcome.status === "error" ? withoutReason(outcome.error) : null;
     this.deps.report(`cron:${job.id}`, job.name, problem === null, problem);
   }
 

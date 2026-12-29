@@ -22,6 +22,8 @@ export interface CheckState {
   foundAt: number | null;
   /** Checks in a row that found something: a check that always does is no check. */
   inARow: number;
+  /** The project tables the owner's yes was to: a later one of a name its code has is not given. */
+  tables: string[];
 }
 
 /** What one run of a check said. */
@@ -30,7 +32,7 @@ export interface CheckAnswer {
   seen: unknown;
 }
 
-export const UNCHECKED: CheckState = { seen: null, waiting: [], lookedAt: null, foundAt: null, inARow: 0 };
+export const UNCHECKED: CheckState = { seen: null, waiting: [], lookedAt: null, foundAt: null, inARow: 0, tables: [] };
 
 /** Longest one finding is. */
 export const FINDING_MAX = 8_000;
@@ -55,6 +57,21 @@ export function withAnswer(state: CheckState, { news, seen }: CheckAnswer, now: 
 export function told(state: CheckState, handed: readonly Finding[]): CheckState {
   return { ...state, waiting: state.waiting.filter((f) => !handed.some((h) => h.at === f.at)) };
 }
+
+const FAILED = "Its check failed";
+
+/** How a run whose check failed says so, with why. */
+export const checkFailure = (why: string): string => `${FAILED}: ${why}`;
+
+/** Whether words hold such a failure, whose why may be a page's. */
+export const saysCheckFailed = (text: string): boolean => text.includes(`${FAILED}: `);
+
+/**
+ * A run's error with a check's reason left out: for a reader that takes no
+ * outside text, and for telling one failure from the next, as the reason
+ * may differ each time.
+ */
+export const withoutReason = (error: string): string => (error.startsWith(`${FAILED}: `) ? FAILED : error);
 
 /** What a run's check is called among its steps in Runs: a step of KOS's own, not a tool. */
 export const CHECK_STEP = "cron.check";

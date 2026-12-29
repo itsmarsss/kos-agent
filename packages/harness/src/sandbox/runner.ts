@@ -24,7 +24,7 @@ export interface SandboxOptions {
   jail?: SkillJail;
   limits?: TablesLimits;
   /** Run as a schedule's check rather than a test (skills/check.ts). */
-  check?: { last: string; verify: () => void };
+  check?: { last: string; tables: readonly string[]; verify: () => void };
 }
 
 export interface SandboxResult {
@@ -86,8 +86,8 @@ export async function runJailedNode(
  *
  * A schedule's check runs the same, with three differences: the network is
  * open, as for a promoted skill's run; it starts in the workspace, which it
- * reads and cannot write; and its tables are only those its code names, so
- * the owner's yes to it was to all it can read of them. What it said last
+ * reads and cannot write; and its tables are only those its code named when
+ * the owner said yes to it. What it said last
  * time is in the file KOS_CHECK names.
  */
 export async function runSandbox(options: SandboxOptions): Promise<SandboxResult> {
@@ -97,7 +97,7 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   await readyJail(options.jail);
-  const tables = await openTables(options.workspaceRoot, skillDir, entryAbs, options.check ? "check" : "test", options.limits);
+  const tables = await openTables(options.workspaceRoot, skillDir, entryAbs, options.check ? { only: options.check.tables } : "test", options.limits);
   const tmp = tables.folder;
   const copy = join(tmp, "skill");
 

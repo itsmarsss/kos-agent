@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { FINDING_MAX, type CheckAnswer } from "../cron/check.js";
+import { FINDING_MAX, type CheckAnswer, type CheckState } from "../cron/check.js";
 import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import type { Db } from "../store/db.js";
 import type { Workspace } from "../store/workspace.js";
@@ -32,7 +32,10 @@ export function skillText(ws: Workspace, skill: SkillRecord): string {
   if (size > SCRIPT_MAX || texts.some(({ text }) => text.includes("\0"))) {
     throw new Error(`${skill.manifest.name} is too much to read on a card: a check is a small script of its own, with no packages, under ${SCRIPT_MAX.toLocaleString("en-US")} characters`);
   }
-  return texts.length === 1 ? texts[0]!.text : texts.map(({ name, text }) => `// ${name}\n${text}`).join("\n");
+  if (texts.length === 1) return texts[0]!.text;
+  // The one that runs first, and said to be.
+  const { entry } = skill.manifest;
+  return [...texts.filter(({ name }) => name === entry), ...texts.filter(({ name }) => name !== entry)].map(({ name, text }) => `// ${name}${name === entry ? ": this one runs" : ""}\n${text}`).join("\n");
 }
 
 /** Words of code that reaches the network, or starts a program that could. */
@@ -41,18 +44,16 @@ const NETWORK = ["fetch", "http", "https", "http2", "net", "tls", "dgram", "dns"
 /** The project tables a script's code names, which are all a check is given, and whether it looks to use the network: read from its words, so one that hides them is not seen (docs/security.md). */
 export function checkReach(ws: Workspace, db: Db, skill: SkillRecord): { tables: string[]; fetches: boolean } {
   const code = readCode(ws.resolve(skill.dir), ws.resolve(skill.file));
-  return { tables: tablesFor(db, code, [], "named").tables.map((t) => t.name), fetches: NETWORK.some((word) => code.words.has(word)) };
+  return { tables: tablesFor(db, code, []).tables.flatMap((t) => (t.named ? [t.name] : [])), fetches: NETWORK.some((word) => code.words.has(word)) };
 }
 
-export interface CheckRun {
+export interface CheckRun extends Pick<CheckState, "seen" | "tables"> {
   /** The hash its files must still have at the last moment: the ones the owner said yes to. */
   hash: string;
-  /** Its last reading. */
-  seen: unknown;
 }
 
 /** Run a script skill as a check and read what it said. Throws for a run that failed, or an answer that is none. */
-export async function runCheck(skills: KeptSkills, skill: SkillRecord, { hash, seen }: CheckRun): Promise<CheckAnswer> {
+export async function runCheck(skills: KeptSkills, skill: SkillRecord, { hash, seen, tables }: CheckRun): Promise<CheckAnswer> {
   const { jail } = skills.rules;
   return answerOf(
     await runSandbox({
@@ -60,6 +61,7 @@ export async function runCheck(skills: KeptSkills, skill: SkillRecord, { hash, s
       entry: skill.file,
       check: {
         last: JSON.stringify(seen),
+        tables,
         verify: () => {
           if (skills.hashNow(skill) !== hash) throw new Error(`${skill.manifest.name} changed after it was approved`);
         },
@@ -70,14 +72,14 @@ export async function runCheck(skills: KeptSkills, skill: SkillRecord, { hash, s
 }
 
 /** A promoted script's check, as a schedule runs it: refused when it is gone, off, or not as the owner approved it. */
-export async function runKeptCheck(skills: KeptSkills, name: string, seen: unknown): Promise<CheckAnswer> {
+export async function runKeptCheck(skills: KeptSkills, name: string, { seen, tables }: Pick<CheckState, "seen" | "tables">): Promise<CheckAnswer> {
   const skill = skills.script(name);
   skills.assertOn(skill);
   const hash = skills.hashNow(skill);
   if (hash === undefined || !skills.isPromoted(skill)) throw new Error(`${name} is not as you approved it, so it did not run`);
   const problem = skills.noRunOf(skill);
   if (problem) throw new Error(problem);
-  return runCheck(skills, skill, { hash, seen });
+  return runCheck(skills, skill, { hash, seen, tables });
 }
 
 function answerOf(ran: Pick<SandboxResult, "ok" | "timedOut" | "exitCode" | "stdout" | "stderr">): CheckAnswer {

@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 
+import { withoutReason } from "../cron/check.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { guestOrigin } from "../kernel/caller.js";
 import { MAINTENANCE } from "../kernel/caretaker.js";
@@ -124,7 +125,7 @@ function hoursOf(input: Record<string, unknown>): number {
 /** An error's first line with anything key- or card-shaped masked, short enough for a summary. */
 function errorLine(error: string | null): string {
   const first = (error ?? "").split("\n").find((line) => line.trim())?.trim() ?? "unknown error";
-  const line = scrubShapes(first).text;
+  const line = scrubShapes(withoutReason(first)).text;
   return line.length > ERROR_CAP ? `${line.slice(0, ERROR_CAP - 1)}…` : line;
 }
 

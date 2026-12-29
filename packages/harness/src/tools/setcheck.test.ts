@@ -190,7 +190,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     shown = 503;
     await tick(id);
     // The same words each time, with no path of the run in them, so one failure is told once.
-    expect(lastRun(id)).toMatchObject({ status: "error", error: "Its check, look-page, failed: Error: the page answered 503" });
+    expect(lastRun(id)).toMatchObject({ status: "error", error: "Its check failed: Error: the page answered 503" });
     shown = "kettles: 3";
     writeFileSync(join(kernel.workspace.root, "skills", name, "run.mjs"), 'console.log(JSON.stringify({ news: "wake up", seen: 1 }));');
     await tick(id);
@@ -211,6 +211,10 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     expect(asked).toHaveLength(2);
     expect(failed).toMatchObject({ ok: false, error: expect.stringContaining("the page answered 503") });
     expect(told()).not.toContain("503");
+    // A chat that asks for the run reads the page's words, and is marked as having.
+    const said = await kernel.registry.execute("cron.run", { id });
+    expect(said.content).toContain("503");
+    expect(kernel.registry.untrusted("cron.run", { id }, said, {})).toEqual({ kind: "program", where: "skill look-page" });
   }, 60_000);
 
   it("reads the condition first, and holds what was found while it says no", async () => {
@@ -239,7 +243,12 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     expect(input).toMatchObject({ tables: ["shop_orders"] });
     expect(kernel.registry.classify("cron.set_check", input).reason).toContain("it reads shop_orders and can send what it reads out");
     expect((await kernel.registry.execute("cron.set_check", input)).isError).toBe(false);
-    expect(kernel.crons.checkState(id).seen).toEqual([4, 1]);
+    expect(kernel.crons.checkState(id)).toMatchObject({ seen: [4, 1], tables: ["shop_orders"] });
+    // A table made since, of a name its code has, is not given: the yes was to the ones on the card.
+    kernel.workspace.db.exec("CREATE TABLE prepare (id INTEGER PRIMARY KEY)");
+    await tick(id);
+    expect(kernel.crons.checkState(id)).toMatchObject({ seen: [4, 1], tables: ["shop_orders"] });
+    expect(lastRun(id)).toMatchObject({ status: "skipped", error: "nothing new" });
     promoted('console.log(JSON.stringify({ news: null, seen: 1 })); // shop_orders', "still");
     expect(kernel.registry.classify("cron.set_check", await kernel.registry.stamp("cron.set_check", { id, skill: "still" })).reason).not.toContain("can send");
   }, 60_000);
@@ -286,4 +295,35 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     await tick(id);
     expect(asked).toHaveLength(1);
   }, 60_000);
+
+  it("reaches the schedule already running as soon as it is set or taken off", async () => {
+    const { id } = job();
+    kernel.reloadCron();
+    const scheduler = () => (kernel as unknown as { cron: { scheduler: { tasks: Map<number, { execute: () => Promise<unknown> }> } } }).cron.scheduler;
+    const runs = () => kernel.runs.finishedFor("cron", String(id), 10).map((r) => r.error ?? r.status);
+    kernel.setCheck(id, promoted());
+    await scheduler().tasks.get(id)!.execute();
+    await vi.waitFor(() => expect(runs()).toEqual(["nothing new"]), { timeout: 10_000 });
+    kernel.setCheck(id, null);
+    await scheduler().tasks.get(id)!.execute();
+    await vi.waitFor(() => expect(runs()).toEqual(["ok", "nothing new"]), { timeout: 10_000 });
+  }, 60_000);
+
+  it("keeps what the job found by itself while another script was being set", async () => {
+    const { id } = job();
+    kernel.setCheck(id, promoted());
+    promoted('await new Promise((r) => setTimeout(r, 1500)); console.log(JSON.stringify({ news: null, seen: 1 }));', "slow");
+    const setting = kernel.registry.execute("cron.set_check", await kernel.registry.stamp("cron.set_check", { id, skill: "slow" }));
+    const { crons } = kernel;
+    crons.setCheckState(id, "look-page", { ...crons.checkState(id), waiting: [{ at: 1, text: "found meanwhile" }] });
+    expect((await setting).isError).toBe(false);
+    expect(crons.checkState(id)).toMatchObject({ seen: 1, waiting: [{ text: "found meanwhile" }] });
+  }, 60_000);
+
+  it("carries every file on the card, the one that runs first and said to be", async () => {
+    const { id } = job();
+    promoted('import "./also.mjs";');
+    writeFileSync(join(kernel.workspace.root, "skills", "look-page", "also.mjs"), "1;");
+    expect((await kernel.registry.stamp("cron.set_check", { id, skill: "look-page" })).script).toBe('// run.mjs: this one runs\nimport "./also.mjs";\n// also.mjs\n1;');
+  });
 });

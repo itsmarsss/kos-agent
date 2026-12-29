@@ -168,7 +168,8 @@ describe("CronService", () => {
       runResult = async () => well;
       await tick();
       expect(handed).toEqual([["a"], ["a"]]);
-      expect(log).toContain("finish:7:error:Its check, s, failed: no page");
+      expect(log).toContain("finish:7:error:Its check failed: no page");
+      expect(log.filter((l) => l.startsWith("report:")).at(-1)).toMatch(/:fail:Its check failed$/);
       expect(crons.checkState(id).waiting).toEqual([]);
       svc.stop();
     });

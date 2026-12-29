@@ -1447,6 +1447,9 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 29 | Memory jobs, marking past what was read (BA7) | M, injection | `memory.mark_read` took any number, so a mark far ahead left all said later unread. | It goes no further than the last event given in that run or chat; `memory.observe` likewise folds only what was given. Tested. |
 | Dec 29 | Memory pages, written from a part (BB1) | M | On main too: a page was rewritten from the first 20 claims recalled, so a longer one lost lines, and words of the owner's on it, and counted as done. | All of a page's claims are given by its name; a write that drops a standing claim's line or words not KOS's own is refused, and a page lacking a claim stays owed. Tested. |
 | Dec 29 | Memory pages, a line taken off (BD1, BD2; never released) | M, injection | Found in review: a rewrite the owner asked for could leave off claims nobody named, and a line gone from a page's file, which any chat may write, counted as the owner's removal. | A line comes off only by name, in the owner's own turn, and with the owner's yes once that turn read outside text; the answer and `memory.recall` say what is off. One gone from the file is owed. Tested. |
+| Dec 29 | A schedule's check, set but not running (BF1, BF2; never released) | M | Found in review: the dashboard's change did not reach the running scheduler, so a check taken off went on deciding that nothing was new, and one set while the job looked by itself wrote over what that found. | A tick reads its job as it is then, and what waits is read as the new state is saved. Tested through the scheduler's own tick. |
+| Dec 29 | A schedule's check, why it failed (BF3, BF4; never released) | L, injection | Found in review: the reason can be a page's words, and `cron.run` and `kos.status` gave it to a chat as clean text; one that differs each time was told to the owner every run. | `cron.run` taints the chat that asked, `kos.status` and the notice say only that the check failed. Tested. |
+| Dec 29 | A schedule's check, tables past its card (BF5; never released) | L | Found in review: a table made later, of any name in the script's words, was given to it with no ask. | The tables on the card are kept with the check, and it is given no other. Tested. |
 
 ## The Secrets page
 
@@ -2155,12 +2158,16 @@ unattended, with the network, and decides whether the model is woken.
   refused rather than cut. The first real run and every one after is of that
   hash.
 - It is held closer than a promoted script's own run: it writes nothing but
-  its scratch folder, and has only the project tables its code names. The
+  its scratch folder (where KOS has a jail of its own; a container alone does
+  not hold the workspace), and has only the project tables on the card: one
+  made later of a name its code has is not given until the owner sets it
+  again. The
   network, KOS's ports and the files shut to it are the same, and no secret
   is in its environment.
 - What it found is outside text: fenced beside the job's prompt, never in it,
-  and the turn is tainted by it. Why a check failed is on the run, not told
-  to the turn.
+  and the turn is tainted by it. Why a check failed may be a page's words
+  too: it is on the run for the owner, not told to the turn, `kos.status` or
+  a notice, and a chat that runs the job by hand is tainted by it.
 - A guest, a chat with no script tools, and a project's chat for another
   project's job cannot set one. It is not in a blob's file, where a file
   write could set it.

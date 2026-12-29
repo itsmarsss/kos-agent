@@ -143,7 +143,9 @@ export class CronScheduler {
       const task = cron.schedule(
         job.schedule,
         () => {
-          void this.fireScheduled(job, this.now());
+          // As it is now: this one was read when the scheduler started.
+          const now = this.store.get(job.id);
+          if (now) void this.fireScheduled(now, this.now());
         },
         timezone ? { timezone } : {},
       );

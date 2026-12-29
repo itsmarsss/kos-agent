@@ -14,7 +14,7 @@ import type { HeldPrograms } from "./hostfacts.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { conditionHolds, type CronActionResult, type CronExecutorDeps, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type Cut, type JobTurn } from "../cron/executor.js";
-import { CHECK_STEP, checkNote, UNCHECKED } from "../cron/check.js";
+import { CHECK_STEP, checkNote, UNCHECKED, type CheckState } from "../cron/check.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import { mcpToolName, readMcpConfig, serversAbsentNote, type McpModule, type ServerReach } from "../tools/mcp.js";
@@ -191,7 +191,7 @@ import { AskTurns } from "../systems/artifactask.js";
 import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
 import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
-import { runKeptCheck } from "../skills/check.js";
+import { checkReach, runKeptCheck } from "../skills/check.js";
 import type { KeptSkills } from "../skills/kept.js";
 import type { SkillJail } from "../sandbox/runner.js";
 import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
@@ -1330,9 +1330,9 @@ export class Kernel {
       run: (job, look, checked) => this.runScheduledJob(job, look, checked),
       check: {
         condition: (job) => conditionHolds(job, this.jobReads(job)),
-        run: async (skill, seen) => {
+        run: async (skill, state) => {
           try {
-            const answer = await runKeptCheck(this.skills, skill, seen);
+            const answer = await runKeptCheck(this.skills, skill, state);
             return { ...answer, news: answer.news === null ? null : this.secrets.scrub(answer.news) };
           } catch (err) {
             throw new Error(this.secrets.scrub(err instanceof Error ? err.message : String(err)));
@@ -2803,13 +2803,16 @@ export class Kernel {
   setCheck(id: number, name: string | null): CronJob {
     const job = this.crons.get(id);
     if (!job) throw new Error(`no such job: ${id}`);
-    if (name === null) return this.crons.setCheck(id, null)!;
-    if (job.type !== "self_prompt" || job.name.startsWith("kos.")) throw new Error("only a schedule that asks KOS has a script look first");
-    const skill = this.skills.script(name);
-    this.skills.assertOn(skill);
-    if (!this.skills.isPromoted(skill)) throw new Error(`${name} is not promoted: ask KOS to set it, which shows you the script`);
-    if (job.check === name) return job;
-    return this.crons.setCheck(id, name, { ...UNCHECKED, waiting: this.crons.checkState(id).waiting })!;
+    let state: CheckState | undefined;
+    if (name !== null) {
+      if (job.type !== "self_prompt" || job.name.startsWith("kos.")) throw new Error("only a schedule that asks KOS has a script look first");
+      const skill = this.skills.script(name);
+      this.skills.assertOn(skill);
+      if (!this.skills.isPromoted(skill)) throw new Error(`${name} is not promoted: ask KOS to set it, which shows you the script`);
+      if (job.check === name) return job;
+      state = { ...UNCHECKED, waiting: this.crons.checkState(id).waiting, tables: checkReach(this.workspace, this.workspace.db, skill).tables };
+    }
+    return this.crons.setCheck(id, name, state)!;
   }
 
   /** The marks on a job's fixed post's table that its template reads (kernel/rowmarks.ts), each with what its row shows now. */

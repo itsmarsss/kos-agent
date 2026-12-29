@@ -76,7 +76,8 @@ function carried(m: ModelMessage, speaker: Speaker): TaintSource[] {
     if (b.type !== "text") continue;
     if (b.guestContext) out.push({ kind: "guest", where: "people in the room" });
     if (b.overheard) out.push({ kind: "speech" });
-    if (b.quote) out.push({ kind: "page", where: hostOf(b.quote.from) ?? b.quote.from });
+    if (b.quote?.check) out.push({ kind: "program", where: `skill ${b.quote.from}` });
+    else if (b.quote) out.push({ kind: "page", where: hostOf(b.quote.from) ?? b.quote.from });
   }
   return out;
 }

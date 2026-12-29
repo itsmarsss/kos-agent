@@ -57,7 +57,7 @@ const TITLED: Readonly<Record<string, readonly string[]>> = {
   "files.mv": ["from", "to"],
   "files.cp": ["from", "to"],
   "cron.schedule": ["name"],
-  "cron.set_check": ["skill"],
+  "cron.set_check": ["skill", "id", "hash"],
   "builds.run": ["dir", "task"],
   "blobs.create": ["name", "description"],
   "blobs.remove": ["name"],

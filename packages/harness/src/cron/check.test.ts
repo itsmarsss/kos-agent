@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { checkNote, FINDING_MAX, told, UNCHECKED, WAITING_MAX, withAnswer } from "./check.js";
+import { checkFailure, checkNote, FINDING_MAX, saysCheckFailed, told, UNCHECKED, WAITING_MAX, withAnswer, withoutReason } from "./check.js";
 
 describe("what a check found, kept until told", () => {
   it("keeps the reading and the finding together, and adds a later one behind it", () => {
     const one = withAnswer(UNCHECKED, { news: "a", seen: 1 }, 10);
     const two = withAnswer(one, { news: "b", seen: 2 }, 10);
-    expect(two).toEqual({ seen: 2, waiting: [{ at: 10, text: "a" }, { at: 11, text: "b" }], lookedAt: 10, foundAt: 10, inARow: 2 });
+    expect(two).toEqual({ seen: 2, waiting: [{ at: 10, text: "a" }, { at: 11, text: "b" }], lookedAt: 10, foundAt: 10, inARow: 2, tables: [] });
     expect(told(two, one.waiting).waiting).toEqual([{ at: 11, text: "b" }]);
   });
 
@@ -23,6 +23,13 @@ describe("what a check found, kept until told", () => {
     expect(full.seen).toBe(state.seen);
     expect(full.waiting).toEqual(state.waiting);
     expect(withAnswer(told(full, full.waiting), { news: "one more", seen: 99 }, 60)).toMatchObject({ seen: 99, waiting: [{ text: "one more" }] });
+  });
+
+  it("names a failed check without its reason, where the reason may be a page's words", () => {
+    const failed = checkFailure("Error: it says 12:01");
+    expect(withoutReason(failed)).toBe(withoutReason(checkFailure("Error: it says 12:02")));
+    expect(withoutReason("notify: no channel")).toBe("notify: no channel");
+    expect([saysCheckFailed(`stock did not succeed: ${failed}`), saysCheckFailed("ran stock")]).toEqual([true, false]);
   });
 
   it("tells the turn what became of it, and never why it failed, which may be a page's words", () => {
