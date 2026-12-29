@@ -78,8 +78,10 @@ A page is up to date only when every current claim of it is a line on it;
 until then the job owes it. `memory.recall` with `page` gives all of a page's
 claims, in parts. `memory.page` refuses to drop a line whose claim still
 stands, or words of the page that are no claim's and not KOS's own, unless
-you asked in the chat; and an edited page is read back before it is written.
-A claim's line you take out of a page stays out until that claim changes.
+you asked in the chat for that line to go; and an edited page is read back
+before it is written. To have a claim's line off a page, ask KOS: it stays off
+until that claim changes. One taken out of the file is put back, since any
+chat can write the file.
 
 A run that is started carries its brief, the job's own memory tools and the
 time: no other tool, recall, projects or skills. It is handed what is due;
