@@ -494,7 +494,8 @@ export function App(): React.ReactElement {
         const said = refusedWords(approved, what, stands, res.message);
         // A yes not taken while the ask still waits says why on its card.
         const waits = approved && !stands;
-        toast.warning(said.title, waits ? {} : { description: said.description });
+        if (waits) toast.warning(said.title);
+        else toast.warning(said.title, { description: said.description });
         await refresh();
         if (waits) setRefusals((before) => new Map(before).set(id, ("refused" in res && res.refused) || res.message));
         return;
