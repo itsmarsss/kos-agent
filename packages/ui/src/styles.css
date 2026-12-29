@@ -6120,7 +6120,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .runs-end { align-self: center; margin: 0; color: var(--faint); font-size: var(--text-sm); }
 .runs-menu-note { margin: 0; padding: 6px 9px 4px; border-top: 1px solid var(--line); color: var(--faint); font-size: var(--text-sm); }
 .runs-fix { color: var(--accent); }
-.runs-new { gap: 4px; }
 .runs-ask-again { display: flex; flex-direction: column; gap: 6px; }
 .runs-ask-again + .runs-ask-again { padding-top: 10px; border-top: 1px solid var(--line); }
 .runs-ask-again-what { margin: 0; color: var(--text); font-size: var(--text-base); }
@@ -6562,7 +6561,6 @@ html.has-presenter { overflow: hidden; }
    title, a line of description when there is one, and one quiet line of
    kind, owner and time pinned to the foot. The card answers the pointer as a
    row does: lighter, its line stronger, never a shadow. */
-.artifacts-new { display: inline-flex; align-items: center; gap: 0.35rem; }
 .artifacts { --stack: var(--stack-gap, 14px); gap: var(--stack); }
 .artifacts-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .artifacts-bar > .chips { flex: 1 1 auto; }
@@ -7402,8 +7400,10 @@ img.ov-shape { object-fit: fill; }
 .secret-revealed-acts .secret-line-meta { margin-right: auto; }
 
 /* Over the composer: a secret in the draft, and the offer to keep it as one. */
-.secret-offer { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.3rem 0.3rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--warn); font-size: var(--text-sm); }
-.secret-offer-text { flex: 1; min-width: 0; }
+.secret-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; padding: 0.3rem 0.3rem 0.3rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--warn); font-size: var(--text-sm); }
+/* Whole words or a row of their own: narrower than both, what to do about it goes under them, at the right. */
+.secret-offer-text { flex: 1 1 14rem; min-width: 0; }
+.secret-offer-acts { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
 .chats-welcome-form > .secret-offer { margin-bottom: 0.5rem; }
 
 @media (max-width: 640px) {

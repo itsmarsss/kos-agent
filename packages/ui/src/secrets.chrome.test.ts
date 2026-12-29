@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -322,6 +322,30 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     expect(row.bottom).toBeLessThanOrEqual(await value<number>("innerHeight"));
     expect(await value<string[]>(`[...document.querySelectorAll(".secret-access-save button")].map((b) => b.textContent)`)).toEqual(["Cancel", "Allow and save"]);
     expect(await value<string[]>(`window.sent`)).toEqual([]);
+  }, 60_000);
+
+  it("on a phone, says a draft holds a card over what to do about it: whole words, 44 px to press, inside the window", async () => {
+    for (const theme of ["dark", "light"])
+      for (const width of [375, 320]) {
+        await raw("Emulation.setDeviceMetricsOverride", { width, height: 600, deviceScaleFactor: process.env["KOS_SNAPSHOT_DIR"] ? 2 : 1, mobile: true });
+        await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+        await raw("Page.navigate", { url: `${base}/?w=${width}&chat` });
+        await until(`document.querySelectorAll(".secret-offer button").length === 2`, "the offer");
+        await value(`(document.documentElement.dataset.theme = ${JSON.stringify(theme)}, true)`);
+        await pause(400);
+        const at = await value<{ lines: number; under: boolean; right: number; mid: number; past: number; taps: number[] }>(`(() => {
+          const box = document.querySelector(".secret-offer").getBoundingClientRect(), text = document.querySelector(".secret-offer-text"), r = document.createRange();
+          r.selectNodeContents(text);
+          const [save, x] = [...document.querySelectorAll(".secret-offer button")].map((b) => b.getBoundingClientRect());
+          const tap = (b) => { const cx = b.left + b.width / 2; let n = 0; for (let y = b.top - 30; y < b.bottom + 30; y++) if (document.elementFromPoint(cx, y)?.closest("button")?.getBoundingClientRect().left === b.left) n++; return n; };
+          return { lines: new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size, under: save.top >= text.getBoundingClientRect().bottom, right: box.right - x.right, mid: Math.abs(save.top + save.height / 2 - x.top - x.height / 2), past: document.documentElement.scrollWidth - innerWidth, taps: [tap(save), tap(x)] };
+        })()`);
+        if (process.env["KOS_SNAPSHOT_DIR"]) writeFileSync(join(process.env["KOS_SNAPSHOT_DIR"], `card-strip-${width}-${theme}.png`), Buffer.from(((await raw("Page.captureScreenshot", { format: "png" })) as { data: string }).data, "base64"));
+        expect(at, `at ${width}`).toMatchObject({ lines: 1, under: true, past: 0 });
+        expect(at.right).toBeGreaterThanOrEqual(0);
+        expect(at.mid).toBeLessThanOrEqual(0.5);
+        for (const tap of at.taps) expect(tap, `a press at ${width}`).toBeGreaterThanOrEqual(43);
+      }
   }, 60_000);
 
   it("after a press on a row, shows the ring on the row j moves to", async () => {
