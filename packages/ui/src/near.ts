@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 
-/** Whether `of` has come within `margin` of the window, or of the edge of a row it scrolls in, or the page is about to be printed: what it shows is worth asking KOS for. Once so, always. */
+/** Whether `of` has come within `margin` of the window, or of the edge of a row it scrolls in, or the page is about to be printed: what it shows is worth asking KOS for. Print holds only without a token: with one, an address is signed first, and the page is printed by then. Once so, always. */
 export function useNear(of: RefObject<Element | null>, margin: string): boolean {
   const [near, setNear] = useState(false);
   useEffect(() => {

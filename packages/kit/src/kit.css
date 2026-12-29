@@ -891,6 +891,7 @@ p.list-loading { padding: 4px 0; }
 /* Under a chip its room is the same before it comes as after, so nothing moves as it does: the picture's top in it, whole on a press. */
 .step-pictures .step-picture:not(.is-open) { aspect-ratio: 16 / 10; }
 .step-pictures .step-picture:not(.is-open) img { height: 100%; object-fit: cover; object-position: top; }
+.step-picture--gone { display: grid; place-items: center; color: var(--faint); font-size: var(--text-xs); cursor: default; }
 .step-picture.is-open { width: min(40rem, 100%); cursor: zoom-out; }
 
 /* —— an approval (AskCard.tsx): what, where, the steps, why, Details, then Deny, Always, Approve at one height —— */

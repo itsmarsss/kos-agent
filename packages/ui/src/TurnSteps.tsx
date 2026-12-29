@@ -152,8 +152,17 @@ const thoughtRow = (text: string, key: string): StepsRow => ({
 function StepShot({ id, caption, at }: { id: number; caption: string; at: number | undefined }): ReactElement {
   const frame = useRef<HTMLButtonElement>(null);
   const address = `/api/frames/${id}`;
-  const { src, again } = useSignedUrl(address, true, useNear(frame, "600px"));
-  return <StepPicture ref={frame} src={src} address={address} caption={caption} at={at} onError={again} />;
+  const [loaded, setLoaded] = useState(false);
+  /** The address that failed: not drawn while a fresh one is asked for. */
+  const [failed, setFailed] = useState<string>();
+  const [gone, setGone] = useState(false);
+  // Once it is here its address may lapse: one drawn again later asks for its own.
+  const { src, again } = useSignedUrl(address, !loaded, useNear(frame, "600px"));
+  const onError = (): void => {
+    setFailed(src);
+    setGone(!again());
+  };
+  return <StepPicture ref={frame} src={src === failed ? undefined : src} gone={gone} address={address} caption={caption} at={at} onLoad={() => setLoaded(true)} onError={onError} />;
 }
 
 /** Every picture of a turn's: rows of them on a desk, one row on a phone, which scrolls and fades where there are more. */

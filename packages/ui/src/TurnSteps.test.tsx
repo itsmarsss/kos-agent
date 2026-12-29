@@ -58,6 +58,42 @@ describe("what a turn's steps saw", () => {
     await waitFor(() => expect(src(second)).toBe("/signed/2"));
   });
 
+  it("asks for no more addresses once a picture is here, as long as it stays", async () => {
+    vi.useFakeTimers();
+    try {
+      const { container: c } = render(<TurnSteps items={[shot(1), shot(2)]} place={`p${place++}`} />);
+      const [here, late] = frames(c) as [HTMLElement, HTMLElement];
+      come(here);
+      come(late);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(signs).toHaveLength(2);
+      fireEvent.load(here.querySelector("img")!);
+      // Past an hour of addresses good for 15 minutes: only the one that has not come has its own renewed.
+      for (let i = 0; i < 4; i++) await act(() => vi.advanceTimersByTimeAsync(900_000));
+      expect(src(here)).toBe("/signed/1");
+      expect(signs.slice(2).length).toBeGreaterThanOrEqual(3);
+      expect(signs.slice(2).every((s) => s === signs[1])).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("say so quietly of one KOS no longer keeps, after one fresh address and no more", async () => {
+    const { container: c } = render(<TurnSteps items={[shot(1)]} place={`p${place++}`} />);
+    const [frame] = frames(c) as [HTMLElement];
+    come(frame);
+    await waitFor(() => expect(src(frame)).toBe("/signed/1"));
+    fireEvent.error(frame.querySelector("img")!);
+    // Not a broken picture while the fresh address is on its way.
+    expect(frame.querySelector("img")).toBeNull();
+    await waitFor(() => expect(src(frame)).toBe("/signed/2"));
+    fireEvent.error(frame.querySelector("img")!);
+    const gone = frames(c)[0] as HTMLButtonElement;
+    expect([gone.textContent, gone.disabled, gone.querySelector("img")]).toEqual(["Picture gone", true, null]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(signs).toHaveLength(2);
+  });
+
   it("all come for print", async () => {
     const { container: c } = render(<TurnSteps items={[shot(1), shot(2)]} place={`p${place++}`} />);
     act(() => void window.dispatchEvent(new Event("beforeprint")));
