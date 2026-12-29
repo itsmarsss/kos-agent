@@ -1,0 +1,91 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import type { Inference } from "../agent/loop.js";
+import { Kernel } from "../kernel/kernel.js";
+import { handleApiRequest } from "../kernel/server.js";
+import type { ModelResponse } from "../models/types.js";
+import { bubblewrap, natTool } from "../sandbox/bwrap.js";
+import { SecretsRegistry } from "../secrets/secrets.js";
+
+/**
+ * A yes from the request a surface sends to the command it runs, with nothing
+ * stood in for but the model: one from a row runs as the chat's Auto would
+ * have run it, and the card's as any command the owner allowed. Skipped where
+ * KOS's own jail does not hold.
+ */
+
+const jailed = process.platform === "darwin" || (bubblewrap() !== undefined && natTool() !== undefined);
+const usage = { inputTokens: 0, outputTokens: 0 };
+
+describe.runIf(jailed)("a yes for a command, from the press to the jail", () => {
+  let base: string;
+  let kernel: Kernel;
+  let folder: string;
+  let chat: string;
+  /** The command the model asks for next. */
+  let next = "";
+  const model: Inference = {
+    async generate(_task, req) {
+      if (JSON.stringify(req.messages.at(-1)).includes("tool_result")) return { content: [{ type: "text", text: "done" }], stopReason: "end_turn", usage, model: "stub" } satisfies ModelResponse;
+      return { content: [{ type: "tool_use", id: "t1", name: "shell.run", input: { command: next } }], stopReason: "tool_use", usage, model: "stub" } satisfies ModelResponse;
+    },
+  };
+
+  beforeAll(async () => {
+    // Under the real home, as the owner's workspace is.
+    const home = join(homedir(), ".kos-shell-test");
+    mkdirSync(home, { recursive: true });
+    base = mkdtempSync(join(home, "row-"));
+    kernel = await Kernel.boot({ rootDir: base, secrets: new SecretsRegistry(), inference: model, chrome: { exists: () => false } });
+    chat = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Garden", type: "tracker" }).slug).id;
+    folder = join(kernel.workspace.root, kernel.fileHome(chat).folder);
+    // A repository whose hook leaves a mark when it runs: Auto's jail keeps hooks out, an allowed command's does not.
+    execFileSync("git", ["init", "-q"], { cwd: folder });
+    const hook = join(folder, ".git/hooks/post-index-change");
+    mkdirSync(join(folder, ".git/hooks"), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\ntouch hook-ran\n");
+    chmodSync(hook, 0o755);
+    for (const name of ["one.md", "two.md"]) writeFileSync(join(folder, name), name);
+  });
+  afterAll(() => {
+    kernel.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  /** A turn that asks to run a command and waits for the owner. */
+  const asked = async (command: string) => {
+    next = command;
+    const turn = kernel.handleMessage("go on", { sessionId: chat, userId: kernel.profile.ownerId, owner: true });
+    await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1), { timeout: 10_000 });
+    return { id: kernel.approvals.pending()[0]!.id, turn };
+  };
+  const yes = async (id: number, from: string) => (await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id, keyed: false, from } })).body as { ok: boolean; refused?: string };
+  const staged = (): string[] => execFileSync("git", ["diff", "--cached", "--name-only"], { cwd: folder, encoding: "utf8" }).trim().split("\n");
+  const hookRan = (): boolean => existsSync(join(folder, "hook-ran"));
+
+  it("runs a row's without the repository's hooks, and the card's with them", { timeout: 60_000 }, async () => {
+    const row = await asked("git add one.md");
+    expect(await yes(row.id, "row")).toMatchObject({ ok: true });
+    await row.turn;
+    expect([staged(), hookRan()]).toEqual([["one.md"], false]);
+
+    const card = await asked("git add two.md");
+    expect(await yes(card.id, "card")).toMatchObject({ ok: true });
+    await card.turn;
+    expect([staged(), hookRan()]).toEqual([["one.md", "two.md"], true]);
+  });
+
+  it("does not take a row's for a file that came to be there as it waited", { timeout: 60_000 }, async () => {
+    const { id, turn } = await asked("echo hi > new.md");
+    writeFileSync(join(folder, "new.md"), "kept");
+    expect(await yes(id, "row")).toMatchObject({ ok: false, refused: "Not approved yet: overwrites “new.md”." });
+    expect(readFileSync(join(folder, "new.md"), "utf8")).toBe("kept");
+    expect(await yes(id, "card")).toMatchObject({ ok: true });
+    await turn;
+    expect(readFileSync(join(folder, "new.md"), "utf8")).toBe("hi\n");
+  });
+});
