@@ -18,7 +18,7 @@ const LOOKED = (part: number): string => join(import.meta.dirname, `phonescan.se
 const LOOKING = process.env.PHONE_LOOK === "1";
 const JUDGED = process.platform === "linux" && !LOOKING;
 
-/** The Chrome the baseline was made by. */
+/** The Chrome of the last run that reset a list. */
 const MADE_BY = fileOf("chrome");
 /** Whether this run writes any of the scan's lists as it finds them. */
 const RESETS = [...CHECKS, "shown"].some((check) => modeOf(check, KNOWN) === "reset");
@@ -58,8 +58,9 @@ export function scanPart(part: number): void {
     let driver: Driver | undefined;
     let found: ScanReport;
     let whole = false;
-    /** What a failure ends in: the Chrome it was judged against, and the one that ran. */
-    const against = (): string => madeBy(readJson<{ version?: string }>(MADE_BY, {}).version, driver?.version ?? "");
+    /** What a failure ends in: the Chrome it was judged against (as recorded before this run writes its own), and the one that ran. */
+    const made = readJson<{ version?: string }>(MADE_BY, {}).version;
+    const against = (): string => madeBy(made, driver?.version ?? "");
 
     beforeAll(async () => {
       host = await startHost();

@@ -3905,8 +3905,8 @@ li:hover .chats-more,
 .ext-row-form .kos-input.ext-name { flex: 1 1 11rem; }
 .ext-row-form .ext-risk { flex: 0 1 auto; width: auto; }
 .ext-row-form > .btn { align-self: stretch; height: auto; }
-.ext-filter { display: flex; gap: 0.6rem; align-items: center; margin: 0 0 0.3rem; }
-.ext-filter .kos-input { max-width: 18rem; }
+.ext-filter { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: center; margin: 0 0 0.3rem; }
+.ext-filter .kos-input { flex: 1 1 10rem; min-width: 0; max-width: 18rem; }
 .ext-install-all { margin-left: auto; }
 .ext-list, .ext-picks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ext-item {
