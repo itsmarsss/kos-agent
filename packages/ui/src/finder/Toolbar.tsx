@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
-import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, FolderPlusIcon, GridIcon, IconButton, ListIcon, MoreIcon, PageBar, PanelIcon, SearchField, SearchIcon, UploadIcon, useCrumbsFolded, type Crumb, type OverflowItem } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, FolderPlusIcon, GridIcon, IconButton, ListIcon, MoreIcon, PageBar, PanelIcon, SearchField, SearchIcon, UploadIcon, useCrumbsFolded, type Crumb, type OverflowItem, type PageBack } from "@kos/kit";
 
 import type { FinderView, SortKey } from "./model.js";
 
@@ -57,7 +57,7 @@ export interface FilesBarProps extends History {
   /** A phone: the tools are the ⋯'s. */
   phone: boolean;
   /** Up a level, where the bar draws no crumbs (a phone, a narrow window): its back, in the history arrows' place. Absent at the root. */
-  up?: { label: string; onBack: () => void } | undefined;
+  up?: PageBack | undefined;
   /** The views offered, and the one shown; absent where there is nothing to view another way (the trash, a file open). */
   view?: { shown: FinderView; onView: (view: FinderView) => void } | undefined;
   /** Absent where there is nothing to search: the trash, a file open, the places. */

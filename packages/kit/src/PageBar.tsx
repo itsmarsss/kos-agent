@@ -71,36 +71,44 @@ export interface PageDetails {
 const DetailsShut = createContext<() => void>(() => undefined);
 export const useDetailsClose = (): (() => void) => useContext(DetailsShut);
 
-/** A bar's Back. `leave` is a page's word before it goes (words not saved): it runs what it is given, or does not. */
+/** A bar's Back. `leave` is a page's word before it goes (words not saved): it runs what it is given, or does not. `inPlace`: it shuts something on the page itself (a file over its folder), and goes nowhere. */
 export interface PageBack {
   label: string;
   onBack: () => void;
   leave?: (go: () => void) => void;
+  inPlace?: boolean;
+}
+
+/** What a bar's Back does now, and whether it goes to the page that sent you here. */
+export interface BarPress {
+  go: () => void;
+  toSender: boolean;
 }
 
 /**
  * What the shell gives every bar on a phone: the menu button that opens the
  * sidebar, and the page that sent you here (`sender`), which every bar's Back
- * goes to in place of its own. `press` holds what that Back does, for the
+ * goes to in place of its own, but for one that is `inPlace`. `press` holds what that Back does, for the
  * pull from the left edge to do the same.
  */
-export const PageBarShell = createContext<{ menu?: ReactNode; sender?: PageBack | undefined; press?: RefObject<(() => void) | null> }>({});
+export const PageBarShell = createContext<{ menu?: ReactNode; sender?: PageBack | undefined; press?: RefObject<BarPress | null> }>({});
 
 /** The Back a bar shows: to the page that sent you here, else the page's own. */
 export function useBarBack(own: PageBack | undefined): PageBack | undefined {
   const { sender, press } = useContext(PageBarShell);
-  const back = sender ? { label: sender.label, onBack: () => (own?.leave ? own.leave(sender.onBack) : sender.onBack()) } : own;
+  const toSender = sender !== undefined && !own?.inPlace;
+  const back = toSender ? { label: sender.label, onBack: () => (own?.leave ? own.leave(sender.onBack) : sender.onBack()) } : own;
   const latest = useRef(back);
   latest.current = back;
   const has = back !== undefined;
   useEffect(() => {
     if (!press || !has) return undefined;
-    const mine = (): void => latest.current?.onBack();
+    const mine = { go: () => latest.current?.onBack(), toSender };
     press.current = mine;
     return () => {
       if (press.current === mine) press.current = null;
     };
-  }, [press, has]);
+  }, [press, has, toSender]);
   return back;
 }
 

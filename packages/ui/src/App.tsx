@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { tick } from "./resource.js";
-import { AgentFaces, Announcer, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost, usePageArrive, useSheetMode } from "@kos/kit";
+import { AgentFaces, Announcer, type BarPress, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost, usePageArrive, useSheetMode } from "@kos/kit";
 import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -855,7 +855,7 @@ export function App(): React.ReactElement {
   const from = useSender();
   const phone = useSheetMode();
   const main = useRef<HTMLElement>(null);
-  const press = useRef<(() => void) | null>(null);
+  const press = useRef<BarPress | null>(null);
   const fromName = from ? placeNamed(from.hash) : "";
   usePagePull({ home: main, phone, press, name: fromName });
   const barShell = {

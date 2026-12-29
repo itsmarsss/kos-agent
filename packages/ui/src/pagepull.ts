@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 
-import { motionStill, movedAlready, pageMoved, placePull, slide, watchPull } from "@kos/kit";
+import { type BarPress, motionStill, movedAlready, pageMoved, placePull, slide, watchPull } from "@kos/kit";
 
 import { onUnauthorized } from "./api.js";
 import { entryKey, onArrive, overPage, sender, type Sender } from "./navhistory.js";
@@ -67,7 +67,7 @@ export interface PagePullOptions {
   /** The window is a phone's: nowhere else is there an edge to pull from. */
   phone: boolean;
   /** What the page's bar's Back does, while one shows. */
-  press: RefObject<(() => void) | null>;
+  press: RefObject<BarPress | null>;
   /** The page it goes back to, by name. */
   name: string;
 }
@@ -145,22 +145,27 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
     /** Off to the right: the page's own Back is pressed, and the copy stays over the real page until that is drawn. */
     const leave = (): void => {
       let gone = false;
-      const stop = onArrive(() => {
+      // An entry come to, or this one made another place (`replaceHash`).
+      const arrived = (): void => {
+        if (gone) return;
         gone = true;
         stop();
+        window.removeEventListener("hashchange", arrived);
         clearTimeout(refused);
         under?.classList.add("is-landing");
         rest();
         placePull(null, under, 1);
         landed();
-      });
+      };
+      const stop = onArrive(arrived);
+      window.addEventListener("hashchange", arrived);
       const refused = setTimeout(() => {
-        if (gone) return;
         stop();
+        window.removeEventListener("hashchange", arrived);
         back(0);
       }, REFUSED_MS);
       pageMoved();
-      (latest.current.press.current ?? (() => window.history.back()))();
+      latest.current.press.current?.go();
     };
     const landed = (): void => {
       const cover = under;
@@ -186,7 +191,7 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
         page = el;
         scroll = window.scrollY;
         at = 0;
-        const from = sender();
+        const from = latest.current.press.current?.toSender ? sender() : undefined;
         const shot = from && kept.get(entryKey(from.at));
         const top = Math.max(0, el.getBoundingClientRect().top + scroll);
         // The document keeps its height, so the window stays where it is scrolled to.
@@ -216,7 +221,7 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
       end: (over, speed) => {
         if (!page) {
           // Asked to move less: letting go is the press.
-          if (over) latest.current.press.current?.();
+          if (over) latest.current.press.current?.go();
           return;
         }
         if (over) go(1, speed, leave);

@@ -6,7 +6,8 @@ import { api, type Attachment, type DirEntry, type FileSearch, type Project } fr
 import { useBackCloses } from "../backcloses.js";
 import { FileIcon } from "../FileIcon.js";
 import { FilePreview } from "../FilePreview.js";
-import { hrefFor } from "../routes.js";
+import { sender } from "../navhistory.js";
+import { hrefFor, parseRoute } from "../routes.js";
 import { isCoarse } from "../touch.js";
 import { ColumnsView, type Column } from "./ColumnsView.js";
 import { FilePane } from "./FilePane.js";
@@ -1038,6 +1039,9 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const sidebarShown = sidebar && !narrow;
   /** A phone's back: up a level, and from a place's own folder to the places. */
   const isPlace = groups.some((g) => g.items.some((item) => item.place.kind === "folder" && item.place.path === folder));
+  /** Opened here, the file shuts to its folder; from any other page, Back is to that. */
+  const from = opened ? sender() : undefined;
+  const fromFiles = from !== undefined && parseRoute(from.hash).name === "files";
   const upTo: Place | null = phone
     ? place.kind === "places"
       ? null
@@ -1250,7 +1254,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       crumbs={pathSteps.slice(0, -1).map((c) => ({ label: c.name, ...(c.go ? { onClick: c.go } : {}), ...(c.drop ? { drop: { ...c.drop, over: c.over === true } } : {}) }))}
       phone={phone}
       // From a phone's Recents or Trash the way back is its own entry's (above): shown, not told again.
-      up={opened ? { label: `Back to ${way.at(-1)!.name}`, onBack: closeFile } : upTo ? { label: `Back to ${upName}`, onBack: () => (layered ? show(upTo) : go(upTo, true)) } : undefined}
+      up={opened ? { label: `Back to ${way.at(-1)!.name}`, onBack: closeFile, inPlace: fromFiles } : upTo ? { label: `Back to ${upName}`, onBack: () => (layered ? show(upTo) : go(upTo, true)) } : undefined}
       back={opened ? closeFile : step(-1)}
       forward={opened ? undefined : step(1)}
       view={listed && !opened ? { shown: view, onView: pickView } : undefined}

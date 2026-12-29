@@ -147,19 +147,19 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
 
   it("comes back to the page where it was scrolled to, with no frame of the page left behind it", async () => {
     await open("/settings/general");
-    await link("#/history");
+    await link(BAKERY);
     await until(`document.documentElement.scrollHeight > innerHeight + 300`);
     await value(`(window.scrollTo(0, 260), true)`);
     await pause(200);
-    await link(BAKERY);
+    await link("#/inbox");
     await value(`(window.seen = [], (function look() { const u = document.querySelector(".page-under"); window.seen.push([location.hash, !!u, scrollY]); requestAnimationFrame(look); })(), true)`);
     await pull();
     await finger("touchEnd");
-    await at("#/history");
+    await at(BAKERY);
     await drawn();
     expect(await value("scrollY")).toBe(260);
     // Every frame after the step has the copy over it until the page is where it was.
-    const bare = await value<number[]>(`window.seen.filter(([h, u]) => h === "#/history" && !u).map((s) => s[2])`);
+    const bare = await value<number[]>(`window.seen.filter(([h, u]) => h === "#/project/bakery" && !u).map((s) => s[2])`);
     expect(new Set(bare)).toEqual(new Set([260]));
   }, 60_000);
 
