@@ -18,7 +18,7 @@ const SAID_MAX = 400;
 export const CHECK_HOW =
   "It reads its last reading, JSON or null the first time, from the file process.env.KOS_CHECK names, looks, and prints one line of JSON last: " +
   '{"news": what changed in words, or null for nothing new, "seen": the reading to compare with next time (ids or hashes, under 64 KB)}. ' +
-  "It has the network and process.env.KOS_DB (the project tables its code names), and writes nothing: KOS keeps the reading. " +
+  "It has the network and process.env.KOS_DB (the project tables its code names). Of files it reads its own folder's alone, none of the workspace's, and it writes nothing: KOS keeps the reading. " +
   "Compare only what matters, never a clock or a counter, and let it fail (throw) when it cannot read what it looks at or finds it in another shape: a failed check is told, a wrong null is not.";
 
 /** Longest script a card carries: the owner reads all of it before a yes. */

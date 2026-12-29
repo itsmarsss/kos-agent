@@ -50,22 +50,23 @@ describe("runSandbox", () => {
     const ws = Workspace.open(root);
     ws.db.exec("CREATE TABLE shop_a (id INTEGER PRIMARY KEY); CREATE TABLE shop_b (id INTEGER PRIMARY KEY)");
     ws.close();
-    writeFileSync(join(root, "note.txt"), "as it was");
+    writeFileSync(join(root, "note.txt"), "the owner's");
     const entry = script(
       "look.mjs",
       `import { readFileSync, writeFileSync } from "node:fs";
        import { DatabaseSync } from "node:sqlite";
        const db = new DatabaseSync(process.env.KOS_DB);
        db.exec("INSERT INTO shop_a DEFAULT VALUES");
-       const note = readFileSync("note.txt", "utf8");
-       try { writeFileSync("note.txt", "changed"); } catch {}
+       const read = (file) => { try { return readFileSync(file, "utf8"); } catch { return "refused"; } };
+       try { writeFileSync(${JSON.stringify(join(root, "note.txt"))}, "changed"); } catch {}
+       const note = [read(${JSON.stringify(join(root, "note.txt"))}), read("look.mjs").length > 0];
        console.log(JSON.stringify([JSON.parse(readFileSync(process.env.KOS_CHECK, "utf8")), process.env.KOS_DRY_RUN ?? null, note, db.prepare("SELECT group_concat(name) AS n FROM sqlite_master WHERE type = 'table'").get().n]));`,
     );
-    // Where KOS has a jail of its own, the workspace is held too; the container alone does not hold that here.
+    // Where KOS has a jail of its own the workspace is shut, all but the check's own folder; the container alone does not hold that here.
     const held = ownJail();
     const res = await runSandbox({ workspaceRoot: root, entry, jail: held ? {} : jail, check: { last: '{"n":1}', tables: ["shop_a"], verify: () => undefined } });
-    expect(JSON.parse(res.stdout)).toEqual([{ n: 1 }, null, "as it was", "shop_a"]);
-    if (held) expect(readFileSync(join(root, "note.txt"), "utf8")).toBe("as it was");
+    expect(JSON.parse(res.stdout)).toEqual([{ n: 1 }, null, [held ? "refused" : expect.stringMatching(/^(refused|changed)$/), true], "shop_a"]);
+    if (held) expect(readFileSync(join(root, "note.txt"), "utf8")).toBe("the owner's");
     const after = Workspace.open(root);
     expect(after.db.prepare("SELECT count(*) AS n FROM shop_a").get()).toEqual({ n: 0 });
     after.close();

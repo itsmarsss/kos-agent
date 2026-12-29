@@ -522,22 +522,25 @@ in a later action's arguments carries it, so one job can run the script
 and then post what it produced. Switching the skill off in Settings stops
 it; it stays promoted until it is removed.
 
-### A script that looks first
+### A script that checks first
 
-A schedule that asks KOS, a blob's included, may have a script skill look
+A schedule that asks KOS, a blob's included, may have a script skill check
 first (`cron.set_check`): its run starts the model only when the script finds
 something new. Tell KOS in a sentence ("only wake up for this when something
 changed"); it writes the script and asks you once, on a card with all of it,
-the project tables it is given and that it has the network. On your yes it
-runs once for real, is kept as promoted, and its first reading is the start.
+the project tables it is given and that it has the network; Approve waits until
+all of the script has been on screen. On your yes it runs once for real, is
+kept as promoted, and its first reading is the start. Check first in the
+schedule's editor picks one you promoted already, or takes it off.
 
 The script reads its last reading (JSON, `null` the first time) from the
 file `KOS_CHECK` names, looks, and prints one line of JSON last:
 `{"news": "what changed" or null, "seen": <its reading>}`. It runs in the jail
-with the network and a copy of the tables its code named when you said yes,
-and keeps nothing it writes: KOS keeps the reading, in one write with the news (8,000
-characters of news, 64 KB of reading). It must fail when it cannot read what it looks at,
-since `null` means nothing new.
+with the network, its own folder and a copy of the tables its code named when
+you said yes, sees nothing else of the workspace, and keeps nothing it writes:
+KOS keeps the reading, in one write with the news (8,000 characters of news,
+64 KB of reading). It must fail when it cannot read what it looks at, since
+`null` means nothing new.
 
 - Nothing new: no model, none of the hour's runs, and Runs says "nothing new".
 - News: the turn starts with it beside the job's prompt, as outside text.

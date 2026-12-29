@@ -85,10 +85,10 @@ export async function runJailedNode(
  * how to get one.
  *
  * A schedule's check runs the same, with three differences: the network is
- * open, as for a promoted skill's run; it starts in the workspace, which it
- * reads and cannot write; and its tables are only those its code named when
- * the owner said yes to it. What it said last
- * time is in the file KOS_CHECK names.
+ * open, as for a promoted skill's run; so of the workspace it reads its own
+ * folder's copy and nothing else; and its tables are only those its code
+ * named when the owner said yes to it. What it said last time is in the file
+ * KOS_CHECK names.
  */
 export async function runSandbox(options: SandboxOptions): Promise<SandboxResult> {
   const entryAbs = resolvePath(options.workspaceRoot, options.entry);
@@ -110,14 +110,14 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
     if (options.check) writeFileSync(last, options.check.last);
     options.check?.verify();
     const ran = await runJailedNode(join(copy, basename(entryAbs)), options.args ?? [], {
-      cwd: options.check ? options.workspaceRoot : copy,
+      cwd: copy,
       // An allow-list, not the host's environment: see childEnv.
       env: childEnv({ home: tmp, tmp: scratch }, { ...(options.check ? { KOS_CHECK: last } : { KOS_SANDBOX: "1", KOS_DRY_RUN: "1" }), KOS_DB: tables.db }),
       timeoutMs,
       jail: {
         workspaceRoot: options.workspaceRoot,
         writes: [tmp],
-        hidden: unreadBySkill(options.workspaceRoot),
+        hidden: options.check ? [options.workspaceRoot] : unreadBySkill(options.workspaceRoot),
         reads: nodeReads(),
         network: options.check !== undefined,
         sealed: true,

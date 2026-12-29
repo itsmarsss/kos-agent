@@ -2149,7 +2149,7 @@ outside text. Now:
 
 ### A schedule's check
 
-A script that looks first for a schedule (`cron.set_check`, modules.md) runs
+A script that checks first for a schedule (`cron.set_check`, modules.md) runs
 unattended, with the network, and decides whether the model is woken.
 
 - The owner says yes to its words: the ask is made every time, by no Auto or
@@ -2157,30 +2157,31 @@ unattended, with the network, and decides whether the model is woken.
   it is given and its hash. One over 40,000 characters, or with packages, is
   refused rather than cut. The first real run and every one after is of that
   hash.
-- It is held closer than a promoted script's own run: it writes nothing but
-  its scratch folder (where KOS has a jail of its own; a container alone does
-  not hold the workspace), and has only the project tables on the card: one
-  made later of a name its code has is not given until the owner sets it
-  again. The
-  network, KOS's ports and the files shut to it are the same, and no secret
-  is in its environment.
+- It is held closer than a promoted script's own run: where KOS has a jail of
+  its own, or the container's Landlock holds it, it writes nothing but its
+  scratch folder and reads nothing of the workspace but its own folder's copy.
+  It has only the project tables on the card: one made later of a name its
+  code has is not given until the owner sets it again. The network and KOS's
+  ports are as for that run, and no secret is in its environment.
 - What it found is outside text: fenced beside the job's prompt, never in it,
   and the turn is tainted by it. Why a check failed may be a page's words
   too: it is on the run for the owner, not told to the turn, `kos.status` or
   a notice, and a chat that runs the job by hand is tainted by it.
+- Approve on the dashboard, in KOS for Mac and in KOS for iPhone waits until
+  all of the script has been on screen. That is the card's: the host takes the
+  yes as any other, so an older app, or Discord, whose card has the script in a
+  file, does not wait.
 - A guest, a chat with no script tools, and a project's chat for another
   project's job cannot set one. It is not in a blob's file, where a file
   write could set it.
 
-What it does not see: the card says a script "can send what it reads out"
-when its code names a project table and has a word for the network (`fetch`,
+What it does not see: the card says a script "could send it out" when its code names a project table and has a word for the network (`fetch`,
 `http`, `net`, `child_process` and the like). Both are read from the words of
 its own code. A script that builds the name of a module or a global
 (`globalThis["fe" + "tch"]`) is not told of so; the network is always named
-on the card, and a table whose name is built is not given at all. It may also
-read the workspace's files, as any promoted script may, which the card does
-not say. And a script that wrongly says "nothing new" is only seen by how
-long ago it last found something.
+on the card, and a table whose name is built is not given at all. And a script
+that wrongly says "nothing new" is only seen by how long ago it last found
+something.
 
 ### Gaps
 

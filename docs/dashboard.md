@@ -650,7 +650,9 @@ since is refused rather than written back over it.
 - **Schedules**: the jobs, grouped by project, each with its last outcome,
   what it has cost and when it runs next. A row opens the editor: name, when (as choices: daily, weekdays, the days you pick, every so many hours or minutes, a day of the month; the cron line itself is there to edit for anything else),
   what it does (Ask KOS with a prompt and a model class, or fixed tool
-  calls), Run now, Pause, Delete, and what its runs have cost: tokens over
+  calls), Check first (a promoted script that runs before each run, which starts
+  KOS only when it has news; the row then says "Checked 11:59 AM, last news
+  Dec 9", and a run with none "Nothing new"), Run now, Pause, Delete, and what its runs have cost: tokens over
   its life and per run, money where the model is priced under Settings,
   and the last run on its own. A job that runs a script says no model
   turn, which is the saving over one that thinks. The built-in backup has no actions to edit.

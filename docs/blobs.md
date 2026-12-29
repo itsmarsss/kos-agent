@@ -147,8 +147,8 @@ does, so a blob cannot spawn more of itself:
   has no schedule. A schedule in the file
   says what was asked; only the job says whether it fires, so the list
   reads the job.
-- `cron.set_check` has a script look first for a blob's schedule, so a run
-  with nothing new starts no model (docs/modules.md, A script that looks
+- `cron.set_check` has a script check before each run of a blob's schedule, so a run
+  with nothing new starts no model (docs/modules.md, A script that checks
   first). It is kept with the schedule, never in the file, and goes when the
   schedule does.
 - `blobs.create`: the file, its thread, and its schedule if it has one.
