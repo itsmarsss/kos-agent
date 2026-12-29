@@ -145,7 +145,8 @@ import type { ContentBlock, FileBlock, ImageBlock, ModelMessage, ToolUseBlock } 
 import type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "../models/types.js";
 import { forModel, isOverheard, saidText, textOf } from "../models/types.js";
 import { type RouteSummary } from "../models/router.js";
-import { parseRates, RATES_KEY, SpendStore } from "../ops/spend.js";
+import { contextWindowFor } from "../models/windows.js";
+import { parseRates, RATES_KEY, SpendStore, windowFor } from "../ops/spend.js";
 import { BuildRegistry } from "../builds/registry.js";
 import { sitesBaseUrl } from "../sites/server.js";
 import { PendingMessages, type PendingFlags, type PendingMessage } from "./pending.js";
@@ -157,6 +158,7 @@ import { AuditLog } from "../ops/audit.js";
 import { ApprovalQueue, approvalExpiry, keepOnRecord, type PendingAction, type TurnReach } from "../ops/approvals.js";
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatResult, type SdkToolCall } from "../chat/sdkchat.js";
+import { turnUsed, type TurnUsed } from "../chat/turnused.js";
 import type { StepTime } from "../chat/steptimes.js";
 import { HealthMonitor, type HealthNotice } from "../ops/health.js";
 import { ModelReach } from "../ops/reach.js";
@@ -217,6 +219,7 @@ import { OutsideRows } from "./outsiderows.js";
 import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult, type ResumeOptions } from "./decisions.js";
 import { assembleSystemPrompt, turnClock, withoutTurnContext, channelGuidance } from "./context.js";
 import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted } from "./guarded.js";
+import { ChatTokenMeter } from "./chattokens.js";
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
@@ -763,6 +766,8 @@ export class Kernel {
   readonly pages: PageStore;
   readonly crons: CronStore;
   readonly spend: SpendStore;
+  /** What each chat has used, its running turns' included. */
+  readonly tokens: ChatTokenMeter;
   readonly pending: PendingMessages;
   /** The messages KOS has, by the id each was sent with. */
   readonly sent: SentMessages;
@@ -1168,6 +1173,13 @@ export class Kernel {
         this.audit.record({ tool: "undo.turn", args: { turn, undone, left: left.map((l) => l.id) }, result: `put back ${undone.length}, left ${left.length}`, isError: false, userId: by, conversationId, decidedVia: "dashboard" }),
     });
     this.spend = args.spend;
+    this.tokens = new ChatTokenMeter(
+      this.spend,
+      // A chat made again under an old one's id (a blob's, its project's) starts at nothing.
+      (id) => this.conversations.get(id)?.createdAt ?? 0,
+      (provider, model) => windowFor(provider, model, parseRates(this.settings.get(RATES_KEY)), contextWindowFor),
+      (conversationId, tokens) => this.progress.emit({ kind: "tokens", conversationId, tokens }),
+    );
     this.pending = args.pending;
     this.sent = args.sent;
     this.builds = args.builds;
@@ -1184,6 +1196,7 @@ export class Kernel {
     this.profile = args.profile;
     this.loadReport = args.loadReport;
     this.sessions = args.sessions;
+    this.sessions.onCut = (id) => this.tokens.cut(id);
     this.sessions.gone = (id) => this.deleted.has(id) && !this.hasChat(id);
     this.conversations = args.conversations;
     this.facts = args.facts;
@@ -1791,6 +1804,7 @@ export class Kernel {
       this.currentConversationId = sessionId;
       this.working.add(sessionId);
       this.openTurn(sessionId, true);
+      this.tokens.began(sessionId, runId);
       if (this.buildsWhatItMakes(sessionId, guest !== undefined)) this.turnMade.begin(sessionId, turnId);
       this.failed.delete(sessionId);
       // Where this work has been, for as long as the turn runs: a handoff
@@ -2185,7 +2199,7 @@ export class Kernel {
         // Started where it is chained to the turn's own run, never before: nothing can leave a session acting with nobody to settle it.
         const live: (() => Promise<LiveTurnOutcome>) | undefined =
           opts.live === true || liveBySetting
-            ? () => this.liveTurn({ sessionId, text, tools, signal: stop.signal, mark, taint, barred: liveBarred })
+            ? () => this.liveTurn({ sessionId, turnId, text, tools, signal: stop.signal, mark, taint, barred: liveBarred })
             : undefined;
         /** Set as the turn settles: it was stopped or ran out of steps, so its reply is not the end it would have come to. */
         let cut: Cut | undefined;
@@ -2244,6 +2258,10 @@ export class Kernel {
           // Told to the owner only when it is a model they chose: the engine's smallest stands in for another provider's.
           const chosenLabel: UnavailableLabel =
             from === "chat" ? { chat: sessionId } : from === "saved" ? "default" : opts.task !== "cheap" ? "reasoning" : cheapRoute && cheapModel === cheapRoute.spec.model ? "cheap" : undefined;
+          /** What the engine's stream has said it used, for a turn that fails before its account. */
+          let seenUsed: TurnUsed | undefined;
+          const settleUsed = (used: TurnUsed): void =>
+            this.tokens.settle(sessionId, runId, opts.task ?? "reasoning", SDK_PROVIDER, used);
           /** Each call as it is kept, its time and what became of it on its result: the same whether written as it landed or at the turn's end. */
           const steps = new Map<string, ModelMessage[]>();
           const stepOf = (call: SdkToolCall): ModelMessage[] => {
@@ -2253,6 +2271,10 @@ export class Kernel {
           };
           const runOn = async (pick: { model?: string; effort?: Effort }): Promise<SdkChatResult> => runSdkChat({
             signal: stop.signal,
+            onUsed: (used) => {
+              seenUsed = used;
+              this.tokens.used(sessionId, runId, SDK_PROVIDER, used);
+            },
             // An aside reads the context chat's history (plus its own earlier
             // asides) rather than its empty session, same as the API path.
             // The turn's own context (the clock, what was recalled, what
@@ -2341,6 +2363,8 @@ export class Kernel {
               },
             )
             .catch((err: unknown) => {
+            // It never came to its account: what its messages said they used is what is known.
+            if (seenUsed && !this.closed) settleUsed(seenUsed);
             /*
              * Failed, not stopped: the steps it wrote stand in the chat with
              * no answer under them, which reads as a turn still running and
@@ -2390,29 +2414,7 @@ export class Kernel {
              * free. A turn that used two models is two rows, which is what
              * the spend page is for.
              */
-            for (const used of sdk.models) {
-              this.spend.record({
-                conversationId: sessionId,
-                task: opts.task ?? "reasoning",
-                provider: SDK_PROVIDER,
-                model: used.model,
-                inputTokens:
-                  used.inputTokens +
-                  used.cacheReadInputTokens +
-                  used.cacheCreationInputTokens,
-                outputTokens: used.outputTokens,
-                /*
-                 * The split and the SDK's own price, both of which were
-                 * being computed and then dropped. Cached input costs a
-                 * fraction of fresh input, so a total that priced all of it
-                 * the same read several times high on exactly the long
-                 * conversations this path is for.
-                 */
-                cacheReadTokens: used.cacheReadInputTokens,
-                cacheCreationTokens: used.cacheCreationInputTokens,
-                costUSD: used.costUSD,
-              });
-            }
+            settleUsed(turnUsed(sdk.models, seenUsed?.agents ?? 0, seenUsed?.context));
             // Remembered before the exchange is told elsewhere, as on the other engine.
             await this.rememberTurn({ userId, text, reply, sessionId, remembers: remembersTurn(opts), stopped: stop.signal.aborted, said: saidHere, opened: openedAt });
             if (useSession) {
@@ -2440,6 +2442,7 @@ export class Kernel {
 
         const stepwise = (): Promise<AgentResult> => runAgent(this.inference, tools, input, {
           system,
+          spentOn: { conversationId: sessionId, turn: turnId },
           ...(this.screenRoute() ? { screen: true } : {}),
           ...(opts.task ? { task: opts.task } : {}),
           maxIterations: opts.maxIterations ?? this.behaviour().maxSteps,
@@ -3194,6 +3197,7 @@ export class Kernel {
     if (turnId) {
       this.turnMade.end(sessionId, turnId);
       this.turnMarks.delete(Number(turnId));
+      this.tokens.ended(sessionId, Number(turnId));
     }
     this.working.delete(sessionId);
     this.openTurn(sessionId, false);
@@ -3728,6 +3732,7 @@ export class Kernel {
         costUSD: used.costUSD,
       });
     }
+    this.tokens.told(conversationId);
   }
 
   /**
@@ -3744,14 +3749,14 @@ export class Kernel {
       .slice(-60);
     if (turns.length === 0) throw new Error("nothing in this chat to hand on yet");
     const transcript = turns.map((t) => `${t.who}: ${t.text.slice(0, 1500)}`).join("\n\n");
-    const response = await this.inference.generate("cheap", {
+    const response = await caller.run(id, () => this.inference.generate("cheap", {
       system: [
         "You write the brief one chat hands to another. Say what the thread is about, what was decided, what is still open, and anything the next chat",
         "would have to go and find otherwise (names, numbers, paths as @file: references). Plain text, under 250 words, no headers, no account of how",
         "the conversation went. Write as the chat speaking to a colleague.",
       ].join(" "),
       messages: [{ role: "user", content: [{ type: "text", text: `Chat "${conversation.title}":\n\n${transcript.slice(-24_000)}` }] }],
-    });
+    }));
     const brief = textOf(response.content).trim();
     if (!brief) throw new Error("the model wrote nothing");
     return brief;
@@ -4669,7 +4674,7 @@ export class Kernel {
       case "compact": {
         if (history.length === 0) return { reply: "Nothing to compact; this chat is empty." };
         const part = this.finishedPart(conversationId, history);
-        const result = await compactHistory(this.inference, forModel(part));
+        const result = await caller.run(conversationId, () => compactHistory(this.inference, forModel(part)));
         // A message said again meanwhile takes that part's place, or some of it.
         if (this.replacing.has(conversationId)) return { reply: CHAT_CHANGED };
         if (!result) return { reply: "Not enough here to be worth compacting yet." };
@@ -6431,7 +6436,7 @@ export class Kernel {
   }
 
   /** One turn's live session (kernel/liveturn.ts), wired to this turn: its guard, its Stop, the owner's words, its asks. */
-  private async liveTurn(turn: { sessionId: string; text: string; tools: GuardedTools; signal: AbortSignal; mark: string; taint: Taint; barred: string | undefined }): Promise<LiveTurnOutcome> {
+  private async liveTurn(turn: { sessionId: string; turnId: string; text: string; tools: GuardedTools; signal: AbortSignal; mark: string; taint: Taint; barred: string | undefined }): Promise<LiveTurnOutcome> {
     const { sessionId } = turn;
     const route = this.inference.liveRoute?.();
     const settings = parseLiveSettings(this.settings.get(LIVE_SETTINGS_KEY));
@@ -6481,7 +6486,8 @@ export class Kernel {
       if (outcome.kind === "ran") {
         const { result } = outcome;
         row(`${result.outcome}${result.why ? `: ${result.why}` : ""}; ${result.acts} acts in ${Math.round(result.ms / 1000)} s`, result.outcome === "fallback", { screenChars: result.screenChars });
-        if (route) this.spend.record({ conversationId: sessionId, task: "live", provider: route.provider, model: route.spec.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
+        if (route) this.spend.record({ conversationId: sessionId, task: "live", provider: route.provider, model: route.spec.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens, turn: Number(turn.turnId) });
+        this.tokens.told(sessionId);
       } else row(`not live: ${outcome.why}`, true);
       return outcome;
     } finally {
@@ -8086,6 +8092,7 @@ export class Kernel {
 
     if (opts.cut) {
       this.sessions.set(sessionId, history.slice(0, at));
+      this.tokens.cut(sessionId);
       this.conversations.touch(sessionId);
       return Promise.resolve({ reply: "", halted: false, sessionId, conversationId: sessionId });
     }

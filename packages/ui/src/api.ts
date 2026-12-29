@@ -2,7 +2,7 @@
 
 import type { HeardMark } from "@kos/kit";
 import { KOS_HEADER } from "@kos/shared";
-import type { AskCardWire, AskView, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, OwnerLine, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { ChatTokens, AskCardWire, AskView, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, OwnerLine, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 import type { AccountColor, AccountProvider, CalendarAccountStatus, CalendarFeed, CalendarItem, CalendarRunState, CalendarSource } from "@kos/shared/calendar";
 
 import { fileGone } from "./gonepages.js";
@@ -1265,11 +1265,8 @@ export interface ContextUse {
   conversationId: string;
   /** What KOS itself is keeping, which is knowable for every model. */
   history: ContextUseDetail;
-  /** What the most recent turn was sent, as the provider counted it. */
-  last?: { inputTokens: number; provider: string; model: string; at: number };
-  total: { inputTokens: number; outputTokens: number; calls: number };
-  /** Absent when the model's window is not known. */
-  window?: number;
+  /** What the chat has used, as its providers counted it; absent before anything. */
+  tokens?: ChatTokens;
   /** What the last turn was given from memory. Absent until a turn has run. */
   recalled?: TurnRecall;
 }

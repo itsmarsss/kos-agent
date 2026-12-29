@@ -81,7 +81,8 @@ export function connectChannel(
     watchTurn: (ctx, listener) => {
       const id = conversationOf(ctx);
       return kernel.progress.subscribe((event) => {
-        if (event.conversationId === id) listener(event);
+        // What a chat uses is the owner's to know, and a room there may have others in it.
+        if (event.conversationId === id && event.kind !== "tokens") listener(event);
       });
     },
     // A turn running or queued where the message is going: the surface says "queued".

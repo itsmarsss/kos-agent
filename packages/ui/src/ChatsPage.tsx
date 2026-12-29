@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
-import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting, Leaves } from "@kos/kit";
+import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, ChatTokens, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting, Leaves } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, RowGroup, type BlockActions, ChatIcon, Chips, ClockIcon, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon, topGround, useTopGround } from "@kos/kit";
@@ -1965,13 +1965,15 @@ export function ChatsPage({
     });
   };
   const plusRef = useRef<HTMLButtonElement>(null);
+  /** Puts /compact in the box, while it holds nothing else. */
+  const compact = draft.trim() === "" ? (): void => typeIn("/compact ") : undefined;
   const memory = useChatMemory({
     conversationId: active?.id,
     // Read again once a turn lands.
     refreshKey: sendingIn === null ? 1 : 0,
     anchor: plusRef,
     back: inputRef,
-    compact: draft.trim() === "" ? () => typeIn("/compact ") : undefined,
+    compact,
   });
 
 
@@ -3109,6 +3111,7 @@ export function ChatsPage({
                     <PanelIcon on={panelShown} />
                   </IconButton>
                 );
+                const tokens = <ChatTokens key={active.id} tokens={memory.tokens} onCompact={compact} />;
                 if (narrow)
                   return (
                     <PhoneChatHead
@@ -3127,6 +3130,7 @@ export function ChatsPage({
                       onTrust={() => void trust().then(() => toast.success(TRUSTED_AGAIN), (err: unknown) => toast.error(err))}
                       held={{ id: active.id, menu: heldHead }}
                     >
+                      {tokens}
                       {panelButton || newChatButton}
                     </PhoneChatHead>
                   );
@@ -3153,6 +3157,7 @@ export function ChatsPage({
                     menuRows={rows}
                     actions={
                       <>
+                        {tokens}
                         {/* Wide enough, in the row; narrow, in the ⋯ (the menu's narrow item). */}
                         {agent && blobBar?.run && (
                           <button type="button" className="btn btn--sm page-bar-wide" disabled={blobBar.running} onClick={blobBar.run}>

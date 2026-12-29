@@ -223,7 +223,8 @@ const GLYPHS = ["project-mark", "sel-caret", "list-group-caret", "quickask-glyph
 /**
  * A size is a step of the scale or `--text-inline` for what sits in a line of
  * words (with the step's own size after it where a page may not declare
- * them), its parent's, or a finger's floor over one. Four things are not type and keep
+ * them), its parent's, a finger's floor over one, or a step with a ceiling where two lines share a head
+ * that does not grow (`.chat-tokens-words`). Four things are not type and keep
  * their own, each named exactly: the root, whose px the rem steps and the density hang from; a
  * glyph drawn in a box (a project's letter, a caret, a +), sized to the box;
  * math, which KaTeX sets against its words; and a page drawn to scale (cqw),
@@ -231,6 +232,7 @@ const GLYPHS = ["project-mark", "sel-caret", "list-group-caret", "quickask-glyph
  */
 function sizeOk({ selector, value }: { selector: string; value: string }): boolean {
   if (/^(var\(--text-(xs|sm|base|md|lg|xl|2xl|inline)(, [\d.]+(px|em))?\)|inherit|var\(--tap-text\)|max\(var\(--tap-text\), (1em|var\(--text-(xs|sm|base|md|lg|xl|2xl)\))\)( !important)?)$/.test(value)) return true;
+  if (/^\.(page-bar \.)?chat-tokens-words (b|span)$/.test(selector) && /^min\(var\(--text-(sm|base)\), \d+px\)$/.test(value)) return true;
   if (/^\d+(\.\d+)?cqw$/.test(value)) return true;
   // An artifact's frame has a reading scale of its own, declared once in page.css (READING).
   if (/^var\(--a-(body|small|label|h1|h2|h3|figure)\)$/.test(value)) return true;

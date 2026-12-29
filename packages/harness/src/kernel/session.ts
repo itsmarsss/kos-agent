@@ -245,6 +245,8 @@ export class SessionStore {
   private onTrimmed: ((dropped: number, kept: number) => void) | undefined;
   /** Whether a chat was deleted, and is not made again: what a turn still ending there has to write is left out. */
   gone: (sessionId: string) => boolean = () => false;
+  /** Told when what the model reads of a chat was let go or folded into a summary. */
+  onCut: (sessionId: string) => void = () => undefined;
   private readonly earlierKept = new Map<string, { sig: string; stretches: readonly EarlierHistory[] }>();
 
   constructor(
@@ -462,6 +464,7 @@ export class SessionStore {
   clear(sessionId: string, why: EarlierWhy = "cleared"): void {
     this.setAside(sessionId, why);
     this.db.prepare(`DELETE FROM chat_sessions WHERE id = ?`).run(sessionId);
+    this.onCut(sessionId);
   }
 
   /**
@@ -482,6 +485,7 @@ export class SessionStore {
       this.putAside(sessionId, "compacted", folded);
       this.write(sessionId, [...summary.map((m) => ({ ...m, ...(at !== undefined ? { at } : {}) })), ...rest]);
     })();
+    this.onCut(sessionId);
     return true;
   }
 

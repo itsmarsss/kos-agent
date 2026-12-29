@@ -1,5 +1,6 @@
 import type { Inference } from "../agent/loop.js";
 import { textOf } from "../models/types.js";
+import { caller } from "./caller.js";
 import { isFixed, titleFromText, type Conversation, type TitledBy } from "./conversations.js";
 import { withoutPrivate } from "./private.js";
 
@@ -227,7 +228,7 @@ export class ChatNamer {
     if (!reachable && !engine) return null;
     const via = engine ? "the chat engine" : "the cheap route";
     try {
-      const named = engine ? await nameWithEngine(engine, id, message) : await nameConversation(this.deps.inference, message);
+      const named = engine ? await nameWithEngine(engine, id, message) : await caller.run(id, () => nameConversation(this.deps.inference, message));
       if (!named) this.deps.warn(`naming ${id}: ${via} gave no usable title; used the opening words`);
       return named;
     } catch (err) {
