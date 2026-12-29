@@ -11,13 +11,68 @@ import { namesVariable, shown, varies } from "./shellwords.js";
 
 const grammar = (form: string, more: Omit<Grammar, "options"> = {}): Grammar => ({ ...more, options: options(form, more.whole) });
 
-/** No option of these writes a file or runs a program, on a Mac or by GNU, so no word at all can. */
-const ANY = [
-  "ls", "cat", "head", "wc", "pwd", "echo", "true", "false", "date", "cal", "whoami", "id", "uname", "which", "type", "stat", "du", "df", "nl",
-  "column", "cut", "tr", "paste", "fold", "fmt", "basename", "dirname", "realpath", "readlink", "md5", "md5sum", "shasum", "sha1sum", "sha256sum", "cksum",
-  "jq", "printenv", "uptime", "sw_vers", "grep", "egrep", "fgrep", "diff", "cmp", "comm", "strings", "od", "hexdump", "tac", "rev", "expand",
-  "unexpand", "seq", "expr", "locale", "nproc", "getconf",
-];
+/**
+ * Programs no word can make write a file or run a program, and why: what
+ * the manuals say of GNU's (coreutils, grep, diffutils, util-linux,
+ * binutils), a Mac's and jq's. One is here only with a line of its own.
+ */
+const ANY: Readonly<Record<string, string>> = {
+  ls: "lists; its options choose and order what is shown",
+  cat: "copies what it reads to its output",
+  head: "copies the start of what it reads",
+  wc: "counts; --files0-from names files to read",
+  pwd: "prints the folder",
+  echo: "prints its words",
+  true: "ends well",
+  false: "ends badly",
+  cal: "prints a calendar",
+  whoami: "prints the user",
+  id: "prints the user's ids",
+  uname: "prints the system's name; it sets none",
+  which: "looks along the PATH and runs nothing it finds",
+  type: "the shell's own which",
+  stat: "prints a file's state; -f and -c are formats",
+  du: "adds up sizes; -X, -I and --files0-from only choose files",
+  df: "prints the disks' room; --sync writes out what was written already",
+  nl: "numbers lines",
+  column: "lays its input out",
+  cut: "prints parts of lines",
+  tr: "reads its input alone, and its words are characters",
+  paste: "joins lines to its output",
+  fold: "wraps lines to its output",
+  fmt: "wraps lines to its output, on a Mac too",
+  basename: "prints part of a name",
+  dirname: "prints part of a name",
+  realpath: "prints where a path leads",
+  readlink: "prints where a link leads",
+  md5: "prints sums; -s takes a text",
+  md5sum: "prints sums, or checks those of a list with -c",
+  shasum: "as md5sum",
+  sha1sum: "as md5sum",
+  sha256sum: "as md5sum",
+  cksum: "as md5sum",
+  jq: "its language has no way to write or run; -f, -L and --slurpfile read",
+  printenv: "prints the environment, and unlike env runs nothing",
+  uptime: "prints how long it has run",
+  sw_vers: "prints the Mac's version",
+  grep: "prints lines; -f reads patterns, and a Mac's -z unpacks by itself",
+  egrep: "grep -E",
+  fgrep: "grep -F",
+  diff: "prints differences; -l lays them out by the system's own pr, named by its path",
+  cmp: "prints the first difference",
+  comm: "prints what two files share",
+  strings: "prints the text in a file; @file holds more options, none of which writes",
+  od: "prints bytes",
+  hexdump: "prints bytes; -f reads a format",
+  tac: "prints lines from the last",
+  rev: "prints lines turned round",
+  expand: "prints tabs as spaces",
+  unexpand: "prints spaces as tabs",
+  seq: "prints numbers",
+  expr: "reckons with its words",
+  locale: "prints the locale's settings",
+  nproc: "prints the number of processors",
+};
 
 /** Bare it reads; with words it runs them, or sets what they say. */
 const bare = (name: string): Program => ({ own: (args) => (args.length ? asksFor(`${name} with ${shown(args[0]!)}`) : {}) });
@@ -53,8 +108,6 @@ const LOG = `-puszwbaiEFPcmqgR -# -n=text -S=text -G=text -L=text -U=text -M? -C
 const log: Program = { grammar: grammar(LOG) };
 
 const LISTS = "--sort=text --format=text --contains~text --no-contains~text --merged~text --no-merged~text --points-at=text";
-
-const STASHES: Program = { grammar: grammar("-ukqS -m=text --include-untracked --keep-index --no-keep-index --quiet --staged --message=text"), acts: true };
 
 /** What of git reads. `acts` in a verdict is a branch made, which is work Auto may do and a read is not. */
 export const GIT: Readonly<Record<string, Program>> = {
@@ -100,15 +153,8 @@ export const GIT: Readonly<Record<string, Program>> = {
     judge: (parsed) => (has(parsed, "-l", "--list", "--get", "--get-all", "--get-regexp") ? {} : asksFor("git config that may set something")),
   },
   worktree: { grammar: grammar("-vz --porcelain --verbose"), judge: ({ operands }) => (operands[0] === "list" ? {} : asksFor("git worktree")) },
-  // list and show take git log's options; what puts work away is Auto's to run.
-  stash: {
-    own: (args, place) => {
-      const [action, ...rest] = args;
-      if (action === "list" || action === "show") return done("git stash", log, rest, place);
-      if (action === "push" || action === "save") return done("git stash", STASHES, rest, place);
-      return action === undefined || action.startsWith("-") ? done("git stash", STASHES, args, place) : `git stash ${shown(action)}, which may drop work`;
-    },
-  },
+  // list and show take git log's options. Any other takes changes out of the folder, or puts them back over it.
+  stash: { own: ([action = "", ...rest], place) => (action === "list" || action === "show" ? done("git stash", log, rest, place) : asksFor("git stash that moves changes")) },
   add: { grammar: grammar("-AunvfN --all --no-all --update --dry-run --verbose --force --intent-to-add --renormalize --refresh --ignore-errors --chmod=text", { dotted: true }), acts: true },
   commit: { grammar: grammar("-aqsvn -m=text -F=read --all --quiet --signoff --verbose --no-verify --allow-empty --only --include --message=text --file=read --author=text --date=text"), acts: true },
   switch: { grammar: grammar("-qdt -c=text --quiet --detach --track? --no-track --guess --no-guess --progress --no-progress --create=text"), acts: true },
@@ -141,10 +187,17 @@ function git(args: readonly string[], place: Parameters<typeof done>[3]): Verdic
 }
 
 export const READERS: Readonly<Record<string, Program>> = {
-  ...Object.fromEntries(ANY.map((name) => [name, {}])),
+  ...Object.fromEntries(Object.keys(ANY).map((name) => [name, {}])),
   env: bare("env"),
   arch: bare("arch"),
   hostname: bare("hostname"),
+  // GNU's getconf -v runs a program by the name it is given.
+  getconf: { grammar: grammar("-a") },
+  // A word of its own, or -s, sets the clock; +%s only prints it, and -j keeps a Mac's from setting it.
+  date: {
+    grammar: grammar("-uRj -I? -r=text -v=text -d=text -f=text --utc --rfc-email --date=text --iso-8601? --rfc-3339=text --reference=read"),
+    judge: (parsed) => (has(parsed, "-j") || parsed.operands.every((o) => o.startsWith("+")) ? {} : asksFor("date with a word that may set the clock")),
+  },
   printf: shellsOwn("printf"),
   test: shellsOwn("test"),
   "[": shellsOwn("["),
