@@ -12,6 +12,8 @@ import type { RiskAssessment } from "./tiers.js";
  */
 
 const PAYS = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|transfer|send_money|refund|donate|subscribe)(?![a-z])/;
+/** Words of paying anywhere in what a call would do: a checkout, a card, an amount. A best-effort net, never the line itself. */
+const PAYS_IN_WORDS = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
 const DELETES = /(^|[^a-z])(delete|remove|destroy|drop|purge|trash|erase|wipe|unlink|rm|cancel|revoke)(?![a-z])/;
 const SENDS = /(^|[^a-z])(send|post|message|email|mail|reply|publish|tweet|comment|invite|share)(?![a-z])/;
 
@@ -322,6 +324,6 @@ export function barOf(tool: string, input: Record<string, unknown>, facts: BarFa
     if (!facts.place.inHome) return { reason: "lands outside the asking chat's own folder", category: "other" };
     if (facts.place.exists) return { reason: tool === "files.write" ? "replaces a file that is there" : "a folder that is there already", category: tool === "files.write" ? "deletes" : "other" };
   }
-  if (KEYABLE[tool]?.(facts)) return null;
+  if (KEYABLE[tool]?.(facts)) return PAYS_IN_WORDS.test(JSON.stringify(input)) ? { reason: "names a payment or an amount", category: "money" } : null;
   return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
 }

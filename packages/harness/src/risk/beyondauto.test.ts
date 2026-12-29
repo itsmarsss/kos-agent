@@ -137,6 +137,12 @@ describe("barOf, an allow-list", () => {
     expect(barOf("files.mkdir", { path: "notes/old" }, fresh)).toBeNull();
   });
 
+  it("bars a new file whose words pay or name an amount, as money", () => {
+    for (const content of ["Order 20 kg of flour for $34.80", "Pay the mill on Friday", "card number", "12,50 EUR"]) expect(barOf("files.write", { path: "notes/plan.md", content }, fresh), content).toEqual({ reason: "names a payment or an amount", category: "money" });
+    expect(barOf("files.mkdir", { path: "notes/checkout" }, fresh)?.category).toBe("money");
+    expect(barOf("files.write", { path: "notes/plan.md", content: "Rye, brioche and rolls" }, fresh)).toBeNull();
+  });
+
   it("bars a copy asked again from Runs, however keyable the first was", () => {
     expect(barOf("files.write", { path: "notes/plan.md" }, { ...fresh, again: true })).toEqual({ reason: "was asked again from Runs, so its button decides", category: "other" });
   });
