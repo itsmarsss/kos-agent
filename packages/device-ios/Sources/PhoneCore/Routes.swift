@@ -53,6 +53,8 @@ public enum Routes {
     public let after: String?
     /// The whole of it in a few short lines, for a row that draws them all to approve from; else its card is opened.
     public let whole: [String]?
+    /// The lines that must be in sight before a yes; none said by an older KOS.
+    public let must: [AskLine]?
     /// What a yes does that the title cannot hold, each whole.
     public let blocks: [AskBlock]?
     /// Only its head was sent, so its card offers no yes: the dashboard's does.
@@ -62,13 +64,14 @@ public enum Routes {
       id: Int, tool: String, args: String? = nil, reason: String? = nil, summary: String? = nil, mechanics: String? = nil, title: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, risk: String? = nil, why: String? = nil,
       notice: String? = nil, detail: String? = nil, warns: Bool? = nil, conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
-      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, blocks: [AskBlock]? = nil, cut: Bool? = nil
+      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, must: [AskLine]? = nil, blocks: [AskBlock]? = nil, cut: Bool? = nil
     ) {
       self.id = id
       self.secret = secret
       self.detached = detached
       self.after = after
       self.whole = whole
+      self.must = must
       self.blocks = blocks
       self.cut = cut
       self.tool = tool

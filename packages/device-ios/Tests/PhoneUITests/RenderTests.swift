@@ -277,6 +277,13 @@ struct RenderTests {
     #expect(!Routes.Pending(id: 33, tool: "files.rm", requestedAt: 1).card().tooLong)
   }
 
+  /// An Inbox ask's card leads with what KOS says a yes must weigh, as the chat's does.
+  @Test func anInboxAskKeepsItsLines() throws {
+    let row = #"{"id":34,"tool":"shell.run","title":"Run: cp x/*.txt sub","requestedAt":1761800000000,"must":[{"id":"bar","role":"weigh","tone":"warn","text":"May write over files in “sub”."}]}"#
+    let card = try JSONDecoder().decode(Routes.Pending.self, from: Data(row.utf8)).card()
+    #expect(card.lines.map(\.text) == ["May write over files in “sub”."] && card.lines[0].leads)
+  }
+
   /// An Inbox ask as `/api/approvals` sends it keeps the host's warning into the sheet that decides it.
   @Test func anInboxAskKeepsItsDetachedWarning() throws {
     let words = "The chat that asked has stopped; approving runs it now and the result goes to its chat."
