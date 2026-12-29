@@ -213,6 +213,24 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
       }
     }, 90_000);
 
+  it("keeps the list's place, and the pane's as a page, as the window crosses 640 px with a pane open", async () => {
+    await open(1000, "/runs", "", 420);
+    await value(`(scrollTo(0, 220), true)`);
+    await still();
+    await press(row(6));
+    await still();
+    expect(await value(`scrollY`)).toBe(220);
+    await resize(600);
+    expect(await value(`[scrollY, !!document.querySelector(".list-col")]`), "the pane as a new page").toEqual([0, false]);
+    await resize(1000);
+    expect(await value(`scrollY`), "the list again").toBe(220);
+    await resize(600);
+    await press(`document.querySelector(".page-bar-back, .list-pane button[aria-label^='Back']")`);
+    await until(`!document.querySelector(".list-pane")`, "the page shut");
+    await still();
+    expect(await value(`scrollY`), "the list on a phone").toBe(220);
+  }, 60_000);
+
   it("keeps a page's search, and what is typed in it, as the window crosses 640 px", async () => {
     for (const route of ["/runs", "/memory", "/blobs", "/secrets"]) {
       await open(700, route);

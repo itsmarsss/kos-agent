@@ -633,6 +633,7 @@ device socket alone.
 - **Off by default.** Settings, Devices, Phones on this Wi-Fi turns it on and
   off at once (`POST /api/devices/settings { "lan": true }`; the setting is
   `lan`). `KOS_DEVICE_LAN=1` turns it on whatever the setting says.
+  It opens once KOS is up, so no phone is let in while KOS boots.
   `GET /api/devices` says where it stands: `lan { on, forced, port, urls,
   pin, words, error? }`. Anyone on the same network can reach its pairing
   page while it is on, so the dashboard says to leave it off on a shared one.

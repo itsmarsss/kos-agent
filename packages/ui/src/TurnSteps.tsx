@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import { pathsIn, stepAsked, stepEnd, stepLine, stepMechanics, stepTime, waitWords } from "@kos/shared";
 import { StepPicture, Steps, type StepsRow, useEdgeFade, viewerKeys } from "@kos/kit";
@@ -8,6 +8,7 @@ import { ArtifactStep, writtenArtifact } from "./ArtifactStep.js";
 import { useNear } from "./near.js";
 import { hrefFor } from "./routes.js";
 import { useSignedUrl } from "./signed.js";
+import { socket } from "./socket.js";
 import { Thinking, ThoughtLines, thoughtPeek } from "./Thinking.js";
 
 /**
@@ -154,14 +155,29 @@ function StepShot({ id, caption, at }: { id: number; caption: string; at: number
   const [loaded, setLoaded] = useState(false);
   /** The address that failed: not drawn while a fresh one is asked for. */
   const [failed, setFailed] = useState<string>();
-  const [gone, setGone] = useState(false);
+  const [lost, setLost] = useState(false);
   // Once it is here its address may lapse: one drawn again later asks for its own.
-  const { src, again } = useSignedUrl(address, !loaded, useNear(frame, "600px"));
+  const { src, again, refused, afresh } = useSignedUrl(address, !loaded && !lost, useNear(frame, "600px"));
+  const drawn = src === failed ? undefined : src;
+  const gone = lost || (refused && drawn === undefined);
   const onError = (): void => {
     setFailed(src);
-    setGone(!again());
+    setLost(!again());
   };
-  return <StepPicture ref={frame} src={src === failed ? undefined : src} gone={gone} address={address} caption={caption} at={at} onLoad={() => setLoaded(true)} onError={onError} />;
+  // KOS may only have been away, as through a restart: asked again once it is back, whether or not it was said to be gone by then.
+  useEffect(() => {
+    if (loaded) return;
+    let up: boolean | undefined;
+    return socket.onState((now) => {
+      const back = now && up === false;
+      up = now;
+      if (!back) return;
+      setFailed(undefined);
+      setLost(false);
+      afresh();
+    });
+  }, [loaded, afresh]);
+  return <StepPicture ref={frame} src={drawn} gone={gone} address={address} caption={caption} at={at} onLoad={() => setLoaded(true)} onError={onError} />;
 }
 
 /** Every picture of a turn's: rows of them on a desk, one row on a phone, which scrolls and fades where there are more. */

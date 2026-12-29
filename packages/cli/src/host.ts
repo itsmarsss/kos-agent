@@ -1040,8 +1040,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.setHandsOn((device, conversation) => computer.handsOn(device, conversation));
   kernel.setHeardOverWork((ago) => computer.heardOverWork(ago));
 
-  // A phone on the Wi-Fi line connects while Kernel.boot runs, before there is a chat to show it.
-  computer.up();
+  // Phones on the Wi-Fi are let in from now on, as every device is on the port below.
+  await computer.up().catch((err: unknown) => console.error(`devices: the Wi-Fi listener did not open: ${err instanceof Error ? err.message : String(err)}`));
 
   // The two upgrades the dashboard server takes: the dashboard's own socket, and a paired device's.
   const live = createDashboardSocket(kernel, { ...owner, ...(writeKey ? { writeKey } : {}), hostNames });

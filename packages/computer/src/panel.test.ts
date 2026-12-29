@@ -27,7 +27,7 @@ import { computerModule } from "./tools.js";
 const hostPrivate = generateKeyPairSync("ed25519").privateKey;
 type Handler = (input: Record<string, unknown>) => unknown;
 
-function setup(opts: { /** Whether KOS is still starting: what its chat is, is not known yet. */ starting?: () => boolean; halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; standing?: (mid: string) => HadMessage | undefined; audit?: (entry: AuditEntry) => void; voice?: PanelVoice; asked?: (id: string) => ApprovalRequest | undefined } = {}) {
+function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; standing?: (mid: string) => HadMessage | undefined; audit?: (entry: AuditEntry) => void; voice?: PanelVoice; asked?: (id: string) => ApprovalRequest | undefined } = {}) {
   const hub = new DeviceHub({
     store: new DeviceStore(openDatabase(":memory:")),
     hostKey: { privateKey: hostPrivate, publicKey: rawPublicKey(hostPrivate) },
@@ -48,7 +48,6 @@ function setup(opts: { /** Whether KOS is still starting: what its chat is, is n
   const trustedBy: string[] = [];
   const panel = new DevicePanel(opts.place ?? CHROME_PANEL, {
     current: () => {
-      if (opts.starting?.()) throw new Error("KOS is still starting; try again in a moment");
       return chat;
     },
     events: () => events,
@@ -651,28 +650,6 @@ describe("a step's pictures on a device's chat", () => {
     await flush();
     const said = one.calls.filter((c) => c.method === "chat.status").map((c) => c.params["said"]);
     expect(said.filter((s) => s !== undefined)).toEqual([]);
-  });
-
-  it.each([
-    ["chrome", CHROME_PANEL],
-    ["macos", MAC_PANEL],
-    ["ios", PHONE_PANEL],
-  ] as const)("shows a %s that asked for its chat while KOS was starting that chat once it is up, and no device that is off", async (platform, place) => {
-    let starting = false;
-    const { panel, pair, setChat } = setup({ place, starting: () => starting });
-    setChat({ id: "chrome:owner", title: "Chrome" });
-    const [asked, left] = [pair(platform), pair(platform)];
-    starting = true;
-    for (const one of [asked, left]) expect(() => one.event("chat.open", {})).toThrow("still starting");
-    await flush();
-    expect(asked.calls.filter((c) => c.method === "chat.show")).toEqual([]);
-    starting = false;
-    left.drop();
-    panel.kosUp();
-    await flush();
-    await flush();
-    expect(asked.calls.filter((c) => c.method === "chat.show")).toMatchObject([{ params: { chat: "chrome:owner" } }]);
-    expect(left.calls.filter((c) => c.method === "chat.show")).toEqual([]);
   });
 
   it("says with the chat that a turn runs in it, then tells the turn, and leaves it out once the turn is over", async () => {
