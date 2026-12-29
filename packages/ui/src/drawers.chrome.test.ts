@@ -18,11 +18,11 @@ interface Frame {
   past: number;
 }
 
-const FILM = `window.film = async (selector, act, ms = 900) => {
+const FILM = `window.film = async (selector, act) => {
   const frames = [];
   act();
   let was = false;
-  for (const end = performance.now() + ms; performance.now() < end; await new Promise(requestAnimationFrame)) {
+  for (const end = performance.now() + 900; performance.now() < end; await new Promise(requestAnimationFrame)) {
     const box = document.querySelector(selector);
     const seen = !!box && getComputedStyle(box).display !== "none";
     if (was && !seen) break;
@@ -85,7 +85,7 @@ describe.skipIf(!CHROME)("what is over the page, coming and going, in a real Chr
     expect(await driver.evaluate<boolean>(ready), "the control that opens it").toBe(true);
     await driver.evaluate(`new Promise((r) => setTimeout(r, 400)).then(() => { ${FILM} return true; })`);
   };
-  const film = (over: Over, control: string, ms?: number): Promise<Frame[]> => driver.evaluate(`film(${JSON.stringify(over.box)}, () => (${control}).click()${ms ? `, ${ms}` : ""})`);
+  const film = (over: Over, control: string): Promise<Frame[]> => driver.evaluate(`film(${JSON.stringify(over.box)}, () => (${control}).click())`);
 
   it.each(EVERY)("$name is drawn on its way in and on its way out", async (over) => {
     await open(over);
@@ -107,13 +107,25 @@ describe.skipIf(!CHROME)("what is over the page, coming and going, in a real Chr
 
   it.each(EVERY.filter((o) => o.name === "a task's model, in Settings" || o.width === 820))("$name turns round from where it is when shut part way in", async (over) => {
     await open(over);
-    const half = (await film(over, over.opens, 90)).at(-1)!;
-    const going = await film(over, over.shuts);
-    // Still short of where it rests: its width of the window's right.
-    const wide = await driver.evaluate<number>("innerWidth");
-    expect(half.x, "on its way in").toBeLessThan(wide);
-    expect(Math.abs(going[0]!.x - half.x), "a jump as it turns").toBeLessThan(over.width / 5);
-    expect(going.at(-1)!.x).toBeGreaterThan(half.x);
+    // All in the page: a word to it and back takes as long as the drawer does to arrive.
+    const turn = await driver.evaluate<{ from: number; to: number; ms: number; end: number }>(`(async () => {
+      const box = () => document.querySelector(${JSON.stringify(over.box)});
+      const at = () => box().getBoundingClientRect().left;
+      const frame = () => new Promise(requestAnimationFrame);
+      (${over.opens}).click();
+      while (!box() || at() > innerWidth - 60) await frame();
+      const from = at(), then = performance.now();
+      (${over.shuts}).click();
+      await frame();
+      await frame();
+      const to = at(), ms = performance.now() - then;
+      let end = to;
+      while (box() && getComputedStyle(box()).display !== "none") { end = at(); await frame(); }
+      return { from, to, ms, end };
+    })()`);
+    // No faster than the spring ever goes (its peak is some 5 px a ms for the widest).
+    expect(Math.abs(turn.to - turn.from), "a jump as it turns").toBeLessThan(40 + 6 * turn.ms);
+    expect(turn.end, "it goes back out").toBeGreaterThan(turn.from);
   }, 60_000);
 
   it("is there and gone at once when asked to move less", async () => {
