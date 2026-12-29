@@ -49,17 +49,20 @@ export function homeRest(path: string): string | null {
   return m ? m[1] || "." : null;
 }
 
+/** Whether the word holds a variable, which may come to anything, and to several words where it is not quoted. */
+export const hasVariable = (word: string): boolean => word.includes(VARIABLE);
+
 /** Whether what the word comes to is not known from the line: a variable, files its glob finds, or a group's words. */
 export function varies(word: string): boolean {
-  return word.includes(VARIABLE) || MANY.test(word);
+  return hasVariable(word) || MANY.test(word);
 }
 
 /** $?, $# and $$ come to a number, which is no option and no name. */
-const isNumber = (word: string): boolean => /^\uE002[?#$]$/.test(word);
+export const isNumber = (word: string): boolean => /^\uE002[?#$]$/.test(word);
 
 /** Whether the word may come to an option it does not show: a variable (which also splits into words), a glob or a group at its head, or one in an option. */
 export function mayBeOption(word: string): boolean {
-  return (word.includes(VARIABLE) && !isNumber(word)) || MANY.test(word[0] ?? "") || (word.startsWith("-") && MANY.test(word));
+  return (hasVariable(word) && !isNumber(word)) || MANY.test(word[0] ?? "") || (word.startsWith("-") && MANY.test(word));
 }
 
 /**
@@ -68,7 +71,7 @@ export function mayBeOption(word: string): boolean {
  * shell puts beside it. *.ts and src/* never come to -delete.
  */
 export function mayBeName(word: string): boolean {
-  if (word.includes(VARIABLE)) return !isNumber(word);
+  if (hasVariable(word)) return !isNumber(word);
   const fixed = word.replace(/\uE006\{[^}]*\}/g, "").replace(/\uE005.*$/s, "");
   return varies(word) && !/[./]/.test(fixed);
 }

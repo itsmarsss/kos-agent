@@ -60,7 +60,8 @@ describe("read-only command lines", () => {
     "git diff --no-ext-diff HEAD",
     "git show --output-indicator-new=+ HEAD",
     "git grep -n needle",
-    "git grep -e -Opattern",
+    "git grep -e-Opattern",
+    "git grep -e pattern -- -O",
     "git branch -a",
     "git branch -vv",
     "git branch --list 'feat/*'",
@@ -282,7 +283,7 @@ describe("read-only command lines", () => {
 });
 
 describe("a line that reads as one thing and runs as another", () => {
-  it.each(["ls # it's\nrm a # '", "ls \\\n-la \\\n.env", "cat \\\n.env", "ec\\\nho a", "ls\u00a0a", "test -v 'a[$(rm x)]'", "printf -v 'a[$(rm x)]' y", "tree -Lo 2 a", "uniq -f 1 sub/*", "xxd sub/*", "echo \\>&rm a", "echo '>'&rm a", "echo hi >\\&1", "echo hi >'&1'", "cat <\\.env", "uniq a >&-b", "uniq a -oimportant.txt", "uniq a -c", "git branch --sort a*", "uniq a --", "xxd a -r", "xxd -ps a b", "xxd -plain a b", "xxd -- a b", "rg --hostname-bin=x a"])("%j is not read-only", (line) => {
+  it.each(["ls # it's\nrm a # '", "ls \\\n-la \\\n.env", "cat \\\n.env", "ec\\\nho a", "ls\u00a0a", "test -v 'a[$(rm x)]'", "printf -v 'a[$(rm x)]' y", "tree -Lo 2 a", "uniq -f 1 sub/*", "xxd sub/*", "echo \\>&rm a", "echo '>'&rm a", "echo hi >\\&1", "echo hi >'&1'", "cat <\\.env", "uniq a >&-b", "uniq a -oimportant.txt", "uniq a -c", "git branch --sort a*", "uniq a --", "xxd a -r", "xxd -ps a b", "xxd -plain a b", "xxd -- a b", "rg --hostname-bin=x a", "rg -e -- --pre=rm x a", "git shortlog --author -- --output=a HEAD", "git log -U --output=a", "git log -M --output a", "sort -T -- -oa b", "file -m -- -C", "git -C p* status", "git -C p log -o a", "arch rm a", "hostname x", "tput -T x init", "constructor", "tail -f a", "rg -e", "sort -k -oa b", "git branch --merged x y"])("%j is not read-only", (line) => {
     expect(isReadOnlyCommand(line, { gitHeld: true })).toBe(false);
   });
 

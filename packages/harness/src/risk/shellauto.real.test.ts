@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { Program } from "./argv.js";
+import { GIT, READERS } from "./readers.js";
 import { isReadOnlyCommand } from "./readonly.js";
 import { shellBeyondAuto } from "./shellauto.js";
+import { WORKERS } from "./workers.js";
 
 /**
  * The judge against the shell itself: lines made at random, each one it
@@ -39,6 +42,9 @@ const FILES: Readonly<Record<string, string>> = {
 };
 const LINKS: Readonly<Record<string, string>> = { link: "important.txt", "links/to": "../important.txt", folder: "sub" };
 
+/** Where rg, tree and the rest are on a runner, after the system's own. */
+const PATH = "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin";
+
 const NAMES = ["important.txt", "a", "b", "new", "new/a", "sub", "sub/", "sub/a", "sub/new", "more", "more/sub", "link", "links", "links/to", "folder", "folder/a", "out", ".", "./important.txt", "~/important.txt", "~/new", "'~/a'", '"~/a"', "$HOME/important.txt", '"$HOME/new"', "'$HOME/a'", "*", "*.txt", "s*/a", "sub/*", "./*", "[a-b]", "?", "imp\\ortant.txt", "'important.txt'", "import''ant.txt", "$TZ", '"$TZ"', "${TZ}", "'a b'", "/dev/null", "-", "--", "{a,important.txt}", "{-o,important.txt}", "-{o,t}important.txt", "sub/{a,new}", "important{,.old}", "{-delete,a}", "*.{txt,md}", "imp{ortant.txt,x}", "$?", "# x", "#", "1{,0}", "1*", "1*", "2?", "s{ub,}"];
 const OPTIONS = ["-a", "-r", "-R", "-n", "-f", "-p", "-P", "-s", "-l", "-t", "-o", "-i", "-S", "-ro", "-uo", "-oimportant.txt", "-timportant.txt", "-tsub", "-Sxt", "-Lo", "--output=important.txt", "--out=important.txt", "--o", "--target-directory=sub", "--targ=sub", "--append", "--app", "--backup", "--parents", "--remove-destination", "-k1", "-t,", "-L", "2", "1", "-1", "-v", "-n1", "--link", "--symbolic-link"];
 const PROGRAMS = ["echo", "echo", "echo", "cat", "ls", "sort", "sort", "uniq", "uniq -f", "uniq -s", "uniq -w 1*", "sort -k", "sort -t", "tree -L", "tree -P", "cp -t", "cp -S", "mv -t", "tail -n", "xxd", "xxd -ps", "xxd -l", "tee", "tee", "cp", "cp", "cp", "mv", "mv", "grep a", "printf", "printf '%s\\n'", "test", "[", "head", "tail", "wc", "diff", "touch", "mkdir -p", "tr a b", "cut -c1", "tree", "find", "find . -name", "nl", "cmp", "file", "date", "true", "pwd", "rm", "TZ=important.txt cp a", "TZ=-oimportant.txt sort", "TZ=a"];
@@ -52,10 +58,29 @@ const call = (): string => {
   const words = [pick(PROGRAMS), ...some(2, () => pick(OPTIONS)), ...some(3, () => pick(NAMES)), ...some(1, () => pick(OPTIONS)), ...some(1, () => pick(REDIRECTS))];
   return words.join(" ") + (words[0] === "[" ? " ]" : "") + (random() < 0.15 ? pick(REDIRECTS) : "");
 };
+/** What an option's value is put as: one it takes, one that spreads, and one that is another option where the table has the wrong arity. */
+const VALUES = ["1", "2", "a", "b", ",", "new", "sub", "links", ".", "-", "-1", "p", "s/a/b/", "x", "HEAD", "--", "--", "-oimportant.txt", "--output=important.txt", "--outp=important.txt", "-timportant.txt", "--pre=rm", "-exec", "-delete", "1*", "1{,0}", "s*", "$?"];
+/** Options of the table, each with a value put every way there is, or none, and words from outside it. */
+const tabled = (program: Program): string[] => {
+  const names = [...(program.grammar?.options.keys() ?? [])].filter((name) => name !== "-#");
+  return some(4, () => {
+    if (names.length === 0 || random() < 0.25) return pick(random() < 0.5 ? VALUES : OPTIONS);
+    const name = pick(names);
+    const takes = program.grammar!.options.get(name)!.takes !== "none";
+    return name + (random() < (takes ? 0.9 : 0.1) ? pick(name.startsWith("--") ? ["=", " ", " "] : ["", " ", " "]) + pick(VALUES) : "");
+  });
+};
+/** Those with options, but for the ones that build or have no words of their own. */
+const TABLED = Object.entries({ ...READERS, tee: WORKERS["tee"]!, cp: WORKERS["cp"]!, mv: WORKERS["mv"]! }).filter(([, program]) => program.grammar);
+const fromTable = (): string => {
+  const [name, program] = pick(TABLED);
+  return [name, ...tabled(program), ...some(3, () => pick(NAMES)), ...(random() < 0.3 ? tabled(program) : [])].join(" ");
+};
 const quoting = (): string => pick(["echo ", "ls ", ": ", "echo hi ", "printf x ", "test a "]) + some(3, () => pick(TURNS)).join("");
 /** A line: calls joined; or harm set behind quotes, comments and the rest; with something put in anywhere now and then. */
 function lineMade(): string {
-  let line = random() < 0.55 ? call() + some(2, () => pick(JOINS) + call()).join("") : quoting() + pick([" ", "\n", ";", " ; ", ""]) + pick(HARM) + some(3, () => pick(TURNS)).join("");
+  const one = random() < 0.5 ? call : fromTable;
+  let line = random() < 0.7 ? one() + some(2, () => pick(JOINS) + call()).join("") : quoting() + pick([" ", "\n", ";", " ; ", ""]) + pick(HARM) + some(3, () => pick(TURNS)).join("");
   for (let n = random() < 0.35 ? 1 + Math.floor(random() * 2) : 0; n > 0; n--) {
     const at = Math.floor(random() * (line.length + 1));
     line = line.slice(0, at) + pick(TURNS) + line.slice(at);
@@ -100,7 +125,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       return false;
     }
   };
-  const run = (shell: readonly string[], line: string, path = "/usr/bin:/bin"): void => {
+  const run = (shell: readonly string[], line: string, path = PATH): void => {
     // Waited for until its pipes are shut: the last one no line redirects, so what is left in the background holds it open.
     spawnSync(shell[0]!, [...shell.slice(1), "-c", line], { cwd: real, env: { PATH: path, HOME: real, LC_ALL: "C.UTF-8" }, timeout: 20_000, stdio: ["ignore", "pipe", "pipe", "ignore", "pipe"], maxBuffer: 1 << 24 });
   };
@@ -189,7 +214,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
   });
 
   describe("git's lines", () => {
-    const git = (...args: string[]): string => spawnSync("git", args, { cwd: real, encoding: "utf8", env: { PATH: "/usr/bin:/bin:/opt/homebrew/bin", HOME: real, GIT_CONFIG_NOSYSTEM: "1" } }).stdout.trim();
+    const git = (...args: string[]): string => spawnSync("git", args, { cwd: real, encoding: "utf8", env: { PATH, HOME: real, GIT_CONFIG_NOSYSTEM: "1" } }).stdout.trim();
     const GIT_LINES = ["branch", "switch", "checkout", "checkout -b", "switch -c", "stash", "stash push", "commit -m x", "commit", "add", "diff", "log", "show", "status"];
     const GIT_WORDS = ["-d", "-D", "-f", "-m", "-M", "-C", "-B", "-c", "-u", "-a", "-q", "-am", "x", "main", "other", "new", "important.txt", ".", "--", "HEAD", "HEAD~1", "--del", "--delete", "--forc", "--force", "--discard", "--discard-changes", "--force-create", "--orphan", "--orph", "--merge", "--output=important.txt", "--outp=important.txt", "-o", "--ame", "--amend", "drop", "clear", "pop", "--mov", "--all", "-F", "--sort", "--contains", "i*", "n*", "n{ew,x}"];
 
@@ -220,7 +245,8 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       const seen = new Set<string>();
       const harmed: string[] = [];
       for (let n = 0; n < LINES / 15; n++) {
-        const line = ["git", pick(GIT_LINES), ...some(3, () => pick(GIT_WORDS))].join(" ");
+        const [name, program] = pick(Object.entries(GIT));
+        const line = random() < 0.3 ? ["git", pick(GIT_LINES), ...some(3, () => pick(GIT_WORDS))].join(" ") : ["git", name, ...tabled(program), ...some(2, () => pick(GIT_WORDS))].join(" ");
         if (seen.has(line) || !plain(line)) continue;
         seen.add(line);
         run(["/bin/sh"], line);
