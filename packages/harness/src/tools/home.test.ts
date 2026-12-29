@@ -273,11 +273,21 @@ describe("a turn's file home", () => {
       "z.writestr('kosprobe-0.1.dist-info/RECORD', '')",
       "z.close()",
     ].join("; ");
-    // Homebrew's Python (GitHub's Macs have it first) turns every install away unless told, one into KOS's own folder too: that is its rule, not the jail's.
-    const pip = await sh(`export PIP_BREAK_SYSTEM_PACKAGES=1; python3 -c "${wheel}" && python3 -m pip install --user --no-index --no-deps --disable-pip-version-check ./kosprobe-0.1-py3-none-any.whl && python3 -c "import kosprobe; print(kosprobe.ok)"`);
-    expect(pip.exitCode, pip.stderr).toBe(0);
-    expect(pip.stdout.trim().split("\n").at(-1)).toBe("1");
-    expect(existsSync(join(homeCache("projects-school-"), "python"))).toBe(true);
+    const made = await sh(`python3 -c "${wheel}"`);
+    expect(made.exitCode, made.stderr).toBe(0);
+    // Asked for the user or not, it lands in the home's own cache; Homebrew's Python, first on GitHub's Macs, turns both away unless told.
+    for (const how of ["--user", "--force-reinstall"]) {
+      const pip = await sh(`python3 -m pip install ${how} --no-index --no-deps --disable-pip-version-check ./kosprobe-0.1-py3-none-any.whl && python3 -c "import kosprobe; print(kosprobe.__file__)"`);
+      expect(pip.exitCode, pip.stderr).toBe(0);
+      expect(pip.stdout.trim().split("\n").at(-1)).toContain(join(homeCache("projects-school-"), "python"));
+    }
+    // And nowhere else: told to leave the user base, the jail turns it away.
+    const out = await sh("python3 -m pip install --no-user --force-reinstall --no-index --no-deps --disable-pip-version-check ./kosprobe-0.1-py3-none-any.whl");
+    expect(out.exitCode).not.toBe(0);
+    // A virtual environment's own install goes into it, as ever.
+    const venv = await sh("python3 -m venv env && env/bin/python -m pip install --no-index --no-deps --disable-pip-version-check ./kosprobe-0.1-py3-none-any.whl && env/bin/python -c 'import kosprobe; print(kosprobe.__file__)'");
+    expect(venv.exitCode, venv.stderr).toBe(0);
+    expect(venv.stdout.trim().split("\n").at(-1)).toContain("projects/school/env/");
     // npm, where the sandbox can run it at all (one installed under the owner's home cannot be read); its cache folder either way.
     const npm = await sh("npm --version >/dev/null 2>&1 && npm cache verify || (mkdir -p \"$npm_config_cache/_cacache\" && touch \"$npm_config_cache/_cacache/probe\")");
     expect(npm.exitCode, npm.stderr).toBe(0);
