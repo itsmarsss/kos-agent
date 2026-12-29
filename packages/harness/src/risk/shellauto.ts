@@ -1,6 +1,6 @@
 import { asksFor, done, type Place, type Verdict } from "./argv.js";
 import { READERS } from "./readers.js";
-import { callsOf, inWorkspace, shown, varies, type Call } from "./shellwords.js";
+import { callsOf, hasVariable, inWorkspace, shown, varies, type Call } from "./shellwords.js";
 import { heldWrite } from "../sandbox/topkept.js";
 import { quotedIn } from "./words.js";
 import { rootPath, SAFE_ASSIGNMENTS, SAME_AGAIN, WORKERS } from "./workers.js";
@@ -80,7 +80,9 @@ export function shellBeyondAuto(line: string, file: (path: string) => boolean, c
       if (beyond) return beyond;
     }
     for (const path of makes) {
-      const beyond = nameBeyond(path, place, "makes");
+      // mkdir out/{a,b} is daily work, and makes nothing hidden whatever it comes to.
+      const plain = varies(path) && !hasVariable(path) && !/(?:^|[/{,])\./.test(shown(path));
+      const beyond = !plain && nameBeyond(path, place, "makes");
       if (beyond) return beyond;
     }
     const gone = removes.find((path) => file(rootPath(path, cwd)) || folder(rootPath(path, cwd)));
