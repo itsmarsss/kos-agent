@@ -919,7 +919,9 @@ ground) in a headless Chrome KOS starts for it, sealed from the network but for 
 at 1280 and 390 px wide, in light and in dark, with the machine's own
 preference set to the other theme so an artifact that follows the OS rather
 than KOS's toggle is caught. Its `window.kos` reads are answered by the same
-server-side checks; it never writes. It then measures the frame
+server-side checks; it never writes. A frame slow to start is waited for, up
+to 30 s, and called malformed only once it has loaded without KOS's bridge
+(`systems/artifactframe.ts`, the exports' wait too). It then measures the frame
 (`artifactprobe.ts` in `@kos/browser`) and reports, as sentences:
 
 - sideways overflow, and the element that causes it;
