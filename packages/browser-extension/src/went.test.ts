@@ -212,11 +212,12 @@ describe("messages that went from the panel", () => {
     const n = went.add("a", { words: "one", quote }, 0, "id-one-1");
     went.toAsk(12_000);
     went.late(24_000, true);
-    expect([went.again(n, { words: "one" }), went.again(n, { words: "one!", quote }), went.again(n, { words: "one", quote }), went.again(n, { words: "one", quote })]).toEqual([undefined, undefined, "id-one-1", undefined]);
+    expect(went.again(n, { words: "one", quote }, "b")).toBeUndefined();
+    expect([went.again(n, { words: "one" }, "a"), went.again(n, { words: "one!", quote }, "a"), went.again(n, { words: "one", quote }, "a"), went.again(n, { words: "one", quote }, "a")]).toEqual([undefined, undefined, "id-one-1", undefined]);
     expect(went.hadAfterAll("id-one-1")).toBeUndefined();
     // KOS said it never had this one: sent again it is another message.
     const refused = went.add("a", { words: "two" }, 0, "id-two-2");
     went.lapse([went.byId("id-two-2")!]);
-    expect(went.again(refused, { words: "two" })).toBeUndefined();
+    expect(went.again(refused, { words: "two" }, "a")).toBeUndefined();
   });
 });

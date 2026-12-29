@@ -1,7 +1,8 @@
 import type { Draft, HeardBox } from "./heardbox.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { GivenBack } from "./givenback.js";
+import { KeptWords, TYPED_MS } from "./keptwords.js";
 
 /** Boxes as the panel's are, by name; `chat` is the one in sight. */
 function boxes(chat = "a"): HeardBox & { type: (text: string, name?: string) => void } {
@@ -60,6 +61,27 @@ describe("words given back to a chat's box", () => {
     expect(given.whole(box)).toEqual([{ n: 1, words: { words: "one" } }, { n: 2, words: { words: "two" } }]);
     box.type("one\ntwo\nmore");
     expect(given.whole(box)).toEqual([]);
+  });
+
+  it("are kept for the next page with the id each went with, until the box is touched or KOS says how they ended", () => {
+    const raw = new Map<string, string>();
+    const store = { getItem: (k: string) => raw.get(k) ?? null, setItem: (k: string, v: string) => void raw.set(k, v), removeItem: (k: string) => void raw.delete(k) };
+    vi.useFakeTimers();
+    const kept = (): unknown[] => Object.values((JSON.parse(raw.get("k")!) as { boxes: Record<string, unknown> }).boxes);
+    const given = new GivenBack(new KeptWords("k", () => "kos", store));
+    const box = boxes();
+    given.put(box, "a", 1, { words: "one", id: "id-one-1" });
+    given.put(box, "a", 2, { words: "two", id: "id-two-2" });
+    given.answered(box, "a", 2);
+    expect(box.now("a").text).toBe("one\ntwo");
+    expect(kept()).toMatchObject([{ words: "one\ntwo", given: [{ words: "one", id: "id-one-1" }, { words: "two" }] }]);
+    given.put(box, "a", 3, { words: "three", id: "id-three" });
+    box.type("one\ntwo\nthree more");
+    given.follow(box);
+    vi.advanceTimersByTime(TYPED_MS);
+    expect(kept()).toMatchObject([{ words: "one\ntwo\nthree more" }]);
+    expect(kept()[0]).not.toHaveProperty("given");
+    vi.useRealTimers();
   });
 
   it("bring what they were said about, which a box has one of: another's goes in the words", () => {

@@ -1,5 +1,5 @@
-import { backIn, becomes, besideQuote, changed, EMPTY_DRAFT, type HeardBox, type Words } from "./heardbox.js";
-import type { KeptWords, LeftWords } from "./keptwords.js";
+import { backIn, becomes, besideQuote, changed, EMPTY_DRAFT, type HeardBox } from "./heardbox.js";
+import type { GivenWords, KeptWords, LeftWords } from "./keptwords.js";
 
 /**
  * The words given back that stand in each chat's box, at its head: in the
@@ -11,7 +11,7 @@ import type { KeptWords, LeftWords } from "./keptwords.js";
 interface Given {
   /** Its place among the messages that went. */
   n: number;
-  words: Words;
+  words: GivenWords;
 }
 
 /** `text`: the box as it was left with them, nothing touched since while it still reads so. */
@@ -42,7 +42,7 @@ export class GivenBack {
   }
 
   /** One given back, into the box named; "" is the one in sight, whatever its chat is called by now. */
-  put(box: HeardBox, name: string, n: number, said: Words): void {
+  put(box: HeardBox, name: string, n: number, said: GivenWords): void {
     const at = name || box.chat;
     const words = besideQuote(box.now(at).quote, said);
     const { given } = this.standing(box, at);
@@ -64,6 +64,16 @@ export class GivenBack {
     const here = this.standing(box, at).given;
     box.put(backIn(box.now(at), [{ words: typed, ...(quote && !given.some((g) => g.words.quote) ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }], headOf(here)), at);
     this.keep(box, at, here);
+  }
+
+  /** KOS said how it stands, and it is the owner's still: sent again it is another message. */
+  answered(box: HeardBox, name: string, n: number): void {
+    const at = name || box.chat;
+    this.named(box);
+    const held = this.held.get(at);
+    if (!held) return;
+    this.held.set(at, { ...held, given: held.given.map((g) => (g.n === n ? { n, words: { ...g.words, id: undefined } } : g)) });
+    this.write(box, at);
   }
 
   /** KOS had it: out of the box, unless the owner has touched the box since. Whether it is there still. */
@@ -107,7 +117,9 @@ export class GivenBack {
     const { text, mark, byHand, quote } = box.now(at);
     if (text.trim()) this.kept.add(at);
     else this.kept.delete(at);
-    this.store?.box(at, { words: text, ...(quote ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }, typed);
+    const given = this.held.get(at)?.given.map((g) => g.words) ?? [];
+    const whole = given.some((g) => g.id !== undefined) && given.map((g) => g.words).join("\n") === text;
+    this.store?.box(at, { words: text, ...(quote ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}), ...(whole ? { given } : {}) }, typed);
   }
 
   /** The box of no chat yet is the chat's once that is shown, as the box itself is. */

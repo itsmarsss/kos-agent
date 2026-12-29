@@ -175,12 +175,26 @@ export class Wents {
     return this.open();
   }
 
-  /** The id for one given back with no word from KOS and sent again as it was: under the one it had, KOS runs it once. None where these are other words, or KOS said it did not run. */
-  again(n: number, words: Words): string | undefined {
+  /** The id for one given back with no word from KOS and sent again as it was: under the one it had, KOS runs it once. None where these are other words, for another chat, or KOS said it did not run. */
+  again(n: number, words: Words, chat: string | null): string | undefined {
     const mine = this.lapsed.find((w) => w.n === n);
-    if (!mine?.unsaid || mine.words.words !== words.words || mine.words.quote?.text !== words.quote?.text) return undefined;
+    if (!mine?.unsaid || (mine.chat !== null && mine.chat !== chat) || mine.words.words !== words.words || mine.words.quote?.text !== words.quote?.text) return undefined;
     this.lapsed = this.lapsed.filter((w) => w !== mine);
     return mine.id;
+  }
+
+  /** One a panel closed since gave back with no word from KOS, in a box still: its place. */
+  left(chat: string | null, words: Words, id: string): number {
+    const n = this.place();
+    this.lapsed = [...this.lapsed, { chat, words, id, at: 0, taken: false, unsaid: true as const, n }].slice(-KEPT);
+    return n;
+  }
+
+  /** KOS says how one given back already ended, by its id: it is the owner's still, and sent again another message. */
+  ended(id: string): Went | undefined {
+    const mine = this.lapsed.find((w) => w.id === id);
+    this.lapsed = this.lapsed.filter((w) => w !== mine);
+    return mine;
   }
 
   /** KOS has one given back already, by its id: the box gives it up. */

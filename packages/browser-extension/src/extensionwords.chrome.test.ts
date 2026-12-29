@@ -572,6 +572,19 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     await forward(12_500);
     await reads("said late");
 
+    // The panel closed and opened again: the box has it still, and it is the same message yet.
+    await devtools.send("Page.reload", {}, page);
+    await until(() => false, 300);
+    await reads("said late");
+    await enter();
+    await until(() => sends("said late").length === 3);
+    expect(sends("said late")[2]).toMatchObject({ mid: id, again: true });
+    await reads("");
+    await forward(6_500);
+    await until(() => asks().length === 4);
+    await forward(12_500);
+    await reads("said late");
+
     // KOS had it after all: out of a box nobody touched.
     expect(await had(id, "waiting")).toMatchObject({ ok: true });
     await reads("");
@@ -582,7 +595,7 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     await until(() => sends("said later").length === 1);
     const other = String(sends("said later")[0]!["mid"]);
     await forward(12_500);
-    await until(() => asks().length === 4);
+    await until(() => asks().length === 5);
     await forward(12_500);
     await reads("said later");
     await type(" still");
@@ -594,6 +607,20 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     await until(() => sends("said later still").length === 1);
     expect(sends("said later still")[0]!["mid"]).not.toBe(other);
     expect(sends("said later still")[0]).not.toHaveProperty("again");
+
+    // It ran and failed: why is said, the words stay, and sent again they are a new message.
+    const failed = String(sends("said later still")[0]!["mid"]);
+    await forward(12_500);
+    await until(() => asks().length === 6);
+    await forward(12_500);
+    await reads("said later still");
+    expect(await call("chat.standing", { asked: [failed], standings: { [failed]: { standing: "failed", why: "The model failed." } } })).toMatchObject({ ok: true });
+    for (let i = 0; i < 100 && !(await devtools.evaluate(page, "document.body.innerText.includes('The model failed.')")); i++) await until(() => false, 50);
+    expect(await devtools.evaluate(page, "document.body.innerText.includes('The model failed.')")).toBe(true);
+    expect(await box()).toBe("said later still");
+    await enter();
+    await until(() => sends("said later still").length === 2);
+    expect(sends("said later still")[1]!["mid"]).not.toBe(failed);
   }, 60_000);
 
   it("gives words back to the panel that sent them after the worker was started anew, whichever panel it finds first", async () => {
