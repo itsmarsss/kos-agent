@@ -50,7 +50,7 @@ const TEXT_FILE = "ask.txt";
 export interface ApprovalCard {
   content: string;
   files?: { attachment: Buffer; name: string }[];
-  /** A script a yes must be given for by reading it is not whole in the text: no Approve here. */
+  /** A script that must be read is not whole here, or is too long for a chat: no Approve. */
   unread?: true;
   /** It places a secret: decided only on the dashboard or a paired device, so it offers no Approve here. */
   secret?: boolean;
@@ -240,7 +240,8 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     const content = max === undefined ? text(DETAIL_MAX, n) : text(max);
     const drawn = (b: AskBlock, i: number): boolean => i < n && b.text.length <= room(b, max ?? DETAIL_MAX);
     const whole = !partly && max !== undefined && blocks.every(drawn);
-    const unread = blocks.some((b, i) => b.mustRead && !drawn(b, i));
+    // Nor is a yes taken here for one longer than every chat has room for, though this card may hold it.
+    const unread = askMustOpen(tool, args) || blocks.some((b, i) => b.mustRead && !drawn(b, i));
     return { content, ...(unread ? { unread } : {}), ...(whole ? {} : { files: [callFile] }) };
   }
 
@@ -313,7 +314,7 @@ export function parseApprovalCustomId(customId: string): { id: string; approved:
 /**
  * The card's buttons: Approve, Deny, and the remembered yes only where the
  * one rule every surface keeps offers it, in the words of what it keeps. A
- * secret's card, one too long to lay out, and one whose script is not whole in the text, has no Approve: a link to the ask on the dashboard instead,
+ * secret's card, one too long to lay out, and one whose script is not read here (`unread`), has no Approve: a link to the ask on the dashboard instead,
  * where there is an address to link to, and Deny, which is always safe.
  */
 export function approvalButtons(req: ApprovalRequest, dashboardUrl?: string): ActionRowBuilder<ButtonBuilder> {
