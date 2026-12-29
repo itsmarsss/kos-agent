@@ -53,8 +53,8 @@ public struct AskSummary: View {
   }
 }
 
-/// Part of what a yes does, under what it is, how much there is and what KOS left out: whole when short, else its start
-/// and a button that says how much there is and opens it in place.
+/// Part of what a yes does, under what it is and what KOS left out: whole when short, else its start and a button that says how
+/// much there is and opens it in place.
 public struct AskBlockView: View {
   private let block: AskBlock
   @State private var open: Bool
@@ -70,7 +70,6 @@ public struct AskBlockView: View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Text(block.label).font(.kos(.small, .semibold)).foregroundStyle(Theme.muted)
-        if let size = block.size { Text(size).font(.kos(.small)).foregroundStyle(Theme.faint) }
         if let hidden = block.hidden { Text(hidden).font(.kos(.small)).foregroundStyle(Theme.warn) }
       }
       .accessibilityElement(children: .combine)

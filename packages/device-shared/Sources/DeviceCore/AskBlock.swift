@@ -3,7 +3,7 @@
 public struct AskBlock: Codable, Equatable, Sendable {
   public let label: String
   public let text: String
-  /// How much there is, said beside the label: "12 lines, 340 characters". Absent for one short line.
+  /// How much there is, said where part of it is out of sight: "12 lines, 340 characters". Absent for one short line.
   public let size: String?
   /// What of it KOS leaves out of the text: "1 value hidden".
   public let hidden: String?

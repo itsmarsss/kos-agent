@@ -74,7 +74,7 @@ struct AskBody: View {
       if let secret = ask.secret, secret.asksCode { AskCodeField(secret: secret, code: $code) { approve() } }
       if let expires = ask.expires { Lapse(until: expires) }
       if ask.tooLong {
-        Text("Too long to show here in full. Open it in the dashboard's Inbox to approve it.").font(.kos(.detail)).foregroundStyle(Theme.muted)
+        Text("Too long to show here. Approve it in the dashboard's Inbox.").font(.kos(.detail)).foregroundStyle(Theme.muted)
           .fixedSize(horizontal: false, vertical: true)
       } else if ask.always == nil, let note = ask.alwaysNote {
         Text(note).font(.kos(.detail)).foregroundStyle(Theme.faint)

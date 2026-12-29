@@ -645,7 +645,7 @@ struct AskCard: View {
       }
       if ask.args != nil || ask.detail != nil { AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail) }
       if ask.tooLong {
-        Text("Too long to show here in full. Open it in the dashboard's Inbox to approve it.").font(.kos(.detail)).foregroundStyle(Theme.muted)
+        Text("Too long to show here. Approve it in the dashboard's Inbox.").font(.kos(.detail)).foregroundStyle(Theme.muted)
           .fixedSize(horizontal: false, vertical: true)
       } else if ask.always == nil, let note = ask.alwaysNote {
         Text(note).font(.kos(.detail)).foregroundStyle(Theme.faint)
