@@ -545,10 +545,13 @@ fingertip does not scale with the density setting.
   to that page the same two ways, by its bar's Back and by the pull
   (`sender`, `pagepull.ts`): under the finger is a still copy of the page as
   it was left (`stillCopy`: what was in the window, inert, its frames and
-  videos only their room), which stays until the real one is drawn. The last
-  three are kept, none of Secrets or of a page with a password field or a
-  shown secret, and all go on signing out, a new theme or a new width; with
-  none, the page's name is there. A Back that is refused puts the page back;
+  videos only their room, its fields empty: nothing typed is ever in it),
+  which stays until the real one is drawn. The last three are kept, none of
+  Secrets or of a page that holds a secret, typed or shown once
+  (`HOLDS_SECRET`), and all go on signing out, a new theme or a new width; with
+  none, the page's name is there. A page whose thing is gone is gone past
+  (`gonepages.ts`). A page that is saving, or asks before it goes, waits
+  where it lay; a Back that is refused puts the page back;
   asked to move less, it is a cut. A page's bar and tabs stay still as the tab changes. What
   is under them moves past them on a phone, the way the tab lies, on the same
   spring; a finger pulls it there or half way and back (`SubPager`, the
