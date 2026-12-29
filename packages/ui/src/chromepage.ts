@@ -30,6 +30,9 @@ export function leap(way: readonly number[]): number {
   return whole < 1 ? 1 : Math.max(...way.slice(1).map((at, i) => Math.abs(at - way[i]!))) / whole;
 }
 
+/** What a page asks of KOS by itself, as an img does: any step's picture, which would else fail and say it is gone. */
+const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
 /** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
 const rawText: Plugin = {
   name: "raw",
@@ -108,6 +111,7 @@ export function chromePage(plan: PagePlan): ChromePage {
         const at = new URL(req.url ?? "/", "http://page");
         // Kept by Chrome, compiled too: a suite opens the page a hundred times.
         if (at.pathname === "/app.js") return void res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "max-age=3600" }).end(app);
+        if (at.pathname.startsWith("/api/frames/")) return void res.writeHead(200, { "content-type": "image/png" }).end(PICTURE);
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html><html ${plan.root?.(at) ?? ""}><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${plan.head(at)}</head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
       });
       host = server;
