@@ -206,8 +206,6 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-pane--page .kos-ask") && !document.querySelector(".list-over.is-floating")`, "the ask as the page");
     // The name once, in the bar.
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Write menus/weekend.md");
-    // The name once, in the bar: the card's raw line is left to its Details.
-    expect(await value<boolean>(`!document.querySelector(".list-pane--page .kos-ask-title")`)).toBe(true);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`window.scrollTo(0, document.documentElement.scrollHeight)`);
     await pause(100);
@@ -216,6 +214,24 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     expect(yes.bottom).toBeLessThanOrEqual(844);
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Inbox"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 5`, "the list again");
+  });
+
+  it.each([390, 800, 1280])("draws what a yes does on a line of its own, under the ask's name, %i px wide", async (width) => {
+    await open(width, 844);
+    await value(`document.querySelector('[data-row-id="ask:32"] [data-row-main]').click(), true`);
+    await until(`!!document.querySelector(".list-pane .kos-ask-title") && !document.querySelector(".list-over.is-floating")`, "the act");
+    await pause(300);
+    const line = await value<{ words: string; shown: boolean; left: number; right: number; above: boolean }>(`(() => {
+      const el = document.querySelector(".list-pane .kos-ask-title"), box = el.getBoundingClientRect();
+      const yes = document.querySelector(".list-pane .kos-ask-yes").getBoundingClientRect();
+      const at = document.elementFromPoint(box.left + 4, box.top + box.height / 2);
+      return { words: el.textContent, shown: box.height > 0 && (at === el || el.contains(at)), left: box.left, right: box.right, above: box.bottom <= yes.top };
+    })()`);
+    expect(line.words).toBe("Write file projects/bakery/menus/weekend.md");
+    expect(line.shown).toBe(true);
+    expect(line.above).toBe(true);
+    expect(line.left).toBeGreaterThanOrEqual(0);
+    expect(line.right).toBeLessThanOrEqual(width);
   });
 
   it("on a narrow window, chooses an ask without moving the list, under a finger and a mouse", async () => {
