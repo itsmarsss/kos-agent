@@ -1,4 +1,4 @@
-import type { ActionHome, AskDetached, AskSecret, AskTargets, HadMessage, OwnerLine, TaintSource } from "@kos/shared";
+import type { ActionHome, AskBar, AskDetached, AskSecret, AskTargets, HadMessage, OwnerLine, TaintSource } from "@kos/shared";
 
 import type { Attachment } from "../kernel/attachments.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -471,6 +471,8 @@ export interface ApprovalRequest {
   asksAlways?: boolean;
   /** It asks even in a chat set to act on its own; a surface may say so. */
   beyondAuto?: boolean;
+  /** Why only a press of its button approves it, as the host judged it; null for one a key may. */
+  barred?: AskBar | null;
   /** A yes is as good as full access: a surface that shows less than the whole card offers no Approve for it. */
   fullAccess?: boolean;
   /** The secret a secrets tool's ask places, and where, for a card's secret block; never a value. */

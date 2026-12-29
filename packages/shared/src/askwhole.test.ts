@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { askView, type AskInput } from "./ask.js";
+import { askView, type AskBar, type AskInput } from "./ask.js";
 import { ASK_WHOLE_MAX, askWhole } from "./askwhole.js";
 
-const whole = (tool: string, args: Record<string, unknown>, over: Partial<AskInput> = {}): string[] | undefined => askWhole(askView({ tool, args, ...over }), args);
+const whole = (tool: string, args: Record<string, unknown>, over: Partial<AskInput> = {}): string[] | undefined => askWhole(askView({ tool, args, ...over }), args, null);
 
 describe("an ask said whole in a few short lines", () => {
   it("is its act, where, and every line its card says beside it", () => {
@@ -35,6 +35,14 @@ describe("an ask said whole in a few short lines", () => {
     expect(whole("files.rm", { path: "notes/old\u200B.md" })).toBeUndefined();
   });
 
+  it("is nothing for an ask only its button approves, or one nobody judged, though its words would fit", () => {
+    const pay = { tool: "mcp.shop.pay", args: { basket: "seeds" } };
+    const view = askView(pay);
+    expect(askWhole(view, pay.args, null)?.[0]).toContain("seeds");
+    for (const category of ["money", "deletes", "secret", "other", "unknown"] satisfies AskBar["category"][]) expect(askWhole(view, pay.args, { reason: "may spend money", category })).toBeUndefined();
+    expect(askWhole(view, pay.args, undefined)).toBeUndefined();
+  });
+
   it("is nothing where the card warns, or has more than these words to it", () => {
     const args = { command: "docker ps" };
     expect(whole("shell.run", args)).toEqual(["Run: docker ps", "In the workspace"]);
@@ -45,7 +53,7 @@ describe("an ask said whole in a few short lines", () => {
     expect(whole("browser.act", { actions: [{ press: "Meta+S" }, { press: "Enter" }] })).toBeUndefined();
     // A block beside the title, or whatever a card comes to have: not in these lines, so not in sight.
     const view = askView({ tool: "shell.run", args });
-    expect(askWhole({ ...view, post: "docker ps" }, args)).toBeUndefined();
-    expect(askWhole({ ...view, later: "a line nobody taught this" } as typeof view, args)).toBeUndefined();
+    expect(askWhole({ ...view, post: "docker ps" }, args, null)).toBeUndefined();
+    expect(askWhole({ ...view, later: "a line nobody taught this" } as typeof view, args, null)).toBeUndefined();
   });
 });

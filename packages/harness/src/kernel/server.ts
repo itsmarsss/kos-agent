@@ -474,7 +474,7 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const barred = barredFor(kernel, a);
   const againAt = a.againOf !== null ? kernel.approvals.firstAskedAt(a.id) : undefined;
   const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.fullAccess ? { fullAccess: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
-  const whole = askWhole(view, parsedArgs(a.args));
+  const whole = askWhole(view, parsedArgs(a.args), barred);
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.

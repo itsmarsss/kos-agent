@@ -111,10 +111,13 @@ describe("an ask's notification", () => {
 
   it("offers Approve only where its words are the whole ask", () => {
     const aps = (r: ApprovalRequest, scrub = (t: string) => t) => askPush(r, scrub).payload.aps as { alert: { body: string }; category: string };
-    const run = ask({ tool: "shell.run", args: { command: "git push origin main", cwd: "projects/kos" }, reason: "runs a command that may write" });
+    const run = ask({ tool: "shell.run", args: { command: "git push origin main", cwd: "projects/kos" }, reason: "runs a command that may write", barred: null });
     expect(aps(run)).toMatchObject({ alert: { body: "Run: git push origin main\nIn projects/kos\nRuns a command that may write." }, category: ASK_WHOLE_CATEGORY });
     // Cut, or scrubbed of anything, they are not.
-    expect(aps(ask({ tool: "shell.run", args: { command: `echo ${"x".repeat(400)}` } })).category).toBe(ASK_OPEN_CATEGORY);
+    expect(aps(ask({ tool: "shell.run", args: { command: `echo ${"x".repeat(400)}` }, barred: null })).category).toBe(ASK_OPEN_CATEGORY);
+    // Its button's, or judged by nobody, it is opened, however short.
+    expect(aps({ ...run, barred: { reason: "may spend money", category: "money" } }).category).toBe(ASK_OPEN_CATEGORY);
+    expect(aps({ ...run, barred: undefined }).category).toBe(ASK_OPEN_CATEGORY);
     expect(aps(run, (t) => t.replaceAll("main", "[secret branch]")).category).toBe(ASK_OPEN_CATEGORY);
     // An app from before this has Approve on "kos.ask", whatever the words: KOS sends it no more.
     expect(ASK_WHOLE_CATEGORY).not.toBe("kos.ask");

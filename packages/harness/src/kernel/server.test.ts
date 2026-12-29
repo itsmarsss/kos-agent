@@ -169,13 +169,18 @@ describe("handleApiRequest", () => {
   });
 
   it("sends an ask whole in a few lines where a phone's row may approve it, and tells an older phone to open every one", async () => {
-    kernel.approvals.enqueue({ tool: "files.rm", args: { path: "notes/old.md" }, riskTier: "risky", waits: true });
-    kernel.approvals.enqueue({ tool: "files.write", args: { path: "notes/old.md", content: "all of it" }, riskTier: "risky", waits: true });
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Beds", type: "tracker" }).slug);
+    const how = { riskTier: "risky" as const, waits: true, conversationId: garden.id, assessed: { beyond: null, reached: false, checkout: null } };
+    kernel.approvals.enqueue({ ...how, tool: "files.mkdir", args: { path: "notes" } });
+    kernel.approvals.enqueue({ ...how, tool: "files.write", args: { path: "notes/new.md", content: "all of it" } });
+    // Its words would fit, but it is its button's.
+    kernel.approvals.enqueue({ ...how, tool: "files.rm", args: { path: "notes/old.md" } });
     const { approvals } = (await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" })).body as { approvals: { tool: string; whole?: string[]; openFirst?: boolean }[] };
     const of = (tool: string) => approvals.find((a) => a.tool === tool)!;
-    expect(of("files.rm").whole?.[0]).toBe("Delete notes/old.md");
+    expect(of("files.mkdir").whole?.join(" ")).toContain("notes");
+    expect(of("files.rm")).not.toHaveProperty("whole");
     expect(of("files.write")).not.toHaveProperty("whole");
-    expect(approvals.map((a) => a.openFirst)).toEqual([true, true]);
+    expect(approvals.map((a) => a.openFirst)).toEqual([true, true, true]);
   });
 
   it("says of every ask whether only its button decides it, whatever the chat's mode", async () => {

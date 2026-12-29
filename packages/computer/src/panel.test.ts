@@ -176,7 +176,7 @@ describe("KOS for iPhone", () => {
     mac.event("chat.glance", {});
     await flush();
     // Each waiting ask goes as chat.ask carries one, in words, with the chat it is for.
-    const asks = [{ chat: { id: "c2", title: "Inbox sweep" }, approval: { id: "7", tool: "files.write", summary: "Write file notes/list.md", title: "Write file notes/list.md", args: '{"path":"notes/list.md"}', place: "In notes", whole: ["Write file notes/list.md", "In notes"], openFirst: true, why: "Saving the list.", expiresAt: 9 } }];
+    const asks = [{ chat: { id: "c2", title: "Inbox sweep" }, approval: { id: "7", tool: "files.write", summary: "Write file notes/list.md", title: "Write file notes/list.md", args: '{"path":"notes/list.md"}', place: "In notes", openFirst: true, why: "Saving the list.", expiresAt: 9 } }];
     expect(phone.calls.filter((c) => c.method === "chat.glance").map((c) => c.params)).toEqual([{ ...glance, asks }]);
     expect(mac.calls.filter((c) => c.method === "chat.glance")).toEqual([]);
   });
@@ -1651,11 +1651,15 @@ describe("a Chrome's side panel", () => {
 });
 
 describe("whether a device's row or menu may approve an ask", () => {
-  const of = (tool: string, args: Record<string, unknown>, over: Partial<Parameters<typeof approvalOf>[0]> = {}): Record<string, unknown> => approvalOf({ id: "9", text: "x", tool, args, ...over });
+  const of = (tool: string, args: Record<string, unknown>, over: Partial<Parameters<typeof approvalOf>[0]> = {}): Record<string, unknown> => approvalOf({ id: "9", text: "x", tool, args, barred: null, ...over });
 
   it("is said by its whole in a few lines, absent where there is more to it", () => {
     expect(of("files.rm", { path: "notes/old.md" }).whole).toEqual(["Delete notes/old.md", "In notes"]);
     for (const sent of [of("files.write", { path: "a.md", content: "b" }), of("files.rm", { path: "notes/old.md" }, { detached: "stopped" }), of("shell.run", { command: "y".repeat(250_000) }), approvalOf({ id: "9", text: "x" })]) expect(sent).not.toHaveProperty("whole");
+    // A payment, though its words would fit, and one nobody judged.
+    expect(of("mcp.shop.pay", { basket: "seeds" }).whole).toBeDefined();
+    expect(of("mcp.shop.pay", { basket: "seeds" }, { barred: { reason: "may spend money", category: "money" } })).not.toHaveProperty("whole");
+    expect(of("mcp.shop.pay", { basket: "seeds" }, { barred: undefined })).not.toHaveProperty("whole");
   });
 
   it("is a no for every app from before that, which draws its words cut", () => {

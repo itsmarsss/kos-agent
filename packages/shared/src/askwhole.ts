@@ -1,4 +1,4 @@
-import type { AskView } from "./ask.js";
+import type { AskBar, AskView } from "./ask.js";
 import { showInvisible } from "./invisible.js";
 
 /** The most its lines hold together, line breaks among them: what a phone's notification shows in full once held open. */
@@ -21,8 +21,11 @@ const SAID: ReadonlySet<string> = new Set(["title", "place", "said", "risk", "no
  * one of them uncut; with none, a yes opens the ask. Read from the ask itself,
  * never from which tool it is: each of its arguments has to be in its title or
  * its place, as it stands and by itself, and its card may warn of nothing.
+ * An ask KOS bars from keys (a payment, a delete, a secret), or has not
+ * judged, is weighed on its card however few its words.
  */
-export function askWhole(view: AskView, args: unknown): string[] | undefined {
+export function askWhole(view: AskView, args: unknown, barred: AskBar | null | undefined): string[] | undefined {
+  if (barred !== null) return undefined;
   if (Object.entries(view).some(([key, value]) => value !== undefined && !SAID.has(key))) return undefined;
   if (typeof args !== "object" || args === null || Array.isArray(args)) return undefined;
   const { intent, ...act } = args as Record<string, unknown>;

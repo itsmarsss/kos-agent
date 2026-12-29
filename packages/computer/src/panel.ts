@@ -1588,7 +1588,7 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
       : undefined;
   const mechanics = req.tool && req.args !== undefined ? stepMechanics(req.tool, req.args, HOST_KEYS) : undefined;
   const tooLong = args.length + JSON.stringify(view?.steps ?? []).length + (mechanics?.length ?? 0) > ASK_MAX;
-  const lines = view && !tooLong ? askWhole(view, req.args) : undefined;
+  const lines = view && !tooLong ? askWhole(view, req.args, req.barred) : undefined;
   const { steps, ...rest } = view ?? {};
   return {
     id: req.id,
