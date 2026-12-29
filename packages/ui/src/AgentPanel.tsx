@@ -241,7 +241,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
               <Row id={chats.own.id} size="one" title="Its own chat" status={chats.mark?.(chats.own)} open={chats.activeId === chats.own.id} time={<When at={chats.own.updatedAt} />} onOpen={chats.onOpen} />
             )}
             {chats.asked.map(({ chat, project }) => (
-              <Row key={chat.id} id={chat.id} title={project} status={chats.mark?.(chat)} meta={["Asked by the project"]} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
+              <Row key={chat.id} id={chat.id} size="one" title={project} label={`${project}, asked by the project`} status={chats.mark?.(chat)} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
             ))}
           </RowGroup>
           {chats.asked.length === 0 && <p className="hint">No project has asked it yet.</p>}

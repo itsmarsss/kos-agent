@@ -28,7 +28,7 @@ import { callsOf, shown } from "./shellwords.js";
 const PROGRAMS: Readonly<Record<string, Program>> = { ...READERS, cd: {} };
 
 /** Nothing there to be written over: what writes at all is no read. */
-const NOWHERE = { file: () => false, folder: () => false, cwd: "." };
+const NOWHERE = { file: () => false, folder: () => false, cwd: ".", leads: (path: string) => path };
 
 /** Whether the call does nothing but read. */
 function readsOnly([name, ...args]: readonly string[]): boolean {

@@ -1,4 +1,9 @@
+import type { Place } from "./argv.js";
+import { keepingIgnored, READERS } from "./readers.js";
+import { shellBeyondAuto } from "./shellauto.js";
+import { callsOf } from "./shellwords.js";
 import type { Escalation } from "./tiers.js";
+import { WORKERS } from "./workers.js";
 
 /**
  * Reusable argument-escalation rules. Tools attach these so a safe-floor tool
@@ -127,16 +132,23 @@ export function writtenTables(sql: string): string[] {
   return out;
 }
 
+/** Whether a yes to a program may be kept by its name: only one Auto knows, by that name and no other spelling of it. */
+export const rememberable = (program: string): boolean => Object.hasOwn(READERS, program) || Object.hasOwn(WORKERS, program);
+
+/** With no workspace to look in, every name a line writes is taken to be there. */
+const ALL_THERE: Place = { file: () => true, folder: () => true, cwd: ".", leads: (path) => path };
+
 /**
- * The first word of a shell command, when it is one command and not a
- * pipeline, a chain, a substitution or an assignment. Undefined otherwise,
- * so nothing is named: a decision remembered for "git" must not cover
- * "git status && rm -rf ." on the strength of its first word.
+ * The program a remembered yes would name for this line, or undefined where
+ * none covers it: it covers one command, which Auto's judge finds harmless
+ * (shellauto.ts) as it stands. What a script or a program does by itself is
+ * not seen.
  */
-export function programOf(command: string): string | undefined {
-  const text = command.trim();
-  if (!text || /[|;&`\n]|\$\(/.test(text)) return undefined;
-  const first = text.split(/\s+/)[0]!;
-  if (first.includes("=")) return undefined;
-  return first.includes("/") ? first.slice(first.lastIndexOf("/") + 1) : first;
+export function programOf(command: string, place: Place = ALL_THERE): string | undefined {
+  const calls = callsOf(command);
+  if (typeof calls === "string" || calls.length !== 1) return undefined;
+  const program = calls[0]!.words[0] ?? "";
+  // Auto runs a git switch told to keep what is ignored; a kept line runs as written.
+  const harmless = keepingIgnored(command) === command && !shellBeyondAuto(command, place.file, place.cwd, place.folder, place.leads);
+  return harmless && rememberable(program) ? program : undefined;
 }

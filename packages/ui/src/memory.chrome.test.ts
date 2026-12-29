@@ -247,7 +247,7 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     // No column of icons: the claim has the row but its time, the meta is one line ending in the key, the time inline.
-    const butter = await value<{ title: number; row: number; metaH: number; metaFont: number; meta: string; acts: string; time: number }>(`(() => { const r = ${rowOf("Butter and milk")}; const m = r.querySelector(".list-row-meta"); return { title: r.querySelector(".list-row-title").getBoundingClientRect().width, row: r.getBoundingClientRect().width, metaH: m.getBoundingClientRect().height, metaFont: parseFloat(getComputedStyle(m).fontSize), meta: m.textContent, acts: getComputedStyle(r.querySelector(".list-row-acts")).display, time: r.querySelector(".list-row-time").getBoundingClientRect().width }; })()`);
+    const butter = await value<{ title: number; row: number; metaH: number; metaFont: number; meta: string; acts: string; time: number }>(`(() => { const r = ${rowOf("Butter and milk")}; const m = r.querySelector(".list-row-meta"); return { title: r.querySelector(".list-row-title").getBoundingClientRect().width, row: r.getBoundingClientRect().width, metaH: m.getBoundingClientRect().height, metaFont: parseFloat(getComputedStyle(m).fontSize), meta: m.textContent, acts: r.querySelector(".list-row-acts") ? "drawn" : "none", time: r.querySelector(".list-row-time").getBoundingClientRect().width }; })()`);
     // Measured against the row and the meta's own font, whatever fonts the machine has.
     expect(butter.title).toBeGreaterThan(butter.row * 0.55);
     expect(butter.metaH).toBeLessThan(butter.metaFont * 2);

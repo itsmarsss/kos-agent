@@ -346,7 +346,7 @@ describe.skipIf(!CHROME)("how the dashboard feels while it loads, in a real Chro
       await size(at);
       await open("/chats");
       await nameHeads();
-      const row = (id: string): string => `a.chats-item[href$="${encodeURIComponent(id)}"]`;
+      const row = (id: string): string => `.chats-list :is(a.chats-item, a.list-row-main)[href$="${encodeURIComponent(id)}"]`;
       await until(shown(row("loadfeel:alpha")), "the chats listed");
       await pause(LATENCY + 400);
 

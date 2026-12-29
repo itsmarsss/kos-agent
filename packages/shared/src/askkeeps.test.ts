@@ -11,7 +11,7 @@ describe("what an Always keeps, in one line", () => {
     expect(keeps("files.edit", "dir:menus")).toBe("Editing a file in menus, and in the folders under it, stops asking.");
     expect(keeps("files.write", "file:todo.md")).toBe("Writing a file, todo.md alone, stops asking.");
     expect(keeps("http.fetch", "host:api.example.com")).toBe("Any request to api.example.com stops asking.");
-    expect(keeps("shell.run", "cmd:git")).toBe("Running git, with anything after it, stops asking; a chain or a pipe still asks.");
+    expect(keeps("shell.run", "cmd:git")).toBe("Running git on its own stops asking; a chain, a pipe, and a line KOS can see deletes, writes over a file or uses the network still ask.");
     expect(keeps("sql", "table:orders")).toBe("Changing rows of orders stops asking; removing them still asks.");
     expect(keeps("notify", "to:discord:channel:12")).toBe("Posting to #12 stops asking.");
     expect(keeps("browser.*", "your-chrome:docs.example.com")).toBe("Clicking, typing and opening pages on docs.example.com in your Chrome stop asking. Running script there still asks.");
@@ -22,7 +22,7 @@ describe("what an Always keeps, in one line", () => {
   });
 
   it("says the project or the schedule it is kept to", () => {
-    expect(keeps("shell.run", "cmd:git", { project: "bakery" })).toBe("Running git, with anything after it, stops asking in the project bakery; a chain or a pipe still asks.");
+    expect(keeps("shell.run", "cmd:git", { project: "bakery" })).toBe("Running git on its own stops asking in the project bakery; a chain, a pipe, and a line KOS can see deletes, writes over a file or uses the network still ask.");
     expect(keeps("files.write", "dir:menus", { project: "bakery", job: 4 })).toContain("stops asking on this schedule.");
   });
 });

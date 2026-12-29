@@ -25,10 +25,10 @@ export type PushStage = "list" | "in" | "page" | "out" | "drag";
 /** How near the window's left edge, in px, a finger comes down to pull the page (the drawer's edge). */
 export const PULL_EDGE = 24;
 /** How far a finger goes across before it is pulling the page, not tapping or scrolling. */
-const PULL_START = 10;
-/** Let go past this share of the width, or faster than this (px a ms), and the page shuts. */
-const SHUT_SHARE = 0.35;
-const SHUT_SPEED = 0.45;
+export const PULL_START = 10;
+/** Let go past this share of the width, or faster than this (px a ms), and the page goes over: a row's page shuts, a sub-page turns. */
+export const TURN_SHARE = 0.35;
+export const FLICK_SPEED = 0.45;
 /** How far the list sits to the left under a page fully in, as a share of the width. */
 const UNDER_SHIFT = 0.25;
 /** A pull the browser took for its own Back (iOS Safari's edge swipe): the shut that follows within this is not animated again. */
@@ -62,15 +62,15 @@ function place(over: HTMLElement | null, under: HTMLElement | null, at: number):
   if (under) under.style.transform = underAt(at);
 }
 
-/** Where a moving page is now, from what is drawn: 0 in, 1 out. */
-function drawnAt(over: HTMLElement): number {
+/** How far across a moving page is now, in widths, from what is drawn: for a row's page 0 in, 1 out. */
+export function drawnAt(over: HTMLElement): number {
   const shown = getComputedStyle(over).transform;
   if (!shown || shown === "none" || typeof DOMMatrixReadOnly === "undefined") return 0;
   return new DOMMatrixReadOnly(shown).m41 / window.innerWidth;
 }
 
 /** The spring as an easing where the browser has `linear()`, else the one ease at its 180 ms doubled for the distance. */
-function curveFor(velocity: number): { easing: string; ms: number } {
+export function curveFor(velocity: number): { easing: string; ms: number } {
   if (typeof CSS !== "undefined" && CSS.supports("animation-timing-function", "linear(0, 1)")) return springCurve(velocity);
   return { easing: "cubic-bezier(0.32, 0.72, 0, 1)", ms: 360 };
 }
@@ -277,7 +277,7 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
     const up = (): void => {
       done();
       if (!pulling) return;
-      const shut = at.current > SHUT_SHARE || speed.current > SHUT_SPEED;
+      const shut = at.current > TURN_SHARE || speed.current > FLICK_SPEED;
       // The spring's speed is in widths a second.
       speed.current = (speed.current * 1000) / window.innerWidth;
       pulling = false;

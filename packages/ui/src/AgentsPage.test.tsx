@@ -212,7 +212,7 @@ describe("the Blobs page", () => {
     const row = document.querySelector<HTMLElement>('[data-row-id="price-watch"]')!;
     expect(row.textContent!.match(/off\b/gi)).toEqual(["Off"]);
     expect(row.querySelector(".list-row-meta")?.lastElementChild?.textContent).toMatch(/^Every Monday at /);
-    fireEvent.click(screen.getByRole("button", { name: "Price watch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Price watch, unread" }));
     const pane = screen.getByRole("complementary", { name: "Price watch" });
     expect(within(pane).queryByText("Next")).toBeNull();
     expect(within(pane).getByRole("button", { name: "Resume" })).toBeTruthy();

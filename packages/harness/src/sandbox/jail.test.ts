@@ -152,6 +152,14 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     expect(kosPorts({ KOS_DEVICE_LAN_PORT: "4500", KOS_GOOGLE_PORT: "4400" })).toEqual([4317, 4318, 4500, 9225, 4400, 9229]);
   });
 
+  it("denies writing the names kept at the workspace's top, there or not, but .git and .kos", () => {
+    const p = sandboxProfile({ workspaceRoot: "/w.s", homes: [], secretFiles: [], keptTop: true });
+    const rule = p.split("\n").find((line) => line.includes("require-all"));
+    expect(rule).toContain('(regex #"^/w\\.s/(\\.[^/]+|[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS])(/|$)")');
+    expect(rule).toContain('(require-not (require-any (subpath "/w.s/.git")');
+    expect(sandboxProfile({ workspaceRoot: "/w.s", homes: [], secretFiles: [] })).not.toContain("require-all");
+  });
+
   it("denies reading this boot's write key and KOS's keys, after every allow", () => {
     const p = sandboxProfile({ workspaceRoot: "/w", homes: [], secretFiles: ["/w/write.key", "/Users/me/.kos"] });
     const deny = p.indexOf('(deny file-read* (subpath "/w/write.key")');

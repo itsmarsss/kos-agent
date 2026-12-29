@@ -49,7 +49,7 @@ export function alwaysKeeps(rule: AskRule, destination: (what: string) => string
     case "host":
       return stops(`Any request to ${what}`);
     case "cmd":
-      return stops(`Running ${what}, with anything after it,`, "; a chain or a pipe still asks");
+      return stops(`Running ${what} on its own`, "; a chain, a pipe, and a line KOS can see deletes, writes over a file or uses the network still ask");
     case "table":
       return rule.tool === "sql" ? stops(`Changing rows of ${what}`, "; removing them still asks") : stops(`${doing(rule.tool)}, ${what} alone,`);
     case "to":

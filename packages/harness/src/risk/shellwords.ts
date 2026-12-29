@@ -59,6 +59,9 @@ export function varies(word: string): boolean {
   return hasVariable(word) || MANY.test(word);
 }
 
+/** The word up to what the shell would put in it. */
+export const upToVaries = (word: string): string => word.split(/[\uE002-\uE006]/)[0]!;
+
 /** $?, $# and $$ come to a number, which is no option and no name. */
 export const isNumber = (word: string): boolean => /^\uE002[?#$]$/.test(word);
 

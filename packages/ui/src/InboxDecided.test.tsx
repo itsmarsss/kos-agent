@@ -4,7 +4,8 @@ import type { ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DecidedAction, type DecidedQuery } from "./api.js";
-import { DECIDED_FIRST, DECIDED_PAGE, InboxDecided, type InboxDecidedProps } from "./InboxDecided.js";
+import { DECIDED_FIRST, DECIDED_PAGE } from "./inbox/decided.js";
+import { InboxDecided, type InboxDecidedProps } from "./InboxDecided.js";
 
 /**
  * What was decided is the Inbox's second sub-page, on the same rows as what
