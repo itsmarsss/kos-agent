@@ -174,7 +174,7 @@ describe("an ask, open", () => {
     // The model's purpose, if it gave one, is never the row's name.
     expect(rowOf("ask:34").querySelector(".list-row-title")?.textContent).toBe("Pay on portal.example.com");
     expect(rowOf("ask:34").classList.contains("is-open")).toBe(true);
-    expect(p.querySelector(".status-chip")?.textContent).toBe(rowOf("ask:34").querySelector(".status-chip")?.textContent);
+    expect(p.querySelector(".status-chip-word")?.textContent).toBe(rowOf("ask:34").querySelector(".status-chip")?.textContent);
     rerender(page(props({ deciding: new Set([34]) })));
     expect(rowOf("ask:34").querySelector(".status-chip")?.textContent).toBe("Deciding");
     expect(pane()!.querySelector(".pane-head .status-chip")?.textContent).toBe("Deciding");
