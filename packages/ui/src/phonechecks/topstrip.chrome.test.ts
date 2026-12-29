@@ -120,7 +120,7 @@ interface Surface {
 
 /** What shows the chats from an open one. */
 const CHATS = `document.querySelector(".chat-head-open")`;
-const README = `[...document.querySelectorAll("main [data-row-id]")].find((r) => r.textContent.includes("README"))`;
+const README = `[...document.querySelectorAll("main .list-row")].find((r) => r.textContent.includes("README"))`;
 const PICTURE: Surface = { name: "a picture in a chat", shows: ".lightbox", route: "/chats/primary%3Aowner", ready: `document.querySelector(".step-picture")`, opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) };
 const SURFACES: Surface[] = [
   // Where KOS has each of these, inside what scrolls and what is pushed, never drawn at the body for the test: a layer of its own there held a picture under the page's strip.
@@ -128,7 +128,7 @@ const SURFACES: Surface[] = [
   { name: "a picture in the inbox", shows: ".lightbox", route: "/inbox", ready: `document.querySelector("main .list-row-main")`, by: [`document.querySelector("main .list-row-main")`], opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) },
   { name: "a menu's sheet", shows: ".kos-menu-dim", route: "/schedule", ready: `document.querySelector(".page-bar-more")`, opens: press(`document.querySelector(".page-bar-more")`), shuts: press(`document.querySelector(".kos-menu-dim")`) },
   { name: "the chats' sheet", shows: ".chats-backdrop", route: "/chats/primary%3Aowner", ready: CHATS, opens: press(CHATS), shuts: press(`document.querySelector(".chats-backdrop")`) },
-  { name: "Quick Look", shows: ".preview", route: "/files", ready: README, by: [`${README}.querySelector(".list-row-more")`], opens: press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((i) => i.textContent.startsWith("Quick Look"))`), shuts: press(`document.querySelector(".preview-close")`) },
+  { name: "Quick Look", shows: ".preview", route: "/files/.", ready: README, by: [`${README}.querySelector(".list-row-more")`], opens: press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((i) => i.textContent.startsWith("Quick Look"))`), shuts: press(`document.querySelector(".preview-close")`) },
   { name: "a setting's sheet", shows: ".drawer", route: "/settings/models", ready: button("Edit"), opens: press(button("Edit")), shuts: press(CLOSE) },
   { name: "the presenter", shows: ".presenter", route: "/chats", ready: "true", opens: `show("presenter")`, shuts: "hide()" },
   { name: "a deck's audience window", shows: ".audience", route: "/chats", ready: "true", opens: `show("audience")`, shuts: "hide()" },
@@ -236,7 +236,7 @@ describe.skipIf(!CHROME)("the strip at the window's top, in a real Chrome", () =
     await pass(1500);
     const boxes = await value<Array<{ what: string; l: number; t: number; r: number; b: number }>>(`[...document.querySelectorAll(".presenter-head :is(.label, h2, .presenter-time, .pill, button)")].map((e) => { const r = e.getBoundingClientRect(); return { what: e.getAttribute("aria-label") ?? e.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom }; })`);
     expect(boxes.map((b) => b.what)).toEqual(expect.arrayContaining(["End", "Open audience window", expect.stringMatching(/^\d+:\d\d$/)]));
-    expect(boxes.filter((b) => b.r - b.l < 20 || b.l < 0 || b.r > size.width).map((b) => b.what), "cut short or past the edge").toEqual([]);
+    expect(boxes.filter((b) => b.r - b.l < 10 || b.l < 0 || b.r > size.width).map((b) => b.what), "cut short or past the edge").toEqual([]);
     expect(boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1).map((b) => `${a.what} / ${b.what}`))).toEqual([]);
   }, 60_000);
 

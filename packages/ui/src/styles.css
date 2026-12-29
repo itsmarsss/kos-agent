@@ -6504,8 +6504,8 @@ html.has-presenter { overflow: hidden; }
 .presenter-clock { display: flex; align-items: center; gap: 6px; flex: none; }
 .presenter-time { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; min-width: 4.5ch; text-align: right; margin-right: 4px; transition: color var(--hover); }
 .presenter-time.is-paused { color: var(--muted); }
-.presenter-acts { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.presenter-trouble { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--danger); font-size: var(--text-sm); }
+.presenter-acts { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: max-content; }
+.presenter-trouble { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 16rem; color: var(--danger); font-size: var(--text-sm); }
 .presenter-trouble > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .presenter-body { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(17rem, 1fr); gap: 20px; padding: 20px; min-height: 0; }
 .presenter-main, .presenter-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -6531,8 +6531,9 @@ html.has-presenter { overflow: hidden; }
 .presenter-notes-body p { margin: 0 0 0.6em; text-wrap: pretty; }
 .presenter-notes-body p:last-child { margin-bottom: 0; }
 .presenter-notes-none { color: var(--muted); }
-/* Too narrow for the head in one line: the title, the clock and End keep it, and what is said of the audience's window folds under them. */
-@media (max-width: 1000px) {
+/* A window too narrow for the two columns: one, and it scrolls. In the head the title, the clock and End keep the line; what is said of the audience's window folds under them. */
+@media (max-width: 900px) {
+  .presenter { overflow-y: auto; grid-template-rows: auto auto; }
   .presenter-head { flex-wrap: wrap; gap: 6px 12px; }
   .presenter-title { overflow: hidden; }
   .presenter-acts { display: contents; }
@@ -6540,10 +6541,6 @@ html.has-presenter { overflow: hidden; }
   .presenter-acts > :last-child { order: 1; }
   .presenter-head::after { content: ""; order: 2; flex: 0 0 100%; }
   .presenter-trouble { max-width: 100%; }
-}
-/* A window too narrow for the two columns: one, and it scrolls. */
-@media (max-width: 900px) {
-  .presenter { overflow-y: auto; grid-template-rows: auto auto; }
   .presenter-body { grid-template-columns: minmax(0, 1fr); padding: 16px; }
   .presenter-stage { container-type: normal; }
   .presenter-slide--current { width: 100%; }
