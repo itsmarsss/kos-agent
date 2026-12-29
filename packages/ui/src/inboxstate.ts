@@ -96,9 +96,9 @@ export function waitSaid(w: Waiting): string | undefined {
   return said ? capWords(said, 80) : undefined;
 }
 
-/** The faint line under a row's title. */
-export function waitMeta(w: Waiting): string[] {
-  if (w.kind === "ask") return [`${capWords(unseenOut(w.ask.asker) || "KOS", 60)} asks`, `#${w.ask.id}`];
+/** The faint line under a row's title. A phone's is short: who asks, the rest once it is open. */
+export function waitMeta(w: Waiting, short = false): string[] {
+  if (w.kind === "ask") return [`${capWords(unseenOut(w.ask.asker) || "KOS", 60)} asks`, ...(short ? [] : [`#${w.ask.id}`])];
   if (w.kind === "memory") return ["Memory", ...[leanWords(w.item)].filter((x): x is string => Boolean(x))];
   if (w.kind === "failure") return [w.failure.key.startsWith("cron:") ? "Schedule" : "Job", capWords(w.failure.error ? errorWords(w.failure.error) : "Failed", 120)];
   return ["Suggestion", kindWord(w.suggestion.kind)];

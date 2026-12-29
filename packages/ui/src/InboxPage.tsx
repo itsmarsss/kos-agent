@@ -248,9 +248,10 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
             />
           )}
           {rows.length > 0 && (
-            <RowGroup title="Waiting on you" count={rows.length} said={rows.length === inbox.kinds.find((k) => k.kind === filter)?.count}>
+            // A phone's tab over the list says what it is, and how many.
+            <RowGroup label="Waiting on you" {...(phone ? {} : { title: "Waiting on you", count: rows.length, said: rows.length === inbox.kinds.find((k) => k.kind === filter)?.count })}>
               {rows.map((w) => (
-                <WaitRow key={w.key} w={w} chip={inbox.chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} held={held.held === w.key} chosen={choice.chosen.has(w.key)} choosing={choice.chosen.size > 0} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
+                <WaitRow key={w.key} w={w} short={phone} chip={inbox.chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} held={held.held === w.key} chosen={choice.chosen.has(w.key)} choosing={choice.chosen.size > 0} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
               ))}
             </RowGroup>
           )}
@@ -272,6 +273,8 @@ interface RowActs {
 
 interface WaitRowProps {
   w: Waiting;
+  /** A phone's: who asks, and no more until it is open. */
+  short: boolean;
   chip: { tone: StatusTone; word: string } | null;
   busy: boolean;
   open: boolean;
@@ -286,9 +289,9 @@ interface WaitRowProps {
 }
 
 /** One thing waiting: what it touches, what it is, who asks, its one state and when; its chat and Deny under the pointer. */
-const WaitRow = memo(function WaitRow({ w, chip, busy, open, held, chosen, choosing, current, acts, onChoose }: WaitRowProps): ReactElement {
+const WaitRow = memo(function WaitRow({ w, short, chip, busy, open, held, chosen, choosing, current, acts, onChoose }: WaitRowProps): ReactElement {
   const title = waitTitle(w);
-  const said = waitSaid(w);
+  const said = short ? undefined : waitSaid(w);
   const { lead, tone } = leadOf(w);
   const chat = chatOf(w);
   return (
@@ -297,7 +300,7 @@ const WaitRow = memo(function WaitRow({ w, chip, busy, open, held, chosen, choos
       title={title}
       lead={lead}
       tone={tone}
-      meta={[...waitMeta(w), said && <Purpose said={said} />]}
+      meta={[...waitMeta(w, short), said && <Purpose said={said} />]}
       status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
       time={<When at={w.at} />}
       // A row with nothing to do under the pointer keeps its time there.

@@ -1659,6 +1659,15 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-acts .icon-btn { width: 26px; height: 26px; }
 /* A row's one standing action: the trail's last, at the row's edge, shown on touch and at a phone's width too. */
 .list-row-action { display: flex; align-items: center; }
+/* A phone's two lines (Row), each ending in its own thing: the time and the state are never what a long line cuts. */
+.list-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
+.list-row-line > :is(.list-row-title, .list-row-meta) { flex: 1; }
+.list-row-line > .list-row-time { flex: none; color: var(--faint); font-size: var(--text-sm); }
+.list-row-state { display: flex; align-items: center; gap: 4px; flex: none; }
+/* Nothing at the row's end: its words take the width. */
+.list-row > .list-row-trail:empty { display: none; }
+.list-row:has(> .list-row-trail:empty) { grid-template-columns: auto minmax(0, 1fr); }
+.list-row:not(:has(> .list-row-lead)):has(> .list-row-trail:empty) { grid-template-columns: minmax(0, 1fr); }
 /* Only where a pointer hovers, and only when there are actions to show: a row with none keeps its time, never a blank right side. A finger's tap leaves a row hovered and focused, and took its time away until the next tap elsewhere. */
 @media (hover: hover) and (min-width: 641px) {
   .list-row:is(:hover, :focus-within) .list-row-acts { visibility: visible; }
@@ -1904,10 +1913,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* Unread is the title's weight: a row's one mark of state is at its end, never a second dot beside its name. */
   :where([data-phone]) .list-row-title:has(> .unread-dot) { font-weight: 700; }
   :where([data-phone]) .list-row-title > .unread-dot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); background: none; }
-  /* A row's end is one stack, centred on the row: its state, and its time under it. Alone, either sits on the row's middle. The time is never what a long line cuts: the words give way. A row that opens says so by opening, not with a chevron; its one standing action is in its menu. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex: none; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px; align-self: center; }
-  :where([data-phone]) .list-row[data-row-hold] .list-row-action { display: none; }
+  /* A row that opens says so by opening, not with a chevron. */
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> button.list-row-main) .list-row-fold-btn:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-trail > .list-row-fold-btn:only-child) > button.list-row-main:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-right: -12px; }
   :where([data-phone]) .list-rows:not(.list-rows--bare):has(> .list-row .list-row-fold-btn) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::after { content: none; }
 
   /* A group: its head a small caps line at the page's edge, 8 over its rows. */

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, type ReactElement, type ReactNode } from "react";
 
 import { AUTO_DECIDER, decidedWords, momentWords, toolWords } from "@kos/shared";
-import { Count, DetailPane, EmptyState, Facts, FilterBar, ListLayout, PaneSection, Row, RowGroup, RowsLoading, StatusPill, Tag, useListKeys, useListPane, When, type ChipOption, type SubPages } from "@kos/kit";
+import { Count, DetailPane, EmptyState, Facts, FilterBar, ListLayout, PaneSection, Row, RowGroup, RowsLoading, StatusPill, Tag, useListKeys, useListPane, useSheetMode, When, type ChipOption, type SubPages } from "@kos/kit";
 
 import type { DecidedAction, InboxData } from "./api.js";
 import { capWords } from "./blobstate.js";
@@ -23,6 +23,9 @@ export function outcomeWords(a: DecidedAction): string {
   return lowerFirst(decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: null, requestedAt: a.requestedAt, ...(a.unrun ? { unrun: true } : {}) }));
 }
 
+/** The same beside its state, which has said the first word. */
+export const outcomePlace = (a: DecidedAction): string => outcomeWords(a).replace(/^(approved|denied|lapsed)[\s:;,]*/, "");
+
 export interface InboxDecidedProps {
   /** The Inbox's bar, whose search this list is searched by. */
   bar: ReactNode;
@@ -37,6 +40,7 @@ export interface InboxDecidedProps {
 }
 
 export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }: InboxDecidedProps): ReactElement {
+  const phone = useSheetMode();
   const list = useRef<HTMLDivElement>(null);
   const decided = useDecidedModel({ query, mark, highlight });
   const { shown, current, setCurrent, open: openRow, ids, find } = decided;
@@ -86,7 +90,7 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
           // No count by the day: only the rows loaded are known here, not the day's.
           <RowGroup key={g.day} title={g.day}>
             {g.rows.map((a) => (
-              <DecidedRow key={a.id} a={a} linked={decided.isLinked(a)} open={decidedKey(a.id) === shown} current={decidedKey(a.id) === keyAt} onOpen={openRow} onFocus={setCurrent} />
+              <DecidedRow key={a.id} a={a} short={phone} linked={decided.isLinked(a)} open={decidedKey(a.id) === shown} current={decidedKey(a.id) === keyAt} onOpen={openRow} onFocus={setCurrent} />
             ))}
           </RowGroup>
         ))}
@@ -111,6 +115,8 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
 
 interface DecidedRowProps {
   a: DecidedAction;
+  /** A phone's: who asked and where it was decided. */
+  short: boolean;
   /** Read on its own for a link, not among the rows loaded. */
   linked: boolean;
   open: boolean;
@@ -120,14 +126,14 @@ interface DecidedRowProps {
 }
 
 /** A decided ask: what it touched, what it was, who asked and how it was decided; its outcome and when. */
-const DecidedRow = memo(function DecidedRow({ a, linked, open, current, onOpen, onFocus }: DecidedRowProps): ReactElement {
+const DecidedRow = memo(function DecidedRow({ a, short, linked, open, current, onOpen, onFocus }: DecidedRowProps): ReactElement {
   return (
     <Row
       id={decidedKey(a.id)}
       title={capWords(a.label ?? a.summary)}
       lead={askMark(a.tool, "{}")}
       tone="muted"
-      meta={[a.asker ? capWords(a.asker, 60) : null, outcomeWords(a), `#${a.id}`, linked ? "Linked" : null]}
+      meta={[a.asker ? capWords(a.asker, 60) : null, ...(short ? [outcomePlace(a)] : [outcomeWords(a), `#${a.id}`, linked ? "Linked" : null])]}
       status={<StatusPill state={a.status} />}
       time={<When at={whenOf(a)} say="clock" />}
       open={open}

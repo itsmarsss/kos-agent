@@ -1,5 +1,5 @@
 import { EASE } from "@kos/shared";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
 import { PHONE_WIDTH } from "./formfactor.js";
 import { ChevronDown, CloseIcon } from "./icons.js";
@@ -18,6 +18,9 @@ import { motionStill } from "./still.js";
  * pointer or the focus the row's actions take the time's place, in the
  * same box, so nothing moves. A row that asks for something (a failure)
  * ends with its one action, always there, the trail's gap after the time.
+ *
+ * On a phone the row is two lines, each with its own end: the title and the
+ * time, then what it is and its state.
  */
 
 /** The lead's tone: the tint its icon sits on. */
@@ -39,9 +42,9 @@ export interface RowProps {
   bareLead?: boolean;
   /** The faint line under the title, its bits joined by dots. */
   meta?: readonly ReactNode[];
-  /** The one state at the right. */
+  /** The one state at the right; on a phone, the end of the line under the title. Something to read: a phone draws it inside the row's own press, so what is pressed goes in `action`. */
   status?: ReactNode;
-  /** When, right-aligned at one width. */
+  /** When, right-aligned at one width; on a phone, the end of the title's line. */
   time?: ReactNode;
   /** In the time's place under the pointer or the focus. */
   actions?: ReactNode;
@@ -182,9 +185,46 @@ export function Row(props: RowProps): ReactElement {
       {props.lead}
     </span>
   );
-  const words = (
+  /*
+   * A phone's row reads in two lines, each with its own end: the title and
+   * when, what it is and its state. Each line cuts only its own words. A row
+   * of one line, and a compact one, keep both at the row's end.
+   */
+  const has = (n: ReactNode): boolean => n !== undefined && n !== null && n !== false && n !== "";
+  const lined = phone && size !== "compact" && (size === "two" || (has(props.time) && has(props.status)));
+  const endsId = useId();
+  const ends = lined ? [has(props.time) && `${endsId}t`, has(props.status) && `${endsId}s`].filter(Boolean).join(" ") : "";
+  const titleLine = <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}</span>;
+  const words = lined ? (
     <>
-      <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}</span>
+      <span className="list-row-line">
+        {titleLine}
+        {has(props.time) && (
+          <span id={`${endsId}t`} className="list-row-time">
+            {props.time}
+          </span>
+        )}
+      </span>
+      {(shown.length > 0 || has(props.status)) && (
+        <span className="list-row-line">
+          <span className="list-row-meta">
+            {shown.map((bit, i) => (
+              <span key={i} className="list-row-bit">
+                {bit}
+              </span>
+            ))}
+          </span>
+          {has(props.status) && (
+            <span id={`${endsId}s`} className="list-row-state">
+              {props.status}
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  ) : (
+    <>
+      {titleLine}
       {size !== "compact" && shown.length > 0 && (
         <span className="list-row-meta">
           {shown.map((bit, i) => (
@@ -227,6 +267,7 @@ export function Row(props: RowProps): ReactElement {
           tabIndex={props.current === false ? -1 : 0}
           {...(open ? { "aria-current": "true" as const } : {})}
           {...(name !== undefined ? { "aria-label": name } : {})}
+          {...(ends ? { "aria-describedby": ends } : {})}
           onFocus={() => props.onFocus?.(id)}
           onClick={(e) => {
             // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen; while the list is choosing, a finger's tap does.
@@ -260,14 +301,15 @@ export function Row(props: RowProps): ReactElement {
       )}
       {props.edit === undefined && (
         <span className="list-row-trail">
-          {props.status}
-          {(props.time !== undefined || props.actions !== undefined) && (
+          {!lined && props.status}
+          {((!lined && props.time !== undefined) || (!phone && props.actions !== undefined)) && (
             <span className="list-row-end">
               {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
-              {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
+              {!phone && props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
             </span>
           )}
-          {props.action !== undefined && <span className="list-row-action">{props.action}</span>}
+          {/* A phone's row that has a menu keeps its action there. */}
+          {props.action !== undefined && !(phone && props.onHold) && <span className="list-row-action">{props.action}</span>}
           {props.fold && (
             <button
               type="button"
