@@ -490,6 +490,22 @@ describe("a memory job's run", () => {
     expect(review(shown).pagesToWrite).toEqual(["profile"]);
   });
 
+  it("asks no line off that says something else under an ended claim's name", async () => {
+    claim("city", "Montreal");
+    claim("plan", "Lisbon in May");
+    kernel.facts.archive(kernel.profile.ownerId, "plan", "global", null, "over");
+    const put = async (plan: string) => JSON.parse((await write({ markdown: `- city: Montreal\n- plan: ${plan}` })).content) as { gone?: string };
+    expect((await put("Rome, two nights")).gone).toBeUndefined();
+    expect(await ran(DREAM_JOB)).toBe(false);
+    // Nor when the ended claim's own line was there first.
+    claim("plan", "Oslo in June");
+    await put("Oslo in June");
+    kernel.facts.archive(kernel.profile.ownerId, "plan", "global", null, "over");
+    expect((await put("Oslo in June")).gone).toBe("plan");
+    expect((await put("Rome, two nights")).gone).toBeUndefined();
+    expect(await ran(DREAM_JOB)).toBe(false);
+  });
+
   it("asks for a changed value's line as missing alone", async () => {
     claim("city", "Montreal");
     await write({ markdown: "- city: Montreal" });

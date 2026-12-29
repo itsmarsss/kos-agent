@@ -101,7 +101,7 @@ export class PageLog {
     return gone;
   }
 
-  /** The keys a page has a line of that are or were its claims', which a claim forgotten leaves no other trace of; none said for a page not looked at since that was recorded. */
+  /** The lines of a page, as `lineMark` has them, that are or were its claims' words, which a claim forgotten leaves no other trace of; none said for a page not looked at since that was recorded. */
   said(name: string): string[] | undefined {
     const r = this.db.prepare(`SELECT said FROM memory_pages WHERE name = ?`).get(name) as { said: string | null } | undefined;
     return r?.said ? (JSON.parse(r.said) as string[]) : undefined;
@@ -111,9 +111,9 @@ export class PageLog {
   saidOn(name: string, text: string, claims: Fact[], past: string[]): string[] {
     const from = this.claimsOf(name);
     const ofNone = this.recorded(name) === undefined || from === NO_CLAIMS || (from === undefined && claims.length + past.length === 0);
-    const were = this.said(name) ?? (ofNone ? [] : claimKeys(this.written(name) ?? text));
-    const known = new Set([...were, ...past, ...claims.map((c) => c.key)]);
-    return [...new Set(bullets(text).filter((b) => known.has(b.key)).map((b) => b.key))];
+    const were = this.said(name) ?? (ofNone ? [] : bullets(this.written(name) ?? text).filter((b) => claimLine(b.line)).map(lineMark));
+    const known = new Set([...were, ...past, ...claims.map(lineMark)]);
+    return [...new Set(bullets(text).map(lineMark).filter((mark) => known.has(mark)))];
   }
 
   private outOf(name: string): string[] {
@@ -228,27 +228,27 @@ export function pageGaps(claims: { key: string; value: string }[], now: string, 
 /** A page's lines that are a name and a value, whatever the name. */
 const bullets = (markdown: string): { key: string; value: string; line: string }[] => markdown.split("\n").flatMap((line) => { const m = BULLET.exec(line); return m ? [{ key: m[1]!, value: m[2]!, line }] : []; });
 
-const claimKeys = (markdown: string): string[] => bullets(markdown).filter((b) => claimLine(b.line)).map((b) => b.key);
+/** A line that is a claim's, in that claim's words. */
+const lineMark = (c: { key: string; value: string }): string => `${c.key}\0${oneLine(c.value)}`;
 
-/** The keys, of those that were a page's claims, that it has a line of though none of these claims says that. One under an older spelling may be someone's words, and counts only when it is known not to be. */
+/** The keys a page has a line of that no claim says any more: in the words of one that is gone, or in other words than the one that stands. One under an older spelling may be someone's words, and counts only when it is known not to be. */
 function goneFrom(markdown: string, claims: Fact[], said: string[], notOurs: string[]): string[] {
-  const stands = new Map(claims.map((c) => [c.key, oneLine(c.value)]));
-  const gone = bullets(markdown).filter((b) => said.includes(b.key) && stands.get(b.key) !== oneLine(b.value) && (claimLine(b.line) !== undefined || !notOurs.includes(oneLine(b.line))));
+  const stand = new Set(claims.map(lineMark));
+  const keys = new Set(claims.map((c) => c.key));
+  const gone = bullets(markdown).filter((b) => !stand.has(lineMark(b)) && (keys.has(b.key) || said.includes(lineMark(b))) && (claimLine(b.line) !== undefined || !notOurs.includes(oneLine(b.line))));
   return [...new Set(gone.map((b) => b.key))];
 }
 
-/** Whether a page has more on it than headings and lines of these keys. */
+/** Whether a page has more on it than headings and these lines. */
 export function saysMore(markdown: string, said: string[]): boolean {
-  return markdown.split("\n").some((line) => {
-    const key = BULLET.exec(line)?.[1];
-    return line.trim() !== "" && !line.trim().startsWith("#") && (key === undefined || !said.includes(key));
-  });
+  const theirs = new Set(bullets(markdown).filter((b) => said.includes(lineMark(b))).map((b) => b.line));
+  return markdown.split("\n").some((line) => line.trim() !== "" && !line.trim().startsWith("#") && !theirs.has(line));
 }
 
-/** The keys these words of a page have a line of that a claim of its scope has or had, as far as the store still knows. */
+/** The lines of these words of a page that a claim of its scope says or said, as far as the store still knows. */
 export function pastOn(facts: FactsStore, ownerId: string, name: string, text: string): string[] {
   const scope = pageScope(name);
-  return [...new Set(bullets(text).map((b) => b.key))].filter((key) => facts.history(ownerId, key).some((f) => f.scope === scope));
+  return bullets(text).filter((b) => facts.history(ownerId, b.key).some((f) => f.scope === scope && lineMark(f) === lineMark(b))).map(lineMark);
 }
 
 /** The scope a page's lines belong to: profile is the owner everywhere, any other name is a project. */
@@ -302,7 +302,7 @@ export function importPage(ws: Workspace, facts: FactsStore, log: PageLog, owner
       unchanged++;
       continue;
     }
-    if (before.has(`${key}\0${value}`) && said.includes(key)) continue;
+    if (before.has(`${key}\0${value}`) && (current || said.includes(lineMark(c)))) continue;
     const trust = by === "owner" && !before.has(`${key}\0${value}`) ? "owner" : "agent";
     facts.upsert(ownerId, { key: key, value: value, kind: current?.kind ?? "fact", scope, trust }, `page:${name}`);
     imported.push(key);
