@@ -8,6 +8,7 @@ import type {
   ContentBlock,
   GenerateDelta,
   GenerateRequest,
+  SpentOn,
   ModelMessage,
   ModelResponse,
   StopReason,
@@ -51,6 +52,8 @@ export interface ToolBox {
 }
 
 export interface AgentOptions {
+  /** The chat and turn it runs, said with each model call (`GenerateRequest.spentOn`). */
+  spentOn?: SpentOn;
   system?: string;
   task?: Task;
   /** Hard cap on model round-trips, preventing runaway tool loops. */
@@ -164,6 +167,7 @@ export async function runAgent(
             }
           : {}),
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.spentOn ? { spentOn: options.spentOn } : {}),
       });
     } catch (err) {
       /*
