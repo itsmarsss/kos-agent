@@ -72,6 +72,32 @@ describe("an approval card drawn from the ask view", () => {
     ]);
   });
 
+  it("draws a request whole under its method, its key said to be hidden", () => {
+    const req = { id: "60", text: "x", tool: "http.fetch", args: { url: "https://supplier.example.com/orders", method: "POST", headers: { Cookie: "c".repeat(20) }, body: '{"sacks":20}' } } satisfies ApprovalRequest;
+    const { content, files } = approvalCard(req);
+    expect(content).toContain("Send to");
+    expect(content).toMatch(/-# Request · 2 lines, \d+ characters · 1 value hidden\n```\nPOST https:\/\/supplier\.example\.com\/orders\nCookie: \[hidden, 20 characters\]\n```/);
+    expect(content).toContain('-# Body\n```\n{"sacks":20}\n```');
+    expect(files).toBeUndefined();
+    const text = approvalLines(req).join("\n");
+    expect(text).toContain("Request (1 value hidden): POST ");
+    expect(text).toContain('Body: {"sacks":20}');
+    expect(text).not.toContain("c".repeat(20));
+  });
+
+  it("counts the parts and the characters a card leaves out, and attaches the whole call", () => {
+    const args = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`part_${i}`, `${i} ${"x".repeat(700)}`]));
+    const { content, files } = approvalCard({ id: "61", text: "x", tool: "mcp.lab.brew", args });
+    expect(content.length).toBeLessThanOrEqual(1900);
+    expect(content).toMatch(/characters left out where the … is, whole in call\.json/);
+    expect(content).toMatch(/-# \d+ more parts of this ask, whole in call\.json/);
+    expect(JSON.parse(files![0]!.attachment.toString("utf8"))).toEqual(args);
+  });
+
+  it("says where a fixed post goes beside the post", () => {
+    expect(approvalCard({ id: "62", text: "x", tool: "notify", args: { template: true, post: "Open 8 to 2.", to: "discord:channel:9" } }).content).toMatch(/Open 8 to 2\.[\s\S]*discord:channel:9/);
+  });
+
   it("counts down to its lapse with Discord's own relative time, which Discord keeps current", () => {
     const at = Date.UTC(2026, 10, 19, 12, 0, 0);
     const card = approvalCard({ ...browserAsk, expiresAt: at });

@@ -168,7 +168,9 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // A job's fixed post: the post itself, whole, in a block its own backticks cannot close; past the card, the call goes in a file.
   if (view.post) {
     const fence = "`".repeat(Math.max(3, ...[...view.post.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-    const whole = join([...lead, fence, view.post, fence, small]);
+    // Whatever else it is given, where it goes above all, is said beside it.
+    const others = (view.blocks ?? []).filter((b) => b.text !== view.post).flatMap((b) => blockLines(b, CODE_MAX));
+    const whole = join([...lead, fence, view.post, fence, ...others, small]);
     if (whole.length <= CARD_MAX) return { content: whole };
     return { content: join([...lead, `-# The post is longer than a card holds; it is whole in ${ARGS_FILE}`, small]), files: [callFile] };
   }
