@@ -1,4 +1,4 @@
-import { asksFor, done, needsNetwork, type Place, type Verdict } from "./argv.js";
+import { asksFor, done, type Place, type Verdict } from "./argv.js";
 import { READERS } from "./readers.js";
 import { callsOf, homeRest, inWorkspace, shown, varies, type Call } from "./shellwords.js";
 import { foldName } from "../kernel/files.js";
@@ -52,10 +52,9 @@ const placesLinks = ({ words }: Call): boolean => words.includes("mv") || words.
  * what is there now outside scratch, given the path from the workspace
  * root; `cwd` is where the line runs, from the root; ~ and $HOME are the
  * root, the child's home. A `folder` not given takes all that is there for
- * one as well. With `online`, for a yes kept for the program, a call that
- * only reads from the network is not beyond it.
+ * one as well.
  */
-export function shellBeyondAuto(line: string, file: (path: string) => boolean, cwd = ".", folder = file, online = false): string | false {
+export function shellBeyondAuto(line: string, file: (path: string) => boolean, cwd = ".", folder = file): string | false {
   const calls = callsOf(line);
   if (typeof calls === "string") return `${calls}, which hides what runs`;
   const place = { file, folder, cwd };
@@ -68,7 +67,6 @@ export function shellBeyondAuto(line: string, file: (path: string) => boolean, c
     }
     const verdict = judge(call, place);
     if (typeof verdict === "string") return verdict;
-    if (verdict.online && !online) return needsNetwork(call.words.slice(0, 2).map(shown).join(" "));
     const { writes = [], adds = [], removes = [] } = verdict;
     for (const path of [...writes, ...adds]) {
       const beyond = writeBeyond(path, place, adds.includes(path) ? "adds to" : "overwrites");

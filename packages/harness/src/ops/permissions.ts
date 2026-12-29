@@ -1,12 +1,11 @@
-import { realpathSync, statSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { lstatSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { foldName, placePath, type FileHome } from "@kos/shared";
 
 import type { AuditEntry } from "./audit.js";
 import type { Db } from "../store/db.js";
-import type { Place } from "../risk/argv.js";
-import { hostOf, isSqlWrite, programOf, rememberable, writtenTables } from "../risk/rules.js";
+import { hostOf, isSqlWrite, programOf, rememberable, writtenTables, type KeptPlace } from "../risk/rules.js";
 import { parseMentions } from "../kernel/mentions.js";
 import { outsideScratch } from "../tools/files.js";
 import { placeOnDisk } from "../tools/home.js";
@@ -159,14 +158,29 @@ function reaches(tool: string, input: Record<string, unknown>, context?: Permiss
   return home !== undefined && tool.startsWith("files.") && filePaths(input).some((p) => (context?.root ? placeOnDisk(context.root, home, p) : placePath(home, p)).outside);
 }
 
+/** Where a path leads once its links are followed: from the root where it is inside, else as it is on the disk. Undefined where that cannot be told, as through a link to nothing yet. */
+function leadsTo(root: string, path: string): string | undefined {
+  const at = isAbsolute(path) ? path : join(root, path);
+  try {
+    const real = realpathSync(at);
+    const inside = relative(realpathSync(root), real);
+    return inside.split(sep)[0] === ".." ? real : inside;
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    // Longer than any name can be: a commit's message, not a path.
+    if (code === "ENAMETOOLONG") return path;
+    if ((code !== "ENOENT" && code !== "ENOTDIR") || lstatSync(at, { throwIfNoEntry: false })) return undefined;
+    const folder = leadsTo(root, dirname(at));
+    return folder === undefined ? undefined : join(folder, basename(at));
+  }
+}
+
 /** Where a shell call runs, and what is there outside scratch, from the workspace root: nothing said where no workspace is known. */
-function shellPlace(input: Record<string, unknown>, context?: PermissionContext): Place | undefined {
+function shellPlace(input: Record<string, unknown>, context?: PermissionContext): KeptPlace | undefined {
   const { home, root } = context ?? {};
   if (!home || !root) return undefined;
   const there = (path: string, is: "isFile" | "isDirectory"): boolean => {
     try {
-      // Through a link into git's own folder, what is not there yet is git's all the same: its config and hooks run programs.
-      if (relative(root, realpathSync(dirname(join(root, path)))).split(sep).some((part) => foldName(part) === ".git")) return true;
       const real = realpathSync(join(root, path));
       return (outsideScratch(path) || outsideScratch(relative(realpathSync(root), real))) && statSync(real)[is]();
     } catch {
@@ -174,7 +188,7 @@ function shellPlace(input: Record<string, unknown>, context?: PermissionContext)
     }
   };
   const asked = typeof input["cwd"] === "string" ? input["cwd"].trim() : "";
-  return { cwd: placePath(home, asked || ".", root).path || ".", file: (path) => there(path, "isFile"), folder: (path) => there(path, "isDirectory") };
+  return { leads: (path) => leadsTo(root, path), cwd: placePath(home, asked || ".", root).path || ".", file: (path) => there(path, "isFile"), folder: (path) => there(path, "isDirectory") };
 }
 
 function browserTool(tool: string, context?: PermissionContext): boolean {

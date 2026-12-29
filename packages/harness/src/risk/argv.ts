@@ -143,12 +143,7 @@ export interface Done {
   adds?: readonly string[];
   removes?: readonly string[];
   acts?: boolean;
-  /** It reads from the network and sends nothing: beyond Auto, whose lines have none, but not beyond a yes kept for the program. */
-  online?: boolean;
 }
-
-/** Why a line that needs the network is beyond Auto. */
-export const needsNetwork = (what: string): string => `${what} needs the network, which a line Auto runs does not have`;
 
 /** Why a call is not known to be harmless, or what it does. */
 export type Verdict = string | Done;

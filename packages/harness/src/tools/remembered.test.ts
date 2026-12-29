@@ -39,6 +39,7 @@ describe.each([
     kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { exists: () => false } });
     mkdirSync(join(root, "notes/.git/hooks"), { recursive: true });
     symlinkSync(".git/hooks", join(root, "notes/hooks"));
+    symlinkSync(".git/config", join(root, "notes/later"));
   });
 
   afterEach(() => {
@@ -70,14 +71,24 @@ describe.each([
   }
 
   it.runIf(contained || jailed).each(["ask", "auto"] as const)("covers one plain command and nothing it hides, in %s", { timeout: 120_000 }, async (mode) => {
-    for (const program of ["cat", "sort", "rm", "env", "cp"]) kernel.permissions.add({ tool: "shell.run", scope: `cmd:${program}`, project: null });
+    for (const program of ["cat", "sort", "rm", "env", "cp", "git", "prettier"]) kernel.permissions.add({ tool: "shell.run", scope: `cmd:${program}`, project: null });
     const lines = ["cat notes/a", "cp notes/a notes/new", "cat <(rm notes/important)", "cat notes/a > notes/important", "cat notes/a >> notes/important", "sort -o notes/important notes/a", "rm notes/important", "env rm notes/important", "cp notes/a notes/important"];
     const did: Record<string, string> = {};
     for (const line of lines) did[line] = await call(line, mode);
     expect(did).toEqual(Object.fromEntries(lines.map((line, i) => [line, i < 2 ? "ran, important" : "asked, important"])));
-    // Through a link into git's own folder: a kept cp asks, and Auto's jail refuses the write.
-    await call("cp notes/a notes/hooks/post-commit", mode);
-    expect(existsSync(join(root, "notes/.git/hooks/post-commit"))).toBe(false);
-    expect(kernel.permissions.list()).toHaveLength(5);
+    // Git's settings name programs, and so do a package manager's: no kept yes writes one, by its name or through a link.
+    for (const [line, path] of [
+      ["cp notes/a ~/.gitconfig", ".gitconfig"],
+      ["cp notes/a ~/.npmrc", ".npmrc"],
+      ["sort -o ~/.gitconfig notes/a", ".gitconfig"],
+      ["cp notes/a notes/hooks/post-commit", "notes/.git/hooks/post-commit"],
+      ["cp notes/a notes/later", "notes/.git/config"],
+    ] as const) {
+      const said = await call(line, mode);
+      if (mode === "ask") expect(said, line).toBe("asked, important");
+      expect(existsSync(join(root, path)), line).toBe(false);
+    }
+    for (const line of ["prettier --write notes/hooks/x", "prettier --write notes/.git/config", "git fetch"]) expect(await call(line, mode), line).toBe("asked, important");
+    expect(kernel.permissions.list()).toHaveLength(7);
   });
 });
