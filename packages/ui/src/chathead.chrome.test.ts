@@ -253,7 +253,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
       await shoot(`dash-380-held-${as}`);
       await show("rest", 380, as);
       await press(".chat-head-open");
-      expect(await value<number>(`document.querySelectorAll(".chats-sheet .chats-row").length`)).toBeGreaterThan(3);
+      expect(await value<number>(`document.querySelectorAll(".chats-sheet .list-row").length`)).toBeGreaterThan(3);
       await shoot(`dash-380-chats-${as}`);
       await show("rest", 320, as);
       await press(".chat-head-open");
@@ -279,7 +279,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
           if (route) {
             // Start keeps the field's right edge, on the choices' line or under it; and no chat is open, so none is drawn so.
             expect(await value(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return Math.round(r(".chats-welcome-field").right - r(".chats-welcome-actions > .btn").right); })()`), `Start at ${width}`).toBe(9);
-            expect(await value(`document.querySelectorAll(".chats-item.is-active").length`)).toBe(0);
+            expect(await value(`document.querySelectorAll(":is(.chats-item.is-active, .chats-list .list-row.is-open)").length`)).toBe(0);
           }
           await shoot(`dash-${width}-${name}-${as}`);
           await show({ ...at, down: true }, width, as);
@@ -308,19 +308,23 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
   }, 180_000);
 
   it("draws a chat's row as its name and its age, at the contract's sizes, edge to edge on a phone", async () => {
-    const rows = (within: string): string => `[...document.querySelectorAll("${within} .chats-flat .chats-item")].map((r) => [r.querySelector(".chats-item-when").textContent, r.getBoundingClientRect().height, parseFloat(getComputedStyle(r.querySelector(".chats-item-title")).fontSize), parseFloat(getComputedStyle(r.querySelector(".chats-item-when")).fontSize)])`;
+    const rowsAs = (row: string, name: string, when: string): string => `[...document.querySelectorAll("${row}")].map((r) => [r.querySelector("${when}").textContent, r.getBoundingClientRect().height, parseFloat(getComputedStyle(r.querySelector("${name}")).fontSize), parseFloat(getComputedStyle(r.querySelector("${when}")).fontSize)])`;
+    const desk = rowsAs(".chats-list .chats-flat .chats-item", ".chats-item-title", ".chats-item-when");
+    // A phone's are the kit's own rows, those a long press holds the menu of.
+    const phone = rowsAs(".chats-sheet .list-row[data-row-hold]", ".list-row-title", ".list-row-time");
     const ages = ["6m", "1h", "3h", "2d"];
     await show("rest", 1280);
-    expect(await value(rows(".chats-list"))).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.side.height, CHAT_ROW_LOOK.side.name, CHAT_ROW_LOOK.age.size]));
+    expect(await value(desk)).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.side.height, CHAT_ROW_LOOK.side.name, CHAT_ROW_LOOK.age.size]));
     for (const width of [380, 320])
       for (const as of SHOTS ? ["dark", "light"] : ["dark"]) {
         await show({ route: "/chats" }, width, as);
         await shoot(`dash-${width}-list-${as}`);
         await show("rest", width, as);
         await press(".chat-head-open");
-        expect(await value(rows(".chats-sheet"))).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.finger.height, CHAT_ROW_LOOK.finger.name, CHAT_ROW_LOOK.age.finger]));
-        // A hairline between two rows, on the words' lines, and none beside the open chat's fill.
-        expect(await value(`[...document.querySelectorAll(".chats-sheet .chats-flat > li")].map((li) => getComputedStyle(li, "::after").content !== "none")`)).toEqual([false, true, true, false]);
+        expect(await value(phone)).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.finger.height, CHAT_ROW_LOOK.finger.name, CHAT_ROW_LOOK.age.finger]));
+        // The page's own rows: one hairline between two, drawn from the words, and no box round them.
+        expect(await value(`[...document.querySelectorAll(".chats-sheet .list-row[data-row-hold]")].map((r) => getComputedStyle(r).borderTopWidth + " " + /gradient/.test(getComputedStyle(r).backgroundImage))`)).toEqual(["0px false", "0px true", "0px true", "0px true"]);
+        expect(await value(`getComputedStyle(document.querySelector(".chats-sheet .list-rows")).borderLeftWidth`)).toBe("0px");
       }
   }, 120_000);
 

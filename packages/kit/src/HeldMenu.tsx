@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
-import { LONG_PRESS_MS, LONG_PRESS_SLOP, PHONE_WIDTH } from "./List.js";
+import { PHONE_WIDTH } from "./formfactor.js";
+import { LONG_PRESS_MS, LONG_PRESS_SLOP } from "./List.js";
 import { useSheetMode } from "./sheetDrag.js";
 import { Menu, type MenuItem } from "./Menu.js";
 

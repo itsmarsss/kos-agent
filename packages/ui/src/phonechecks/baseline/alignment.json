@@ -35,7 +35,7 @@
   "/chats": [
     "left x=29",
     "left x=36",
-    "left x=42",
+    "left x=60",
     "left x=68",
     "right x=382"
   ],
@@ -108,7 +108,7 @@
     "left x=68"
   ],
   "/secrets": [
-    "left x=56",
+    "left x=60",
     "left x=68"
   ],
   "/settings": [

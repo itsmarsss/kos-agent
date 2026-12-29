@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { memo, useEffect, useMemo, useRef, type ReactElement } from "react";
 
 import {
   BulkBar,
@@ -12,25 +12,25 @@ import {
   RowGroup,
   RowsLoading,
   StatusChip,
-  toast,
-  useChoice,
+  SubPager,
   useHeldMenu,
   heldItems,
   useListKeys,
-  usePaneMode,
+  useListPane,
   useSheetMode,
   When,
   type ChipOption,
+  type MenuItem,
   type SubPages,
 } from "@kos/kit";
-import { errorWords } from "@kos/shared";
 
-import { api, type FailingJob, type InboxData, type PendingAction } from "./api.js";
-import { useBackCloses } from "./backcloses.js";
-import { capWords } from "./blobstate.js";
+import type { FailingJob, InboxData } from "./api.js";
+import { chatOf, type Action } from "./inbox/actions.js";
+import { useInboxModel, type InboxModel } from "./inbox/model.js";
+import { useDecidedAhead } from "./inbox/decided.js";
 import { InboxDecided } from "./InboxDecided.js";
-import { AskPane, type AskKeyPress, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
-import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitMeta, waitSaid, waitShown, waitTitle, type InboxSub, useShownSince, type WaitChip, type WaitFilter, type Waiting } from "./inboxstate.js";
+import { AskPane, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
+import { askIdOf, askKey, waitMeta, waitSaid, waitTitle, type InboxSub, type WaitChip, type WaitFilter, type Waiting } from "./inboxstate.js";
 import { ConfirmButton } from "./kit.js";
 import { replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
@@ -66,155 +66,85 @@ export interface InboxPageProps {
   onChanged: () => void;
 }
 
-/** How often the rows' "m left" are read again. */
-const TICK_MS = 30_000;
-
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
-
-/** Why a promise was turned down, in words. */
-const reasonOf = (r: PromiseRejectedResult): string => (r.reason instanceof Error ? r.reason.message : String(r.reason));
-
 const FILTER_WORDS: Record<WaitFilter, string> = { all: "All", ask: "Approvals", memory: "Memory", failure: "Failures", idea: "Ideas" };
 
-/** The chat behind a row, where it has one: the one that asked, or the one KOS is fixing a failure in. */
-function chatOf(w: Waiting | undefined): string | null {
-  if (w?.kind === "ask") return w.ask.conversationId;
-  if (w?.kind === "failure") return w.failure.fixing?.conversationId ?? null;
-  return null;
+export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenChat, onOpenBrowser, onDismissFailure, onOpenFailure, onFixFailure, onChanged }: InboxPageProps): ReactElement {
+  const phone = useSheetMode();
+  const inbox = useInboxModel({
+    data,
+    view,
+    highlight,
+    deciding,
+    ports: { decide: onDecide, openChat: onOpenChat, openBrowser: onOpenBrowser, fixFailure: onFixFailure, showFailure: onOpenFailure, dismissFailure: onDismissFailure, changed: onChanged },
+  });
+  const { sub, query, setQuery, total, chosen, again } = inbox;
+  const ahead = useDecidedAhead(sub === "waiting", data?.decided);
+  /** Whether the bar says how many wait beside its title: a phone's does on the Waiting tab only. */
+  const barCounts = total > 0 && (sub === "waiting" || !phone);
+  const pages: SubPages = {
+    label: "Inbox",
+    current: sub,
+    pages: [
+      { id: "waiting", label: <span>Waiting <Count n={total} said={barCounts} /></span>, href: hrefFor({ name: "inbox" }) },
+      { id: "decided", label: "Decided", href: hrefFor({ name: "inbox", view: "decided" }) },
+    ],
+    onGo: replaceHash,
+  };
+  // On a phone the count is said only over what waits: beside what was decided it would count rows that are not listed.
+  const bar = (of: InboxSub, toList?: () => void): ReactElement => (
+    <PageBar
+      title="Inbox"
+      {...(barCounts ? { count: total } : {})}
+      search={{
+        value: query,
+        onChange: setQuery,
+        noun: of === "waiting" ? "what waits" : "what was decided",
+        onEscape: () => {
+          again();
+          toList?.();
+        },
+      }}
+    />
+  );
+  return (
+    <div className="inbox">
+      <SubPager
+        current={sub}
+        held={chosen.length > 0}
+        onChange={(id) => replaceHash(pages.pages.find((p) => p.id === id)!.href)}
+        pages={[
+          { id: "waiting", node: <InboxWaiting inbox={inbox} read={data !== null} highlight={highlight} barCounts={barCounts} pages={pages} bar={(toList) => bar("waiting", toList)} deciding={deciding} onOpenChat={onOpenChat} /> },
+          { id: "decided", node: <InboxDecided here={sub === "decided"} bar={bar("decided")} pages={pages} query={query} ahead={ahead} {...(data?.decided ? { mark: data.decided } : {})} {...(highlight !== undefined ? { highlight } : {})} onOpenChat={onOpenChat} /> },
+        ]}
+      />
+    </div>
+  );
 }
 
-export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenChat, onOpenBrowser, onDismissFailure, onOpenFailure, onFixFailure, onChanged }: InboxPageProps): ReactElement {
-  /** A link to an ask no longer waiting: shown on Decided, which finds it there. */
-  const [linkedDecided, setLinkedDecided] = useState(false);
+interface InboxWaitingProps {
+  inbox: InboxModel;
+  /** The Inbox has been read: before it, the list is being read, not empty. */
+  read: boolean;
+  highlight: number | undefined;
+  /** The bar says how many wait, so nothing under it does. */
+  barCounts: boolean;
+  pages: SubPages;
+  /** The Inbox's bar, given the way from its search back to the list. */
+  bar: (toList: () => void) => ReactElement;
+  deciding: ReadonlySet<number>;
+  onOpenChat: (id: string) => void;
+}
+
+/** What waits on the owner: the kinds as filters, one list, and the row open. */
+function InboxWaiting({ inbox, read, highlight, barCounts, pages, bar, deciding, onOpenChat }: InboxWaitingProps): ReactElement {
   const phone = useSheetMode();
-  const sub: InboxSub = view === "decided" || (highlight !== undefined && linkedDecided) ? "decided" : "waiting";
-  const [filter, setFilter] = useState<WaitFilter>("all");
-  const [query, setQuery] = useState("");
-  /** The row in the pane. */
-  const [shown, setShown] = useState<string | null>(null);
-  /** Where the keys are. */
-  const [current, setCurrent] = useState<string | null>(null);
-  /** Asks being denied from the BulkBar. */
-  const [denying, setDenying] = useState<ReadonlySet<number>>(new Set());
-  /** What the last a or d came to on the open ask, when it decided nothing. */
-  const [keyNote, setKeyNote] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const press = useRef<AskKeyPress | null>(null);
-  const mode = usePaneMode();
-  const now = useNow(TICK_MS);
-
-  const items = useMemo(() => waitingOf(data), [data]);
-  const rows = useMemo(() => items.filter((w) => waitShown(w, filter, query)), [items, filter, query]);
-  const ids = useMemo(() => rows.map((w) => w.key), [rows]);
-  const askIds = useMemo(() => rows.filter((w) => w.kind === "ask").map((w) => w.key), [rows]);
-  const choice = useChoice(askIds);
+  const { sub, query, setQuery, filter, setFilter, rows, ids, total, choice, chosen, open, shown, current, setCurrent, openRow, focus, busy, decide, again } = inbox;
+  const { mode, close, focusRow, listens } = useListPane(list, inbox, open !== undefined);
   const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
-  const open = shown === null ? undefined : items.find((w) => w.key === shown);
-  const busy = useMemo(() => new Set([...deciding, ...denying]), [deciding, denying]);
-
-  /** When the pane came to show what it shows: a new row, or the same ask saying something else. */
-  const openSays = open?.kind === "ask" ? `${open.key}\n${open.ask.tool}\n${open.ask.args}\n${open.ask.title ?? ""}\n${open.ask.summary ?? ""}` : (shown ?? "");
-  /**
-   * Bumped when the keys come back to the list from a field (Escape from the
-   * search, a Tab out of one) or the list is filtered again: what the pane
-   * shows is read again before a key decides it.
-   */
-  const [lookAgain, setLookAgain] = useState(0);
-  const again = useCallback(() => setLookAgain((n) => n + 1), []);
-  useEffect(again, [query, filter, again]);
-  const shownAt = useShownSince(`${openSays}\n${lookAgain}`);
-  useEffect(() => setKeyNote(null), [openSays]);
-
-  /** The focus onto a row, once the list is drawn again. */
-  const focusFrame = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
-  const focusRow = useCallback((id: string | null): void => {
-    cancelAnimationFrame(focusFrame.current);
-    focusFrame.current = requestAnimationFrame(() => {
-      const box = list.current;
-      const row = [...(box?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id)?.querySelector<HTMLElement>("[data-row-main]");
-      (row ?? box?.querySelector<HTMLElement>("[data-row-main][tabindex='0']") ?? box)?.focus();
-    });
-  }, []);
-
-  const openRow = useCallback((key: string): void => {
-    setCurrent(key);
-    setShown(key);
-  }, []);
-  // Shut, the pane gives the focus back to the row it showed.
-  // On a phone the row is tapped again, never focused for a keyboard that is not there.
-  const close = useCallback((): void => {
-    if (shown !== null) {
-      setCurrent(shown);
-      if (mode !== "page") focusRow(shown);
-    }
-    setShown(null);
-  }, [shown, focusRow, mode]);
-  useBackCloses(open !== undefined && mode !== "beside", close);
-
-  /**
-   * Rows settled from here, by key: when one leaves the list, the next is
-   * opened in its place and the focus goes to its row. One that left for
-   * another reason (decided on the phone, lapsed) shuts the pane instead,
-   * so nothing new is put under keys that were meant for it.
-   */
-  const settledHere = useRef(new Set<string>());
-  const settle = useCallback((key: string): void => {
-    settledHere.current.add(key);
-  }, []);
-  // A decision that did not hold (the ask still there once nothing is on its way) is no longer one made here.
   useEffect(() => {
-    for (const key of settledHere.current) {
-      const id = askIdOf(key);
-      if (id !== null && !busy.has(id) && items.some((w) => w.key === key)) settledHere.current.delete(key);
-    }
-  }, [busy, items]);
-  const lastOrder = useRef<string[]>([]);
-  useEffect(() => {
-    const before = lastOrder.current;
-    lastOrder.current = ids;
-    if (shown === null || data === null || items.some((w) => w.key === shown)) return;
-    const at = before.indexOf(shown);
-    const next = at < 0 ? undefined : [...before.slice(at + 1), ...before.slice(0, at).reverse()].find((k) => ids.includes(k));
-    const mine = settledHere.current.delete(shown);
-    setShown(mine && next !== undefined ? next : null);
-    if (next !== undefined) setCurrent(next);
-    focusRow(next ?? null);
-  }, [ids, items, shown, data, focusRow]);
-
-  // Filtered out of the list, a row's pane shuts with it: the keys never act on what the list does not show.
-  useEffect(() => {
-    if (shown !== null && !ids.includes(shown) && items.some((w) => w.key === shown)) setShown(null);
-  }, [shown, ids, items]);
-
-  // A link to an ask: shown in the pane while it waits, else on Decided, which finds it there.
-  const linked = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (highlight === undefined || data === null || linked.current === highlight) return;
-    linked.current = highlight;
-    const waits = data.approvals.some((a) => a.id === highlight);
-    setLinkedDecided(!waits);
-    setQuery("");
-    if (waits) {
-      setFilter("all");
-      openRow(askKey(highlight));
-    }
-  }, [highlight, data, openRow]);
-  // Another sub-page: nothing it showed stays open or chosen.
-  const shownSub = useRef(sub);
-  useEffect(() => {
-    if (shownSub.current === sub) return;
-    shownSub.current = sub;
-    setShown(null);
-    choice.clear();
-  }, [sub, choice.clear]);
+    if (focus) focusRow(focus.key);
+  }, [focus, focusRow]);
 
   // A linked ask's row is scrolled to once it is drawn.
   const scrolledTo = useRef<number | undefined>(undefined);
@@ -226,56 +156,12 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     row.scrollIntoView({ block: "center" });
   }, [highlight, ids, sub]);
 
-  const decide = useCallback(
-    (id: number, approved: boolean, remember?: boolean, code?: string, keyed?: boolean): void => {
-      settle(askKey(id));
-      onDecide(id, approved, remember, code, keyed);
-    },
-    [onDecide, settle],
-  );
-
-  /** Deny each chosen ask on its own: how many were denied is said, and those that were not stay chosen, with why. */
-  const denyChosen = (asks: readonly PendingAction[]): void => {
-    setDenying(new Set(asks.map((a) => a.id)));
-    void Promise.allSettled(
-      asks.map((a) =>
-        api.deny(a.id).then((r) => {
-          if (!r.ok) throw new Error(r.message);
-        }),
-      ),
-    ).then((results) => {
-      setDenying(new Set());
-      onChanged();
-      const denied = asks.filter((_, i) => results[i]!.status === "fulfilled");
-      const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
-      if (denied.length === 0) {
-        toast.error(capWords(errorWords(reasonOf(failed[0]!))));
-        return;
-      }
-      // A no is said in the quiet tone, and never offers Undo: an ask once decided stays decided.
-      if (failed.length === 0) {
-        toast.info(denied.length === 1 ? `Denied: ${waitTitle({ kind: "ask", key: askKey(denied[0]!.id), at: 0, ask: denied[0]! })}` : `Denied ${denied.length} asks`);
-        return;
-      }
-      toast.warning(`Denied ${denied.length} of ${asks.length}; ${failed.length} failed`, { description: capWords(errorWords(reasonOf(failed[0]!))) });
-    });
-  };
-
-  const onAskKey = (approved: boolean): void => {
-    const openAsk = open?.kind === "ask" ? open.ask : undefined;
-    const verdict = askKeyVerdict(approved, { current, open: shown, openAsk, shownAt: shownAt.current, busy: openAsk !== undefined && busy.has(openAsk.id), now: Date.now() });
-    if (verdict.act === "open") openRow(verdict.key);
-    else if (verdict.act === "button") setKeyNote(verdict.why);
-    else if (verdict.act === "wait") setKeyNote("Just shown. Read it, then press again.");
-    else if (verdict.act === "lapsed") setKeyNote("This ask has lapsed. Nothing will run.");
-    else if (verdict.act === "decide") press.current?.press(verdict.id, verdict.approved);
-  };
   useListKeys({
     ids,
     current,
     setCurrent,
     list,
-    enabled: sub === "waiting" && !(mode === "page" && open),
+    enabled: sub === "waiting" && listens,
     onOpen: openRow,
     onPreview: (key) => (shown === key ? close() : openRow(key)),
     onChoose: (key, extend) => askIdOf(key) !== null && choice.toggle(key, extend),
@@ -293,46 +179,30 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
       return false;
     },
     verbs: {
-      a: () => onAskKey(true),
-      d: () => onAskKey(false),
+      a: () => inbox.key(true),
+      d: () => inbox.key(false),
       o: (key) => {
-        const chat = chatOf(items.find((w) => w.key === key));
+        const chat = chatOf(rows.find((w) => w.key === key));
         if (chat) onOpenChat(chat);
       },
     },
   });
 
-  // The rows' verbs, the same functions every render, so a row redraws only when what it shows changes.
-  // A finger's long press on a row: what its hover holds (its chat, Deny) and its pane's ⋯, by the same calls. Approve stays on the ask itself, under what it says.
+  // A finger's long press on a row: what can be done to it, but for what is to be read first. Approve stays on the ask itself, under what it says.
   const held = useHeldMenu((key) => {
-    const w = items.find((each) => each.key === key);
+    const w = rows.find((each) => each.key === key);
     if (!w) return undefined;
-    const chat = chatOf(w);
+    const offered = inbox.actions(w).filter((a) => !a.read);
+    const item = (a: Action): MenuItem => ({ label: a.label, act: a.run });
     return {
       label: waitTitle(w),
-      items: heldItems(
-        [
-          { label: "Open", act: () => openRow(key) },
-          w.kind === "failure" && !w.failure.fixing && { label: "Put KOS on it", act: () => onFixFailure(w.failure) },
-          w.kind === "failure" && { label: w.failure.key.startsWith("cron:") ? "Open the schedule" : "Open what failed", act: () => onOpenFailure(w.failure.key) },
-          chat !== null && { label: "Open chat", act: () => onOpenChat(chat) },
-        ],
-        {
-          ...(w.kind === "ask" ? { select: () => choice.toggle(key) } : {}),
-          danger: [
-            w.kind === "ask" && { label: "Deny", act: () => decide(w.ask.id, false) },
-            w.kind === "failure" && {
-              label: "Dismiss",
-              act: () => {
-                settle(key);
-                onDismissFailure(w.failure.key);
-              },
-            },
-          ],
-        },
-      ),
+      items: heldItems([{ label: "Open", act: () => openRow(key) }, ...offered.filter((a) => a.tone !== "danger").map(item)], {
+        ...(w.kind === "ask" ? { select: () => choice.toggle(key) } : {}),
+        danger: offered.filter((a) => a.tone === "danger").map(item),
+      }),
     };
   });
+  // The rows' verbs, the same functions every render, so a row redraws only when what it shows changes.
   const latestActs = useRef<RowActs | null>(null);
   latestActs.current = { open: openRow, focus: setCurrent, deny: (id) => decide(id, false), chat: onOpenChat, hold: held.onHold };
   const rowActs = useMemo<RowActs>(
@@ -346,46 +216,12 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     [],
   );
 
-  /** Whether the bar says how many wait beside its title: a phone's does on the Waiting tab only. */
-  const barCounts = items.length > 0 && (sub === "waiting" || !phone);
-  const count = (f: WaitFilter): number => items.filter((w) => waitShown(w, f, query)).length;
-  const chips: ChipOption<WaitFilter>[] = (["all", "ask", "memory", "failure", "idea"] as const)
-    .filter((f) => f === "all" || filter === f || items.some((w) => w.kind === f))
-    .map((f) => [f, <>{FILTER_WORDS[f]} <Count n={count(f)} said={f === "all" && barCounts && count(f) === items.length} /></>] as const);
-  const pages: SubPages = {
-    label: "Inbox",
-    current: sub,
-    pages: [
-      { id: "waiting", label: <span>Waiting <Count n={items.length} said={barCounts} /></span>, href: hrefFor({ name: "inbox" }) },
-      { id: "decided", label: "Decided", href: hrefFor({ name: "inbox", view: "decided" }) },
-    ],
-    onGo: replaceHash,
-  };
-  // On a phone the count is said only over what waits: beside what was decided it would count rows that are not listed.
-  const bar = <PageBar title="Inbox" {...(barCounts ? { count: items.length } : {})} search={{
-        value: query,
-        onChange: setQuery,
-        noun: sub === "waiting" ? "what waits" : "what was decided",
-        onEscape: () => {
-          again();
-          focusRow(keyAt);
-        },
-      }} />;
-
-  if (sub === "decided") {
-    return (
-      <div className="inbox">
-        <InboxDecided bar={bar} pages={pages} query={query} {...(data?.decided ? { mark: data.decided } : {})} {...(highlight !== undefined ? { highlight } : {})} onOpenChat={onOpenChat} />
-      </div>
-    );
-  }
-
-  const chosen = items.flatMap((w) => (w.kind === "ask" && choice.chosen.has(w.key) ? [w.ask] : []));
+  const chips: ChipOption<WaitFilter>[] = inbox.kinds.map(({ kind, count }) => [kind, <>{FILTER_WORDS[kind]} <Count n={count} said={kind === "all" && barCounts && count === total} /></>] as const);
   // The filter row stays in its cell, hidden and inert, under the bar that takes its place: choosing never moves the list.
   const filterRow = (
     <div className="inbox-filters">
       <div inert={chosen.length > 0 || undefined}>
-        <FilterBar pages={pages} {...(items.length > 0 ? { chips: { options: chips, value: filter, onChange: setFilter, label: "Kind" } } : {})} />
+        <FilterBar pages={pages} {...(total > 0 ? { chips: { options: chips, value: filter, onChange: setFilter, label: "Kind" } } : {})} />
       </div>
       {chosen.length > 0 && (
         <BulkBar count={chosen.length} noun={{ one: "ask", many: "asks" }} onClear={choice.clear}>
@@ -394,62 +230,35 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
             className="btn btn--sm"
             confirmLabel={chosen.length === 1 ? "Deny it" : `Deny all ${chosen.length}`}
             text={`Deny ${chosen.length === 1 ? "this ask" : `${chosen.length} asks`}? Nothing they asked for runs, and a decided ask cannot be undone.`}
-            disabled={denying.size > 0 || chosen.some((a) => deciding.has(a.id))}
-            onConfirm={() => denyChosen(chosen)}
+            disabled={inbox.denying || chosen.some((a) => deciding.has(a.id))}
+            onConfirm={inbox.denyChosen}
           />
         </BulkBar>
       )}
     </div>
   );
 
-  const state = listState(data !== null, items.length, rows.length);
-  const chipOf = (w: Waiting): WaitChip | null => waitChip(w, busy, now);
-  const base = open ? { mode, chip: chipOf(open), onClose: close, onOpenChat } : null;
+  const state = listState(read, total, rows.length);
+  const base = open ? { mode, chip: inbox.chipOf(open), actions: inbox.actions(open), onClose: close } : null;
   const pane =
     open && base ? (
       open.kind === "ask" ? (
-        <AskPane key={open.key} {...base} w={open} deciding={busy} onDecide={decide} onOpenBrowser={onOpenBrowser} pressRef={press} keyNote={keyNote} />
+        <AskPane key={open.key} {...base} w={open} deciding={busy} onDecide={decide} pressRef={inbox.press} keyNote={inbox.keyNote} />
       ) : open.kind === "memory" ? (
-        <MemoryPane
-          key={open.key}
-          {...base}
-          w={open}
-          onResolved={() => {
-            settle(open.key);
-            onChanged();
-          }}
-        />
+        <MemoryPane key={open.key} {...base} w={open} onResolved={() => inbox.answered(open.key)} />
       ) : open.kind === "failure" ? (
-        <FailurePane
-          key={open.key}
-          {...base}
-          w={open}
-          onFix={onFixFailure}
-          onShow={onOpenFailure}
-          onDismiss={(key) => {
-            settle(open.key);
-            onDismissFailure(key);
-          }}
-        />
+        <FailurePane key={open.key} {...base} w={open} />
       ) : (
-        <IdeaPane
-          key={open.key}
-          {...base}
-          w={open}
-          onSettled={() => {
-            settle(open.key);
-            onChanged();
-          }}
-        />
+        <IdeaPane key={open.key} {...base} w={open} />
       )
     ) : undefined;
 
   return (
-    <div className="inbox">
-      <ListLayout bar={bar} filter={filterRow} mode={mode} pane={pane}>
+    <>
+      <ListLayout bar={bar(() => focusRow(keyAt))} filter={filterRow} mode={mode} pane={pane}>
         <div
           ref={list}
-          className="inbox-rows"
+          className={`inbox-rows${phone ? " inbox-rows--under-chips" : ""}`}
           tabIndex={-1}
           onFocus={(e) => {
             // In from a field (a Tab out of the search): read the pane again before a key decides.
@@ -471,16 +280,17 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
             />
           )}
           {rows.length > 0 && (
-            <RowGroup title="Waiting on you" count={rows.length} said={rows.length === count(filter)}>
+            // A phone's tab over the list says what it is, and how many.
+            <RowGroup label="Waiting on you" {...(phone ? {} : { title: "Waiting on you", count: rows.length, said: rows.length === inbox.kinds.find((k) => k.kind === filter)?.count })}>
               {rows.map((w) => (
-                <WaitRow key={w.key} w={w} chip={chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} held={held.held === w.key} chosen={choice.chosen.has(w.key)} choosing={choice.chosen.size > 0} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
+                <WaitRow key={w.key} w={w} short={phone} chip={inbox.chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} held={held.held === w.key} chosen={choice.chosen.has(w.key)} choosing={choice.chosen.size > 0} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
               ))}
             </RowGroup>
           )}
         </div>
       </ListLayout>
       {held.menu}
-    </div>
+    </>
   );
 }
 
@@ -495,6 +305,8 @@ interface RowActs {
 
 interface WaitRowProps {
   w: Waiting;
+  /** A phone's: who asks, and no more until it is open. */
+  short: boolean;
   chip: WaitChip | null;
   busy: boolean;
   open: boolean;
@@ -509,9 +321,9 @@ interface WaitRowProps {
 }
 
 /** One thing waiting: what it touches, what it is, who asks, its one state and when; its chat and Deny under the pointer. */
-const WaitRow = memo(function WaitRow({ w, chip, busy, open, held, chosen, choosing, current, acts, onChoose }: WaitRowProps): ReactElement {
+const WaitRow = memo(function WaitRow({ w, short, chip, busy, open, held, chosen, choosing, current, acts, onChoose }: WaitRowProps): ReactElement {
   const title = waitTitle(w);
-  const said = waitSaid(w);
+  const said = short ? undefined : waitSaid(w);
   const { lead, tone } = leadOf(w);
   const chat = chatOf(w);
   return (
@@ -520,7 +332,7 @@ const WaitRow = memo(function WaitRow({ w, chip, busy, open, held, chosen, choos
       title={title}
       lead={lead}
       tone={tone}
-      meta={[...waitMeta(w), said && <Purpose said={said} />]}
+      meta={[...waitMeta(w, short), said && <Purpose said={said} />]}
       status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
       time={<When at={w.at} />}
       // A row with nothing to do under the pointer keeps its time there.

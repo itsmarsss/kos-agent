@@ -94,7 +94,35 @@ export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export { DangerZone, HowTo, ScopePill, SCOPE_WORDS, SettingRow, SettingRowsLoading, SettingsCard, SettingsLoading, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
 export { MonthPicker, type MonthPickerProps } from "./MonthPicker.js";
-export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS, LONG_PRESS_SLOP, PHONE_WIDTH, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
-export { DetailPane, Facts, ListLayout, PANE_BESIDE_MIN, PANE_SHEET_MIN, PaneSection, paneModeOf, usePaneMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
+export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS, LONG_PRESS_SLOP, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
+export { SubPager, type SubPagerProps } from "./SubPager.js";
+export { DetailPane, Facts, ListLayout, PaneSection, usePaneMode, useWindowMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
 export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";
+export { useBackCloses } from "./backcloses.js";
+export { PHONE_WIDTH } from "./formfactor.js";
+export { useListPane, useOpenRow, type ListPane, type OpenRow } from "./useListPane.js";
+export {
+  adoptLayer,
+  arrivalCount,
+  atRest,
+  arrivedByStep,
+  closeTo,
+  dropLayer,
+  goBack,
+  goUp,
+  keepPlace,
+  keptPlace,
+  layerLeft,
+  offOwnLayer,
+  onArrive,
+  onFreeLayer,
+  position,
+  previousHash,
+  pushLayer,
+  releaseLayer,
+  replaceHash,
+  startHistory,
+  watchStepKeys,
+  type Arrival,
+} from "./navhistory.js";
