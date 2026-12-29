@@ -20,7 +20,7 @@ import { mcpToolName, readMcpConfig, serversAbsentNote, type McpModule, type Ser
 import type { Connections, ConnectionsOptions } from "../connections/manager.js";
 import { ACCOUNTS_GATE_TOOL, CONNECTIONS_FAMILY } from "../connections/module.js";
 import { connectionsNote } from "../connections/reach.js";
-import { chatsReachNote, noTablesNote, TABLE_TOOLS } from "./reach.js";
+import { chatsReachNote, noTablesNote, ROOT_TABLES_NOTE, TABLE_TOOLS } from "./reach.js";
 import { LOG_TOOL } from "../tools/status.js";
 import { archiveQuickChats } from "./quickchats.js";
 import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, scheduleNote } from "../calendar/index.js";
@@ -1835,9 +1835,9 @@ export class Kernel {
         // the answer: never a guest's work, a place others read, or a turn
         // carrying what others in the room said.
         const ownersAlone = !guest && !opts.roomTalk?.trim() && this.threadOwnerOnly(sessionId);
-        // A schedule's thread with no project can reach no table, nor any chat but Maintenance's KOS's log: not offered, rather than refused at each try.
+        // With no project, only a chat that may build one it makes can ever reach a table; nor can any chat but Maintenance's KOS's log: not offered, rather than refused at each try.
         const noProject = !guest && !conversation?.projectSlug;
-        const noTables = noProject && this.kindOfThread(sessionId) === "schedule";
+        const noTables = noProject && !this.buildsWhatItMakes(sessionId, false);
         const withhold = [
           ...(ownersAlone ? [] : [CONNECTIONS_FAMILY, CALENDAR_FAMILY]),
           ...(noTables ? TABLE_TOOLS : []),
@@ -1952,7 +1952,12 @@ export class Kernel {
         // A schedule's run has nobody to say a server is down: told, it does not take missing tools for nothing to report.
         const absentNote = scheduledId !== undefined && !guest ? serversAbsentNote(this.mcp.absent().filter(({ name }) => allowsTool(allow, mcpToolName(name, "any")))) : undefined;
         // Nor is anyone there to say whose the tables are: told at its start, it hands over what is not its own.
-        const tablesNote = noProject && (noTables || scheduledId !== undefined) && allowsTool(allow, "sql") && allowsTool(allow, "chats.handoff") ? noTablesNote(this.manifest.list()) : undefined;
+        const tablesNote =
+          noProject && (noTables || scheduledId !== undefined) && allowsTool(allow, "sql") && allowsTool(allow, "chats.handoff")
+            ? scheduledId !== undefined || this.kindOfThread(sessionId) === "schedule"
+              ? noTablesNote(this.manifest.list())
+              : ROOT_TABLES_NOTE
+            : undefined;
         // How the owner's accounts stand, for a turn that may read them: only where the owner alone reads, and not when its scope leaves them out.
         const accountsNote = ownersAlone && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
         // An orchestrator holds few tools of its own: what the chats it starts can use, it learns here, where the owner alone reads.

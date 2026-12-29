@@ -20,6 +20,8 @@ vi.mock("../chat/sdkchat.js", async (original) => ({
 
 const { Kernel } = await import("./kernel.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { ROOT_TABLES_NOTE } = await import("./reach.js");
+const { primarySessionId } = await import("./session.js");
 
 const usage = { inputTokens: 0, outputTokens: 0 };
 const TABLES = ["sql", "systems.migrate", "export.query"];
@@ -96,6 +98,15 @@ describe.each(["api", "sdk"] as const)("a schedule's run, on the %s engine", (en
   it("says nothing of tables to one whose scope has none", async () => {
     const { tools, prompt } = await run({ toolAllow: ["memory"] });
     expect(tools).not.toContain("sql");
+    expect(prompt).not.toContain(NOTE);
+  });
+
+  it("offers the Main chat no tables, and says who has them", async () => {
+    await kernel.handleMessage("hello", { sessionId: primarySessionId(kernel.profile.ownerId), userId: kernel.profile.ownerId, owner: true });
+    const { tools, prompt } = asked.at(-1)!;
+    expect(tools).toContain("chats.handoff");
+    for (const tool of TABLES) expect(tools).not.toContain(tool);
+    expect(prompt).toContain(ROOT_TABLES_NOTE);
     expect(prompt).not.toContain(NOTE);
   });
 

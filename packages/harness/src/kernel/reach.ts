@@ -68,6 +68,10 @@ export function noTablesNote(projects: readonly { slug: string; status: string }
   ].join("\n");
 }
 
+/** The same for a chat that stands at the root (Main): its prompt lists the projects, and an answer comes back to it. */
+export const ROOT_TABLES_NOTE =
+  "No table is this chat's to read or write. Give anything about a project's data to that project with chats.handoff to @project:<slug>, building the tables of one you have just made included; the schema and KOS's log are @project:maintenance's.";
+
 /** Each server by its name; one that reads as another before it is numbered. */
 function namedApart(servers: readonly ServerReach[]): string[] {
   const seen = new Map<string, number>();
