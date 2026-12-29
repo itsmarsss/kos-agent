@@ -144,6 +144,14 @@ export const underAuto = new AsyncLocalStorage<boolean>();
 export const approvedAs = new AsyncLocalStorage<{ id: number; by: string; call?: string; askedOrder?: number } | undefined>();
 
 /**
+ * What a command is told that ran on a yes given off its card and was
+ * stopped by how such a yes is held (tools/shell.ts). Its ask, made again,
+ * is decided on the card alone.
+ */
+export const HELD_STOPPED =
+  "Approved off its card, so it ran held as Auto holds a command: no network past this machine, no git hooks, git's settings read-only. If it needs one of those, call it again: the owner is asked, and the card's own Approve runs it unheld.";
+
+/**
  * One count for the order of things a yes is matched by: a call being read
  * for its gate, an ask being raised. A counter, not the clock, which can be
  * set back between the two.

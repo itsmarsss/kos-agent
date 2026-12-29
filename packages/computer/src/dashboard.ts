@@ -1,5 +1,5 @@
 import { isValidIdentifier, type ApiRequest, type ApiResponse, type ApprovalDecision, type ApprovalHandler, type AuditEntry } from "@kos/harness";
-import { ARTIFACT_ID_RE } from "@kos/shared";
+import { ARTIFACT_ID_RE, offCardOf } from "@kos/shared";
 import type { CalendarFeed } from "@kos/shared/calendar";
 
 import { ARTIFACT_DOCUMENT_BYTES } from "./artifacts.js";
@@ -93,8 +93,8 @@ const ROUTES: readonly Route[] = [
   read("/api/secrets"),
   read("/api/secrets/<secret>/uses", ["limit"]),
   // A one-time code typed on the card rides with the yes; it is never written down with the rest.
-  action("/api/approve", { id: "integer", remember: "boolean?", code: "string?" }, "approve"),
-  action("/api/deny", { id: "integer" }, "deny"),
+  action("/api/approve", { id: "integer", remember: "boolean?", code: "string?", keyed: "boolean?", from: "string?" }, "approve"),
+  action("/api/deny", { id: "integer", from: "string?" }, "deny"),
   // A run can take minutes, longer than a phone waits: it is answered once it fires, or why it did not.
   { ...action("/api/crons/run", { id: "integer" }), adds: { wait: false } },
   action("/api/crons/enable", { id: "integer", enabled: "boolean" }),
@@ -386,7 +386,7 @@ export class DashboardRelay {
     const id = body["id"] as number;
     const remember = approved && body["remember"] === true;
     const code = approved && typeof body["code"] === "string" ? { code: body["code"] } : {};
-    const deciding = this.deps.decide({ id: String(id), approved, deciderId: device, ...(remember ? { remember } : {}), ...code });
+    const deciding = this.deps.decide({ id: String(id), approved, deciderId: device, ...(remember ? { remember } : {}), ...code, ...(approved && body["keyed"] === true ? { keyed: true } : {}), ...(approved ? offCardOf(body["from"]) : {}) });
     if (!deciding) {
       audit(this.refused.undecided, true);
       return { error: this.refused.undecided };
@@ -396,6 +396,11 @@ export class DashboardRelay {
     if (!settled) {
       audit(this.refused.notDecided, true);
       return { error: this.refused.notDecided };
+    }
+    // Only the card may give this yes: the ask waits, and the phone opens its card with why.
+    if ("refused" in settled) {
+      audit(settled.refused, true);
+      return { error: settled.refused };
     }
     const answer = { id, approved, outcome: settled.outcome, ...(settled.already ? { already: true } : {}) };
     audit(JSON.stringify(answer), false);

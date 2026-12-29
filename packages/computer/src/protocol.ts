@@ -122,6 +122,8 @@ export interface Hello extends DeviceState {
   story?: number;
   /** The version of an ask's `blocks` the device draws; one that says none is sent them as steps, under a title that says all it can. */
   blocks?: number;
+  /** The version of the mark a yes given by a key carries (`keyed` of `chat.decide`); absent for an app that never says. */
+  keyed?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -590,6 +592,7 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(typeof raw.watch === "number" && Number.isInteger(raw.watch) && raw.watch > 0 ? { watch: raw.watch } : {}),
         ...(typeof raw.story === "number" && Number.isInteger(raw.story) && raw.story > 0 ? { story: raw.story } : {}),
         ...(typeof raw.blocks === "number" && Number.isInteger(raw.blocks) && raw.blocks > 0 ? { blocks: raw.blocks } : {}),
+        ...(typeof raw.keyed === "number" && Number.isInteger(raw.keyed) && raw.keyed > 0 ? { keyed: raw.keyed } : {}),
         consent,
         permissions,
         displays,

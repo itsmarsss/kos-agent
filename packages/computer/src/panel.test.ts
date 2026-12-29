@@ -11,6 +11,7 @@ import { rawPublicKey } from "./keys.js";
 import { ARTIFACT_DOCUMENT_BYTES, type PanelArtifacts } from "./artifacts.js";
 import type { PanelDashboard } from "./dashboard.js";
 import type { PanelVoice } from "./voice.js";
+import type { ApprovalRequest } from "@kos/harness";
 import { CHROME_PANEL, DevicePanel, enginePanelModels, MAC_PANEL, PHONE_PANEL, appNote, approvalOf, besideNote, panelLines, phoneNote, type Glance, type PanelPlace } from "./panel.js";
 import { DeviceStore } from "./store.js";
 import { computerModule } from "./tools.js";
@@ -25,7 +26,7 @@ import { computerModule } from "./tools.js";
 const hostPrivate = generateKeyPairSync("ed25519").privateKey;
 type Handler = (input: Record<string, unknown>) => unknown;
 
-function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; standing?: (mid: string) => HadMessage | undefined; audit?: (entry: AuditEntry) => void; voice?: PanelVoice } = {}) {
+function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; standing?: (mid: string) => HadMessage | undefined; audit?: (entry: AuditEntry) => void; voice?: PanelVoice; asked?: (id: string) => ApprovalRequest | undefined } = {}) {
   const hub = new DeviceHub({
     store: new DeviceStore(openDatabase(":memory:")),
     hostKey: { privateKey: hostPrivate, publicKey: rawPublicKey(hostPrivate) },
@@ -48,6 +49,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
     current: () => chat,
     events: () => events,
     waiting: (c) => (held.has(c) ? [{ id: "3", text: "Approve x?", tool: "files.write", why: "Saving the list." }] : []),
+    ...(opts.asked ? { asked: opts.asked } : {}),
     outside: (c) => outside.has(c),
     chats: () => [
       { id: "chrome:owner", title: "Chrome", updatedAt: 2 },
@@ -176,7 +178,7 @@ describe("KOS for iPhone", () => {
     mac.event("chat.glance", {});
     await flush();
     // Each waiting ask goes as chat.ask carries one, in words, with the chat it is for.
-    const asks = [{ chat: { id: "c2", title: "Inbox sweep" }, approval: { id: "7", tool: "files.write", summary: "Write file notes/list.md", title: "Write file notes/list.md", args: '{"path":"notes/list.md"}', place: "In notes", openFirst: true, why: "Saving the list.", expiresAt: 9 } }];
+    const asks = [{ chat: { id: "c2", title: "Inbox sweep" }, approval: { id: "7", tool: "files.write", summary: "Write file notes/list.md", title: "Write file notes/list.md", args: '{"path":"notes/list.md"}', place: "In notes", openFirst: true, why: "Saving the list.", expiresAt: 9, must: [{ id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." }], answer: { kind: "decide", yes: "Approve", no: "Deny", remember: false } } }];
     expect(phone.calls.filter((c) => c.method === "chat.glance").map((c) => c.params)).toEqual([{ ...glance, asks }]);
     expect(mac.calls.filter((c) => c.method === "chat.glance")).toEqual([]);
   });
@@ -1407,6 +1409,11 @@ describe("a Chrome's side panel", () => {
           alwaysTip: "Approves this, and from now on clicking, typing and going to pages on shop.example in your Chrome stop asking. Running script in the page still asks. Undo it in Settings, Permissions.",
           asker: "Chrome",
           expiresAt: 1_800_000,
+          must: [
+            { id: "scope", role: "scope", tone: "quiet", text: "Clicking, typing and opening pages on shop.example in your Chrome stop asking. Running script there still asks." },
+            { id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." },
+          ],
+          answer: { kind: "decide", yes: "Approve", no: "Deny", remember: true },
         },
       },
     });
@@ -1443,15 +1450,85 @@ describe("a Chrome's side panel", () => {
     // A one-time code typed on the card comes with a yes, and only a yes.
     chrome.event("chat.decide", { approval: "12", approved: true, code: "481926" });
     chrome.event("chat.decide", { approval: "14", approved: false, code: "481926" });
+    // A key's yes says it is one; a no needs no second look.
+    chrome.event("chat.decide", { approval: "10", approved: true, keyed: true });
+    chrome.event("chat.decide", { approval: "11", approved: false, keyed: true });
     await flush();
     expect(decided).toEqual([
       { id: "10", approved: true, deciderId: chrome.id, remember: true },
       { id: "11", approved: false, deciderId: chrome.id },
       { id: "12", approved: true, deciderId: chrome.id, code: "481926" },
       { id: "14", approved: false, deciderId: chrome.id },
+      { id: "10", approved: true, deciderId: chrome.id, keyed: true },
+      { id: "11", approved: false, deciderId: chrome.id },
     ]);
     await panel.settleApproval("10", "approved");
     expect(chrome.calls.filter((c) => c.method === "chat.settled").at(-1)).toEqual({ method: "chat.settled", params: { approval: "10", outcome: "approved" } });
+  });
+
+  it("shows an ask again where KOS did not take a key's yes to it, and not where it did", async () => {
+    const { panel, pair, setChat } = setup();
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    await panel.requestApproval("owner", { id: "3", text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    const asks = (): number => chrome.calls.filter((c) => c.method === "chat.ask").length;
+    const before = asks();
+    panel.onApproval(() => undefined);
+    chrome.event("chat.decide", { approval: "3", approved: true, keyed: true });
+    await flush();
+    expect(asks()).toBe(before + 1);
+    panel.onApproval(() => ({ outcome: "approved" }));
+    chrome.event("chat.decide", { approval: "3", approved: true, keyed: true });
+    await flush();
+    expect(asks()).toBe(before + 1);
+  });
+
+  it("carries where a yes was given, and sends an ask back with why where only its card may give it, whichever chat is shown", async () => {
+    const { panel, pair, setChat } = setup({ asked: (id) => (id === "7" ? { id, text: "x", tool: "shell.run", args: { command: "ls" }, asker: { name: "Garden", conversationId: "c_garden" } } : undefined) });
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    for (const id of ["3", "7"]) await panel.requestApproval("owner", { id, text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    const decided: unknown[] = [];
+    panel.onApproval((d) => (decided.push(d), d.id === "7" ? { refused: "Not approved yet: deletes a file." } : { outcome: "approved" }));
+    const asks = () => chrome.calls.filter((c) => c.method === "chat.ask");
+    const before = asks().length;
+    chrome.event("chat.decide", { approval: "3", approved: true, from: "menu" });
+    chrome.event("chat.decide", { approval: "3", approved: false, from: "push" });
+    await flush();
+    expect(asks()).toHaveLength(before);
+    chrome.event("chat.decide", { approval: "7", approved: true, from: "elsewhere" });
+    await flush();
+    expect(asks()).toHaveLength(before + 1);
+    expect(asks().at(-1)?.params).toMatchObject({ chat: "c_garden", approval: { id: "7", refused: "Not approved yet: deletes a file." } });
+    expect(decided).toEqual([
+      { id: "3", approved: true, deciderId: chrome.id, from: "menu" },
+      { id: "3", approved: false, deciderId: chrome.id },
+      { id: "7", approved: true, deciderId: chrome.id, from: "row" },
+    ]);
+  });
+
+  it("says a yes came from an app too old to mark a key's, asks again where it was not taken, and takes its no as ever", async () => {
+    const { hub, panel, pair, setChat } = setup();
+    const old = pair();
+    old.drop();
+    old.keyedVersion = 0;
+    hub.accept(old.socket);
+    old.hello({ app: { version: "0.0.9", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] });
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    await panel.requestApproval("owner", { id: "3", text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    const decided: unknown[] = [];
+    panel.onApproval((d) => void decided.push(d));
+    const asks = (): number => old.calls.filter((c) => c.method === "chat.ask").length;
+    const before = asks();
+    old.event("chat.decide", { approval: "3", approved: true });
+    await flush();
+    expect(asks()).toBe(before + 1);
+    old.event("chat.decide", { approval: "3", approved: false });
+    await flush();
+    expect(decided).toEqual([
+      { id: "3", approved: true, deciderId: old.id, unmarked: true },
+      { id: "3", approved: false, deciderId: old.id },
+    ]);
   });
 
   it("lets a device decide only the asks its panel showed for the chat it shows", async () => {

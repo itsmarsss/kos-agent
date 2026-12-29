@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 
 import { foldName } from "../kernel/files.js";
+import { quotedIn } from "./words.js";
 
 /**
  * Which shell lines a chat's Auto may run unasked: an allow-list, not a
@@ -391,7 +392,7 @@ export function shellBeyondAuto(line: string, overwrites: (path: string) => bool
       if (!inWorkspace(path)) return `writes ${path}, outside the workspace`;
       // git's own folder holds config and hooks git runs: a line that writes there changes what runs next.
       if ((homeRest(path) ?? path).split("/").some((part) => foldName(part) === ".git")) return `writes ${path}, inside git's own folder`;
-      if (truncates && overwrites(homeRest(path) ?? posix.join(cwd, path))) return `overwrites ${path}`;
+      if (truncates && overwrites(homeRest(path) ?? posix.join(cwd, path))) return `overwrites ${quotedIn(path)}`;
     }
     const beyond = callBeyond(words);
     if (beyond) return beyond;

@@ -13,7 +13,7 @@ const TELLING = 3;
  * lines, or say nothing of what one yes does. Anything else, a warning, a
  * block, a list of steps or a field added since, is only on the opened card.
  */
-const SAID: ReadonlySet<string> = new Set(["title", "place", "said", "risk", "notice", "always", "alwaysTip", "alwaysNote"] satisfies (keyof AskView)[]);
+const SAID: ReadonlySet<string> = new Set(["title", "place", "said", "risk", "notice", "always", "alwaysTip", "alwaysKeeps", "alwaysNote"] satisfies (keyof AskView)[]);
 
 /**
  * The whole of an ask in a few short lines, for a surface smaller than its

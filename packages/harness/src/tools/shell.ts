@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { FULL_ACCESS } from "@kos/shared";
 
-import { guestOrigin, turnStop, turnTaint, underAuto } from "../kernel/caller.js";
+import { approvedAs, guestOrigin, HELD_STOPPED, turnStop, turnTaint, underAuto } from "../kernel/caller.js";
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import { foldName, RESERVED } from "../kernel/files.js";
 import { BACKUP_GIT_DIR, DB_SNAPSHOT } from "../ops/backup.js";
@@ -143,6 +143,11 @@ function outside(input: Record<string, unknown>): boolean {
 /** Whether a program's words say the sandbox refused it a unix socket: a connect not permitted, to a path rather than a host. */
 export function refusedSocket(said: string): boolean {
   return said.split("\n").some((line) => /connect|socket/i.test(line) && /operation not permitted|\bEPERM\b/i.test(line) && /(?:^|[\s"'(=]|unix:\/\/)\/[^\s"')]+/.test(line));
+}
+
+/** Whether what a command said reads as the network, a hook or git's settings refused to it: a guess, which only ever sends its next ask to the card. */
+export function heldBack(said: string): boolean {
+  return /could not resolve|name or service not known|nodename nor servname|temporary failure in name resolution|getaddrinfo|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ECONNREFUSED|network is unreachable|(?:failed|unable) to (?:connect|access)|connection refused|could not lock config|operation not permitted|permission denied|read-only file system|\bEPERM\b|\bEACCES\b/i.test(said);
 }
 
 /** What a command at the root is told when the container's sandbox refused it a name at the workspace's top. */
@@ -377,7 +382,9 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const failed = result.exitCode !== 0;
           const socket = onMac && !outside(input) && failed && refusedSocket(said) ? (turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT) : undefined;
           const hint = socket ?? (landlocked && landlocked !== "none" && !writes && line === undefined && failed ? topHint(said) : undefined);
-          return JSON.stringify({ ...result, ...(hint ? { hint } : {}) });
+          // A yes given off its card ran it as Auto runs one: told so where that may be what stopped it.
+          const held = failed && line === undefined && underAuto.getStore() === true && approvedAs.getStore() !== undefined && heldBack(said) ? HELD_STOPPED : undefined;
+          return JSON.stringify({ ...result, ...(held ? { held } : {}), ...(hint ? { hint } : {}) });
         },
         // Risky by floor, as the spec says; a line that provably only reads
         // runs as safe, since asking for every ls teaches the owner to say yes.

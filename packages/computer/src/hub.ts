@@ -337,6 +337,12 @@ export class DeviceHub {
     return link?.ready === true && link.blocks >= 1;
   }
 
+  /** Whether a device says which of its yeses a key gave, as its hello said. */
+  marksKeys(deviceId: string): boolean {
+    const link = this.links.get(deviceId);
+    return link?.ready === true && link.keyed >= 1;
+  }
+
   /** The words each device is still to be given back, in the store. */
   get debts(): Pick<DeviceStore, "owe" | "owed" | "settle"> {
     return this.deps.store;

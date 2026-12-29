@@ -728,9 +728,9 @@ export function App(): React.ReactElement {
   };
 
   /** From the chat that asks, on its own card. */
-  const decideByPendingId = (pendingId: string, approved: boolean, remember = false, code?: string): void => {
+  const decideByPendingId = (pendingId: string, approved: boolean, remember = false, code?: string, keyed = false): void => {
     const id = Number(pendingId);
-    if (Number.isInteger(id)) void decide(id, approved, remember, code, false, true);
+    if (Number.isInteger(id)) void decide(id, approved, remember, code, keyed, true);
   };
 
   // A drawer belongs to the page it was opened over: leaving the page shuts it.
@@ -1261,7 +1261,7 @@ export function App(): React.ReactElement {
     return shell(
       <BuildsPage
         deciding={deciding}
-        onDecide={(id, approved, remember, code) => void decide(id, approved, remember, code)}
+        onDecide={(id, approved, remember, code, keyed) => void decide(id, approved, remember, code, keyed)}
         {...(route.id !== undefined ? { openId: route.id } : {})}
       />,
     );
@@ -1474,7 +1474,7 @@ export function App(): React.ReactElement {
       onOpenChat={(id) => go({ name: "chats", id })}
       onGo={(to, section) => go({ name: to, ...(section ? { section } : {}) } as Route)}
       deciding={deciding}
-      onDecide={(id, approved, remember, code) => void decide(id, approved, remember, code)}
+      onDecide={(id, approved, remember, code, keyed) => void decide(id, approved, remember, code, keyed)}
       onDismissFailure={(key) => void dismissFailure(key)}
       onOpenFailure={(key) => openFailure(key)}
       onFixFailure={fixFailure}

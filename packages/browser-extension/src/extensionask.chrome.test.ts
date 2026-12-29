@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { READY, call, devtools, events, openPage, popup, startExtension, stopExtension, until } from "../test/extensionrig.js";
+import { READY, call, devtools, events, hellos, openPage, popup, startExtension, stopExtension, until } from "../test/extensionrig.js";
 
 /**
  * An ask in the side panel, in a real Chrome at a panel's width: every line
@@ -85,4 +85,52 @@ describe.skipIf(!READY)("an ask in the side panel", () => {
     })()`);
     expect(yes).toBe(true);
   }, 60_000);
+
+  it("gives a key's yes marked, takes back a card whose yes KOS did not take, and lets no second Enter press its Approve", async () => {
+    const panel = await openPage(`chrome-extension://${new URL((await devtools.evaluate(popup, "location.href")) as string).host}/panel.html`);
+    const read = <T>(expression: string): Promise<T> => devtools.evaluate(panel, expression) as Promise<T>;
+    const drawn = async (there: boolean): Promise<void> => {
+      for (let i = 0; i < 100 && (await read<boolean>("!!document.querySelector('.kos-ask-yes:not(:disabled)')")) !== there; i++) await until(() => false, 50);
+      expect(await read("!!document.querySelector('.kos-ask-yes:not(:disabled)')")).toBe(there);
+    };
+    const enter = async (): Promise<void> => {
+      for (const type of ["rawKeyDown", "char", "keyUp"]) await devtools.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "char" ? { text: "\r" } : {}) }, panel);
+    };
+    const toCard = (): Promise<unknown> => read("void document.querySelector('.kos-ask').focus()");
+    const decided = (): unknown[] => events.filter((e) => e.name === "chat.decide").map((e) => e.data);
+    await until(() => events.some((e) => e.name === "chat.open"));
+    expect(hellos.at(-1)).toMatchObject({ keyed: 1 });
+    await call("chat.show", { conversation: "c1", chat: "c1", title: "Weekend post", messages: [{ role: "you", text: "Write the menu" }], takesChat: true });
+    const plain = { id: "a1", tool: "files.write", title: "Write menus/weekend.md", args: JSON.stringify({ path: "menus/weekend.md" }), expiresAt: Date.now() + 600_000, barred: null };
+    await call("chat.ask", { approval: plain });
+    await drawn(true);
+    await until(() => false, 700);
+    await toCard();
+    await enter();
+    await until(() => decided().length > 0);
+    expect(decided()).toEqual([{ approval: "a1", approved: true, keyed: true }]);
+    await drawn(false);
+
+    // KOS found something there since and did not take it: the card is back, says what it is, and can be decided again.
+    const bar = { reason: "replaces a file that is there", category: "deletes" };
+    await call("chat.ask", { approval: { ...plain, barred: bar, buttonNote: "It deletes or cancels something, so only its button approves it.", must: [{ id: "bar", role: "weigh", tone: "warn", text: "It deletes or cancels something: replaces a file that is there." }] } });
+    await drawn(true);
+    expect(await read("document.querySelector('.kos-ask-bar').innerText")).toContain("replaces a file that is there");
+    await until(() => false, 700);
+    // The focus was handed to it: a key says so and decides nothing, until the owner has gone to it.
+    await enter();
+    expect(await read("document.querySelector('.kos-ask').innerText")).toContain("Read it, then Tab to decide.");
+    await read("void document.activeElement.blur()");
+    await toCard();
+    await enter();
+    await enter();
+    expect(await read("document.activeElement.className")).toContain("kos-ask-yes");
+    await until(() => false, 300);
+    expect(decided()).toHaveLength(1);
+    await until(() => false, 700);
+    // Read, and pressed with the keyboard: the button's own press.
+    await enter();
+    await until(() => decided().length > 1);
+    expect(decided()[1]).toEqual({ approval: "a1", approved: true });
+  }, 40_000);
 });

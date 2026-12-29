@@ -984,7 +984,7 @@ describe("handleApiRequest", () => {
     const list = await handleApiRequest(kernel, { method: "GET", path: "/api/approvals" });
     expect(Array.isArray(list.body)).toBe(true);
     expect((list.body as unknown[]).length).toBe(1);
-    await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: 1 } });
+    await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: 1, keyed: false } });
     expect(kernel.approvals.pending()).toHaveLength(0);
   });
 
@@ -1532,7 +1532,7 @@ describe("handleApiRequest", () => {
 
   it("keeps the rule an ask named when asked to, and lists and revokes it", async () => {
     const action = kernel.approvals.enqueue({ tool: "files.rm", args: { path: "projects/books/old.md" }, riskTier: "risky", reason: "test", rule: { tool: "files.rm", scope: "dir:projects/books", project: null } });
-    await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: action.id, remember: true } });
+    await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: action.id, remember: true, keyed: false } });
     const listed = await handleApiRequest(kernel, { method: "GET", path: "/api/permissions" });
     const rules = (listed.body as { rules: { id: number; tool: string; scope: string | null; project: string | null }[] }).rules;
     expect(rules).toEqual([expect.objectContaining({ tool: "files.rm", scope: "dir:projects/books", project: null })]);

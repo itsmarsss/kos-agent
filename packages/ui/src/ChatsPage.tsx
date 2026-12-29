@@ -190,7 +190,7 @@ export interface ChatsPageProps {
   /** A line of feedback shown briefly over the page: what a command just did. */
   onNotice: (text: string) => void;
   onChanged: () => void;
-  onDecide: (pendingId: string, approved: boolean, remember?: boolean, code?: string) => void;
+  onDecide: (pendingId: string, approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   /**
    * A message handed to the server rather than typed here, shown until the
    * transcript has it. Without it a fix attempt opened on an agent thinking
@@ -3387,7 +3387,7 @@ export function ChatsPage({
                     exit="exit"
                     transition={ease}
                   >
-                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))}>
+                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ...how) => onDecide(String(id), ...how)}>
                       {/* The page a browser action is aimed at, when there is one. */}
                       {a.picture && <Signed url={`/api/approvals/${a.id}/picture`}>{(src) => <StepPicture src={src} alt="The page this would act on" caption={a.title ?? a.summary ?? a.tool} />}</Signed>}
                     </PendingAsk>

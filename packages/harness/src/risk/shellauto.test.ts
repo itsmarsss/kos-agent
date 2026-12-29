@@ -195,10 +195,10 @@ describe("which shell lines a chat's Auto runs", () => {
   it("judges an overwrite from the root, where ~ and $HOME are", () => {
     const exists = (p: string): boolean => p === "notes.md";
     expect(shellBeyondAuto("echo hi > notes.md", exists, "sub")).toBe(false);
-    expect(shellBeyondAuto("echo hi > ~/notes.md", exists, "sub")).toBe("overwrites ~/notes.md");
-    expect(shellBeyondAuto("echo hi > $HOME/notes.md", exists, "sub")).toBe("overwrites $HOME/notes.md");
+    expect(shellBeyondAuto("echo hi > ~/notes.md", exists, "sub")).toBe("overwrites “~/notes.md”");
+    expect(shellBeyondAuto("echo hi > $HOME/notes.md", exists, "sub")).toBe("overwrites “$HOME/notes.md”");
     expect(shellBeyondAuto("echo hi > ../notes.md", exists, "sub")).toMatch(/outside the workspace/);
-    expect(shellBeyondAuto("echo hi > notes.md", (p) => p === "sub/notes.md", "sub")).toBe("overwrites notes.md");
+    expect(shellBeyondAuto("echo hi > notes.md", (p) => p === "sub/notes.md", "sub")).toBe("overwrites “notes.md”");
   });
 
   it("says the network is why a line that needs it asks", () => {
@@ -209,18 +209,18 @@ describe("which shell lines a chat's Auto runs", () => {
   it("finds every way a line writes a file that is there", () => {
     const exists = (p: string): boolean => p === "notes.md";
     for (const line of ["echo hi >&notes.md", "echo hi &>notes.md", "sort -o notes.md a.txt", "sort -onotes.md a.txt", "uniq a.txt notes.md", "tree -o notes.md", "cp a.txt notes.md", "mv a.txt notes.md", "ls | tee notes.md"]) {
-      expect(beyond(line, exists), line).toBe("overwrites notes.md");
+      expect(beyond(line, exists), line).toBe("overwrites “notes.md”");
     }
     for (const line of ["echo hi >&2", "echo hi 2>&1", "exec >&-", "cp a.txt new.md", "ls | tee -a notes.md", "find . -fprint notes.md"]) {
-      expect(beyond(line, exists) === "overwrites notes.md", line).toBe(false);
+      expect(beyond(line, exists) === "overwrites “notes.md”", line).toBe(false);
     }
     expect(beyond("find . -fprint0 x", exists)).toMatch(/find/);
   });
 
   it("says a redirect onto a file that exists outside scratch overwrites it, and an append does not", () => {
     const exists = (p: string): boolean => p === "notes.md";
-    expect(beyond("echo hi > notes.md", exists)).toBe("overwrites notes.md");
-    expect(beyond("echo hi >notes.md", exists)).toBe("overwrites notes.md");
+    expect(beyond("echo hi > notes.md", exists)).toBe("overwrites “notes.md”");
+    expect(beyond("echo hi >notes.md", exists)).toBe("overwrites “notes.md”");
     expect(beyond("echo hi >> notes.md", exists)).toBe(false);
     expect(beyond("echo hi > new.md", exists)).toBe(false);
   });

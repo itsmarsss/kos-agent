@@ -27,16 +27,18 @@ import { createElement as h, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion } from "motion/react";
 import { InboxPage } from "./InboxPage.js";
+import { asSent } from "./sentask.fixture.js";
 const now = Date.now();
 // Why each asks, in the host's own words for that tool.
 const REASONS = { "python.run": "Python in the container", "browser.act": "clicks, types or fills on the page", "files.write": "outside this project, in the bakery project", "files.rm": "outside this project, in the bakery project", "secrets.fill": "risky tool" };
-const ask = (id, over) => ({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: REASONS[over.tool] ?? "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
+const ask = (id, over) => asSent({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: REASONS[over.tool] ?? "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
+const bar = (text) => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: "Only its button approves it." });
 const approvals = [
   // Titles and names as KOS composes them from the arguments, none written by hand.
   location.search.includes("blocks") ? ask(31, { tool: "python.run", args: JSON.stringify({ code: ["import csv, shutil", ...Array.from({ length: 30 }, (_, i) => "total" + i + " = count('till-" + i + ".csv', 'a longer name for the day it was counted on')"), "shutil.rmtree('invoices')"].join("\\n"), why: "x".repeat(900) }) }) : ask(31, {}),
   location.search.includes("delete") ? ask(32, { tool: "files.rm", args: '{"path":"invoices-2026/november-mill-order-final.pdf"}' }) : ask(32, { tool: "files.write", args: '{"path":"projects/bakery/menus/weekend.md"}', asker: "Weekend menu post" }),
-  ask(33, { tool: "secrets.fill", args: '{"handle":"mill"}', secret: { handle: "mill", label: "Rogers Mill portal", kind: "login", fields: ["password"], origin: "https://portal.example.com", frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] } }),
-  ask(34, { tool: "browser.act", args: '{"intent":"Place the flour order: 20 kg, $34.80","actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: now + 49 * 60000 }),
+  ask(33, { tool: "secrets.fill", args: '{"handle":"mill"}', secret: { handle: "mill", label: "Rogers Mill portal", kind: "login", fields: ["password"], origin: "https://portal.example.com", frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] }, barred: { reason: "places a secret or shows your private data", category: "secret" }, ...bar("It places a secret or shows your private data.") }),
+  ask(34, { tool: "browser.act", args: '{"intent":"Place the flour order: 20 kg, $34.80","actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', barred: { reason: "acts on a checkout or payment page", category: "money" }, ...bar("It may spend money: acts on a checkout or payment page."), expiresAt: now + 49 * 60000 }),
 ];
 const data = { approvals, decisions: [], failures: [{ key: "cron:4", label: "Invoice check", streak: 2, error: "The portal asked for a sign-in", since: now - 7200000, lastAt: now - 600000 }], suggestions: [], decided: { total: 0, latest: null } };
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });

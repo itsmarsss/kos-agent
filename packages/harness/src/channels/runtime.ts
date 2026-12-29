@@ -1,4 +1,4 @@
-import { messageKey, QUEUED_STORY, type HadMessage, type TaintSource } from "@kos/shared";
+import { messageKey, QUEUED_STORY, type HadMessage, type OffCard, type TaintSource } from "@kos/shared";
 
 import { runAgent, type Inference } from "../agent/loop.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -15,6 +15,7 @@ import type {
   ApprovalDecided,
   ApprovalDecision,
   ApprovalOutcome,
+  ApprovalRefused,
   ApprovalSettled,
   ChannelAdapter,
   ConversationSeed,
@@ -98,10 +99,16 @@ export interface DecisionContext {
   remember?: boolean;
   /** The one-time code typed into the card of an ask for one. */
   code?: string;
+  /** The yes was a key's and not its button's: the host judges it again, and may leave it asked. */
+  keyed?: true;
+  /** From an app too old to say whether a key gave the yes: judged as a key's. */
+  unmarked?: true;
+  /** Given away from the opened card: judged again as it is given, and its call runs as Auto would run it. */
+  from?: OffCard;
 }
 
 /** Handles an approve/deny decision that already passed the identity gate, and says how the ask went. */
-export type DecisionHandler = (ctx: DecisionContext) => Promise<ApprovalSettled | void> | ApprovalSettled | void;
+export type DecisionHandler = (ctx: DecisionContext) => Promise<ApprovalSettled | ApprovalRefused | void> | ApprovalSettled | ApprovalRefused | void;
 
 /** An inbound event from a sender the identity mapping does not recognize. */
 export interface RejectedInbound {
@@ -394,7 +401,7 @@ export class ChannelRuntime {
     return this.identity.resolve(channel, senderId) ?? null;
   }
 
-  private async decide(decision: ApprovalDecision): Promise<ApprovalSettled | void> {
+  private async decide(decision: ApprovalDecision): Promise<ApprovalSettled | ApprovalRefused | void> {
     const channel = this.adapter.name;
     const userId = this.resolve(channel, decision.deciderId);
     if (userId === null) {
@@ -415,6 +422,9 @@ export class ChannelRuntime {
         approved: decision.approved,
         ...(decision.remember ? { remember: true } : {}),
         ...(decision.approved && decision.code !== undefined ? { code: decision.code } : {}),
+        ...(decision.approved && decision.keyed ? { keyed: true } : {}),
+        ...(decision.approved && decision.unmarked ? { unmarked: true } : {}),
+        ...(decision.approved && decision.from ? { from: decision.from } : {}),
       });
     } catch {
       // The decision path has no reply channel of its own; never surface the

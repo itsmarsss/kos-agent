@@ -814,6 +814,14 @@ restart holds the old key, and its changes fail with 403 "A change to KOS
 needs this boot's write key". Reads keep working, which is why it looks
 half broken. A program that sends no key is not the owner, by design.
 
+A program that approves an ask as the dashboard does (`POST /api/approve
+{id}`) also says whether a key gave the yes: `keyed: false` for a press.
+Without `keyed` a yes to an ask only its button approves (money, a delete,
+something sent) is refused, and the ask stays. A no is always taken.
+One that approves without showing the whole ask says so (`from: "row"`,
+`"menu"` or `"push"`): only what nothing bars, or a plain command, is then
+taken, and it runs held as Auto holds one.
+
 Restart from the dashboard with Settings, System, Restart KOS: it waits
 until no chat is mid-turn and no build is running. From a terminal,
 `curl -s http://127.0.0.1:4317/api/status` shows `restart.busy`, the work

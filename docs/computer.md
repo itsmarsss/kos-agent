@@ -534,8 +534,8 @@ The reads, each with the query keys it takes and no other:
   ([calendar.md](calendar.md)).
 
 And the actions, `POST`, each with exactly its body: `/api/approve` (`{
-"id": 41, "remember"?: true, "code"?: "123456" }`, `code` the one-time
-code typed on the card of an ask for one, never written to the audit), `/api/deny` (`{ "id": 41 }`),
+"id": 41, "remember"?: true, "code"?: "123456", "from"?: "row" }`, `code` the one-time
+code typed on the card of an ask for one, never written to the audit; `from` where the yes was given when not on the opened card, below), `/api/deny` (`{ "id": 41 }`, and `from` as it likes),
 `/api/crons/run` (`{ "id": 3 }`), `/api/crons/enable` (`{ "id": 3,
 "enabled": false }`, pause and resume), `/api/artifacts/<id>/restore`
 (`{}`, out of the trash), and the calendar's: `/api/calendar/refresh`
@@ -550,7 +550,18 @@ whole numbers. The calendar's settings are the dashboard's to change. An approva
 it is decided as `chat.decide` decides one, the phone as its decider, so it
 settles everywhere as a phone's decision does, and answers `{ "id",
 "approved", "outcome" }`; one with no outcome (no such ask waiting, or not
-the owner's to decide) is an `error`. Run now does not wait on the run,
+the owner's to decide) is an `error`.
+
+A yes given off the opened card says where: `from`, `"row"`, `"menu"` or
+`"push"`, here and on `chat.decide`. KOS judges that ask again then, and takes
+it only where nothing bars it, or `barred.plain` says it is a command the
+chat's Auto would have run. Else the ask waits: `/api/approve` answers
+`error` with why, a sentence, and `chat.decide` gets that ask again as
+`chat.ask`, whichever chat the device shows, with `refused` (why) on its
+`approval`, that once. The call runs as Auto runs one: no network past this
+machine, no git hooks, git's settings read-only; a new file is only created.
+
+Run now does not wait on the run,
 which can outlast a phone's wait: it answers `202 { "accepted": true, "id"
 }` once the job is under way, or at once `{ "ok": false, "error" }` with why
 it did not fire (`halted`, `rate_limited`, already running), which is
@@ -1065,10 +1076,12 @@ told the whole story each time.
 that sends none gets them as lines of the ask's `steps`, in `chat.ask`, a
 glance and what it reads of the dashboard, and the ask's title says all it can.
 
-`keyed` (1) says a yes the device's key gave goes as `"keyed": true` on
-`chat.decide`, and only where the ask's `barred` is null
-([A key's yes](#push)). KOS may refuse a yes to any other ask from a device
-that does not say it.
+`keyed` (1) says the device marks a yes given by a key (`keyed: true` on
+`chat.decide`), so one without the mark was a press of the button. From KOS
+for Mac or KOS for Chrome that sends none, a yes to an ask only its button
+approves is refused, with how to bring the app up to date, and the ask is
+sent again; a no is always taken. KOS for iPhone is not held to it: its card
+has no key.
 
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it
