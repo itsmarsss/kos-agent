@@ -160,8 +160,9 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
   /** Until a click of its own: the next of a run of clicks (`detail`) is still the one on what opened it. */
   const unclicked = useRef(true);
   /** Still open: a menu that has been shut is drawn a moment longer as it leaves, and takes no focus and no press then. */
-  const present = useRef(true);
-  present.current = useIsPresent();
+  const here = useIsPresent();
+  const present = useRef(here);
+  present.current = here;
   useEffect(() => {
     if (openers.current.size === 0) return;
     // The opening lift moves the focus to the row the finger was on: once it is over the menu has it again, for a keyboard's
@@ -196,11 +197,11 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
     const off = clear?.current?.getBoundingClientRect();
     setSpot(menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, over ?? (by && (off ?? by)), at, side, align));
   }, [at?.x, at?.y]);
-  // Once placed (hidden until then, and a hidden row takes no focus), the focus goes to its first row.
+  // Once placed (hidden until then, and a hidden row takes no focus), the focus goes to its first row; again when it is opened anew before it had gone.
   const placed = spot !== null;
   useLayoutEffect(() => {
-    if (placed) box.current?.querySelector<HTMLElement>(ROWS)?.focus({ preventScroll: true });
-  }, [placed]);
+    if (placed && here) box.current?.querySelector<HTMLElement>(ROWS)?.focus({ preventScroll: true });
+  }, [placed, here]);
   const ticks = items.some((item) => item.checked !== undefined);
 
   const shut = (back: boolean): void => {

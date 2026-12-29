@@ -46,9 +46,8 @@ html, body { overscroll-behavior-y: none; }
 
 /* —— a sheet from a phone's foot (sheetDrag.ts) ——
    Rounded at its top, a grabber over its head, clear of the home
-   indicator. It rises from the window's edge: on the motion a sheet drawn
-   with it moves by (fromFoot), or on .kos-sheet--rise for one drawn in CSS
-   alone; reduced motion, it is there at once. A finger pulling it down
+   indicator. It rises from the window's edge and goes back down it on
+   fromFoot; reduced motion, it is there at once. A finger pulling it down
    moves it by its translate, so the two never fight. */
 .kos-sheet {
   position: relative;
@@ -69,11 +68,6 @@ html, body { overscroll-behavior-y: none; }
   border-radius: 999px;
   background: var(--line-strong);
   pointer-events: none;
-}
-.kos-sheet.kos-sheet--rise { animation: kos-sheet-rise 260ms cubic-bezier(0.32, 0.72, 0, 1); }
-@keyframes kos-sheet-rise { from { transform: translateY(100%); } }
-@media (prefers-reduced-motion: reduce) {
-  .kos-sheet.kos-sheet--rise { animation: none; }
 }
 
 /* —— the one menu (Menu.tsx) ——
