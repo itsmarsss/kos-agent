@@ -518,8 +518,8 @@ struct ChatModelTests {
     var decided: [(id: String, keyed: Bool)] = []
     model.decide = { id, _, _, _, keyed in decided.append((id, keyed)) }
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
-    model.ask(.init(id: "1", tool: "files.rm", whole: ["Delete a.md"]))
-    model.ask(.init(id: "2", tool: "files.write", whole: ["Write a.md"], keyApproves: true))
+    model.ask(.init(id: "1", tool: "shell.run", whole: ["Run: git status"]))
+    model.ask(.init(id: "2", tool: "files.mkdir", whole: ["Make the folder notes"], keyApproves: true))
     #expect(model.asks.map { $0.opensToApprove(keyed: true) } == [true, false])
     #expect(model.asks.map { $0.opensToApprove(keyed: false) } == [false, false])
     model.answer("1", approved: true, keyed: true)

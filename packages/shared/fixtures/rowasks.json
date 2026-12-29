@@ -1,0 +1,5 @@
+{
+  "about": "Asks as a row or a menu draws them, for the pictures of KOS for Mac and KOS for iPhone. `whole` is what KOS sends of one approved from there, null for one it opens first. Held to the host's own judging (server.test.ts) and to askWhole (askwhole.test.ts).",
+  "status": { "tool": "shell.run", "args": { "command": "git status", "cwd": "projects/garden" }, "summary": "Run: git status", "whole": ["Run: git status", "In projects/garden"] },
+  "forcePush": { "tool": "shell.run", "args": { "command": "git push --force-with-lease origin plan", "cwd": "projects/garden" }, "summary": "Run: git push --force-with-lease origin plan", "whole": null }
+}

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { askView, type AskBar, type AskInput } from "./ask.js";
@@ -59,5 +61,10 @@ describe("an ask said whole in a few short lines", () => {
     const view = askView({ tool: "shell.run", args });
     expect(askWhole({ ...view, post: "docker ps" }, args, null)).toBeUndefined();
     expect(askWhole({ ...view, later: "a line nobody taught this" } as typeof view, args, null)).toBeUndefined();
+  });
+
+  it("is what the device pictures' samples say, for one KOS says is plain", () => {
+    const { status } = JSON.parse(readFileSync(new URL("../fixtures/rowasks.json", import.meta.url), "utf8")) as { status: { tool: string; args: Record<string, unknown>; whole: string[] } };
+    expect(askWhole(askView(status), status.args, { reason: "runs a command on KOS's machine", category: "other", plain: true })).toEqual(status.whole);
   });
 });

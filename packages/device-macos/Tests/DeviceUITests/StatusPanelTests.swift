@@ -100,8 +100,8 @@ struct StatusPanelTests {
 
   @Test("what the turn offers follows Stop: an ask to decide, a takeover, a hand back, more time")
   func turn() {
-    let whole = ["Run: git push origin main", "In projects/kos", "Runs a command that may write."]
-    let ask = ChatModel.Ask(id: "a1", tool: "shell.run", summary: "Run: git push origin main", chat: "mac:owner", whole: whole)
+    let whole = ["Run: git status", "In projects/kos", "Runs a command that may write."]
+    let ask = ChatModel.Ask(id: "a1", tool: "shell.run", summary: "Run: git status", chat: "mac:owner", whole: whole)
     let more = ChatModel.Ask(id: "a2", tool: "computer.act", summary: "Click Submit", chat: "mac:owner")
     func rows(_ turn: MenuTurn) -> [String] {
       Array(titles { $0.kos = [line]; $0.turn = turn; $0.sessionLive = turn.session }.prefix(4))
@@ -133,7 +133,7 @@ struct StatusPanelTests {
     state.canDisconnect = true
     if ask {
       state.sessionLive = true
-      state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: "a1", tool: "computer.act", summary: "Click Submit", chat: "mac:owner", whole: ["Click Submit"]), session: true)
+      state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: "a1", tool: "shell.run", summary: "Run: git status", chat: "mac:owner", whole: ["Run: git status"]), session: true)
     }
     return StatusRow.rows(for: state)
   }
@@ -237,7 +237,7 @@ struct StatusPanelTests {
     state.kos = [line]
     state.canDisconnect = true
     state.sessionLive = true
-    state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: id, tool: "computer.act", summary: "Click Submit", chat: "mac:owner", whole: ["Click Submit"]), session: true)
+    state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: id, tool: "shell.run", summary: "Run: git status", chat: "mac:owner", whole: ["Run: git status"]), session: true)
     return StatusRow.rows(for: state)
   }
 

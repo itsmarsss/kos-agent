@@ -77,8 +77,8 @@ struct AskPiecesTests {
 
   @Test func anAskWithABlockIsOpenedBeforeAYes() {
     let block = AskBlock(label: "Python", text: "print(1)")
-    #expect(ChatModel.Ask(id: "1", tool: "python.run", whole: ["Run Python"], blocks: [block]).opensToApprove)
-    #expect(!ChatModel.Ask(id: "1", tool: "python.run", whole: ["Run Python"]).opensToApprove)
+    #expect(ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"], blocks: [block]).opensToApprove)
+    #expect(!ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"]).opensToApprove)
   }
 
   @Test func marksWhereItActs() {

@@ -118,7 +118,7 @@ struct InboxTests {
       let yes = try read(more).rowYes()
       #expect(yes.opens && yes.label == "Open to approve")
     }
-    let whole = try read(#","whole":["Run: git push"],"openFirst":true"#)
+    let whole = try read(#","whole":["Run: git status"],"openFirst":true"#)
     #expect(!whole.rowYes().opens && whole.rowYes().label == "Approve")
     #expect(whole.rowYes(large: true).opens)
     // Always, from its row, only of an ask KOS bars from nothing.

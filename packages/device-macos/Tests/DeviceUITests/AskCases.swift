@@ -73,3 +73,20 @@ enum AskCases {
       ])),
   ]
 }
+
+/// Asks a row or a menu draws, held to the host's own judging (packages/shared/fixtures/rowasks.json).
+struct RowAsk: Decodable {
+  let tool: String
+  let summary: String
+  let whole: [String]?
+
+  struct Samples: Decodable {
+    let status: RowAsk
+    let forcePush: RowAsk
+  }
+
+  static func samples() throws -> Samples {
+    let table = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/rowasks.json")
+    return try JSONDecoder().decode(Samples.self, from: Data(contentsOf: table))
+  }
+}
