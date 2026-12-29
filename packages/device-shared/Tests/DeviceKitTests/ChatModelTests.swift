@@ -606,7 +606,7 @@ struct ChatModelTests {
     model.status(taken: false, story: .some("› Run a query\n› Count rows"), error: nil, said: "count the books", conversation: "mac:owner")
     #expect(model.stories.map(\.said) == ["count the books", "and the shelves"])
     #expect(model.stories.first?.text == "› Run a query\n› Count rows")
-    #expect(model.items.map(\.id) == ["l0", "t0", "s0", "t1"])
+    #expect(model.items.map(\.id) == ["l0", "t0", "s1", "t1"])
     // Its frames stay with it.
     let abc = Data("ABC".utf8).base64EncodedString()
     model.frame(4, image: abc, said: "count the books", conversation: "mac:owner")
