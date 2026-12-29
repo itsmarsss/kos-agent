@@ -79,9 +79,13 @@ function curveFor(velocity: number): { easing: string; ms: number } {
 function frame(root: HTMLElement | null, over: HTMLElement | null): void {
   if (!root || !over) return;
   const box = root.getBoundingClientRect();
+  // Inside the layout's own gutters: it runs to the window's edges so a pull from either starts on it.
+  const cs = getComputedStyle(root);
+  const left = parseFloat(cs.paddingLeft) || 0;
+  const right = parseFloat(cs.paddingRight) || 0;
   over.style.setProperty("--over-top", `${box.top + window.scrollY}px`);
-  over.style.setProperty("--over-left", `${box.left}px`);
-  over.style.setProperty("--over-width", `${box.width}px`);
+  over.style.setProperty("--over-left", `${box.left + left}px`);
+  over.style.setProperty("--over-width", `${box.width - left - right}px`);
 }
 
 export interface PagePush {

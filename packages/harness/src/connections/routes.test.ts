@@ -10,6 +10,7 @@ import { placesAt } from "../google/account.js";
 import { createGoogleProvider, GOOGLE_READ_SCOPES, WORKSPACE_MCP } from "../google/connection.js";
 import { Kernel } from "../kernel/kernel.js";
 import { handleApiRequest } from "../kernel/server.js";
+import { readyJail } from "../sandbox/jail.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
 import { createMicrosoftProvider } from "./microsoft.js";
@@ -18,6 +19,8 @@ import type { ConnectionsView } from "./routes.js";
 import type { AccountView } from "./types.js";
 
 const stub = { generate: async () => ({ content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 } }) } as unknown as Inference;
+// What holds a server in the container is known before one starts, as at boot.
+await readyJail({ contained: true });
 const MS_CLIENT = "11111111-2222-3333-4444-555555555555";
 const SECRET = "GOCSPX-not-a-real-secret-0000";
 
@@ -50,7 +53,7 @@ describe("the connections routes", () => {
     await vault.init();
     const secrets = new SecretsRegistry();
     secrets.attachVault(vault);
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference: stub, chrome: { port: 1, exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference: stub, chrome: { exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
   });
 
   afterEach(() => teardown(kernel, root));
@@ -157,7 +160,7 @@ describe("finishing a Google sign-in from its pasted return address", () => {
       rootDir: join(root, "ws"),
       secrets,
       inference: stub,
-      chrome: { port: 1, exists: () => false },
+      chrome: { exists: () => false },
       connections: {
         dir: join(root, "connections"),
         pollMs: 5,

@@ -123,7 +123,7 @@ export function askLabel(input: AskLabelInput): string {
   }
   if (tool === "shell.run" && typeof a.command === "string") {
     const named = commandName(a.command);
-    if (named) return named;
+    if (named) return a.sockets === "outside" ? cut(named.replace(/^Run/, "Run outside the sandbox:")) : named;
   }
   if (tool === "python.run") return "Run Python";
   if (family === "mcp" && server && name) return cut(`${nameWords(name)} on ${server}`);

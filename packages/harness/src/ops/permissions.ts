@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS permission_rules (
 export const BURST_MS = 15 * 60_000;
 
 /** A rule as it is kept: a job's own, or a standing one (job null). */
-export type RuleInput = { tool: string; scope: string | null; project: string | null; job?: number | null };
+export type RuleInput = { tool: string; scope: string | null; project: string | null; job?: number | null; /** What the tool was as the owner said yes (ToolMeta.is). */ is?: string };
 
 /** Who is calling, for the decisions that are not standing rules: a yes given a moment ago in this chat, a job's consent. */
 export interface Caller {
@@ -202,7 +202,8 @@ export function scopeOf(tool: string, input: Record<string, unknown>, context?: 
     // Bash(git:*). A chain or a pipeline is not: a remembered "git" must not
     // let "git status && rm -rf ." through on the strength of its first word.
     // A command allowed to write the whole workspace is asked about every time: no rule names it, so none is made from it.
-    if (input["writes"] === "workspace") return undefined;
+    // So is one allowed to reach programs outside the sandbox.
+    if (input["writes"] === "workspace" || input["sockets"] === "outside") return undefined;
     const program = typeof input["command"] === "string" ? programOf(input["command"]) : undefined;
     return program ? `cmd:${program}` : undefined;
   }
@@ -257,10 +258,13 @@ export class PermissionStore {
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
+    /** What a tool is now (ToolMeta.is), for one that can change: a rule covers it only as it was. */
+    private readonly whatIs: (tool: string) => string | undefined = () => undefined,
   ) {
     this.db.exec(SCHEMA);
     const columns = this.db.prepare(`PRAGMA table_info(permission_rules)`).all() as { name: string }[];
     if (!columns.some((c) => c.name === "job")) this.db.exec(`ALTER TABLE permission_rules ADD COLUMN job INTEGER`);
+    if (!columns.some((c) => c.name === "tool_is")) this.db.exec(`ALTER TABLE permission_rules ADD COLUMN tool_is TEXT`);
   }
 
   list(): PermissionRule[] {
@@ -299,22 +303,44 @@ export class PermissionStore {
     })();
   }
 
-  /** Remember a decision. The same rule twice is one rule. */
+  /** Remember a decision. The same rule twice is one rule, of the tool as it was the last time. */
   add(input: RuleInput): PermissionRule {
     const rule = { tool: input.tool, scope: input.scope, project: input.project, job: input.job ?? null };
     const existing = this.list().find(
       (r) => r.tool === rule.tool && r.scope === rule.scope && r.project === rule.project && r.job === rule.job,
     );
-    if (existing) return existing;
+    if (existing) {
+      if (input.is !== undefined) this.keepAs(existing.id, input.is);
+      return existing;
+    }
     const info = this.db
-      .prepare(`INSERT INTO permission_rules (tool, scope, project, job, created_at) VALUES (?, ?, ?, ?, ?)`)
-      .run(rule.tool, rule.scope, rule.project, rule.job, this.now());
+      .prepare(`INSERT INTO permission_rules (tool, scope, project, job, created_at, tool_is) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(rule.tool, rule.scope, rule.project, rule.job, this.now(), input.is ?? null);
     return { id: Number(info.lastInsertRowid), ...rule, createdAt: this.now(), matches: ruleMatches(rule) };
+  }
+
+  private keepAs(id: number, is: string): void {
+    this.db.prepare(`UPDATE permission_rules SET tool_is = ? WHERE id = ?`).run(is, id);
+  }
+
+  /** Whether a rule was made for the tool as it is now. One from before this was kept is taken as made for it. */
+  private stands(id: number, tool: string): boolean {
+    const now = this.whatIs(tool);
+    if (now === undefined) return true;
+    const { tool_is: was } = this.db.prepare(`SELECT tool_is FROM permission_rules WHERE id = ?`).get(id) as { tool_is: string | null };
+    if (was === null) this.keepAs(id, now);
+    return was === null || was === now;
   }
 
   /** A job's consent goes with the job. */
   forgetJob(job: number): number {
     return this.db.prepare(`DELETE FROM permission_rules WHERE job = ?`).run(job).changes;
+  }
+
+  /** Every rule for these tools goes, a job's among them. */
+  forgetTools(tools: readonly string[]): void {
+    const gone = this.db.prepare(`DELETE FROM permission_rules WHERE tool = ?`);
+    for (const tool of tools) gone.run(tool);
   }
 
   revoke(id: number): boolean {
@@ -334,7 +360,7 @@ export class PermissionStore {
     // Past the turn's own folder, only a rule made at the root speaks: one made in the project was about the project.
     const inProject = !reaches(tool, input, context) && project !== undefined;
     return this.list().some(
-      (r) => r.job === null && (r.tool === tool || r.tool === family) && (r.project === null || (inProject && r.project === project)) && scopeCovers(r.scope, scope),
+      (r) => r.job === null && (r.tool === tool || r.tool === family) && (r.project === null || (inProject && r.project === project)) && scopeCovers(r.scope, scope) && this.stands(r.id, tool),
     );
   }
 

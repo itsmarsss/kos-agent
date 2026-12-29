@@ -1,7 +1,7 @@
-import { useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import type { HomePanel } from "@kos/shared";
 import { errorWords, momentWords, SERIES_TOKENS, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
-import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, Menu, moodOf, RefChip, rise, Row, RowGroup, StatusDot, useUnconfirmed, When } from "@kos/kit";
+import { CloseIcon, ease, EmptyState, Face, GroupHead, heldItems, IconButton, moodOf, RefChip, rise, Row, RowGroup, StatusDot, useHeldMenu, useSheetMode, useUnconfirmed, When } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
@@ -77,7 +77,7 @@ export function memoryNote(mem: HomeData["memory"], on: string[], latest: number
   if (on.length > 0) return `${on.join(", ")} on${latest ? `, last ran ${timeWords(latest)}` : ", never ran"}.`;
   if (!mem.extraction) return mem.unread > 0 ? "Its schedules are off, and nothing reads what was said." : "Its schedules are off.";
   if (failing) return "Its schedules are off. The background read failed last time, so those messages stay unread; see Runs.";
-  return "Its schedules are off. A background read takes what was said once enough is unread.";
+  return "Its schedules are off.";
 }
 
 /** One run as a tick: its colour is its outcome, its title the rest, in the words Runs uses. */
@@ -100,6 +100,9 @@ function modelShares(models: ModelSpend[]): Slice[] {
     ...(rest > 0 ? [{ label: "other", value: rest, series: "other" as const }] : []),
   ];
 }
+
+/** How many asks a phone's Overview draws whole before "N more". */
+const PHONE_ASKS = 2;
 
 export function Panel({
   panel,
@@ -131,6 +134,8 @@ export function Panel({
 }): ReactElement {
   const limit = panel.limit ?? 8;
   const title = panel.title;
+  // A phone's Overview shows two asks whole, then says how many more wait: five cards were four screens before anything else.
+  const phone = useSheetMode();
 
   switch (panel.kind) {
     case "approvals": {
@@ -154,7 +159,7 @@ export function Panel({
           ) : (
             <ul className="panel-list ask-list">
               <AnimatePresence mode="popLayout" initial={false}>
-              {rows.slice(0, limit).map((a) => (
+              {rows.slice(0, phone ? Math.min(limit, PHONE_ASKS) : limit).map((a) => (
                 <m.li key={a.id} layout="position" variants={rise} initial="hidden" animate="show" exit="exit" transition={ease} className="panel-approval">
                   {/* Decided here rather than somewhere else: this panel
                       exists because something is waiting, and sending the
@@ -164,6 +169,12 @@ export function Panel({
               ))}
               </AnimatePresence>
             </ul>
+          )}
+          {phone && rows.length > PHONE_ASKS && (
+            <button type="button" className="panel-row panel-approval-more" onClick={() => onGo("inbox")}>
+              <span className="panel-row-main">{rows.length - PHONE_ASKS} more</span>
+              <span className="panel-row-side">Inbox →</span>
+            </button>
           )}
         </div>
       );
@@ -218,7 +229,7 @@ export function Panel({
         <div className={`panel${busy.some((a) => a.thread?.activity === "needs-you") ? " panel--attention" : ""}`}>
           <Head title={title ?? "Blobs"} count={busy.length} onMore={() => onGo("blobs")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">No blobs yet. Ask KOS to keep an eye on something.</EmptyState>
+            <EmptyState variant="inline">No blobs yet.</EmptyState>
           ) : (
             <ul className="panel-list">
               {rows.slice(0, limit).map((a) => {
@@ -265,7 +276,7 @@ export function Panel({
               {report.recent.total === 0 && steps === 0
                 ? "Nothing has run yet."
                 : stepsFailed > 0 || report.recent.errors > 0
-                  ? "Nothing is still failing. What failed earlier is counted below."
+                  ? "Nothing failing now."
                   : "Everything is working."}
             </EmptyState>
           ) : (
@@ -327,7 +338,7 @@ export function Panel({
 
     case "map":
       return (
-        <div className="panel">
+        <div className="panel panel--map">
           <Head title={title ?? "Map"} onMore={() => onGo("projects")} />
           <ProjectMap
             projects={data.projects.filter((p) => p.status === "active")}
@@ -344,7 +355,7 @@ export function Panel({
         <div className="panel">
           <Head title={title ?? "Activity"} onMore={() => onGo("history")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">KOS has not done anything yet.</EmptyState>
+            <EmptyState variant="inline">Nothing yet.</EmptyState>
           ) : (
             <ul className="panel-list">
               {rows.map((t) => (
@@ -371,7 +382,7 @@ export function Panel({
             onMore={() => onGo("projects")}
           />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">No active projects. Ask KOS to build something.</EmptyState>
+            <EmptyState variant="inline">No active projects.</EmptyState>
           ) : (
             <div className="panel-chips">
               {rows.slice(0, limit).map((p) => (
@@ -430,7 +441,7 @@ export function Panel({
         <div className="panel">
           <Head title={title ?? "Schedule"} onMore={() => onGo("crons")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">Nothing runs on its own yet.</EmptyState>
+            <EmptyState variant="inline">No schedules on.</EmptyState>
           ) : (
             <>
               <DayLine runs={data.upcoming} />
@@ -495,7 +506,7 @@ export function Panel({
               {/* Under the figures, not a figure among them; Set rates opens Usage's Rates pane. */}
               {!priced && (
                 <p className="panel-note hint panel-rates">
-                  No rates yet, so no cost.
+                  No rates yet.
                   <button type="button" className="btn btn--sm" onClick={() => onGo("usage", "rates")}>
                     Set rates
                   </button>
@@ -596,7 +607,7 @@ export function Panel({
           ) : panel.text ? (
             <p className="panel-note hint">{panel.text}</p>
           ) : (
-            <EmptyState variant="inline">Empty note. Press Arrange to write in it.</EmptyState>
+            <EmptyState variant="inline">Empty note.</EmptyState>
           )}
         </div>
       );
@@ -633,11 +644,19 @@ function FailureRows({
   onDismissFailure: (key: string) => void;
   onOpenChat: (id: string) => void;
 }): ReactElement {
-  const [held, setHeld] = useState<{ key: string; at: { x: number; y: number } } | null>(null);
   // Rows kept from an earlier visit wait for KOS's answer before one is dismissed or looked into.
   const unconfirmed = useUnconfirmed();
   const name = (f: FailingJob): string => (f.key.startsWith("cron:") ? jobTitle(f.label) : f.label);
-  const heldRow = held ? rows.find((f) => f.key === held.key) : undefined;
+  // A finger's long press: what the row's Fix and its hover's Dismiss do, by the same calls.
+  const held = useHeldMenu((key) => {
+    const f = rows.find((each) => each.key === key);
+    if (!f) return undefined;
+    const fixing = f.fixing;
+    return {
+      label: name(f),
+      items: heldItems([{ label: "Open", act: () => onOpenFailure(f.key) }, fixing ? { label: "Open chat", act: () => onOpenChat(fixing.conversationId) } : { label: "Put KOS on it", disabled: unconfirmed, act: () => onFixFailure(f) }], { danger: [{ label: "Dismiss", disabled: unconfirmed, act: () => onDismissFailure(f.key) }] }),
+    };
+  });
   return (
     <>
       <RowGroup bare label={label}>
@@ -649,7 +668,8 @@ function FailureRows({
             title={name(f)}
             meta={[f.error ? errorWords(f.error) : "Failed"]}
             onOpen={onOpenFailure}
-            onHold={(key, at) => setHeld({ key, at })}
+            onHold={held.onHold}
+            held={held.held === f.key}
             time={
               <>
                 {f.streak > 1 ? `${f.streak}x · ` : ""}
@@ -682,13 +702,7 @@ function FailureRows({
           />
         ))}
       </RowGroup>
-      <Menu
-        open={heldRow !== undefined}
-        onClose={() => setHeld(null)}
-        label={heldRow ? name(heldRow) : label}
-        {...(held ? { at: held.at } : {})}
-        items={heldRow ? [{ label: "Open", act: () => onOpenFailure(heldRow.key) }, { label: "Dismiss", disabled: unconfirmed, act: () => onDismissFailure(heldRow.key) }] : []}
-      />
+      {held.menu}
     </>
   );
 }

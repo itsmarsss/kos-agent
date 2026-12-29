@@ -1,6 +1,6 @@
 import { m } from "motion/react";
 import { marksOfLetters } from "@kos/shared";
-import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll } from "@kos/kit";
+import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, pointerMoved, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
@@ -169,7 +169,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
   );
   const results = (
     <div className="set-results" role="listbox" aria-label="Settings found">
-      {hits.length === 0 && <EmptyState variant="inline" className="set-results-none">Nothing called that. Try another word.</EmptyState>}
+      {hits.length === 0 && <EmptyState variant="inline" className="set-results-none">Nothing called that</EmptyState>}
       {hits.map((hit, i) => (
         <button
           key={`${hit.tab}:${hit.sub ?? ""}:${hit.label ?? ""}`}
@@ -177,7 +177,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
           role="option"
           aria-selected={i === picked}
           className={`set-rail-item set-result ${i === picked ? "is-on" : ""}`}
-          onMouseEnter={() => setPicked(i)}
+          onPointerMove={() => pointerMoved() && setPicked(i)}
           onClick={() => jump(hit)}
         >
           <span className="set-rail-label">
@@ -234,7 +234,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
 
       {/* The phone's list of tabs, the page itself until one is opened. */}
       <div className="set-index">
-        <div className="set-search">{search}</div>
+        <div className="set-search" data-heads="">{search}</div>
         {searching ? (
           <div className="set-index-found">{results}</div>
         ) : (
@@ -278,7 +278,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
             ) : (
               <SettingsLoading />
             )}
-            {active === "general" && <p className="page-note">Changes save as you make them; each can be undone from its toast.</p>}
+
           </m.div>
         </Unconfirmed>
       </div>

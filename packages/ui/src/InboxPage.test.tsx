@@ -17,7 +17,7 @@ import { useShownSince } from "./inboxstate.js";
 
 beforeAll(() => {
   // A desk: the pane beside the list.
-  window.matchMedia = ((q: string) => ({ matches: /min-width/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+  window.matchMedia = ((q: string) => ({ matches: /min-width|reduced-motion/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
 });
@@ -123,6 +123,18 @@ describe("what waits", () => {
     expect(purpose).not.toMatch(/[\u200b\u202e]/);
     // Its words stay inside its own element: the row's own facts are the asker and the number, nothing it wrote.
     expect([...row.querySelectorAll(".list-row-bit")].map((b) => b.querySelector(".inbox-purpose") ? "purpose" : b.textContent)).toEqual(["KOS asks", "#51", "purpose"]);
+  });
+
+  it("marks All's count and the tab's as the bar's own figure only while they are that figure: a search that narrows All unmarks it", () => {
+    render(page(props()));
+    const said = (): string[] => [...document.querySelectorAll<HTMLElement>(".count[data-said]")].map((c) => c.parentElement!.textContent!.trim().replace(/\s*\d+$/, ""));
+    const bar = Number(document.querySelector(".page-bar-title .count")!.textContent);
+    expect(said()).toEqual(["Waiting", "All", "Waiting on you"]);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "weekend" } });
+    const all = [...document.querySelectorAll<HTMLElement>(".list-filter-bar .chips > button")].find((b) => b.textContent!.startsWith("All"))!.querySelector(".count")!;
+    // The bar still counts all that wait; All now counts what the search found, and says it for the one group under it.
+    expect(Number(all.textContent)).toBeLessThan(bar);
+    expect(said()).toEqual(["Waiting", "Waiting on you"]);
   });
 
   it("says when nothing waits", () => {
@@ -430,6 +442,15 @@ describe("what else waits", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(resolve).toHaveBeenCalledWith(9, "dismiss");
     expect(await screen.findByText("Dismissed: Make it a skill")).toBeTruthy();
+  });
+
+  it("has nothing to say yes to in a piece of news, only Dismiss", async () => {
+    const resolve = vi.spyOn(api, "resolveImprovement").mockResolvedValue({} as never);
+    render(page(props({ data: inbox({ approvals: [], suggestions: [{ id: 9, kind: "news", title: "Your servers now run in the sandbox", detail: "Some may ask you to sign in again: files.", action: null, createdAt: at }] }) })));
+    openRow("idea:9");
+    expect(within(pane()!).queryByRole("button", { name: "Do it" })).toBeNull();
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith(9, "dismiss"));
   });
 
   it("says when a suggestion could not be settled, and no success", async () => {

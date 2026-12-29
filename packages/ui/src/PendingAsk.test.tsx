@@ -10,7 +10,6 @@ import { Panel } from "./HomePanels.js";
 import { InboxPage } from "./InboxPage.js";
 import { PendingAsk, pendingView } from "./PendingAsk.js";
 import { secretsApi } from "./secrets.js";
-import { ToolCall } from "./ToolCall.js";
 
 /**
  * Every place the owner says yes shows what the yes is for, on one card. A
@@ -115,26 +114,6 @@ describe("an ask's card", () => {
     cardShown();
   });
 
-  it("is a tool call's in a chat, while it waits, and decides by the pending id", () => {
-    const onDecide = vi.fn();
-    const event = { kind: "tool" as const, name: "computer.act", summary: "Note: just closing the popup", args: JSON.parse(args) as Record<string, unknown>, pendingId: "7", result: "queued" };
-    render(<ToolCall event={event} waiting ask={ask} onDecide={onDecide} />);
-    settle();
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(onDecide).toHaveBeenCalledWith("7", true);
-    cleanup();
-    // Decided: no card, whatever the page still holds.
-    render(<ToolCall event={event} ask={ask} onDecide={onDecide} />);
-    expect(document.querySelector(".kos-ask")).toBeNull();
-  });
-
-  it("is read for a tool call still waiting whose ask the page does not have yet", async () => {
-    vi.spyOn(api, "approvals").mockResolvedValue([ask]);
-    const event = { kind: "tool" as const, name: "computer.act", summary: "Note: just closing the popup", args: JSON.parse(args) as Record<string, unknown>, pendingId: "7", result: "queued" };
-    render(<ToolCall event={event} waiting onDecide={() => {}} />);
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
-  });
-
   it("offers no Always for an ask the host says always asks", () => {
     expect(pendingView({ ...ask, asksAlways: true, rule: { tool: "computer.act", scope: null, project: null } }).always).toBeUndefined();
   });
@@ -154,11 +133,26 @@ describe("a request for a secret", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add it" }));
     // Nothing is approved by the press itself: only a saved secret answers the ask.
     expect(onDecide).not.toHaveBeenCalled();
-    expect((screen.getByLabelText("Label", { exact: false }) as HTMLInputElement).value).toBe("Stripe");
+    expect(((await vi.waitFor(() => screen.getByLabelText("Label", { exact: false }))) as HTMLInputElement).value).toBe("Stripe");
     fireEvent.change(screen.getByLabelText(/^Token/), { target: { value: "sk_test_from_the_sheet_000" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await vi.waitFor(() => expect(onDecide).toHaveBeenCalledWith(9, true));
     expect(add.mock.calls[0]![0]).toMatchObject({ kind: "apikey", label: "Stripe" });
+  });
+
+  it("asks a locked vault's passphrase first, in the sheet's place, and answers nothing by it", async () => {
+    vi.spyOn(secretsApi, "status").mockResolvedValue({ state: "locked", slots: ["passphrase"], scrubbed: 0 });
+    const unlock = vi.spyOn(secretsApi, "unlock").mockResolvedValue({ state: "ready", slots: ["passphrase"], scrubbed: 0 });
+    const onDecide = vi.fn();
+    render(<PendingAsk ask={request} deciding={new Set()} onDecide={onDecide} />);
+    settle();
+    fireEvent.click(screen.getByRole("button", { name: "Add it" }));
+    const pass = (await vi.waitFor(() => screen.getByLabelText("Passphrase"))) as HTMLInputElement;
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    fireEvent.submit(pass.form!);
+    await vi.waitFor(() => expect((screen.getByLabelText("Label", { exact: false }) as HTMLInputElement).value).toBe("Stripe"));
+    expect(unlock).toHaveBeenCalledWith("a long passphrase");
+    expect(onDecide).not.toHaveBeenCalled();
   });
 });
 

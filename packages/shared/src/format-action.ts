@@ -727,11 +727,14 @@ export function summarizeAction(
     // The risky ones most often waiting on an approval. Each says the
     // thing it would do, so "risky tool" is never the whole card.
     case "shell.run":
-      return `Run: ${fmtVal(a.command)}${a.cwd || (where && where.home.folder !== "") ? ` (in ${at(a.cwd, "change")})` : ""}${a.writes === "workspace" ? ", writing anywhere in the workspace" : ""}`;
+      // First, so no surface that cuts a long line cuts it off.
+      return `Run${a.sockets === "outside" ? " outside the sandbox" : ""}: ${fmtVal(a.command)}${a.cwd || (where && where.home.folder !== "") ? ` (in ${at(a.cwd, "change")})` : ""}${a.writes === "workspace" ? ", writing anywhere in the workspace" : ""}`;
     case "cron.run":
       return `Run the schedule ${named("schedule", a.id, `#${fmtVal(a.id)}`)} now`;
     case "builds.run":
       return `Start a build in ${fmtVal(a.dir)}: ${fmtVal(a.task)}`;
+    case "mcp.trust":
+      return `${a.changed ? "Changed server" : a.first === true ? "Server" : "New server"} in mcp.json: ${fmtVal(a.server)}`;
     case "daemons.create":
       return `Create daemon “${fmtVal(a.name)}”: ${fmtVal(a.runtime)} ${fmtVal(a.entry)}${Array.isArray(a.args) && a.args.length ? ` ${fmtVal(a.args.join(" "))}` : ""}`;
     case "daemons.start":

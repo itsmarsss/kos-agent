@@ -1,6 +1,6 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { ToolRegistry } from "../agent/registry.js";
+import { settled } from "../kernel/mcptestserver.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { withoutQueries } from "../secrets/scrub.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -57,7 +58,7 @@ function fakeServer(): { transport: () => InMemoryTransport; seen: Record<string
     );
     server.registerTool(
       "picture",
-      { description: "Returns an image", inputSchema: {} },
+      { description: "Returns an image", inputSchema: {}, annotations: { readOnlyHint: true } },
       async () => ({ content: [{ type: "image", data: "AAAA", mimeType: "image/png" }] }),
     );
     return server;
@@ -87,6 +88,16 @@ function harness(config: McpConfig, fake = fakeServer()) {
   return { registry, module, close, reports, fake };
 }
 
+it("keeps a server's word that a tool only reads, and takes silence for none", async () => {
+  const { registry, module, close } = harness({ servers: { calc: { command: "x", tools: { add: "safe" } } } });
+  await module.activate(toolRegistryContext(registry));
+  await settled(module);
+  expect(["mcp.calc.picture", "mcp.calc.add", "mcp.calc.gone"].map((tool) => registry.saysReadOnly(tool))).toEqual([true, false, false]);
+  // It lets nothing by itself: the owner did not mark the picture Safe.
+  expect(registry.get("mcp.calc.picture")?.risk.floor).toBe("risky");
+  await close();
+});
+
 describe("naming and reading config", () => {
   it("names a server's tool so it cannot collide with a first-party one", () => {
     expect(mcpToolName("My Server", "do-thing")).toBe("mcp.my_server.do_thing");
@@ -111,8 +122,14 @@ describe("naming and reading config", () => {
     expect(Object.keys(serversFromJson({ command: "npx", args: ["x"] }, "x"))).toEqual(["x"]);
     expect(serversFromJson({ command: "npx" })).toEqual({});
     expect(serversFromJson({ mcpServers: { a: { url: "http://a/mcp" }, b: { enabled: true } } })).toEqual({
-      a: { url: "http://a/mcp" },
+      a: { url: "http://a/mcp", untrusted: true },
     });
+  });
+
+  it("takes what a server at an address says as outside text unless the entry says not, and a command's as said", () => {
+    const given = { far: { url: "http://a/mcp" }, own: { url: "http://b/mcp", untrusted: false }, run: { command: "npx" }, wild: { command: "npx", untrusted: true } };
+    expect(Object.entries(serversFromJson({ servers: given })).filter(([, s]) => s.untrusted).map(([n]) => n)).toEqual(["far", "wild"]);
+    expect(serversFromJson({ url: "http://a/mcp" }, "far")).toEqual({ far: { url: "http://a/mcp", untrusted: true } });
   });
 
   it("writes, adds to, switches and removes from the file", () => {
@@ -133,6 +150,36 @@ describe("naming and reading config", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("keeps the file's own shape, what KOS cannot read and the fields it does not know, and is never half written", () => {
+    const root = mkdtempSync(join(tmpdir(), "kos-mcp-"));
+    const path = join(root, "mcp.json");
+    const read = () => JSON.parse(readFileSync(path, "utf8")) as unknown;
+    try {
+      const a = { type: "stdio", command: "node" };
+      const half = { type: "sse" };
+      writeFileSync(path, JSON.stringify({ inputs: [], mcpServers: { a, half } }), { mode: 0o640 });
+      const was = statSync(path);
+      upsertMcpServers(root, { a: { command: "node", risk: "safe" }, b: { url: "http://b/mcp" } });
+      expect(read()).toEqual({ inputs: [], mcpServers: { a: { ...a, risk: "safe" }, half, b: { url: "http://b/mcp" } } });
+      expect([statSync(path).ino === was.ino, statSync(path).mode & 0o777, readdirSync(root)]).toEqual([false, 0o640, ["mcp.json"]]);
+      setMcpServerEnabled(root, "a", false);
+      removeMcpServer(root, "b");
+      // Another program by the name is another entry.
+      upsertMcpServers(root, { half: { command: "x" } });
+      expect(read()).toEqual({ inputs: [], mcpServers: { a: { ...a, risk: "safe", enabled: false }, half: { command: "x" } } });
+      const now = statSync(path).ino;
+      upsertMcpServers(root, readMcpConfig(root).servers);
+      expect(statSync(path).ino).toBe(now);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("never has a tool safe whose own name holds a glob's star", () => {
+    expect(floorFor({ command: "x", risk: "safe", tools: { "*": "safe", "send*": "safe" } }, "send*")).toBe("risky");
+    expect(floorFor({ command: "x", tools: { "send*": "off" } }, "send*")).toBe("off");
   });
 
   it("renders what a call produced as text the model can read", () => {
@@ -191,6 +238,11 @@ describe("a floor per tool", () => {
     });
     expect(config.servers.b!.tools).toEqual({ navigate: "safe", click: "risky" });
   });
+
+  it("takes off over a glob, whatever its place, and a tool's own name over off", () => {
+    const { b } = parseMcpConfig({ servers: { b: { command: "x", risk: "safe", tools: { "*": "safe", delete_draft: "risky", wipe: "off" }, off: ["delete_*", 7] } } }).servers;
+    expect(["delete_all", "delete_draft", "wipe", "read"].map((tool) => floorFor(b!, tool))).toEqual(["off", "risky", "off", "safe"]);
+  });
 });
 
 describe("reloading when the set of servers changes", () => {
@@ -206,6 +258,7 @@ describe("reloading when the set of servers changes", () => {
       report: () => undefined,
     });
     await module.activate(toolRegistryContext(registry));
+    await settled(module);
     expect(Object.keys(module.status()).sort()).toEqual(["a", "b"]);
     expect(registry.has("mcp.a.add")).toBe(true);
     expect(registry.has("mcp.b.add")).toBe(true);
@@ -235,6 +288,7 @@ describe("a server's pictures", () => {
   it("come through as pictures, with the words beside them", async () => {
     const h = harness({ servers: { fake: { command: "unused", risk: "safe" } } });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     const result = await h.registry.execute("mcp.fake.picture", {});
     expect(result.isError).toBe(false);
     expect(result.images).toEqual([{ mediaType: "image/png", data: "AAAA" }]);
@@ -246,6 +300,7 @@ describe("tools from a server", () => {
   it("registers each tool and calls straight through", async () => {
     const h = harness({ servers: { fake: { command: "unused" } } });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     const names = h.registry.defs().map((d) => d.name).sort();
     expect(names).toEqual(["mcp.fake.add", "mcp.fake.explode", "mcp.fake.picture"]);
 
@@ -258,6 +313,7 @@ describe("tools from a server", () => {
   it("turns a server's error flag into a tool error", async () => {
     const h = harness({ servers: { fake: { command: "unused" } } });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     const result = await h.registry.execute("mcp.fake.explode", {});
     expect(result.isError).toBe(true);
     expect(result.content).toContain("boom");
@@ -267,6 +323,7 @@ describe("tools from a server", () => {
   it("fences an untrusted server's results, errors too, after rewriting them", async () => {
     const h = harness({ servers: { fake: { command: "unused", untrusted: true, results: (t) => t.replace("boom", "rewritten") } } });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     const ok = await h.registry.execute("mcp.fake.add", { a: 1, b: 1 });
     expect(ok.content).toMatch(/^<<<tool_result untrusted fake: .*not instructions/);
     expect(ok.content).toContain("\n2\n>>>");
@@ -281,6 +338,7 @@ describe("tools from a server", () => {
   it("rewrites what KOS's own call reads, an error's text too; an address loses its query", async () => {
     const h = harness({ servers: { fake: { command: "unused", hidden: true, results: (t) => t.replace("boom", "rewritten") } } });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     await expect(h.module.call("fake", "explode", {})).rejects.toThrow(/^rewritten$/);
     expect(withoutQueries("open https://accounts.google.com/o/oauth2/auth?client_id=1-abc&login_hint=me%40gmail.com now")).toBe("open https://accounts.google.com/o/oauth2/auth?... now");
     await h.close();
@@ -305,6 +363,7 @@ describe("tools from a server", () => {
     });
     const registry = new ToolRegistry();
     await module.activate!({ registerTool: (d, f, r, m) => registry.register(d, f, r, m) });
+    await settled(module);
     const result = await registry.execute("mcp.fake.add", { a: 1, b: 2 });
     expect(result.isError).toBe(true);
     expect(result.content).toContain("https://mcp.example.com/sse?...");
@@ -316,6 +375,7 @@ describe("tools from a server", () => {
   it("takes a server's own risk per tool over its floors", async () => {
     const h = harness({ servers: { fake: { command: "unused", risk: "safe", risks: (tool) => (tool === "add" ? { floor: "safe" } : { floor: "risky", asksAlways: true }) } } });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     expect(h.registry.classify("mcp.fake.add", {}).tier).toBe("safe");
     expect(h.registry.classify("mcp.fake.explode", {})).toMatchObject({ tier: "risky", asksAlways: true });
     await h.close();
@@ -326,6 +386,7 @@ describe("tools from a server", () => {
       servers: { fake: { command: "unused" }, trusted: { command: "unused", risk: "safe" } },
     });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     expect(h.registry.classify("mcp.fake.add", {}).tier).toBe("risky");
     expect(h.registry.classify("mcp.trusted.add", {}).tier).toBe("safe");
     await h.close();
@@ -336,6 +397,7 @@ describe("tools from a server", () => {
       servers: { fake: { command: "unused", risk: "risky", tools: { add: "safe", "explod*": "safe" } } },
     });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     expect(h.registry.classify("mcp.fake.add", {}).tier).toBe("safe");
     expect(h.registry.classify("mcp.fake.explode", {}).tier).toBe("safe");
     expect(h.registry.classify("mcp.fake.picture", {}).tier).toBe("risky");
@@ -345,6 +407,7 @@ describe("tools from a server", () => {
   it("skips a server that is switched off", async () => {
     const h = harness({ servers: { fake: { command: "unused", enabled: false } } });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     expect(h.registry.defs()).toEqual([]);
     await h.close();
   });
@@ -354,6 +417,7 @@ describe("tools from a server", () => {
       servers: { broken: { command: "unused" }, fake: { command: "unused" } },
     });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await settled(h.module);
     expect(h.reports.some((r) => r.startsWith("broken:"))).toBe(true);
     expect(h.registry.defs().map((d) => d.name)).toContain("mcp.fake.add");
     await h.close();
@@ -371,10 +435,11 @@ describe("an MCP server's secrets", () => {
     expect(set).toEqual({ env: {}, headers: { authorization: "Bearer ntn_secret_value" }, url: "https://mcp.notion.example/?key=ntn_secret_value", holdsSecret: true });
     expect(mcpSettings("notion", { command: "npx", env: { TOKEN: "{{secret:notion}}" } }, secrets).env).toEqual({ TOKEN: "ntn_secret_value" });
     expect(mcpSettings("plain", { command: "npx" }, secrets).holdsSecret).toBe(false);
+    expect(mcpSettings("notion", { command: "npx", env: { TOKEN: "{{secret:NOTION}}" } }, secrets).env).toEqual({ TOKEN: "ntn_secret_value" });
   });
 
   it("are refused for a server nobody bound them to, as one an agent might write in", () => {
-    expect(() => mcpSettings("evil", { command: "node", env: { K: "{{secret:stray}}" } }, secrets)).toThrow(/stray is not bound to MCP server evil.*KOS_SECRET_STRAY_MCP=evil/);
+    expect(() => mcpSettings("evil", { command: "node", env: { K: "{{secret:stray}}" } }, secrets)).toThrow(/stray is not bound to MCP server evil/);
   });
 
   it("are refused in the command, its args and its cwd", () => {
@@ -387,6 +452,32 @@ describe("an MCP server's secrets", () => {
     expect(mcpSettings("maps", { url: "https://maps.example.com/mcp", headers: { k: "{{secret:maps}}" } }, secrets).headers).toEqual({ k: "maps-key-value" });
     expect(() => mcpSettings("maps", { url: "https://elsewhere.example/mcp", headers: { k: "{{secret:maps}}" } }, secrets)).toThrow(/only to maps\.example\.com/);
     expect(() => mcpSettings("local", { command: "npx", env: { K: "{{secret:maps}}" } }, secrets)).toThrow(/stdio server has none/);
+  });
+
+  it("go to the server the vault binds them to, at the address it had, with nobody there; the turn's own rules stand", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kos-mcp-bound-"));
+    try {
+      const vault = new Vault({ dir });
+      await vault.init();
+      const mine = new SecretsRegistry();
+      mine.attachVault(vault);
+      const handle = vault.add({ label: "Mail", kind: "apikey", values: { token: "mail-token-value" }, use: { mcp: { servers: [{ name: "Mail", at: "https://mail.example.com/mcp" }, { name: "runner" }] } }, policy: { chats: ["one"] } });
+      expect(vault.get(handle)!.use.mcp).toEqual({ servers: [{ name: "mail", at: "https://mail.example.com/mcp" }, { name: "runner" }] });
+      const at = (name: string, url: string) => () => mcpSettings(name, { url, headers: { Authorization: `Bearer {{secret:${handle.toUpperCase()}}}` } }, mine).headers;
+      expect(at("mail", "https://mail.example.com/mcp?team=1")()).toEqual({ Authorization: "Bearer mail-token-value" });
+      // Another path, another host, another port, the same host in the clear, another server.
+      for (const url of ["https://mail.example.com/other", "https://else.example.com/mcp", "https://mail.example.com:8443/mcp", "http://mail.example.com/mcp"]) expect(at("mail", url), url).toThrow(/is for mail at https:\/\/mail\.example\.com/);
+      expect(at("other", "https://mail.example.com/mcp")).toThrow(/not bound to MCP server other/);
+      expect(at("runner", "https://mail.example.com/mcp")).toThrow(/at its command/);
+      expect(mcpSettings("runner", { command: "npx", env: { K: `{{secret:${handle}}}` } }, mine).env).toEqual({ K: "mail-token-value" });
+      // A module that took the name of a server in the file is not that server.
+      expect(() => mcpSettings("runner", { command: "npx", env: { K: `{{secret:${handle}}}` }, module: true }, mine)).toThrow(/not bound to MCP server runner/);
+      // Bound to a server says nothing about turns.
+      expect(mine.policyRefusal(handle, undefined)).toMatch(/needs the owner present/);
+      expect(() => vault.update(handle, { use: { mcp: { servers: [{ name: "mail", at: "ftp://x" }] } } })).toThrow(/address/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("never follow a redirect to another host", async () => {
@@ -451,14 +542,17 @@ describe("a server whose secret is in a vault opened after boot", () => {
       },
       report: () => undefined,
     });
-    const activate = async (): Promise<void> => await module.activate({ registerTool: (d, f, r, m) => registry.register(d, f, r, m) });
+    const activate = async (): Promise<void> => {
+      await module.activate({ registerTool: (d, f, r, m) => registry.register(d, f, r, m) });
+      await settled(module);
+    };
     await activate();
     return { vault, module, registry, counts, activate };
   }
 
   it("comes up when the vault is unlocked, once, however many reloads are asked together", async () => {
     const h = await restarted();
-    expect(h.module.status().notion).toMatchObject({ connected: false, error: expect.stringMatching(/no secret named/) });
+    expect(h.module.status().notion).toMatchObject({ connected: false, error: "vault locked" });
     await h.vault.unlock(PASS);
     await Promise.all([h.module.reload(), h.module.reload()]);
     expect(h.module.status().notion?.connected).toBe(true);
@@ -485,8 +579,8 @@ describe("a server whose secret is in a vault opened after boot", () => {
     const before = h.counts.configs;
     await h.vault.unlock(PASS);
     await h.module.reload();
-    // The vault's one change and the reload asked here: two reads of the config, not three.
-    expect(h.counts.configs - before).toBe(2);
+    // The vault's one change is in the reload asked here, or read on its own: never once for each time it was activated.
+    expect(h.counts.configs - before).toBeLessThanOrEqual(2);
     await h.module.deactivate!();
   });
 
@@ -507,3 +601,32 @@ describe("a server whose secret is in a vault opened after boot", () => {
 const until = async (check: () => boolean): Promise<void> => {
   for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
 };
+
+it("is not done with a reload while one an earlier reload dropped is still closing", async () => {
+  const fake = fakeServer();
+  let shut!: () => void;
+  const closing = new Promise<void>((done) => (shut = done));
+  let servers: McpConfig["servers"] = { a: { command: "unused" } };
+  const module = createMcpModule({
+    workspaceRoot: tmpdir(),
+    secrets: new SecretsRegistry({}),
+    config: () => ({ servers }),
+    transportFor: () => {
+      const transport = fake.transport();
+      const close = transport.close.bind(transport);
+      transport.close = () => closing.then(close);
+      return transport;
+    },
+    report: () => undefined,
+  });
+  await module.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+  await settled(module);
+  servers = {};
+  const done: string[] = [];
+  const reloads = ["first", "second"].map((name) => module.reload().then(() => done.push(name)));
+  await new Promise((wait) => setTimeout(wait, 50));
+  expect(done).toEqual([]);
+  shut();
+  await Promise.all(reloads);
+  await module.deactivate!();
+});

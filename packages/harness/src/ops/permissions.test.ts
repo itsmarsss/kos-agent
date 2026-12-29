@@ -36,6 +36,7 @@ describe("naming a call's scope", () => {
     expect(scopeCovers("cmd:git", "cmd:rm")).toBe(false);
     // Writing the whole workspace is never remembered.
     expect(scopeOf("shell.run", { command: "git pull", writes: "workspace" })).toBeUndefined();
+    expect(scopeOf("shell.run", { command: "docker ps", sockets: "outside" })).toBeUndefined();
   });
 
   it("is tool-wide where there is nothing narrower to name", () => {

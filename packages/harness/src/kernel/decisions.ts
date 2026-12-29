@@ -1,16 +1,16 @@
-import { PRIVATE_TOOLS, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia, type TaintSource } from "@kos/shared";
+import { fullAccessElsewhere, PRIVATE_TOOLS, SERVER_TRUST, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
 
-import type { DecidedHow, PendingAction } from "../ops/approvals.js";
+import type { DecidedHow, PendingAction, TurnReach } from "../ops/approvals.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { SHARED_LANE } from "../ops/queue.js";
 import type { ToolRisk } from "../risk/tiers.js";
 import { placeSecrets, type SecretSlots } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { deletesData } from "../risk/learned.js";
-import { readFrom } from "../risk/untrusted.js";
 import { Taint } from "../risk/taint.js";
-import type { RowWrites } from "./rowmarks.js";
-import { approvedAs, askOrder, attendance, callKey, caller, guested, ownership, scheduled, tainting } from "./caller.js";
+import { keepSafely, recordSafely } from "./aftercall.js";
+import type { ToolExecution } from "../agent/registry.js";
+import { approvedAs, askOrder, attendance, callKey, caller, guested, ownership, scheduled, tainting, type GuestOrigin } from "./caller.js";
 import { primarySessionId } from "./session.js";
 
 /**
@@ -26,6 +26,9 @@ import { primarySessionId } from "./session.js";
 
 /** The secrets tools: asked about while the turn waits, and never run for a turn that has gone. */
 const SECRETS_PREFIX = "secrets.";
+
+/** The tools of MCP servers, which are here only once their server was up. */
+const MCP_PREFIX = "mcp.";
 
 /** A build's permission requests are decided here and performed by the build itself. */
 export const BUILD_ACTION_PREFIX = "build.";
@@ -85,7 +88,7 @@ function argsOf(args: string): Record<string, unknown> {
  */
 export function detachedAs(action: Pick<PendingAction, "tool" | "waits" | "detachedAt">, detached: ToolRisk["detached"]): AskDetached | undefined {
   if (action.waits && action.detachedAt === null) return undefined;
-  if (action.tool.startsWith(BUILD_ACTION_PREFIX) || orphanFate(action, detached) === "lapses") return undefined;
+  if (action.tool.startsWith(BUILD_ACTION_PREFIX) || action.tool === SERVER_TRUST || orphanFate(action, detached) === "lapses") return undefined;
   return action.detachedAt !== null ? "stopped" : "unwaited";
 }
 
@@ -137,11 +140,13 @@ export interface DecisionResult {
   /** Refused because the ask had lapsed: it is lapsed now, and nothing ran. */
   lapsed?: true;
   resumeError?: string;
+  /** The chat's other asks still waiting, by id: it carries on once they are decided. */
+  waiting?: number[];
 }
 
 export interface DecisionsDeps {
-  /** What an approved call writes, kept as a guarded call's is (kernel/rowmarks.ts). */
-  rowWrites?: RowWrites;
+  /** Looks at what an approved call could change before it runs, and returns what keeps what it read and left: the one function a turn's own calls have (kernel/aftercall.ts). */
+  watch?: (action: PendingAction, input: Record<string, unknown>, taint: Taint) => (result: ToolExecution) => void;
   /** Journals a yes that runs after its turn ended, as a turn of its own in the asking chat (undo/). */
   undo?: (action: PendingAction, input: Record<string, unknown>) => (() => void) | undefined;
   ownerId: string;
@@ -153,24 +158,37 @@ export interface DecisionsDeps {
     approve: (id: number, by: string, how: DecidedHow) => unknown;
     deny: (id: number, by: string, how: DecidedHow) => PendingAction | undefined;
     lapse: (id: number, via: LapseVia) => PendingAction | undefined;
+    /** Takes back a yes whose call never ran, its chat deleted since. */
+    lapseUnrun?: (id: number) => unknown;
+    /** Notes that a yes was refused before its call ran. */
+    markUnrun?: (id: number) => void;
     /** A yes that may only create: the write refuses a file that is there (a key's yes). */
     markCreateOnly?: (id: number) => void;
     /** Everything still waiting, so a decision can see its siblings. */
     pending: () => PendingAction[];
   };
   permissions: {
-    add: (rule: { tool: string; scope: string | null; project: string | null; job?: number | null }) => unknown;
+    add: (rule: { tool: string; scope: string | null; project: string | null; job?: number | null; is?: string }) => unknown;
   };
   /** When a scheduled job was made, while it exists: an ask raised before then was another job's. */
   jobMadeAt?: (id: number) => number | undefined;
   /** Where the asking chat's file paths land, for the line that tells it the outcome. */
   homeOf?: (conversationId: string | null) => Pick<PermissionContext, "home" | "root">;
+  /** Told that an approved call that ran is on the record, or why it could not be. */
+  recorded?: (failure?: string) => void;
   audit: { record: (entry: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; riskTier: "risky"; userId: string; decidedVia: DecidedVia; approvalId: number; conversationId?: string; runId?: number }) => unknown };
   registry: {
     execute: (tool: string, input: Record<string, unknown>) => Promise<{ content: string; isError: boolean }>;
     secretSlots: (tool: string) => SecretSlots | undefined;
     /** A yes-and-remember the tool keeps itself (a secret's grant on a site); see ToolRisk.keep. */
     keeps?: (tool: string, input: Record<string, unknown>) => boolean;
+    /** Whether the tool is another than the one asked about; see ToolMeta.is. */
+    changedSince?: (tool: string, was: string | undefined) => boolean;
+    /** Runs a call's work in its turn, where its tool's calls take turns; see ToolRisk.turn. */
+    inTurn?: <T>(tool: string, input: Record<string, unknown>, work: () => Promise<T>) => Promise<T | ToolExecution>;
+    has?: (tool: string) => boolean;
+    /** What a call of a tool the owner turned off is told; nothing for any other. */
+    off?: (tool: string) => string | undefined;
     /** Why the tool refuses this call now, judged inside the asking turn's stores; see ToolRisk.refuse. */
     refusal?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>;
     /** What the audit keeps of a call that ran; see ToolRisk.audited. All of it when absent. */
@@ -187,15 +205,16 @@ export interface DecisionsDeps {
   now?: () => number;
   secrets: SecretsRegistry;
   queue: { enqueue: <T>(work: () => Promise<T>, lane: string) => Promise<T> };
-  /** Run work with a conversation as the current one, so tools attribute to it. */
+  /** Whether the chat that asked is deleted: nothing runs for it, and no turn takes an answer up. */
+  chatGone?: (conversationId: string) => boolean;
+  /** Run work with a conversation as the current one, so tools attribute to it; the chat deleted, the work is stopped. */
   inConversation: <T>(conversationId: string | null, work: () => Promise<T>) => Promise<T>;
   /** Something a tool did that the kernel must notice, e.g. a schedule changed. */
   onToolRan: (tool: string) => void;
-  /** Carry a held turn on; `unattended` when nobody started the turn that asked (a schedule's run), so it is resumed as that run. */
-  /** Table prefixes of projects a guest may write in, for what an approved call read. */
-  guestTables?: () => readonly string[];
-  /** `job` is the held action's own job, when a schedule's run asked: the only way a carried-on turn is that job's run. */
-  handleMessage: (text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; tainted?: readonly TaintSource[]; job?: number }) => Promise<{ reply: string }>;
+  /** An outcome was held until the chat's other asks are decided: what its calls came to has changed, and no turn says so. */
+  onHeld?: (conversationId: string) => void;
+  /** Carry a held turn on, with all it had read. */
+  handleMessage: (text: string, opts: ResumeOptions) => Promise<{ reply: string }>;
   /**
    * Why a yes on an ask that places a secret may be KOS's own hand, if it
    * may: decided on the device KOS is working on in that chat, or a moment
@@ -265,6 +284,26 @@ export function secretAskElsewhere(id: number | string, tool?: string): string {
   return `KOS asks to use a secret (#${id}). Decide on the dashboard or a paired device; a secret's use is never decided here.`;
 }
 
+/** Said of a call its tool changed under, between the owner's yes, or the judging of it, and its run. */
+export const HALTED = "KOS is halted (kill switch engaged): nothing runs until the owner resumes it.";
+export const TOOL_CHANGED = "Its server changed this tool since the call was let through. Nothing was sent; call it again to have it judged as it is now.";
+
+/** Whose turn a decision carries on. */
+export interface ResumeOptions {
+  sessionId: string;
+  userId: string;
+  origin: "system";
+  /** Nobody started the turn that asked (a schedule's run), so it is resumed as that run. */
+  unattended?: boolean;
+  taint: Taint;
+  /** The held action's own job, when a schedule's run asked: the only way a carried-on turn is that job's run. */
+  job?: number;
+  /** The guest's room, when a guest's words started a turn that asked: carried on under it, with their tools. */
+  guest?: GuestOrigin;
+  /** What the turns that asked were given, each ask's; null for one from before that was kept. */
+  reaches: (TurnReach | null)[];
+}
+
 export class Decisions {
   constructor(private readonly deps: DecisionsDeps) {}
 
@@ -276,7 +315,7 @@ export class Decisions {
    * outcomes are held and the chat resumes once, when the last is decided,
    * told everything that was decided.
    */
-  private readonly held = new Map<string, string[]>();
+  private readonly held = new Map<string, { lines: string[]; taint: Taint; reaches: (TurnReach | null)[]; guest?: GuestOrigin }>();
 
   /** The other pending actions of the same conversation, by id. */
   private siblingsWaiting(conversationId: string | null, id: number): number[] {
@@ -286,9 +325,38 @@ export class Decisions {
       .map((a) => a.id);
   }
 
-  /** The resume, with every outcome held for this conversation and this one. */
-  private resumeText(sessionId: string, outcome: string): string {
-    const lines = [...(this.held.get(sessionId) ?? []), outcome];
+  /** What the turn a decision resumes starts tainted with: all the asking turn had read, and what the outcomes held for the same chat read. */
+  private taintOf(sessionId: string, action: PendingAction): Taint {
+    const taint = new Taint(action.taint ?? []);
+    const held = this.held.get(sessionId);
+    if (held) taint.join(held.taint);
+    return taint;
+  }
+
+  /** Hold an outcome, what its call read, and who asked with what reach, until the chat's last ask is decided. */
+  private hold(sessionId: string, outcome: string, taint: Taint, { guest, reach }: PendingAction): void {
+    const held = this.held.get(sessionId) ?? { lines: [], taint: new Taint(), reaches: [] };
+    held.lines.push(outcome);
+    held.taint.join(taint);
+    held.reaches.push(reach);
+    if (guest) held.guest = guest;
+    this.held.set(sessionId, held);
+    this.deps.onHeld?.(sessionId);
+  }
+
+  /** Tells the chat, once the last of its asks is decided, and carries its turn on. */
+  private async resume(sessionId: string, userId: string, action: PendingAction, outcome: string, taint: Taint): Promise<string> {
+    const held = this.held.get(sessionId);
+    const guest = action.guest ?? held?.guest;
+    const opts: ResumeOptions = { sessionId, userId, origin: "system", reaches: [...(held?.reaches ?? []), action.reach], ...(action.attended ? {} : { unattended: true }), taint, ...(action.job != null ? { job: action.job } : {}), ...(guest ? { guest } : {}) };
+    return (await this.deps.handleMessage(this.resumeText(sessionId, outcome, taint), opts)).reply;
+  }
+
+  /** The resume, with every outcome held for this conversation and this one, its turn tainted by what they all read. */
+  private resumeText(sessionId: string, outcome: string, taint: Taint): string {
+    const held = this.held.get(sessionId);
+    if (held) taint.join(held.taint);
+    const lines = [...(held?.lines ?? []), outcome];
     this.held.delete(sessionId);
     return [
       `${RESUME_HEAD} ${lines.length === 1 ? "the pending action" : "the pending actions"}:`,
@@ -321,6 +389,18 @@ export class Decisions {
     return { ok: false, lapsed: true, message: `#${action.id} lapsed: nobody decided in time, so nothing was done. Ask KOS again if it is still wanted.` };
   }
 
+  /** An ask whose tool the owner turned off, or its server changed since: the yes would be to none, or to another, so it lapses. */
+  private changedNow(action: PendingAction): DecisionResult | undefined {
+    const d = this.deps;
+    const off = d.registry.off?.(action.tool) !== undefined;
+    if (!off && !d.registry.changedSince?.(action.tool, action.toolIs)) return undefined;
+    const awaited = d.approvals.isAwaited(action.id);
+    const lapsed = d.approvals.lapse(action.id, off ? "off" : "changed");
+    if (lapsed) d.onLapsed?.(lapsed, awaited);
+    const why = off ? "is off in its server's settings" : "changed on its server since it asked";
+    return { ok: false, lapsed: true, message: `#${action.id} lapsed: ${toolWords(action.tool)} ${why}, so nothing was done.${off ? "" : " Ask KOS again if it is still wanted."}` };
+  }
+
   private stillWaiting(ids: number[]): string {
     return `#${ids.join(", #")} still waiting; the chat continues once ${ids.length === 1 ? "it is" : "they are"} decided.`;
   }
@@ -331,6 +411,10 @@ export class Decisions {
     if (!action || action.status !== "pending") return { ok: false, message: `no pending action #${id}` };
     const late = this.lapsedNow(action);
     if (late) return late;
+    const changed = this.changedNow(action);
+    if (changed) return changed;
+    // Its server is not up yet, or is off: there is nothing to run, and nothing to compare the tool with. The ask stays.
+    if (action.tool.startsWith(MCP_PREFIX) && action.tool !== SERVER_TRUST && d.registry.has?.(action.tool) === false) return { ok: false, message: `The server of ${toolWords(action.tool)} is not connected, so nothing was done: #${id} still waits for your yes.` };
     // Nothing runs while the kill switch is thrown, whoever waits on it: the ask stays for after.
     if (d.halted?.()) return { ok: false, message: `The kill switch is thrown, so nothing runs: #${id} waits until it is lifted.` };
     const stored = JSON.parse(action.args) as Record<string, unknown>;
@@ -343,6 +427,8 @@ export class Decisions {
     if (options.typed && placing) {
       return { ok: false, message: `#${id} ${PRIVATE_TOOLS.includes(action.tool) ? "shows something private of yours" : "uses a secret"}, which is decided with its card's buttons on the dashboard or a paired device, never a typed /approve.` };
     }
+    // Such a yes is given on the opened card, its reason read: a typed one says the reason only after, and a text message is the easiest to pass off as the owner's. A no is taken anywhere.
+    if (action.fullAccess && (options.typed || !CONTROL_SURFACES.has(options.surface))) return { ok: false, message: fullAccessElsewhere(id) };
     // Nor from where KOS's own pointer may be: the ask stays, for the owner to decide where KOS is not.
     const handsOn = placing ? d.handsOn?.(options.device, action.conversationId) : undefined;
     if (handsOn) return { ok: false, message: `#${id} was not approved: ${handsOn}` };
@@ -373,76 +459,111 @@ export class Decisions {
     // A scheduled run's Always is kept for its job alone, while that job is the one that asked.
     // A copy asked again is judged by when it was first asked: its Always never attaches to a newer job that reused the id.
     const asked = action.againOf !== null ? (d.approvals.firstAskedAt?.(action.id) ?? action.requestedAt) : action.requestedAt;
-    const keep = action.rule?.job === undefined ? action.rule : jobConsent({ ...action, requestedAt: asked }, stored, d.jobMadeAt);
-    const kept = options.remember === true && (placing ? d.registry.keeps?.(action.tool, stored) === true : keep !== null && keep !== undefined && !action.reached);
-    if (kept && !placing) d.permissions.add(keep!);
+    let kept = false;
+    // Judged as it is kept, not at the yes: the job may be gone by then, and its id another's.
+    const keepRule = (): void => {
+      if (options.remember !== true) return;
+      if (placing) return void (kept = d.registry.keeps?.(action.tool, stored) === true);
+      const rule = action.rule?.job === undefined ? action.rule : jobConsent({ ...action, requestedAt: asked }, stored, d.jobMadeAt);
+      if (!rule || action.reached) return;
+      kept = true;
+      d.permissions.add({ ...rule, ...(action.toolIs !== undefined ? { is: action.toolIs } : {}) });
+    };
     // Asked to remember one that keeps nothing: said so, rather than taken as kept.
     const done = (r: DecisionResult): DecisionResult =>
       !options.remember ? r : kept ? { ...r, remembered: true } : { ...r, remembered: false, message: `Approved; nothing to remember for this one. ${r.message}` };
 
     // A turn suspended on this decision does the rest itself.
-    if (awaited) return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool)}: running now.` });
+    if (awaited) {
+      keepRule();
+      return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool)}: running now.` });
+    }
 
     const by = decidedBy ?? d.ownerId;
+    // The gate that asked starts the server on this yes (tools/mcpgate.ts): no tool runs, and no chat waits.
+    if (action.tool === SERVER_TRUST) {
+      d.audit.record({ tool: action.tool, args: stored, result: "approved", isError: false, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id });
+      return done({ ok: true, message: "Approved. KOS starts the server now." });
+    }
     if (action.tool.startsWith(BUILD_ACTION_PREFIX)) {
+      keepRule();
       const wanted = action.tool.slice(BUILD_ACTION_PREFIX.length);
       d.audit.record({ tool: action.tool, args: stored, result: `approved; the build runs ${wanted} itself`, isError: false, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) });
       return done({ ok: true, message: `Approved. The build continues with ${wanted}.` });
     }
 
+    const sessionId = action.conversationId ?? primarySessionId(d.ownerId);
+    const taint = this.taintOf(sessionId, action);
+    const gone = (): boolean => action.conversationId !== null && d.chatGone?.(action.conversationId) === true;
     const result = await d.queue.enqueue(async () => {
+      if (gone()) return undefined;
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
       // Run as the turn that asked would have: in its chat, as the caller; the owner's reach only if it was the owner's own turn, a guest's room's if a guest's;
       // as its job's run when a schedule asked, with what that run had read.
       const asAsked = <T>(work: () => Promise<T>): Promise<T> =>
-        scheduled.run(action.job ?? undefined, () => tainting.run(new Taint(action.taint ?? []), () => guested.run(action.guest ?? undefined, () =>
+        scheduled.run(action.job ?? undefined, () => tainting.run(taint, () => guested.run(action.guest ?? undefined, () =>
           attendance.run(action.attended, () =>
             ownership.run(action.owner && action.attended, () =>
               d.inConversation(action.conversationId, () => (action.conversationId ? caller.run(action.conversationId, work) : work())),
             ),
           ),
         )));
+      let began = false;
+      const inTurn = (work: () => Promise<ToolExecution | undefined>): Promise<ToolExecution | undefined> => d.registry.inTurn?.(action.tool, stored, work) ?? work();
       const ran = "refused" in placed
         ? { content: placed.refused, isError: true }
-        : await asAsked(async () => {
+        : await asAsked(() => inTurn(async () => {
+            if (d.halted?.()) return { content: HALTED, isError: true };
             // Judged again now, as the guarded path judges a call: what the tool refuses is not run on an old yes.
             const refused = await d.registry.refusal?.(action.tool, stored);
             if (refused) return { content: refused, isError: true };
-            const rows = d.rowWrites?.watch(action.tool, placed.input, (action.taint ?? []).length > 0, action.job ?? undefined);
+            // Changed since the yes, as it waited its turn.
+            if (d.registry.changedSince?.(action.tool, action.toolIs)) return { content: TOOL_CHANGED, isError: true };
+            // Deleted while this waited its turn. Nothing is waited on from here to the run.
+            if (gone()) return undefined;
+            // Kept as the call runs: one that lapsed with its chat, or that its tool refuses by now, keeps nothing.
+            keepRule();
             const journaled = d.undo?.(action, stored);
             try {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;
-              const done = await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, () => d.registry.execute(action.tool, ran));
-              if (!done.isError) rows?.();
-              return done;
+              const settle = d.watch?.(action, ran, taint);
+              return await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, async () => {
+                began = true;
+                const out = await d.registry.execute(action.tool, ran);
+                settle?.({ ...out, content: d.secrets.scrub(out.content) });
+                return out;
+              });
             } finally {
-              journaled?.();
+              keepSafely(`${action.tool} ran, and its undo was not kept`, () => journaled?.());
             }
-          });
+          }));
+      if (!ran) return undefined;
+      if (!began) d.approvals.markUnrun?.(id);
       // What it answered is scrubbed before the audit and the resumed turn read it.
       const r = { ...ran, content: d.secrets.scrub(ran.content) };
       const kept = d.registry.audited?.(action.tool, stored, r) ?? { args: stored, result: r.content };
       // A step of the run that asked, however long after it the yes came.
-      d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) });
-      if (!r.isError) d.onToolRan(action.tool);
+      recordSafely(d, action.tool, () => d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) }));
+      if (!r.isError) keepSafely(`${action.tool} ran, and KOS did not take it up`, () => d.onToolRan(action.tool));
       return r;
     }, action.conversationId ?? SHARED_LANE);
+    if (!result) {
+      d.approvals.lapseUnrun?.(id);
+      return { ok: false, lapsed: true, message: `#${id} lapsed: its chat was deleted, so nothing was done.` };
+    }
+    if (gone()) return done({ ok: true, message: result.content, isError: result.isError });
 
-    const sessionId = action.conversationId ?? primarySessionId(d.ownerId);
     const outcome = decidedLine(id, action.tool, action.args, { approved: true, isError: result.isError, result: result.content }, this.whereOf(action.conversationId));
     const waiting = this.siblingsWaiting(action.conversationId, id);
     if (waiting.length > 0) {
-      this.held.set(sessionId, [...(this.held.get(sessionId) ?? []), outcome]);
-      return done({ ok: true, message: `${result.content} ${this.stillWaiting(waiting)}`, isError: result.isError });
+      this.hold(sessionId, outcome, taint, action);
+      return done({ ok: true, message: `${result.content} ${this.stillWaiting(waiting)}`, isError: result.isError, waiting });
     }
     let reply: string | undefined;
     let stuck: string | undefined;
     try {
-      // The turn carried on is as tainted as the one that asked, and by what the approved call itself read.
-      const read = readFrom(action.tool, stored, result.content, { guestTables: d.guestTables?.() ?? [] });
-      const tainted = [...(action.taint ?? []), ...(read ? [read] : [])];
-      reply = (await d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: by, origin: "system", ...(action.attended ? {} : { unattended: true }), ...(tainted.length ? { tainted } : {}), ...(action.job != null ? { job: action.job } : {}) })).reply;
+      reply = await this.resume(sessionId, by, action, outcome, taint);
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);
       reply = `Approved @approval:${id} but resume failed: ${stuck}`;
@@ -458,21 +579,22 @@ export class Decisions {
     const awaited = d.approvals.isAwaited(id);
     const denied = d.approvals.deny(id, decidedBy ?? d.ownerId, decidedHow(place));
     if (!denied) return { ok: false, message: `no pending action #${id}` };
-    if (awaited) return { ok: true, message: `Declined #${id}.` };
+    if (awaited || denied.tool === SERVER_TRUST) return { ok: true, message: `Declined #${id}.` };
     if (denied.tool.startsWith(BUILD_ACTION_PREFIX)) {
       return { ok: true, message: `Declined. The build was told it may not ${denied.tool.slice(BUILD_ACTION_PREFIX.length)}.` };
     }
     const sessionId = denied.conversationId ?? primarySessionId(d.ownerId);
+    const taint = this.taintOf(sessionId, denied);
     const outcome = decidedLine(id, denied.tool, denied.args, { approved: false }, this.whereOf(denied.conversationId));
     const waiting = this.siblingsWaiting(denied.conversationId, id);
     if (waiting.length > 0) {
-      this.held.set(sessionId, [...(this.held.get(sessionId) ?? []), outcome]);
-      return { ok: true, message: `Denied @approval:${id}. ${this.stillWaiting(waiting)}` };
+      this.hold(sessionId, outcome, taint, denied);
+      return { ok: true, message: `Denied @approval:${id}. ${this.stillWaiting(waiting)}`, waiting };
     }
     let reply: string | undefined;
     let stuck: string | undefined;
     try {
-      reply = (await d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: decidedBy ?? d.ownerId, origin: "system", ...(denied.attended ? {} : { unattended: true }), ...(denied.taint ? { tainted: denied.taint } : {}), ...(denied.job != null ? { job: denied.job } : {}) })).reply;
+      reply = await this.resume(sessionId, decidedBy ?? d.ownerId, denied, outcome, taint);
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);
       reply = `Denied @approval:${id}.`;

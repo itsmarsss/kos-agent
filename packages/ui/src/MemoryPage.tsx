@@ -89,7 +89,7 @@ export function MemoryPage({ conversations = [], projectNames, onChanged }: { co
       if (at !== "settings") setSub(at);
     },
   };
-  const menu: OverflowItem[] = [{ label: "Upkeep and other apps", hint: "Memory's schedules and the apps that share it, in Settings", act: () => (window.location.hash = SETTINGS) }];
+  const menu: OverflowItem[] = [{ label: "Upkeep and other apps", hint: "In Settings", act: () => (window.location.hash = SETTINGS) }];
   if (sub === "pages") return <MemoryNotes pages={pages} menu={menu} {...(projectNames ? { projectNames } : {})} />;
   if (sub === "log") return <MemoryLog pages={pages} menu={menu} titles={titles} {...(projectNames ? { projectNames } : {})} />;
   return <MemoryClaims pages={pages} menu={menu} titles={titles} {...(projectNames ? { projectNames } : {})} onChanged={onChanged} />;
@@ -118,11 +118,10 @@ function useFocusRow(list: RefObject<HTMLElement | null>): (id: string | null) =
   );
 }
 
-/** Why there are no notes yet, and what brings them: never a time that will not come. */
-export function notesEmptyWords(tidy: Pick<CronJob, "enabled" | "schedule"> | null): string {
-  if (!tidy) return "KOS writes them when it tidies memory.";
-  if (!tidy.enabled) return "Memory: Tidy writes them, and it is off: turn it on or press Run now in Settings, Memory.";
-  return `Memory: Tidy writes them (${scheduleWords(tidy.schedule)}); press Run now in Settings, Memory rather than wait.`;
+/** What brings the notes, as state: the schedule that writes them and whether it is on. Never a time that will not come. */
+export function notesEmptyWords(tidy: Pick<CronJob, "enabled" | "schedule"> | null): string | undefined {
+  if (!tidy) return undefined;
+  return tidy.enabled ? `Memory: Tidy, ${scheduleWords(tidy.schedule)}` : "Memory: Tidy is off";
 }
 
 interface Note {
@@ -277,7 +276,16 @@ function MemoryNotes({ pages, menu, projectNames }: SubPageProps): ReactElement 
       >
         <div ref={list} className="mem-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Notes" />}
-          {state === "empty" && <EmptyState title="No notes yet">{notesEmptyWords(tidy)}</EmptyState>}
+          {state === "empty" && <EmptyState
+              title="No notes yet"
+              action={
+                <a className="btn btn--sm" href="#/settings/memory">
+                  Memory settings
+                </a>
+              }
+            >
+              {notesEmptyWords(tidy)}
+            </EmptyState>}
           {notes && notes.length > 0 && (
             <RowGroup title="Notes" count={notes.length}>
               {notes.map((n) => (
@@ -453,7 +461,7 @@ function MemoryLog({ pages, menu, titles, projectNames }: SubPageProps & { title
       >
         <div ref={list} className="mem-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Conversations" />}
-          {state === "empty" && <EmptyState title="Nothing said yet">Every message in and out is kept here, and searched by words and by meaning at once.</EmptyState>}
+          {state === "empty" && <EmptyState title="Nothing said yet" />}
           {state === "no-match" && <EmptyState query={{ noun: "messages", words: query, onClear: () => setQuery("") }} />}
           {events && events.length > 0 && (
             <RowGroup title={query ? "Found" : "Latest"} count={events.length}>

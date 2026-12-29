@@ -14,6 +14,7 @@ export { SECRET_FIELDS, SECRET_KINDS, SECRET_REQUIRED, type SecretFieldName, typ
 export * from "./modules/index.js";
 export { JailError, resolvePath } from "./jail/index.js";
 export { Workspace, openDatabase, DB_FILENAME, type Db } from "./store/index.js";
+export { envFilePath, REPO_ROOT } from "./secrets/envpath.js";
 export { applyEnvMove, deviceInfo, HARNESS_ENV, HARNESS_KEYS, harnessNameOf, hasSecretRef, keyFrom, openFromDevice, p256Pair, P256_POINT_BYTES, planEnvMove, scrubDeep, scrubShapes, sealToHost, usesSecret, SecretsRegistry, secretsRoutes, Vault, VaultError, vaultDir, Verifiers, type DeviceSlotInfo, type DeviceUnwrapper, type DeviceUnwrapRequest, type EnvMove, type P256Pair, type SecretMeta, type UnwrapAnswer, type VaultDevices } from "./secrets/index.js";
 export { SecretUses } from "./ops/secretuses.js";
 export * from "./models/index.js";
@@ -44,7 +45,8 @@ export {
 } from "./sites/server.js";
 export type { Site } from "./sites/server.js";
 export { createDefaultRouter } from "./models/router.js";
-export { installModule, updateModule, removeModule, originOf, isGitSource, nameFromSource, type InstalledModule } from "./modules/install.js";
+export { installModule, updateModule, removeModule, nameFromSource, type InstalledModule } from "./modules/install.js";
+export { isGitSource, originOf, UpdateAsk } from "./modules/source.js";
 export { readWorkspaceModules, MODULES_DIR, MODULES_KEY, parseModuleSettings, repinModule } from "./modules/workspace.js";
 export {
   MCP_CONFIG_FILE,
@@ -52,9 +54,12 @@ export {
   removeMcpServer,
   serversFromJson,
   setMcpServerEnabled,
+  keepingOff,
   upsertMcpServers,
   type McpServerConfig,
 } from "./tools/mcp.js";
+export { keepTokens, tokenOf, VaultShut, withToken, type KeptTokens } from "./tools/mcptoken.js";
+export { approveServers, clearServer, forgetServer, turnOnServer } from "./tools/mcpgate.js";
 export { CONNECTIONS_PREFIX, type ConnectionsView } from "./connections/routes.js";
 export type { AccountView, AccountStatus, Provider, Capability } from "./connections/types.js";
 export { SettingsStore } from "./store/settings.js";
@@ -62,9 +67,10 @@ export { SettingsStore } from "./store/settings.js";
 // Live turn narration and the progress stream, so a surface outside the
 // kernel (the host's Discord thread mirror) can tell a turn's story as it
 // runs and post the incoming message and reply around it.
-export { TurnNarrator, STEP_MARK } from "./channels/narrate.js";
+export { TurnNarrator, storyTail } from "./channels/narrate.js";
 export type { ProgressEvent, ProgressListener } from "./kernel/progress.js";
-export type { Sender } from "./channels/types.js";
+export { printOf, type SentAs } from "./kernel/sent.js";
+export { RefusedError, StoppedUnreadError, type SentAgain, type Sender } from "./channels/types.js";
 export type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "./models/types.js";
 export { FILE_MAX_BYTES, isReadable, type Attachment } from "./kernel/attachments.js";
 export { imageTypeOf } from "./files/images.js";

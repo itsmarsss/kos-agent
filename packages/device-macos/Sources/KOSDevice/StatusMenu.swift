@@ -21,7 +21,7 @@ final class StatusMenu: NSObject {
 
   var snapshot: () -> Snapshot
   var onOpen: (() -> Void)?
-  /// The chat window, as ⌥⌘K opens it.
+  /// The chat window, as its key opens it.
   var onChat: (() -> Void)?
   /// The calendar's window.
   var onCalendar: (() -> Void)?
@@ -36,10 +36,13 @@ final class StatusMenu: NSObject {
   var onStop: (() -> Void)?
   /// Whether a session is live or being asked for: the panel then opens on Stop KOS.
   var sessionLive: () -> Bool = { false }
-  /// Whether the chat's microphone is open, and the owner's word to close it.
-  var listening: () -> Bool = { false }
-  /// Hands-free lost the recognizer and is trying it again: the mark says so.
-  var reconnecting: () -> Bool = { false }
+  /// Where the chat's microphone stands, and the owner's word to mute it or unmute it, and to close it.
+  var mic: () -> MicState = { .off }
+  var onToggleMute: (() -> Void)?
+  /// The key that mutes, while KOS for Mac holds it.
+  var muteKey: () -> String? = { nil }
+  /// The chat window's key, while KOS for Mac holds it.
+  var chatKey: () -> String? = { nil }
   var onStopListening: (() -> Void)?
   /// "Pause KOS on this Mac": where it stands, and the owner's change to it.
   var pausedHere: () -> Bool = { false }
@@ -145,7 +148,9 @@ final class StatusMenu: NSObject {
     }
     state.turn = now.turn
     state.sessionLive = sessionLive()
-    state.listening = listening()
+    state.mic = mic()
+    state.muteKey = muteKey()
+    state.chatKey = chatKey()
     state.pausedHere = pausedHere()
     let links = now.kos.map(\.link)
     state.canRetry = links.contains(where: Self.redialable)
@@ -172,6 +177,7 @@ final class StatusMenu: NSObject {
     placed = StatusPanelRule.placements(shown, before: placed, now: Date())
     var actions = StatusPanelActions()
     actions.stop = { [weak self] in self?.onStop?() }
+    actions.toggleMute = { [weak self] in self?.onToggleMute?() }
     actions.stopListening = { [weak self] in self?.onStopListening?() }
     actions.approve = { [weak self] id in self?.onDecide?(id, true) }
     actions.deny = { [weak self] id in self?.onDecide?(id, false) }
@@ -237,14 +243,14 @@ final class StatusMenu: NSObject {
   /// Redraws the icon and the words beside it; the menu itself is built fresh each time it opens.
   func refresh() {
     let now = snapshot()
-    let open = listening()
+    let mic = mic()
     let connected = now.kos.contains { if case .connected = $0.link { return true } else { return false } }
-    // The mark is a microphone for as long as the chat's is open, whatever KOS for Mac's windows do (StatusIcon).
-    let mark = StatusIcon.symbol(now.turn.state, connected: connected, listening: open, reconnecting: reconnecting())
+    // The mark is a microphone for as long as the chat's is on, whatever KOS for Mac's windows do (StatusIcon).
+    let mark = StatusIcon.symbol(now.turn.state, connected: connected, mic: mic, pausedHere: pausedHere())
     var image = NSImage(systemSymbolName: mark.name, accessibilityDescription: mark.says)
     var tint: NSColor?
     switch now.turn.state {
-    case .idle: tint = open ? Palette.accent : nil
+    case .idle: tint = mic == .off ? (pausedHere() ? Palette.amber : nil) : mic == .muted ? Palette.danger : Palette.accent
     case .working: tint = Palette.accent
     case .paused: tint = Palette.amber
     case .waiting: image = image.map { Self.badged($0, Palette.amber) }
@@ -284,7 +290,7 @@ final class StatusMenu: NSObject {
   /// A line that dropped or was taken, which Try now dials again.
   static func redialable(_ link: Connection.Status) -> Bool {
     switch link {
-    case .offline, .replaced, .untrusted: return true
+    case .offline, .notThere, .phonesOnly, .replaced, .untrusted, .removed: return true
     default: return false
     }
   }
@@ -295,7 +301,11 @@ final class StatusMenu: NSObject {
     case .connecting: return ("Connecting…", .busy)
     case .connected(let deviceName): return ("Connected as \(deviceName)", .ok)
     case .offline(let reason): return ("Offline: \(reason)", .warn)
+    case .notThere: return ("KOS is not at this address", .warn)
+    case .phonesOnly: return ("This address takes phones only", .warn)
     case .untrusted: return ("Could not prove it is KOS", .warn)
+    case .addressRefused: return ("The saved address is not allowed. Pair again.", .warn)
+    case .removed: return ("KOS removed this Mac. Pair again.", .warn)
     case .replaced: return ("Connected from another copy", .warn)
     case .outdated: return ("Speaks a newer protocol. Update KOS for Mac.", .warn)
     case .disconnected: return ("Disconnected", .off)

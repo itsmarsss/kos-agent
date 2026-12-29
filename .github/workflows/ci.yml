@@ -4,143 +4,265 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Everything on main, whatever the plan would leave out: each night, before a VM's update at 04:00
+  # (docs/vm.md) in North America, and by hand. The badge in README.md is this run's.
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
+  # Which jobs this run needs (scripts/ci/plan.mjs, docs/ci.md): those the changed files can matter to,
+  # and none for a push to main whose tree passed them on its pull request. Unsure means every job.
+  plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The runs before this one, and what they passed.
+      actions: read
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      tree: ${{ steps.plan.outputs.tree }}
     steps:
-      - uses: actions/checkout@v4
+      # The commits to compare with, without the files' older contents.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
-      - uses: pnpm/action-setup@v4
+      - id: plan
+        run: node scripts/ci/plan.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
 
-      - uses: actions/setup-node@v4
+  # The types and the lint, once for every job: the others compile without checking types.
+  static:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'static')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - &node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
 
-      # search.grep shells out to ripgrep; without it those tests only skip.
-      # Ubuntu's mirrors are sometimes out of reach from the runners, so the
-      # release from GitHub stands in.
-      - name: Install ripgrep
-        run: |
-          if ! (sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep); then
-            v=14.1.1
-            name=ripgrep-$v-x86_64-unknown-linux-musl
-            sha=4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
-            curl -fsSL --retry 3 -o /tmp/rg.tar.gz "https://github.com/BurntSushi/ripgrep/releases/download/$v/$name.tar.gz"
-            echo "$sha  /tmp/rg.tar.gz" | sha256sum -c -
-            tar -xzf /tmp/rg.tar.gz -C /tmp
-            sudo install /tmp/$name/rg /usr/local/bin/rg
-          fi
-          rg --version
-
-      - run: pnpm install --frozen-lockfile
+      - &install
+        run: pnpm install --frozen-lockfile
 
       - run: pnpm typecheck
 
       - run: pnpm lint
 
-      # The extension's test drives the built extension in the runner's Chrome.
-      - name: Build KOS for Chrome
-        run: pnpm -C packages/browser-extension build
+  # Every suite that drives no Chrome of its own, split by recorded time (scripts/ci/sequencer.ts).
+  # The number of shards is the matrix's length; the check job proves none left a file out.
+  unit:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'unit')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
 
-      # Before the tests: the artifact runtime suites read ui/dist/page-lib and skip without it.
-      - name: Build UI assets
-        run: pnpm -C packages/ui build
+      - &ripgrep
+        name: Install ripgrep
+        run: bash scripts/ci/ripgrep.sh
+
+      - *install
+
+      # The JavaScript of a checked build, byte for byte, without the time the static job spends on types.
+      # The tests import the workspace's packages from it. The extension's test drives the built extension,
+      # and the artifact runtime suites read ui/dist/page-lib and skip without it.
+      - &build
+        name: Build the packages, KOS for Chrome and the UI assets
+        run: |
+          pnpm exec tsc -b --noCheck
+          pnpm -C packages/browser-extension build
+          pnpm -C packages/ui build
+
+      # Four workers for the runner's four cores: vitest itself only waits while they run.
+      - run: pnpm exec vitest run --maxWorkers=4 --exclude '**/*.chrome.test.ts' --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
+
+      - &report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shard-${{ github.job }}-${{ matrix.shard }}
+          path: report.json
+          if-no-files-found: error
+          # A shard run again replaces its report.
+          overwrite: true
+          retention-days: 7
+
+  # The suites that drive a real Chrome run apart, one file at a time: with two, about one
+  # whole pass in six had a test go red on a frame or an answer that came late.
+  chrome:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'chrome')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *ripgrep
+      - *install
+      - *build
 
       # The *.chrome.test.ts suites skip when no Chrome is found; a runner image without one fails here instead.
       - name: Chrome present
         run: google-chrome --version
 
-      # The suites that drive a real Chrome run apart, one file at a time: Chromes started
-      # together on the runner's few cores can take past every launch bound to answer.
-      - run: pnpm exec vitest run --exclude '**/*.chrome.test.ts'
+      - run: pnpm exec vitest run --no-file-parallelism .chrome.test.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
 
-      - name: Chrome suites
-        run: pnpm exec vitest run --no-file-parallelism .chrome.test.ts
+      - *report
+
+  # One answer for the whole run: this tree passed. It passes only when every job the plan asked for
+  # succeeded, no other job was skipped, and each test file of those jobs ran in exactly one shard.
+  # GitHub's rules for main and the VM's updater read it by this name (docs/vm.md, Updates).
+  check:
+    if: always()
+    needs: [plan, static, unit, chrome, check-macos, linux-jail, docker, device-macos, device-ios, device-apps]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *checkout
+
+      - name: Every planned job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/verdict.mjs
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: &tested contains(fromJSON(needs.plan.outputs.jobs), 'unit') || contains(fromJSON(needs.plan.outputs.jobs), 'chrome')
+        with:
+          pattern: shard-*
+          path: reports
+
+      - name: Every test file ran, once
+        if: *tested
+        env:
+          JOBS: ${{ needs.plan.outputs.jobs }}
+        run: node scripts/ci/coverage.mjs reports
+
+      # How long each job took, beside the shards' table, so a slowdown shows. Never fails the job.
+      - name: Job times
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '
+            ["", "| Job | Seconds |", "|---|---|"][],
+            (.jobs | map({name, seconds: (if .completed_at then (.completed_at | fromdate) - (.started_at | fromdate) else null end)}) | sort_by(-(.seconds // 0))[]
+              | "| \(.name) | \(.seconds // "running") |")' >>"$GITHUB_STEP_SUMMARY" || true
+
+      # Last, and only once all above passed: GitHub's record of what passed, which the push to main
+      # of the same tree reads (scripts/ci/plan.mjs, treeStep).
+      - name: Tree ${{ needs.plan.outputs.tree }} passed
+        run: "true"
 
   # The macOS jail (sandbox-exec) and the suites that run under it skip on
   # Linux. HOME is a temp dir so nothing reads the runner's own, by its real
   # path (the jail's deny on the home is by path, and /tmp is a symlink), and
   # Chrome under a stand-in HOME uses a mock keychain (browser/src/chrome.ts).
   check-macos:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'check-macos')
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
+      - *checkout
+      - *pnpm
+      - *node
 
       # The runner's Homebrew Python refuses pip --user (PEP 668); the home suite installs a wheel that way.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
-      - run: pnpm install --frozen-lockfile
+      - *install
 
-      - run: pnpm exec tsc -b
+      # The tests import the workspace's packages from their builds.
+      - run: pnpm exec tsc -b --noCheck
 
-      - name: macOS jail suites
+      # Last, KOS for Mac's install and build lock, on the macOS they are for: a Linux shard skips the install.
+      - name: macOS jail suites, and the install of KOS for Mac
         run: |
           mkdir -p "$RUNNER_TEMP/home"
           home="$(cd "$RUNNER_TEMP/home" && pwd -P)"
-          HOME="$home" ./node_modules/.bin/vitest run --testTimeout=30000 \
-            packages/harness/src/sandbox \
-            packages/harness/src/tools/shell.test.ts \
-            packages/harness/src/tools/python.test.ts \
-            packages/harness/src/tools/tex.test.ts \
-            packages/harness/src/tools/home.test.ts \
+          suites=(
+            packages/harness/src/sandbox
+            packages/harness/src/tools/shell.test.ts
+            packages/harness/src/tools/python.test.ts
+            packages/harness/src/tools/tex.test.ts
+            packages/harness/src/tools/home.test.ts
+            packages/harness/src/tools/mcpwall.test.ts
+            packages/computer/src/leaks.test.ts
             packages/harness/src/files/images.test.ts
+            packages/cli/src/listen.test.ts
+            packages/device-macos/scripts/install.test.ts
+          )
+          # vitest fails only when every path finds nothing, so one that was moved or renamed fails here.
+          for suite in "${suites[@]}"; do test -e "$suite" || { echo "$suite is gone" >&2; exit 1; }; done
+          HOME="$home" ./node_modules/.bin/vitest run --testTimeout=30000 "${suites[@]}"
 
   # The jail on bare Linux: bubblewrap, run for real so its tests cannot
-  # only skip. Ubuntu holds unprivileged user namespaces back with AppArmor,
-  # which bwrap needs, so the runner lets them through first.
+  # only skip.
   linux-jail:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'linux-jail')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
+      - *pnpm
+      - *node
 
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      # bubblewrap, and both NATs a networked run can be given its own network through.
       - name: Install bubblewrap, pasta and slirp4netns
-        run: |
-          for i in 1 2 3; do sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap passt slirp4netns && break; sleep 10; done
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          bwrap --version
-          bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 /bin/true
+        run: bash scripts/ci/bubblewrap.sh
 
-      - run: pnpm install --frozen-lockfile
+      - *install
 
       # The tests import the workspace's packages from their builds.
-      - run: pnpm exec tsc -b
+      - run: pnpm exec tsc -b --noCheck
 
       - name: Jail and tool tests under bubblewrap
-        run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools
+        run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools packages/computer/src/leaks.test.ts
         env:
           KOS_EXPECT_BWRAP: "1"
+          KOS_EXPECT_LANDLOCK: "6"
 
   docker:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'docker')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       # The container is the mandatory jail once cron runs unattended, so a
       # broken image is a broken product, not just a broken deploy.
@@ -208,6 +330,44 @@ jobs:
           if docker exec kos-ci touch /opt/claude-code/x; then echo "the mount is writable" >&2; exit 1; fi
           docker rm -f kos-ci
 
+      # Beside a running KOS held as Compose holds it, with made-up secrets: what a
+      # command and a Python run reach under Landlock, and what still works.
+      - name: Verify what a command in the container reaches
+        run: |
+          docker run -d --name kos-ci --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:size=1g,mode=1777,exec -e KOS_DASHBOARD_TOKEN=madeup-token kos:ci
+          docker exec kos-ci sh -c 'mkdir -p ~/.claude && for f in ~/.kos/vault.json ~/.claude.json ~/.claude/.credentials.json /tmp/kos.env; do echo madeup-secret >"$f"; done'
+          health='fetch("http://127.0.0.1:4317/api/health",{headers:{authorization:"Bearer madeup-token"}}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))'
+          up=; for i in $(seq 1 45); do docker exec kos-ci node -e "$health" && up=1 && break; sleep 2; done
+          if [ -z "$up" ]; then docker logs kos-ci; echo "KOS did not come up" >&2; exit 1; fi
+          docker exec kos-ci node -e "$(KOS_ENV_FILE=/dev/null docker compose config --format json | jq -r '.services.kos.healthcheck.test[3]')"
+          docker exec -i kos-ci node --input-type=module - 6 <scripts/ci/containerwall.mjs
+          docker rm -f kos-ci
+
+      # KOS's own programs, as a running KOS starts them: a daemon and a module that
+      # were on come up walled off after a restart, one that breaks is named with what
+      # it was refused, a library a module has the loader preload runs behind the wall
+      # alone, and a Google account signs in and refreshes at a made-up endpoint.
+      - name: Verify what KOS's own programs reach, across a restart
+        run: |
+          docker run -d --name kos-ci --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:size=1g,mode=1777,exec -e KOS_DASHBOARD_TOKEN=madeup-token kos:ci
+          health='fetch("http://127.0.0.1:4317/api/health",{headers:{authorization:"Bearer madeup-token"}}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))'
+          up() { for i in $(seq 1 45); do docker exec kos-ci node -e "$health" && return; sleep 2; done; docker logs kos-ci; echo "KOS did not come up" >&2; exit 1; }
+          cc -shared -fPIC -o "$RUNNER_TEMP/preload.so" scripts/ci/programwall-preload.c
+          up; docker exec -i kos-ci sh -c 'cat >/workspace/preload.so' <"$RUNNER_TEMP/preload.so"
+          docker exec -i kos-ci node --input-type=module - before <scripts/ci/programwall.mjs
+          docker restart kos-ci
+          up; docker exec -i kos-ci node --input-type=module - after <scripts/ci/programwall.mjs || { docker logs kos-ci; exit 1; }
+          docker exec -i kos-ci node --input-type=module - servers <scripts/ci/programwall.mjs
+          docker exec -i kos-ci node --input-type=module - google <scripts/ci/programwall.mjs
+          docker rm -f kos-ci
+
+      # The updater asks KOS by its own image's proof, and an older image without one.
+      - name: Verify what the VM's updater asks KOS
+        run: |
+          docker run -d --name kos --cap-drop ALL --security-opt no-new-privileges:true -e KOS_DASHBOARD_TOKEN=madeup-token kos:ci
+          bash scripts/ci/updaterasks.sh
+          docker rm -f kos
+
       - name: Check the compose file
         run: KOS_ENV_FILE=.env.example docker compose config --quiet
 
@@ -239,58 +399,101 @@ jobs:
   # KOS for Mac: the app on a computer KOS may use. Native, so it builds and
   # tests on macOS, apart from the TypeScript checks above.
   device-macos:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-macos')
     runs-on: macos-15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: packages/device-macos
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - run: swift --version
 
-      - run: swift build
-
-      - run: swift test
-
-      - name: Bundle the app
-        run: ./scripts/bundle.sh
-
-      # The install and the build lock, on the macOS they are for: the check job's Linux skips the install.
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install and lock scripts
-        working-directory: .
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's own listing of
+      # every file in every device package (mode, content and path), the runner's image and the toolchain, with
+      # no fallback to a near match. An empty listing names nothing and fails. The tests themselves always run.
+      - &swiftkey
+        name: Name the build
+        id: build
         run: |
-          pnpm install --frozen-lockfile
-          pnpm exec vitest run packages/device-macos/scripts/install.test.ts
+          files=$(git -c core.quotePath=false -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-')
+          swift=$(swift --version 2>/dev/null)
+          test -n "$files" && test -n "$swift"
+          echo "key=$GITHUB_JOB-$ImageOS-$ImageVersion-$(printf '%s\n' "$swift" "$files" | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
 
-  # What KOS for Mac and KOS for iPhone share: the wire, the kit and the line.
-  device-shared:
-    runs-on: macos-15
-    defaults:
-      run:
-        working-directory: packages/device-shared
-    steps:
-      - uses: actions/checkout@v4
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/device-macos/.build
+          key: ${{ steps.build.outputs.key }}
 
-      - run: swift test
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: swift build --build-tests
 
-  # KOS for iPhone: its models and screens tested on macOS, then built for
-  # the iOS simulator, which only a runner with Xcode can.
+      # In two programs at once, as every test of one waits for its main thread. The longest suites, and by the same
+      # words all but them: no test is in neither. Each from a build folder of its own, which SwiftPM locks.
+      - name: Test, in two halves
+        run: |
+          suite=(node ../../scripts/ci/swiftsuite.mjs swift test --skip-build)
+          long='^DeviceUITests\.(RenderTests|ThemeFollowsTests)/'
+          cp -Rc .build "$RUNNER_TEMP/build"
+          "${suite[@]}" --filter "$long" >"$RUNNER_TEMP/long.log" 2>&1 &
+          failed=0
+          "${suite[@]}" --scratch-path "$RUNNER_TEMP/build" --skip "$long" || failed=1
+          wait $! || failed=1
+          exit $failed
+
+      # Apart, so a half that hangs until the job's time is up still leaves its words.
+      - name: What the first half said
+        if: always()
+        run: cat "$RUNNER_TEMP/long.log" || true
+
+  # What KOS for Mac and KOS for iPhone share (the wire, the kit and the line), then KOS for iPhone: its models and
+  # screens, tested on macOS. One job, as is device-apps: each job waits for a Mac of its own, and there are five.
   device-ios:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-ios')
     runs-on: macos-15
-    defaults:
-      run:
-        working-directory: packages/device-ios
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
+      - *swiftkey
 
-      - run: swift test
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/device-shared/.build
+            packages/device-ios/.build
+          key: ${{ steps.build.outputs.key }}
 
-      - name: Build for iOS
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          swift build --build-tests --package-path packages/device-shared
+          swift build --build-tests --package-path packages/device-ios
+
+      - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
+        working-directory: packages/device-shared
+
+      - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
+        working-directory: packages/device-ios
+
+  # The apps as they are installed: KOS for Mac's release build in its bundle, and KOS for iPhone built for the
+  # iOS simulator, which only a runner with Xcode can.
+  device-apps:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-apps')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - *checkout
+
+      - name: Bundle KOS for Mac
+        run: ./scripts/bundle.sh
+        working-directory: packages/device-macos
+
+      - name: Build KOS for iPhone
         run: xcodebuild -scheme PhoneUI -destination 'generic/platform=iOS Simulator' -skipPackagePluginValidation build
+        working-directory: packages/device-ios

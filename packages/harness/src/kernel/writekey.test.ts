@@ -39,7 +39,7 @@ describe("this boot's write key", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-writekey-"));
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
   });
 
   afterEach(async () => {
@@ -138,6 +138,11 @@ describe("this boot's write key", () => {
     const refused = await setAuto({ "x-kos-token": "nope" }, chat.id);
     expect(refused.status).toBe(401);
     expect((await setAuto({ "x-kos-token": "secret" }, chat.id)).status).toBe(200);
+  });
+
+  it("signs every answer as KOS's, which no gateway in front of it does", async () => {
+    await start();
+    for (const path of ["/api/status", "/api/none", "/none", "/api/message/standing?mid=m1"]) expect((await fetch(`${base}${path}`)).headers.get("x-kos"), path).toBe("1");
   });
 
   it("answers only to its own names and to addresses, on every route", async () => {

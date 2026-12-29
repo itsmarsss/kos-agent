@@ -5,9 +5,14 @@ import { dirname, join } from "node:path";
 import { resolvePath } from "../jail/resolvePath.js";
 import { RESERVED } from "../kernel/files.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { jailedProgram } from "../sandbox/jail.js";
+import { isContained, jailedProgram, LOOK_AGAIN_MS, WallUnsure, type JailedCommand } from "../sandbox/jail.js";
+import { Refusals } from "../sandbox/refused.js";
+import { walledEnv } from "../sandbox/walledenv.js";
 import { folderHash } from "../store/folderhash.js";
 import type { Daemon, DaemonStatus } from "./types.js";
+
+/** Node's flag against its debugger opening on a signal: 22.14 and up. */
+const DEBUGGER_SHUT = "--disable-sigusr1";
 
 /**
  * Keeping the agent's programs up.
@@ -83,6 +88,8 @@ export interface SupervisorOptions {
   current?: (id: number) => Daemon | undefined;
   /** True when the host itself runs in the container, which is the jail. */
   contained?: boolean;
+  /** What jails a program; a test supplies its own. */
+  jail?: typeof jailedProgram;
 }
 
 function defaultLogPath(daemon: Daemon): string {
@@ -93,6 +100,8 @@ export class DaemonSupervisor {
   private readonly running = new Map<number, Running>();
   private readonly status = new Map<number, DaemonStatus>();
   private readonly tails = new Map<number, string[]>();
+  /** What the sandbox refused each at its last run. */
+  private readonly refused = new Map<number, string>();
   /** Restarts waiting out their backoff, so a stop or a removal can call them off. */
   private readonly pending = new Map<number, NodeJS.Timeout>();
   private closed = false;
@@ -159,28 +168,40 @@ export class DaemonSupervisor {
         // being on the network itself.
         HOST: "127.0.0.1",
         ...(daemon.port !== null ? { PORT: String(daemon.port) } : {}),
+        // In the container no jail keeps a tool from signalling it, and SIGUSR1 opens a Node program's debugger. A Node too old for the flag would not start with it.
+        ...(daemon.runtime === "node" && (this.options.contained ?? isContained()) && process.allowedNodeEnvironmentFlags.has(DEBUGGER_SHUT) ? { NODE_OPTIONS: DEBUGGER_SHUT } : {}),
       },
     );
 
     // The interpreter, and the folder it loads its own libraries from, which may be under the owner's home.
     const interpreter = daemon.runtime === "python" ? findProgram("python3", env.PATH ?? "") : process.execPath;
     if (!interpreter) throw new Error(`could not start ${daemon.name}: python3 is not installed on this machine`);
-    const program = jailedProgram(interpreter, [entry, ...daemon.args], {
-      workspaceRoot: root,
-      writes: [data],
-      hidden: [...RESERVED, ".env"].map((name) => join(root, name)),
-      reads: [dirname(dirname(realpathSync(interpreter)))],
-      // Open, it resolves names as well, which a sealed program asks a service for.
-      ...(daemon.network === "open" ? { services: ["com.apple.dnssd.service"] } : { network: "local" as const }),
-      sealed: true,
-      ...(this.options.contained !== undefined ? { contained: this.options.contained } : {}),
-    });
+    let program: JailedCommand;
+    try {
+      program = (this.options.jail ?? jailedProgram)(interpreter, [entry, ...daemon.args], {
+        workspaceRoot: root,
+        writes: [data],
+        hidden: [...RESERVED, ".env"].map((name) => join(root, name)),
+        reads: [dirname(dirname(realpathSync(interpreter)))],
+        // Open, it resolves names as well, which a sealed program asks a service for.
+        ...(daemon.network === "open" ? { services: ["com.apple.dnssd.service"] } : { network: "local" as const }),
+        sealed: true,
+        landlock: true,
+        ...(this.options.contained !== undefined ? { contained: this.options.contained } : {}),
+      });
+    } catch (err) {
+      if (!(err instanceof WallUnsure)) throw err;
+      // Not its fault, and over as soon as a look succeeds: it waits for that, and says so.
+      this.status.set(daemon.id, { ...this.statusOf(daemon.id), state: "starting", pid: null, since: null, lastError: err.message });
+      this.startIn(daemon, LOOK_AGAIN_MS);
+      return;
+    }
 
     let child: ChildProcess;
     try {
       child = spawn(program.file, program.args, {
         cwd,
-        env,
+        env: program.walled ? walledEnv(env) : env,
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (err) {
@@ -199,6 +220,7 @@ export class DaemonSupervisor {
       lastError: null,
       exitCode: null,
     });
+    const refusals = program.walled ? new Refusals(cwd) : undefined;
     this.running.set(daemon.id, { child, since: Date.now(), stopping: false });
 
     const record = (chunk: Buffer, stream: "out" | "err"): void => {
@@ -212,7 +234,10 @@ export class DaemonSupervisor {
       this.append(daemon, text);
     };
     child.stdout?.on("data", (chunk: Buffer) => record(chunk, "out"));
-    child.stderr?.on("data", (chunk: Buffer) => record(chunk, "err"));
+    child.stderr?.on("data", (chunk: Buffer) => {
+      refusals?.hear(chunk);
+      record(chunk, "err");
+    });
 
     child.on("error", (err: Error) => {
       const status = this.statusOf(daemon.id);
@@ -226,6 +251,8 @@ export class DaemonSupervisor {
       this.running.delete(daemon.id);
       this.onExit(daemon, code, signal, deliberate);
     });
+    // Its last words come after its exit.
+    child.on("close", () => this.heard(daemon.id, refusals?.said(child.exitCode)));
   }
 
   /** Ask it to stop, and insist if it does not. */
@@ -307,6 +334,7 @@ export class DaemonSupervisor {
       signal !== null ? `killed by ${signal}` : `exited with code ${code ?? "unknown"}`;
 
     if (restarts > CRASH_LIMIT) {
+      const refused = this.refused.get(daemon.id);
       this.status.set(daemon.id, {
         ...status,
         state: "crashed",
@@ -318,7 +346,7 @@ export class DaemonSupervisor {
       });
       this.options.onCrash?.(
         daemon,
-        `${daemon.project}/${daemon.name} ${reason} ${CRASH_LIMIT} times in a row and has been left stopped`,
+        `${daemon.project}/${daemon.name} ${reason} ${CRASH_LIMIT} times in a row and has been left stopped${refused ? `: ${refused}` : ""}`,
       );
       return;
     }
@@ -333,6 +361,27 @@ export class DaemonSupervisor {
       exitCode: code,
       lastError: reason,
     });
+    this.startIn(daemon, wait);
+  }
+
+  /** What the sandbox refused a run that ended, put beside why it is down. */
+  private heard(id: number, refused: string | undefined): void {
+    if (!refused) {
+      this.refused.delete(id);
+      return;
+    }
+    this.refused.set(id, refused);
+    const status = this.statusOf(id);
+    if (status.state !== "starting" && status.state !== "crashed") return;
+    this.status.set(id, { ...status, lastError: `${status.lastError ?? "ended"}: ${refused}` });
+  }
+
+  /** The daemons that are down for what the sandbox refused them, and why. */
+  heldBack(): Map<number, string> {
+    return new Map([...this.refused].filter(([id]) => ["starting", "crashed"].includes(this.statusOf(id).state)));
+  }
+
+  private startIn(daemon: Daemon, wait: number): void {
     const timer = setTimeout(() => {
       this.pending.delete(daemon.id);
       if (this.closed) return;

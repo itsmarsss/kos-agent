@@ -22,6 +22,18 @@ describe("a name cut in the middle", () => {
     expect(middleEllipsis("applications.2026", within(9), false)).toBe("appl…2026");
   });
 
+  it("cuts between whole characters: no half of an emoji, and no accent without its letter", () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const accented = "e\u0301";
+    for (const one of ["\u{1F4C4}", family, accented]) {
+      const name = `${one.repeat(12)}.pdf`;
+      for (let room = 6; room < name.length; room++) {
+        const [start, end] = middleEllipsis(name, within(room)).replace(/\.pdf$/, "").split("…") as [string, string];
+        for (const part of [start, end]) expect(part, String(room)).toBe(one.repeat(part.length / one.length));
+      }
+    }
+  });
+
   it("keeps at least the ellipsis and the extension where nothing else fits", () => {
     expect(middleEllipsis("a-very-long-name.xlsx", within(2))).toBe("….xlsx");
   });

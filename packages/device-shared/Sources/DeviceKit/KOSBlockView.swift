@@ -121,7 +121,7 @@ private struct BlockBodyView: View {
   var body: some View {
     switch style {
     case .text:
-      Text(verbatim: block.body).font(.kos(.body)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+      Text(verbatim: block.body).font(.kos(.body)).fixedSize(horizontal: false, vertical: true)
     case .markdown:
       ChatMarkdown(block.body)
     case .mono:
@@ -162,7 +162,7 @@ private struct BlockBodyView: View {
 
   /// Monospace on panel-2, wrapped: a command is read and copied whole, a narrow phone included.
   private func code(_ text: Text) -> some View {
-    text.font(.kos(.dense, design: .monospaced)).foregroundStyle(Theme.text).textSelection(.enabled)
+    text.font(.kos(.dense, design: .monospaced)).foregroundStyle(Theme.text)
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, 11).padding(.vertical, 9)

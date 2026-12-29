@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { foldCount, foldWords, isFold, shownRuns, type CalendarItem, type CalendarRunState, type RunFold } from "@kos/shared/calendar";
 
-import type { CalendarItem, CalendarRunState } from "../api.js";
 import { itemLabel, whenWords } from "./items.js";
-import { foldCount, foldWords, isFold, shownRuns, type RunFold } from "./runs.js";
 
 const ZONE = "America/Toronto";
 const run = (id: string, start: string, state: CalendarRunState, end: string | null = null): CalendarItem => ({ id, source: "cron", kind: "run", title: "Job", start, end, allDay: false, trust: "owner", editable: false, jobId: 1, state });

@@ -152,6 +152,17 @@ describe("ApprovalQueue", () => {
     expect(new ApprovalQueue(ws.db).pending()[0]).toMatchObject({ heldByTaint: false, targets: null });
   });
 
+  it("keeps that a yes is as good as full access, and marks one waiting from before by its reason", () => {
+    expect(queue.enqueue({ tool: "shell.run", args: {}, riskTier: "risky", fullAccess: true }).fullAccess).toBe(true);
+    const add = (reason: string): number => queue.enqueue({ tool: "shell.run", args: {}, riskTier: "risky", reason }).id;
+    const [full, plain, done] = [add("can reach Docker, as good as full access to this Mac"), add("a command that may write"), add("as good as full access")];
+    expect(queue.get(full)?.fullAccess).toBe(false);
+    queue.deny(done, "owner", { via: "dashboard" });
+    ws.db.exec(`ALTER TABLE pending_actions DROP COLUMN full_access`);
+    const older = new ApprovalQueue(ws.db);
+    expect([full, plain, done].map((id) => older.get(id)?.fullAccess)).toEqual([true, false, false]);
+  });
+
   it("says where every decision came from: a press and its device, Auto, the clock", async () => {
     const pressed = queue.enqueue({ tool: "files.rm", args: {}, riskTier: "risky" });
     expect(queue.approve(pressed.id, "owner", { via: "phone", device: "iphone-1" })).toMatchObject({ decidedVia: "phone", decidedDevice: "iphone-1" });

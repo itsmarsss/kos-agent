@@ -58,7 +58,7 @@ export interface AskView {
   risk?: string;
   /** Why it asks, as the card says it: one plain sentence (askNotice). */
   notice?: string;
-  /** The notice warns (the turn read outside text, or a control's name may mislead): drawn on the warn's tint, else quietly. */
+  /** The notice warns (the turn read outside text, a control's name may mislead, or a yes is as good as full access): drawn on the warn's tint, else quietly. */
   warns?: boolean;
   /** Why it asks in the rule's own words, for Details, where the notice put it plainly. */
   detail?: string;
@@ -80,6 +80,12 @@ export interface AskView {
    * sends the owner to the dashboard.
    */
   tooLong?: boolean;
+  /**
+   * A yes is as good as full access (AskInput.fullAccess): it is given only
+   * where its reason stands beside the button, never from a notification, a
+   * row's swipe or menu, a menu bar, or a typed /approve.
+   */
+  openFirst?: boolean;
   /** A job's fixed post, exactly as a yes sends it: drawn whole in a block under the title. */
   post?: string;
 }
@@ -97,6 +103,8 @@ export interface AskInput {
   secret?: AskSecret | null;
   /** Asked though the chat is in Auto, for what Auto never covers: no remembered yes, and the card says why. */
   beyondAuto?: boolean;
+  /** A yes is as good as full access to the machine: the card warns, and is opened before a yes. */
+  fullAccess?: boolean;
   /** No turn waits on the answer: the chat that asked has stopped, or nothing ever waited (a schedule's ask). */
   detached?: AskDetached;
   /** Asked again from Runs after its run failed: when it was first asked. */
@@ -243,6 +251,14 @@ function destination(what: string, names?: ActionNames): string {
   return kind === "channel" ? `#${id}` : id;
 }
 
+/** The words a rule's reason uses when a yes to the call is worth the whole machine; the rule's fullAccess is what marks the ask. */
+export const FULL_ACCESS = "as good as full access";
+
+/** Said where such an ask takes no yes (a typed one, a text message): where a yes is given, and that a no is taken anywhere. */
+export function fullAccessElsewhere(id: number | string): string {
+  return `#${id} is ${FULL_ACCESS}. A yes needs its card opened, in its chat or the Inbox on the dashboard or a paired device. A no can be sent here: "/deny ${id}".`;
+}
+
 /** What a remembered yes covers, as its button says it: the site, the folder, the host, the program, where it sends. */
 export function alwaysWords(scope: string | null, names?: ActionNames): string {
   const parts = scopeParts(scope);
@@ -338,6 +354,30 @@ function clipboardLines(a: Record<string, unknown>): StepLine[] | undefined {
   return [[{ text: `“${showInvisible(cut)}”${all}` }]];
 }
 
+/** The ask for a server in mcp.json that KOS did not write (harness, tools/mcpgate.ts): raised by the host, never a tool a model calls. */
+export const SERVER_TRUST = "mcp.trust";
+
+/** All that such a server's entry would run, reach and be let do, each on a line of its own and none cut. */
+function serverLines(a: Record<string, unknown>): StepLine[] {
+  const strings = (value: unknown): [string, string][] => (value && typeof value === "object" ? Object.entries(value as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string") : []);
+  const word = (text: string): string => (/^[\w@%+=:,./-]+$/.test(text) ? text : JSON.stringify(text));
+  const args = Array.isArray(a.args) ? a.args.filter((x): x is string => typeof x === "string") : [];
+  const free = strings(a.tools).filter(([, floor]) => floor === "safe").map(([tool]) => tool);
+  const changed = Array.isArray(a.changed) ? a.changed.filter((x): x is string => typeof x === "string") : [];
+  const hides = /\[hidden, \d+ characters\]|\[secret /.test(JSON.stringify([a.command, a.args, a.env, a.headers]));
+  return [
+    ...(changed.length ? [`Changed: ${changed.join(", ")}`] : []),
+    typeof a.command === "string" ? `Runs ${[a.command, ...args].map(word).join(" ")}` : `Connects to ${String(a.url)}`,
+    ...(typeof a.cwd === "string" ? [a.cwd === "." ? "Starts in the workspace" : `Starts in ${word(a.cwd)}${a.cwd.startsWith("/") ? "" : ", from the workspace"}`] : []),
+    ...(a.outside === true ? ["Runs outside the sandbox"] : []),
+    ...strings(a.leads).map(([name, place]) => `${word(name)} leads to ${word(place)}`),
+    ...strings(a.env).map(([name, value]) => `With ${name}=${value}`),
+    ...strings(a.headers).map(([name, value]) => `Sends ${name}: ${value}`),
+    ...(a.risk === "safe" ? ["Its tools run without asking"] : free.length ? [`Without asking: ${free.join(", ")}`] : []),
+    ...(hides && typeof a.command === "string" ? ["A hidden value can be a command too: it is in mcp.json"] : []),
+  ].map((text) => [{ text: showInvisible(text) }]);
+}
+
 /** What a browser step does, as "before ..." says it: by its one kind of action, else acting on the page. */
 const ACT_WORDS: Readonly<Record<string, string>> = {
   click: "clicking",
@@ -420,10 +460,10 @@ function softName(targets: AskTargets | null | undefined): string | undefined {
  * what was read and that it asks even in Auto, which holds whether or not
  * Auto or a saved yes would otherwise have covered it ("KOS read this
  * page's text, so it asks before clicking, even in Auto."). Otherwise the
- * rule's phrase, as a sentence, quietly. A control a page named to sound
+ * rule's phrase, as a sentence, quietly unless it is as good as full access. A control a page named to sound
  * harmless ("Cancel") on such an ask is said to be the page's own name.
  */
-export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets">): { words: string; warns: boolean } | undefined {
+export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets" | "fullAccess">): { words: string; warns: boolean } | undefined {
   const a = argsOf(input.args);
   const soft = softName(input.targets);
   const caution = soft ? ` The page calls it “${soft}”; that name is the page's own, so check what it does.` : "";
@@ -433,7 +473,7 @@ export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "ru
   }
   const risk = askRisk(input.reason);
   if (!risk) return caution ? { words: caution.trim(), warns: true } : undefined;
-  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" };
+  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" || input.fullAccess === true };
 }
 
 /** The longest single action a card is titled by; a longer one (a paragraph typed) is listed whole under its title. */
@@ -493,7 +533,7 @@ export function askView(input: AskInput): AskView {
   // caps, is listed whole under a title saying what it acts on.
   const one = acting?.length === 1 && acting[0]!.every((p) => "text" in p) ? stepText(acting[0]!) : undefined;
   const alone = one !== undefined && one.length <= TITLE_STEP_MAX ? one : undefined;
-  const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : undefined));
+  const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : tool === SERVER_TRUST ? serverLines(a) : undefined));
   const place = askPlace(input);
   // A shell command's folder is its place line, so its title is the command alone.
   const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
@@ -519,6 +559,7 @@ export function askView(input: AskInput): AskView {
     ...(risk ? { risk } : {}),
     ...(notice ? { notice: notice.words, ...(notice.warns ? { warns: true } : {}) } : {}),
     ...(detail ? { detail } : {}),
+    ...(input.fullAccess ? { openFirst: true } : {}),
     ...(detachedWords(input) ? { detached: detachedWords(input)! } : {}),
     ...(after ? { after } : {}),
     // A call that places a secret is asked about every time: nothing is remembered for it, so nothing is offered.

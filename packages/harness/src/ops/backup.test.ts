@@ -58,6 +58,17 @@ describe("WorkspaceBackup", GIT_HEAVY, () => {
     expect(readFileSync(file, "utf8")).toBe("v1");
   });
 
+  it("leaves out what a module or a daemon downloaded into its home, and keeps the rest of it", async () => {
+    const put = (path: string): void => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), "{}");
+    };
+    for (const path of ["modules/m/data/.cache/uv/x", "modules/m/data/.npm/_logs/x", "projects/p/data/.npm/x", "modules/m/data/notes.json", "modules/m/data/.config/x"]) put(path);
+    await backup.ensureRepo();
+    await backup.snapshot("one");
+    expect(await backup.tracked()).toEqual(["modules/m/data/.config/x", "modules/m/data/notes.json"]);
+  });
+
   it("never snapshots Claude Code's own records, wherever a build left them, and keeps a project's .claude settings", async () => {
     await backup.ensureRepo();
     const put = (path: string, body = "{}"): void => {
@@ -103,22 +114,18 @@ describe("WorkspaceBackup", GIT_HEAVY, () => {
     }
   });
 
-  it("keeps its repo under .kos, and moves one an older KOS kept at the root there, history and all", async () => {
-    // An older KOS's repo, at the root.
+  it("never takes a .git at the root for its own, whose config could name a program", async () => {
     execFileSync("git", ["init", "-q"], { cwd: root });
+    const ran = join(root, "ran");
+    execFileSync("git", ["config", "core.fsmonitor", `touch ${ran}; false`], { cwd: root });
     writeFileSync(join(root, "notes.md"), "v1");
-    execFileSync("git", ["add", "-A"], { cwd: root });
-    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "-m", "old"], { cwd: root });
     await backup.ensureRepo();
-    expect(existsSync(join(root, ".git"))).toBe(false);
-    expect(existsSync(join(root, BACKUP_GIT_DIR, "HEAD"))).toBe(true);
-    writeFileSync(join(root, "notes.md"), "v2");
-    expect(await backup.snapshot("after the move")).toBeTruthy();
-    expect((await backup.list()).map((s) => s.message)).toEqual(["after the move", "old"]);
+    expect(await backup.snapshot("first")).toBeTruthy();
+    expect(existsSync(ran)).toBe(false);
     expect(await backup.tracked()).toEqual(["notes.md"]);
-    // Outside the backup's own calls, the workspace is no repository: a chat's git in a project writes nothing into it.
-    mkdirSync(join(root, "projects", "a"), { recursive: true });
-    expect(() => execFileSync("git", ["rev-parse", "--git-dir"], { cwd: join(root, "projects", "a"), stdio: "pipe", env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(root) } })).toThrow();
+    // It is left where it is, as it is.
+    expect(readFileSync(join(root, ".git", "config"), "utf8")).toContain("fsmonitor");
+    expect(backupGit(root, ["config", "--list", "--local"])).not.toContain("fsmonitor");
   });
 
   it("makes a new repo under .kos, with nothing at the root", async () => {
@@ -127,6 +134,9 @@ describe("WorkspaceBackup", GIT_HEAVY, () => {
     writeFileSync(join(root, "a.txt"), "a");
     expect(await backup.snapshot("first")).toBeTruthy();
     expect(backupGit(root, ["config", "core.worktree"]).trim()).toBe(root);
+    // Outside the backup's own calls, the workspace is no repository: a chat's git in a project writes nothing into it.
+    mkdirSync(join(root, "projects", "a"), { recursive: true });
+    expect(() => execFileSync("git", ["rev-parse", "--git-dir"], { cwd: join(root, "projects", "a"), stdio: "pipe", env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(root) } })).toThrow();
   });
 
   it("returns null when there is nothing to commit", async () => {

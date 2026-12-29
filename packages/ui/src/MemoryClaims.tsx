@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import {
+  heldItems,
+  useHeldMenu,
   BulkBar,
   Count,
   EditIcon,
@@ -520,8 +522,21 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
       focusRow(id);
     },
   };
+  // A finger's long press on a claim: its hover's Pin, Edit and Forget and the list's Select, by the same calls.
+  const held = useHeldMenu((id) => {
+    const f = byId.get(id);
+    if (!f) return undefined;
+    return {
+      label: lineOf(f.value, 60),
+      items: heldItems([{ label: "Open", act: () => latest.current?.open(id) }, { label: f.pinned ? "Unpin" : "Pin", act: () => latest.current?.pin(id), disabled: busy }, { label: "Edit", act: () => latest.current?.edit(id), disabled: busy }], {
+        select: () => choice.toggle(id),
+        danger: [{ label: "Forget", act: () => latest.current?.forget(id), disabled: busy }],
+      }),
+    };
+  });
   const acts = useMemo<RowActs>(
     () => ({
+      hold: (id, at) => held.onHold(id, at),
       open: (id) => latest.current?.open(id),
       focus: (id) => latest.current?.focus(id),
       pin: (id) => latest.current?.pin(id),
@@ -629,9 +644,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
           {heldNow.length > 0 && <RecentlyForgotten held={heldNow} reload={reload} onUndo={() => setSettling(true)} />}
           {state === "loading" && <RowsLoading label="Claims" />}
           {state === "empty" && (
-            <EmptyState title="Nothing remembered yet" action={newClaim}>
-              KOS keeps what you tell it and what it works out, for every chat to read. Pin what should be in every conversation.
-            </EmptyState>
+            <EmptyState title="Nothing remembered yet" action={newClaim} />
           )}
           {state === "no-match" && <EmptyState query={{ noun: "claims", words: query, onClear: clear }} />}
           {decisionsShown.map((item) => (
@@ -644,12 +657,12 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
           )}
           {filter === "decide" && (
             <>
-              {pending.length === 0 && <EmptyState variant="inline">Nothing to decide. When KOS tidies memory it settles what it is sure of and leaves here only what it is not; how sure it must be is in Settings, Memory.</EmptyState>}
+              {pending.length === 0 && <EmptyState variant="inline">Nothing to decide.</EmptyState>}
               <SettledAndChanges {...(projectNames ? { names: projectNames } : {})} />
             </>
           )}
           {paged.map(({ group, rows }) => (
-            <RowGroup key={group.id} title={group.title} count={group.claims.length}>
+            <RowGroup key={group.id} title={group.title} count={group.claims.length} said={filter !== "decide" && group.claims.length === counts[filter]}>
               {rows.map((f) => {
                 const id = claimId(f);
                 return (
@@ -661,6 +674,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
                     names={projectNames}
                     titles={titles}
                     open={id === shown}
+                    held={held.held === id}
                     chosen={choice.chosen.has(id)}
                     choosing={choice.chosen.size > 0}
                     current={id === keyAt}
@@ -688,6 +702,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
           )}
         </div>
       </ListLayout>
+      {held.menu}
       <Modal
         open={askLeave}
         title="Leave the edit?"
@@ -735,6 +750,7 @@ interface RowActs {
   typed: (value: string) => void;
   save: (id: string, value: string) => void;
   cancel: (id: string) => void;
+  hold?: (id: string, at: { x: number; y: number }) => void;
 }
 
 interface ClaimRowProps {
@@ -744,6 +760,7 @@ interface ClaimRowProps {
   names: ReadonlyMap<string, string> | undefined;
   titles: ReadonlyMap<string, string>;
   open: boolean;
+  held: boolean;
   chosen: boolean;
   /** Claims are chosen: a finger's tap chooses rather than opens. */
   choosing: boolean;
@@ -781,7 +798,7 @@ function metaOf(f: FactRow, subject: Subject, names: ReadonlyMap<string, string>
   ];
 }
 
-const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, open, chosen, choosing, current, editing, stale, busy, acts, onChoose }: ClaimRowProps): ReactElement {
+const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, open, held, chosen, choosing, current, editing, stale, busy, acts, onChoose }: ClaimRowProps): ReactElement {
   const lead = leadOf(f);
   const name = lineOf(f.value, 120);
   return (
@@ -808,6 +825,8 @@ const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, o
         </>
       }
       open={open}
+      held={held}
+      {...(acts.hold ? { onHold: acts.hold } : {})}
       chosen={chosen}
       choosing={choosing}
       current={current}

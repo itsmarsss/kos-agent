@@ -61,7 +61,7 @@ Read these before anything else and keep to them throughout.
 | --- | --- | --- |
 | macOS (14 or later for KOS for Mac), or Linux | `uname -s`, and on a Mac `sw_vers -productVersion` | `Darwin` or `Linux`, and the macOS version |
 | git | `git --version` | `git version 2.x` |
-| Node 22.5 or newer (for `node:sqlite`; 22 is what CI and the container use) | `node -v` | `v22.5` or later |
+| Node 22.5 or newer (for `node:sqlite`; script skills need 22.15; 22 is what CI and the container use) | `node -v` | `v22.5` or later |
 | pnpm 9.15.4 (pinned in `package.json`) | `pnpm -v` | `9.15.4` |
 | ripgrep, for the search tool | `rg --version` | `ripgrep x.y.z` |
 | Google Chrome, for KOS's browser (optional) | macOS: `ls "/Applications/Google Chrome.app"`; Linux: `command -v google-chrome google-chrome-stable chromium` | the path |
@@ -79,6 +79,13 @@ Fixes:
 - Chrome: KOS also finds Chromium and Chrome Canary in their usual places.
   One elsewhere is named in Settings, Devices, Browser, or with `KOS_BROWSER_CHROME`
   in `.env`.
+
+**On a Mac, commands KOS runs cannot read an external disk** (`/Volumes`) or
+another account's folder (`/Users`), but for the workspace itself, which may
+be on one. If Xcode is on such a disk, `git` and `clang` fail there: point
+them at the command line tools with
+`sudo xcode-select -s /Library/Developer/CommandLineTools` (ask before
+`sudo`).
 
 **Linux needs a jail: bubblewrap or Docker.** On macOS a sandbox profile is
 the jail and KOS runs directly. On Linux KOS runs directly when bubblewrap
@@ -352,9 +359,16 @@ KOS keeps that browser signed in (5d, Signing in); unticked, the tab keeps
 the token until it closes. Check:
 
 ```bash
-docker compose ps        # healthy, once /api/health answers the token
+docker compose ps        # healthy, once KOS is up
 docker compose exec kos node packages/cli/dist/main.js status
 ```
+
+Commands, Python runs, daemons, modules and connected accounts are kept from KOS's keys by the host kernel's
+Landlock, with nothing to install: all of it from Linux 6.12, part of it
+from 5.19. `uname -r; cat /sys/kernel/security/lsm` on the host
+shows both, `landlock` among the names. Settings, System says how far they
+are held, under Sandbox, and `kos doctor` why when they are not
+([security.md](security.md), The container on a VM).
 
 In the container, keys go in the env file on the host followed by
 `docker compose up -d`. Settings, Models writes only to `/tmp/kos.env`
@@ -521,7 +535,9 @@ reading what changed, whenever an update changes it. `scripts/vm/setup.sh`
 does all of this and installs `/usr/local/bin/kosc` (Compose through sudo,
 with the build's version); use that, not an alias. Clone the checkout as
 root (`sudo git clone ... /srv/kos/src`), never as your own user: the
-updater refuses a checkout that is not root's.
+updater refuses a checkout that is not root's. Your own additions go in
+`/srv/kos/deploy/docker-compose.local.yml`, which no update touches
+([vm.md](vm.md), Your own Compose file).
 
 **The env file.** `/srv/kos/env`, root's, mode 0600, outside the checkout:
 
@@ -593,7 +609,7 @@ VM: `kosc exec kos node packages/cli/dist/main.js sessions list`, `sessions
 revoke <id>` or `sessions revoke-all`. A new `KOS_DASHBOARD_TOKEN` (in
 `/srv/kos/env`, then `kosc up -d`) signs every browser out. A wrong token
 never gets a cookie. The cookie stands in for the token in that browser
-only: the CLI, scripts, the healthcheck and devices still send the token
+only: the CLI, scripts and devices still send the token
 or their own keys. Untick Remember on a computer that is not the owner's.
 Over plain http on a network name the box is not offered, and the tab
 keeps the token until it closes.
@@ -1092,8 +1108,8 @@ the one after.
 **Chrome not found.** A browser tool fails with "no Chrome found; name its
 path under Settings > Devices > Browser". Install Google Chrome, or name the binary
 in Settings, Devices, Browser or with `KOS_BROWSER_CHROME=/path/to/chrome`, then
-`kos restart`. KOS's Chrome uses DevTools port 9225; a second KOS on one
-machine needs `KOS_BROWSER_PORT`.
+`kos restart`. "another Chrome (pid N) is using KOS's
+browser profile" is one somebody started on `.kos/browser-profile`: quit it.
 
 **"computer use is switched off".** Settings, Extensions, Modules, switch the built-in
 `computer` module on. Pairing and the devices list answer again at once.

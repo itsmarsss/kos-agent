@@ -22,7 +22,8 @@
 # to journald.
 #
 #   kos-update seal    what setup.sh runs: records the deployed Compose
-#                      project and the checkout's git config and hooks
+#                      project (the owner's docker-compose.local.yml with
+#                      it) and the checkout's git config and hooks
 #   kos-update boot-check [image]
 #                      starts an image (kos:local) in the throwaway
 #                      container: exit 0 when it answers, 3 when it does
@@ -53,6 +54,10 @@ BUILT_MARK="$ROOT$KOS_DIR/.built-commit"
 DEPLOY="$ROOT$KOS_DIR/deploy"
 CONFIG_SEAL="$DEPLOY/config.json"
 GIT_SEAL="$DEPLOY/git.seal"
+# The owner's own Compose file, optional; kosc loads it after the deployed one, or refuses to (docs/vm.md, Your own Compose file).
+LOCAL_NAME="$KOS_DIR/deploy/docker-compose.local.yml"
+LOCAL_COMPOSE="$ROOT$LOCAL_NAME"
+LOCAL_SEAL="$DEPLOY/local.seal"
 # Who must own the checkout's .git; a test's own uid in tests.
 OWNER_UID="${KOS_UPDATE_OWNER_UID:-0}"
 KOSC="$ROOT/usr/local/bin/kosc"
@@ -75,6 +80,8 @@ CONFIG_MAX=1024
 STATUS_MAX=65536
 # How long KOS gets to answer its health check once started on the new image.
 HEALTH_WAIT="${KOS_UPDATE_HEALTH_WAIT:-180}"
+# How long the KOS running now gets to answer, before the image it runs is taken for no way back.
+KEEP_WAIT=$((HEALTH_WAIT < 30 ? HEALTH_WAIT : 30))
 # The throwaway container an image is started in before KOS is moved to it: a name of
 # its own and a label, removed by that name before and after, and only while it carries
 # the label; how long the image gets to answer there, and how long it must then stay up.
@@ -340,10 +347,10 @@ fetch_head() {
     git_src rev-parse -q --verify "refs/remotes/origin/$BRANCH^{commit}"
 }
 
-# github_get path out: an answer of GitHub's public API, without a token; its HTTP status on stdout.
+# github_get path out: an answer of GitHub's public API about this repository, without a token; its HTTP status on stdout.
 github_get() {
   curl -sS -m 20 -o "$2" -w '%{http_code}' -H 'Accept: application/vnd.github+json' -H 'User-Agent: kos-update' \
-    "$GITHUB_API/repos/$REPO_SLUG/commits/$1" 2>/dev/null || true
+    "$GITHUB_API/repos/$REPO_SLUG/$1" 2>/dev/null || true
 }
 
 # github_all sha kind out: every page of a commit's check runs or check
@@ -353,7 +360,7 @@ github_all() {
   local sha="$1" kind="$2" out="$3" page=1 dir total=-1
   dir="$(mktemp -d)"
   while [[ "$page" -le "$GITHUB_PAGES" ]]; do
-    [[ "$(github_get "$sha/$kind?per_page=100&page=$page" "$dir/$page.json")" == 200 ]] || { rm -rf "$dir"; return 1; }
+    [[ "$(github_get "commits/$sha/$kind?per_page=100&page=$page" "$dir/$page.json")" == 200 ]] || { rm -rf "$dir"; return 1; }
     total="$(jq -r '.total_count | if type == "number" then . else -1 end' "$dir/$page.json" 2>/dev/null || echo -1)"
     [[ "$total" =~ ^[0-9]+$ ]] || { rm -rf "$dir"; return 1; }
     [[ $((page * 100)) -lt "$total" ]] || break
@@ -363,16 +370,37 @@ github_all() {
   rm -rf "$dir"
 }
 
-# ci_state sha: success, pending, failure, none (no checks), or unreachable
+# full_run: how the newest finished full run of CI on the branch went (nightly,
+# or started by hand): success, failure or unreachable. None yet is success.
+full_run() {
+  local dir event answer=unreachable
+  dir="$(mktemp -d)"
+  for event in schedule workflow_dispatch; do
+    [[ "$(github_get "actions/workflows/ci.yml/runs?branch=$BRANCH&event=$event&status=completed&per_page=1" "$dir/$event.json")" == 200 ]] || { rm -rf "$dir"; printf unreachable; return; }
+  done
+  answer="$(jq -rs 'if all(.[]; .workflow_runs | type == "array") then
+      [.[].workflow_runs[]] | max_by(.created_at) | if . == null or .conclusion == "success" then "success" else "failure" end
+    else "unreachable" end' "$dir"/*.json 2>/dev/null || echo unreachable)"
+  rm -rf "$dir"
+  printf '%s' "$answer"
+}
+
+# ci_state sha [now]: success, pending, failure, none (no checks), or unreachable
 # (GitHub not answering, or its rate limit). Every check run and every check
-# suite on the commit must have finished in success. A passed or failed
-# answer is kept, the rest asked again later.
+# suite on the commit must have finished in success. A skipped job of GitHub
+# Actions counts as passed only when Actions' own `check` succeeded on this
+# commit, every time it ran, and the newest full run passed: what a run leaves
+# out rests on those. Every answer is asked again after CI_RECHECK, as a later
+# run can fail on the same commit; with `now`, a success is always asked again,
+# unless this same tick asked.
 ci_state() {
-  local sha="$1" kept at runs suites state
+  local sha="$1" now="${2:-}" kept at age runs suites state
   if [[ "$(state_get ci_sha)" == "$sha" ]]; then
     kept="$(state_get ci_state)"
     at="$(state_get ci_at)"
-    if [[ "$kept" == success ]] || [[ "$at" =~ ^[0-9]+$ && $((NOW - at)) -lt $CI_RECHECK ]]; then
+    [[ "$at" =~ ^[0-9]+$ ]] || at=0
+    age=$((NOW - at))
+    if [[ "$age" -eq 0 || ( "$age" -gt 0 && "$age" -lt "$CI_RECHECK" && ! ( -n "$now" && "$kept" == success ) ) ]]; then
       printf '%s' "$kept"
       return
     fi
@@ -380,7 +408,8 @@ ci_state() {
   runs="$(mktemp)"
   suites="$(mktemp)"
   state=unreachable
-  if github_all "$sha" check-runs "$runs" && github_all "$sha" check-suites "$suites"; then
+  # The suites first: when they had ended, the check runs read after them are all there and done.
+  if github_all "$sha" check-suites "$suites" && github_all "$sha" check-runs "$runs"; then
     # A suite with no check runs is an App installed on the repository that ran nothing on this commit.
     state="$(jq -rn --slurpfile r "$runs" --slurpfile s "$suites" '
       def judge:
@@ -389,12 +418,26 @@ ci_state() {
         elif any(.items[]; .status != "completed") then "pending"
         elif all(.items[]; .conclusion == "success") then "success"
         else "failure" end;
-      [($r[0] | judge), ($s[0] | .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length) | judge)] as $both
+      # By the id of the App (15368, GitHub Actions): any App can name a check run "check".
+      def actions: .app.id == 15368;
+      def ran: .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length);
+      # Jobs are skipped before `check` begins: until the suites end, one skipped without it is unfinished.
+      def skips($open):
+        [.items[] | select(actions and .name == "check")] as $check
+        | .items |= map(if (actions and .conclusion == "skipped") | not then .
+            elif ($check | length) == 0 then (if $open then .status = "queued" else . end)
+            elif all($check[]; .conclusion == "success") then .conclusion = "success"
+            else . end);
+      ($s[0] | ran) as $suites
+      | [($r[0] | skips(any($suites.items[]; .status != "completed")) | judge), ($suites | judge)] as $both
       | if ($both | index("failure")) then "failure"
         elif ($both | index("unreachable")) then "unreachable"
         elif ($both | index("pending")) then "pending"
         elif ($both | index("none")) then "none"
         else "success" end' 2>/dev/null || echo unreachable)"
+    if [[ "$state" == success ]] && jq -e 'any(.items[]; .conclusion == "skipped")' "$runs" >/dev/null 2>&1; then
+      state="$(full_run)"
+    fi
   fi
   rm -f "$runs" "$suites"
   state_set ci_sha "$sha"
@@ -406,10 +449,10 @@ ci_state() {
 # What an update must never take unattended: what builds the images and
 # what runs as root on this machine (any Dockerfile or Compose file, the
 # images' folder and ignore list, the updater and setup), and the workflows
-# whose passing is the gate. A Compose file is never read from the checkout
+# and scripts/ci, whose passing is the gate and which decide what it takes. A Compose file is never read from the checkout
 # (kosc runs /srv/kos/deploy's), but a new one is held too, for the owner
 # to deploy by hand. Matched on every path a commit touches, renames split.
-HELD_FILES='(^|/)[^/]*Dockerfile[^/]*$|(^|/)[^/]*compose[^/]*\.ya?ml$|^docker/|(^|/)\.dockerignore$|^scripts/vm/|^\.github/workflows/'
+HELD_FILES='(^|/)[^/]*Dockerfile[^/]*$|(^|/)[^/]*compose[^/]*\.ya?ml$|^docker/|(^|/)\.dockerignore$|^scripts/(vm|ci)/|^\.github/workflows/'
 
 # HELD: the files between two commits an update must not take, and every
 # symlink added, changed or removed (git mode 120000). NUL-separated, so a
@@ -464,34 +507,99 @@ resolved_config() {
         else . end)'
 }
 
-# config_problem: why the Compose project is not the one setup.sh deployed, or nothing.
+# local_seal: a hash of the owner's own Compose file, or nothing without one.
+# Of its bytes: the resolved project leaves the environment out, and this
+# file's is no key that rotates.
+local_seal() {
+  [[ -f "$LOCAL_COMPOSE" ]] || return 0
+  openssl dgst -sha256 -r "$LOCAL_COMPOSE" | cut -d' ' -f1
+}
+
+# config_failed: why kosc said no project: its own refusal of the owner's
+# file, in its words. Compose's are left out: they can quote a file's values.
+config_failed() {
+  local why
+  why="$("$KOSC" config --quiet 2>&1 >/dev/null | sed -n 's/^kosc: \(refusing .*\)/\1/p' | head -n 1 || true)"
+  echo "${why:-kosc config failed; run it to see why}"
+}
+
+# network_problem config: an external network of the project that does not
+# exist, or nothing. Compose does not make those, so no start would work.
+network_problem() {
+  local name names
+  names="$(kos_jq -r '.networks[]? | select(.external == true) | .name' <<<"$1")" || {
+    echo "the networks of the Compose project could not be read"
+    return
+  }
+  while IFS= read -r name; do
+    if [[ -z "$name" ]] || docker network inspect -- "$name" >/dev/null 2>&1; then
+      continue
+    elif docker network ls -q >/dev/null 2>&1; then
+      echo "the Docker network $name, which KOS joins, does not exist (docker network ls); start what makes it, then ask for the update again"
+    else
+      echo "Docker did not say whether the network $name exists (systemctl status docker)"
+    fi
+    return
+  done <<<"$names"
+}
+
+# start_problem: the running KOS was not started with the owner's file as it
+# is, by its container's label; or nothing. Else an update would start that
+# change with its own, and a rollback of the image would not undo it.
+start_problem() {
+  local running
+  running="$(docker inspect -f '{{.State.Running}} {{ index .Config.Labels "kos.own-compose" }}' kos 2>/dev/null || true)"
+  [[ "$running" != "true"* || "${running#true}" == " $(local_seal)" ]] ||
+    echo "the running KOS was not started with $LOCAL_NAME as it is now (added, changed or removed); run kosc up -d"
+}
+
+# config_problem: why the Compose project is not the one setup.sh deployed, or cannot start, or nothing.
 config_problem() {
-  local now
+  local now network
   [[ -f "$CONFIG_SEAL" ]] || { echo "the deployed Compose project is not recorded; run setup.sh --auto-update"; return; }
-  now="$(resolved_config)" || { echo "kosc config failed"; return; }
-  [[ -n "$now" && "$now" == "$(cat "$CONFIG_SEAL")" ]] ||
+  now="$(resolved_config)" || { config_failed; return; }
+  if [[ "$(local_seal)" != "$(cat "$LOCAL_SEAL" 2>/dev/null || true)" ]]; then
+    echo "$LOCAL_NAME was added, changed or removed since it was sealed; read it, then run kos-update seal"
+  elif [[ -z "$now" || "$now" != "$(cat "$CONFIG_SEAL")" ]]; then
     echo "the Compose project is not the one setup.sh deployed; read it (kosc config), then run setup.sh --auto-update"
+  else
+    network="$(network_problem "$now")"
+    if [[ -n "$network" ]]; then echo "$network"; else start_problem; fi
+  fi
 }
 
 # seal [--check]: records what setup.sh deployed; with --check, says whether it is recorded as it is now.
 seal() {
-  local config git
+  local config git own
   inspect_seal_inputs
   ! grep -Eiq '^[[:space:]]*\[[[:space:]]*include' "$SRC/.git/config" 2>/dev/null ||
     die "$KOS_DIR/src/.git/config includes another file (include or includeIf); remove it first"
-  config="$(resolved_config)" || die "kosc config failed"
+  config="$(resolved_config)" || die "$(config_failed)"
   [[ -n "$config" ]] || die "kosc config said nothing"
   git="$(git_seal)"
+  own="$(local_seal)"
+  # A kosc from before the file ignores it without a word: sealed, it would seem to run.
+  # shellcheck disable=SC2016 # jq's own variable
+  [[ -z "$own" ]] || kos_jq -e --arg own "$own" '.services.kos.labels["kos.own-compose"] == $own' <<<"$config" >/dev/null ||
+    die "the installed kosc does not load $LOCAL_NAME; run setup.sh --auto-update"
   if [[ "${1:-}" == --check ]]; then
-    [[ -f "$CONFIG_SEAL" && -f "$GIT_SEAL" && "$(cat "$CONFIG_SEAL")" == "$config" && "$(cat "$GIT_SEAL")" == "$git" ]]
+    [[ -f "$CONFIG_SEAL" && -f "$GIT_SEAL" && "$(cat "$CONFIG_SEAL")" == "$config" && "$(cat "$GIT_SEAL")" == "$git" &&
+      "$(cat "$LOCAL_SEAL" 2>/dev/null || true)" == "$own" ]]
     return
   fi
   mkdir -p "$DEPLOY"
   printf '%s\n' "$config" >"$CONFIG_SEAL"
   printf '%s\n' "$git" >"$GIT_SEAL"
+  if [[ -n "$own" ]]; then
+    printf '%s\n' "$own" >"$LOCAL_SEAL"
+  else
+    rm -f "$LOCAL_SEAL"
+  fi
   # The owner's hand on this machine: a night tries again what it had stopped trying.
   forget_failures
   log "sealed the deployed Compose project and $KOS_DIR/src/.git"
+  own="$(start_problem)"
+  [[ -z "$own" ]] || log "$own"
 }
 
 inspect_seal_inputs() {
@@ -528,11 +636,30 @@ container_runs() {
   [[ -n "$rev" && "$rev" == "$(image_revision "$1")" ]]
 }
 
-# kos_get path: a loopback route of KOS's, the token sent in curl's config on stdin, never in argv.
+# What kos_get runs in KOS's container. The KOS there proves itself first
+# (packages/harness/src/kernel/hostproof.ts), by its own image's code: an
+# image from before the proof has none, and is asked all the same, so an
+# older KOS, and one rolled back to, is still heard.
+KOS_ASK='
+import { existsSync } from "node:fs";
+const kos = "http://127.0.0.1:4317", proof = "/app/packages/harness/dist/kernel/hostproof.js";
+const at = existsSync(proof) ? await (await import(proof)).provenAt(kos, 5000) : kos;
+if (!at) process.exit(1);
+const res = await fetch(at + process.argv[1], { headers: { authorization: `Bearer ${process.env.KOS_DASHBOARD_TOKEN ?? ""}` }, redirect: "error", signal: AbortSignal.timeout(8000) });
+if (!res.ok) process.exit(1);
+process.stdout.write(await res.text());
+'
+
+# kos_get path: a route of KOS's, asked from inside its container with the
+# token already there: none crosses a port of the VM's, which another
+# account could hold while KOS is down.
 kos_get() {
-  local token
-  token="$({ sed -n 's/^KOS_DASHBOARD_TOKEN=//p' "$ENV_FILE" 2>/dev/null || true; } | head -n 1 | tr -d '"'"'")"
-  printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS -f -m 10 --max-filesize "$STATUS_MAX" -K - "$API$1" 2>/dev/null | head -c "$STATUS_MAX"
+  ${LIMIT[@]+"${LIMIT[@]}"} docker exec kos node --input-type=module -e "$KOS_ASK" "$1" 2>/dev/null | head -c "$STATUS_MAX"
+}
+
+# kos_healthy: KOS is well, and its port on this machine answers: any answer, asked without the token (a 401 then).
+kos_healthy() {
+  kos_get /api/health >/dev/null && curl -sS -m 10 -o /dev/null "$API/api/health" 2>/dev/null
 }
 
 # kos_idle: KOS_NOW is idle, busy (BUSY_COUNT chats and builds mid-turn), or down when KOS does not answer.
@@ -551,16 +678,17 @@ kos_idle() {
   fi
 }
 
+# wait_healthy [seconds]: whether KOS is well within that long, asked every 5 s.
 wait_healthy() {
-  local waited=0
-  while [[ "$waited" -lt "$HEALTH_WAIT" ]]; do
-    if kos_get /api/health >/dev/null; then
+  local waited=0 within="${1:-$HEALTH_WAIT}"
+  while [[ "$waited" -lt "$within" ]]; do
+    if kos_healthy; then
       return 0
     fi
     sleep 5
     waited=$((waited + 5))
   done
-  kos_get /api/health >/dev/null
+  kos_healthy
 }
 
 # ---------------------------------------------------------------------------
@@ -788,6 +916,18 @@ set_available() {
   state_set avail_held "$(held_json "$(git_src rev-parse HEAD)" "$target")"
 }
 
+# ci_passed sha: GitHub says now that the commit passed; else the update waits or stops there.
+ci_passed() {
+  case "$(ci_state "$1" now)" in
+    success) return 0 ;;
+    pending) wait_for "the checks on $(short "$1") are still running" ;;
+    none) wait_for "no checks have run on $(short "$1") yet" ;;
+    unreachable) wait_for "GitHub did not say how the checks on $(short "$1") went (unreachable or rate limited)" ;;
+    *) finish refused "$1" "the checks on $(short "$1"), or the last full run they rest on, did not all pass" ;;
+  esac
+  return 1
+}
+
 # compose_ok sha: kosc runs the Compose project setup.sh deployed, as it was; else the update stops there.
 compose_ok() {
   local problem
@@ -801,6 +941,23 @@ compose_ok() {
 name_held() {
   docker tag "$HOLD_TAG" "$1"
   docker image rm "$HOLD_TAG" >/dev/null
+}
+
+# keep_running: the image KOS runs, held as kos:in-use, becomes kos:previous,
+# the way back (docs/vm.md, Updates), once KOS answers on it. One missed
+# answer is asked again; one never given leaves both as they are. Never the
+# image of a commit that failed, which KOS may be left on when it was not
+# rolled back.
+keep_running() {
+  local running before failed
+  failed="$(state_get failed_sha)"
+  [[ -z "$failed" || "$failed" != "$(image_revision "$IN_USE_TAG")" ]] || return 0
+  container_runs "$IN_USE_TAG" && wait_healthy "$KEEP_WAIT" || return 0
+  running="$(docker image inspect -f '{{.Id}}' "$IN_USE_TAG" 2>/dev/null || true)"
+  before="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
+  docker tag "$IN_USE_TAG" kos:previous
+  docker image rm "$IN_USE_TAG" >/dev/null
+  [[ -z "$before" || "$before" == "$running" ]] || state_set prune_image "$before"
 }
 
 # remove_untagged id: removes an image no tag names (the classic store keeps
@@ -821,14 +978,12 @@ put_local_back() {
 }
 
 # local_starts: kos:local starts (boot_check's answer), tried once an image
-# and kept by its id. CHECKED says a check ran, which takes a while.
-CHECKED=0
+# and kept by its id.
 local_starts() {
   local id rc=0
   id="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
   [[ -z "$id" || "$(state_get boot_ok)" != "$id" ]] || return 0
   STEP="checking that the new build starts"
-  CHECKED=1
   boot_check kos:local || rc=$?
   if [[ "$rc" -eq 0 ]]; then
     state_set boot_ok "$id"
@@ -869,6 +1024,8 @@ previous_is() {
 # which the KOS that starts reads and tells the owner.
 roll_back() {
   local why="$1" back said
+  # The image goes back, the owner's own file does not: it may be what KOS does not start with.
+  [[ ! -f "$LOCAL_COMPOSE" ]] || why="$why, with $LOCAL_NAME in place"
   if ! previous_is "$2" "$3"; then
     fail "$why; not rolled back: kos:previous is not the image KOS ran before. KOS may be down; to go back, see docs/vm.md, Updates, Going back"
     return
@@ -934,7 +1091,7 @@ kos_ready() {
 }
 
 update() {
-  local target head built running ci before old_previous used ran local_rev was_image was_rev why checked
+  local target head built running before used local_rev was_image was_rev why checked
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
@@ -964,14 +1121,7 @@ update() {
       finish refused "$target" "$BRANCH on origin is not ahead of $KOS_DIR/src (it was rewritten, or the checkout has commits of its own)"
       return
     fi
-    ci="$(ci_state "$target")"
-    case "$ci" in
-      success) ;;
-      pending) wait_for "the checks on $(short "$target") are still running"; return ;;
-      none) wait_for "no checks have run on $(short "$target") yet"; return ;;
-      unreachable) wait_for "GitHub did not say how the checks on $(short "$target") went (unreachable or rate limited)"; return ;;
-      *) finish refused "$target" "the checks on $(short "$target") did not all pass"; return ;;
-    esac
+    ci_passed "$target" || return 0
     # Compose, the images, the updater and the workflows are never taken unattended: CI runs the
     # commit's own workflows, so it is no defence against whoever pushed them.
     held_between "$head" "$target"
@@ -1006,6 +1156,8 @@ update() {
     if stuck || ! compose_ok "$head"; then
       return
     fi
+    # Moved to on an earlier tick, a commit may have failed since.
+    ci_passed "$head" || return 0
     STATE_NOW=building
     DETAIL="building $(short "$head")"
     write_status
@@ -1020,17 +1172,8 @@ update() {
       log "an update that did not end left $HOLD_TAG; kos:local is back on that image"
     fi
     before="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
-    old_previous="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
-    # Only an image KOS runs and answers on is a way back: not one built
-    # and never started, nor one it does not answer on.
     used=0
-    ran=0
-    if container_runs kos:local; then
-      used=1
-      if kos_get /api/health >/dev/null; then
-        ran=1
-      fi
-    fi
+    ! container_runs kos:local || used=1
     [[ -z "$before" ]] || docker tag kos:local "$HOLD_TAG"
     STEP="building"
     if ! run_logged "kosc build" "$KOSC" build; then
@@ -1053,29 +1196,27 @@ update() {
       return
     fi
     STEP="keeping the image before"
-    if [[ "$ran" -eq 1 ]]; then
-      # The image KOS runs stays as kos:previous, the way back (docs/vm.md, Updates).
-      name_held kos:previous
-      [[ -z "$old_previous" || "$old_previous" == "$before" ]] || state_set prune_image "$old_previous"
-    elif [[ "$used" -eq 1 ]]; then
-      # KOS's container is on it (stopped by hand, or not answering): Docker
-      # refuses to take the last name of an image a container uses, so it
-      # keeps one until the container has left it (prune_images).
+    if [[ "$used" -eq 1 ]]; then
+      # KOS's container is on it: Docker refuses to take the last name of an
+      # image a container uses, so it keeps one until the container has left
+      # it (prune_images), or until KOS answers on it (keep_running).
       name_held "$IN_USE_TAG"
+      keep_running
     elif [[ -n "$before" ]]; then
       # Built and never started: nothing uses it, so it goes with its last name.
       docker image rm "$HOLD_TAG" >/dev/null
       remove_untagged "$before" || true
     fi
     printf '%s\n' "$head" >"$BUILT_MARK"
-    state_set failed_sha ""
+    # Another commit's failure stands until an update is through: KOS may still be on its image (keep_running).
+    [[ "$(state_get failed_sha)" != "$head" ]] || state_set failed_sha ""
   fi
 
   STEP="restarting KOS"
   if container_runs kos:local; then
     set_available "$target" "$head"
     # KOS answering on the image built ends a run of failures; a container a failed kosc up -d left does not.
-    ! kos_get /api/health >/dev/null || forget_failures
+    ! kos_healthy || forget_failures
     prune_images
     end_window
     log "up to date ($(short "$head"))"
@@ -1091,7 +1232,6 @@ update() {
     finish refused "$head" "$(short "$head") failed to build or to start before; Update now tries it again"
     return
   fi
-  CHECKED=0
   checked=0
   local_starts || checked=$?
   if [[ "$checked" -ne 0 ]]; then
@@ -1099,10 +1239,10 @@ update() {
     return
   fi
   STEP="restarting KOS"
-  # The check took a while: a chat may have begun.
-  if [[ "$CHECKED" -eq 1 ]]; then
-    kos_ready "$head" || return 0
-  fi
+  # An image KOS missed its answers on after the build is asked for again, now that KOS has just answered.
+  keep_running
+  # That and the check took a while: a chat may have begun, or a network KOS joins gone.
+  kos_ready "$head" && compose_ok "$head" || return 0
   # Said before the restart, so the KOS that starts reads that it was updated and tells the owner.
   state_set last_result updated
   state_set last_from "$FROM"

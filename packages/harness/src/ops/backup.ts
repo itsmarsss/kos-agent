@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
@@ -45,12 +45,13 @@ const MARKER = "# kos: folders with their own git repo";
  * Never in a snapshot, wherever they are: Claude Code's own records (a
  * transcript holds every tool result), left by a build or chat from before
  * they were kept outside the workspace. A project's own .claude settings
- * stay in.
+ * stay in. Nor what a program downloaded into its home, its data/, where a
+ * module or a daemon runs: it is made again.
  */
-const UNKEPT = ["**/.claude/projects/", "**/.claude/todos/", "**/.claude/statsig/", ".claude.json", "/kos.sqlite", "/kos.sqlite-wal", "/kos.sqlite-shm", "/kos.sqlite-journal", "/kos.snapshot.sqlite.part", "/kos.snapshot.sqlite-wal", "/kos.snapshot.sqlite-shm", "/kos.snapshot.sqlite-journal", "/.kos/"];
+const UNKEPT = ["**/.claude/projects/", "**/.claude/todos/", "**/.claude/statsig/", ".claude.json", "/kos.sqlite", "/kos.sqlite-wal", "/kos.sqlite-shm", "/kos.sqlite-journal", "/kos.snapshot.sqlite.part", "/kos.snapshot.sqlite-wal", "/kos.snapshot.sqlite-shm", "/kos.snapshot.sqlite-journal", "/.kos/", "**/data/.cache/", "**/data/.npm/"];
 
 /** A tracked path under one of those. */
-const UNKEPT_PATH = /(^|\/)(\.claude\/(projects|todos|statsig)\/|\.claude\.json$)|^kos\.sqlite(-wal|-shm|-journal)?$|^kos\.snapshot\.sqlite(\.part|-wal|-shm|-journal)$|^\.kos\//;
+const UNKEPT_PATH = /(^|\/)(\.claude\/(projects|todos|statsig)\/|\.claude\.json$|data\/\.(cache|npm)\/)|^kos\.sqlite(-wal|-shm|-journal)?$|^kos\.snapshot\.sqlite(\.part|-wal|-shm|-journal)$|^\.kos\//;
 
 /** The backup repo's git dir, from the workspace's root: inside .kos, hidden from every jailed program. */
 export const BACKUP_GIT_DIR = ".kos/backup.git";
@@ -155,32 +156,19 @@ export class WorkspaceBackup {
   }
 
   /**
-   * Move a backup repo an older KOS kept at the workspace's root, .git, to
-   * BACKUP_GIT_DIR. At the root, its objects (every old copy of the
-   * database) were readable by any program a chat ran, and every folder in
-   * the workspace sat inside it, so a chat's `git commit` in a project wrote
-   * into the backup's history. core.worktree keeps it pointed at the root.
+   * Initialize the workspace's backup repo if it does not exist yet: at
+   * boot, before any program runs. A .git at the workspace's top is never
+   * taken for it, as any program could have made that one, and its config
+   * and hooks name programs git would run here.
    */
-  moveLegacyRepo(): void {
-    const legacy = join(this.root, ".git");
-    if (!existsSync(legacy) || existsSync(this.gitDir) || !statSync(legacy).isDirectory()) return;
-    mkdirSync(dirname(this.gitDir), { recursive: true });
-    renameSync(legacy, this.gitDir);
-    execFileSync("git", [`--git-dir=${this.gitDir}`, "config", "core.worktree", this.root]);
-  }
-
-  /** Initialize the workspace's backup repo if it does not exist yet, moving an older one into place first. */
   async ensureRepo(): Promise<void> {
-    this.moveLegacyRepo();
-    if (!existsSync(this.gitDir)) {
-      mkdirSync(dirname(this.gitDir), { recursive: true });
-      await exec("git", ["init", "-q", `--separate-git-dir=${this.gitDir}`, this.root]);
-      // init leaves a .git file at the root naming the repo; the repo is found by its path alone.
-      rmSync(join(this.root, ".git"), { force: true });
-      await this.git(["config", "core.worktree", this.root]);
-      // A new repo holds no garbage: its first tidy is a full interval away.
-      writeFileSync(join(this.gitDir, MAINTAINED), String(this.now() + MAINTAIN_EVERY_MS));
-    }
+    if (existsSync(this.gitDir)) return;
+    mkdirSync(dirname(this.gitDir), { recursive: true });
+    await exec("git", ["init", "-q", "--bare", "--template=", this.gitDir]);
+    await this.git(["config", "core.bare", "false"]);
+    await this.git(["config", "core.worktree", this.root]);
+    // A new repo holds no garbage: its first tidy is a full interval away.
+    writeFileSync(join(this.gitDir, MAINTAINED), String(this.now() + MAINTAIN_EVERY_MS));
   }
 
   /**
@@ -243,7 +231,9 @@ export class WorkspaceBackup {
       .replace(/\n+$/, "");
     const block = [MARKER, ...nested.map((p) => `/${p}/`), ...UNKEPT].join("\n");
     const next = `${kept ? `${kept}\n` : ""}${block}\n`;
-    if (next !== existing) writeFileSync(path, next);
+    if (next === existing) return nested;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, next);
     return nested;
   }
 

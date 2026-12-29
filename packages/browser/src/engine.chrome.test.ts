@@ -90,8 +90,7 @@ describe.skipIf(!chrome)("the hands on a real Chrome", () => {
     const address = server.address();
     base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
     profile = mkdtempSync(join(tmpdir(), "kos-hands-"));
-    const port = 9300 + Math.floor(Math.random() * 500);
-    host = new ChromeHost({ port, profileDir: profile, launch: () => ({ windowSize: { width: 1200, height: 800 } }) });
+    host = new ChromeHost({ profileDir: profile, launch: () => ({ windowSize: { width: 1200, height: 800 } }) });
     live = new BrowserLive({ config: () => DEFAULT_CONFIG, chrome: host, pageLimits: { domMs: 3_000, loadMs: 3_000 } });
     const id = await live.tabFor("test");
     tab = { page: await live.page(id), capture: (w) => live.capture(id, w) };
@@ -100,7 +99,6 @@ describe.skipIf(!chrome)("the hands on a real Chrome", () => {
   afterAll(async () => {
     try {
       await live?.shutdown();
-      await host?.waitGone();
     } finally {
       await host?.stop();
       server?.closeAllConnections();

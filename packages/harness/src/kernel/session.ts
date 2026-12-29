@@ -1,6 +1,7 @@
 import type { Db } from "../store/db.js";
 import type { ContentBlock, ModelMessage } from "../models/types.js";
 import { withoutPictures } from "../agent/pictures.js";
+import { withoutHeard } from "../models/heard.js";
 
 /**
  * Durable multi-turn chat sessions. Each channel/user pair has a session id;
@@ -97,6 +98,12 @@ function isToolResultOnly(message: ModelMessage): boolean {
     message.content.length > 0 &&
     message.content.every((b) => b.type === "tool_result")
   );
+}
+
+/** The same message as it was kept, however its results have been capped since. */
+function sameMessage(a: ModelMessage, b: ModelMessage): boolean {
+  const mark = (m: ModelMessage): string => JSON.stringify([m.role, m.at, m.content.map((c) => (c.type === "text" ? c.text : c.type === "tool_use" ? c.id : c.type === "tool_result" ? c.toolUseId : c.type))]);
+  return mark(a) === mark(b);
 }
 
 /** Start of a real owner turn: the boundary we are allowed to truncate at. */
@@ -236,6 +243,8 @@ export class SessionStore {
   private maxExchanges: number;
   private autoTrim: boolean;
   private onTrimmed: ((dropped: number, kept: number) => void) | undefined;
+  /** Whether a chat was deleted, and is not made again: what a turn still ending there has to write is left out. */
+  gone: (sessionId: string) => boolean = () => false;
   private readonly earlierKept = new Map<string, { sig: string; stretches: readonly EarlierHistory[] }>();
 
   constructor(
@@ -371,6 +380,7 @@ export class SessionStore {
 
   /** Persist exactly what it is given. Trimming is the caller's business. */
   private write(sessionId: string, messages: ModelMessage[]): void {
+    if (this.gone(sessionId)) return;
     const ts = this.now();
     this.db
       .prepare(
@@ -410,11 +420,21 @@ export class SessionStore {
    * result capped as a record caps it, and nothing trimmed. Trimming the whole
    * history on every step measured it all each time and could tell the owner
    * it was trimmed once a step; the turn's own record at its end trims once.
+   * Words the turn heard, by its mark, stand once: with the step that took
+   * them in, in place of the message they were kept in till then.
    */
-  append(sessionId: string, messages: ModelMessage[]): void {
+  append(sessionId: string, messages: ModelMessage[], mark?: string): void {
     const added = withoutPictures(this.stamped(messages));
     const capped = this.autoTrim && this.maxToolResultChars ? added.map((m) => capMessage(m, this.maxToolResultChars)) : added;
-    this.write(sessionId, [...this.get(sessionId), ...capped]);
+    const had = this.get(sessionId);
+    this.write(sessionId, [...(mark === undefined ? had : withoutHeard(had, mark, messages)), ...capped]);
+  }
+
+  /** The history as it stands but for one stretch of it, whatever came after that kept; whole where the stretch is not there. */
+  without(sessionId: string, gone: ModelMessage[]): ModelMessage[] {
+    const now = this.get(sessionId);
+    const from = now.findIndex((_, i) => gone.length > 0 && gone.every((m, j) => now[i + j] !== undefined && sameMessage(m, now[i + j]!)));
+    return from < 0 ? now : [...now.slice(0, from), ...now.slice(from + gone.length)];
   }
 
   /** History to feed the model: prior turns only (caller adds the new user msg). */
@@ -433,10 +453,25 @@ export class SessionStore {
     this.db.prepare(`DELETE FROM chat_sessions WHERE id = ?`).run(sessionId);
   }
 
-  /** Set the chat aside and put these messages in its place: a compaction's summary. */
-  replace(sessionId: string, messages: ModelMessage[], why: EarlierWhy): void {
-    this.setAside(sessionId, why);
-    this.write(sessionId, this.trim(sessionId, withoutPictures(this.stamped(messages))));
+  /**
+   * Set aside the part of a chat a summary was made of, and put the summary
+   * in its place, with all said since kept after it. What a trim has let go
+   * from its front is set aside already. False, and nothing done, when that
+   * part no longer stands: cut, cleared or folded meanwhile.
+   */
+  fold(sessionId: string, part: ModelMessage[], summary: ModelMessage[]): boolean {
+    const now = this.get(sessionId);
+    const from = part.findIndex((m, i) => part.length - i <= now.length && part.slice(i).every((p, j) => sameMessage(p, now[j]!)));
+    if (from < 0 || this.gone(sessionId)) return false;
+    const folded = now.slice(0, part.length - from);
+    const rest = now.slice(folded.length);
+    // Before what follows it, at the time of the last message it stands for: stamped now, it would read as said after that.
+    const at = rest.length ? folded.at(-1)!.at : this.now();
+    this.db.transaction(() => {
+      this.putAside(sessionId, "compacted", folded);
+      this.write(sessionId, [...summary.map((m) => ({ ...m, ...(at !== undefined ? { at } : {}) })), ...rest]);
+    })();
+    return true;
   }
 
   /**
@@ -487,7 +522,7 @@ export class SessionStore {
    * before it rather than drawing a line under every exchange.
    */
   private keepTrimmed(sessionId: string, dropped: ModelMessage[]): void {
-    if (dropped.length === 0) return;
+    if (dropped.length === 0 || this.gone(sessionId)) return;
     const last = this.db.prepare(`SELECT rowid, why, messages_json FROM chat_session_earlier WHERE id = ? ORDER BY at DESC, rowid DESC LIMIT 1`).get(sessionId) as
       | { rowid: number; why: string; messages_json: string }
       | undefined;

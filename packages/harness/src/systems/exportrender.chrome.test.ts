@@ -1,12 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { createServer as createNet, type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CdpClient, ChromeHost, findChrome, type CdpSocket } from "@kos/browser";
-import { WebSocket } from "ws";
+import { CdpClient, ChromeHost, findChrome } from "@kos/browser";
 
 import { SealedTab } from "./exportrender.js";
 
@@ -18,15 +17,6 @@ import { SealedTab } from "./exportrender.js";
  */
 
 const chrome = findChrome(undefined);
-
-const freePort = (): Promise<number> =>
-  new Promise((ok) => {
-    const s = createNet();
-    s.listen(0, "127.0.0.1", () => {
-      const port = (s.address() as AddressInfo).port;
-      s.close(() => ok(port));
-    });
-  });
 
 describe.skipIf(!chrome)("a sealed tab's locks, each alone", () => {
   let host: ChromeHost;
@@ -43,9 +33,9 @@ describe.skipIf(!chrome)("a sealed tab's locks, each alone", () => {
     await new Promise<void>((ok) => listener.listen(0, "127.0.0.1", ok));
     port = (listener.address() as AddressInfo).port;
     profile = mkdtempSync(join(tmpdir(), "kos-sealed-"));
-    host = new ChromeHost({ port: await freePort(), profileDir: profile, launch: () => ({ windowSize: { width: 800, height: 600 } }) });
-    cdp = new CdpClient((u) => new WebSocket(u) as unknown as CdpSocket);
-    await cdp.dial(await host.ensure(), () => undefined);
+    host = new ChromeHost({ profileDir: profile, launch: () => ({ windowSize: { width: 800, height: 600 } }) });
+    cdp = new CdpClient();
+    cdp.attach(await host.ensure(), () => undefined);
   }, 30_000);
 
   afterAll(async () => {

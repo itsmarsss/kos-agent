@@ -23,6 +23,10 @@ services:
     image: kos:local
     container_name: kos
     restart: unless-stopped
+    # The hash of the owner's own Compose file KOS was started with, or nothing: kosc
+    # sets it, and the updater holds while it is not the one sealed (docs/vm.md).
+    labels:
+      kos.own-compose: ${KOS_OWN_COMPOSE:-}
     # The image's command: `serve --discord` when the env file holds the Discord
     # token (then KOS_OWNER_DISCORD is required too), plain `serve` otherwise.
     # Loopback only: the dashboard and the sites, reached through `tailscale serve`
@@ -87,7 +91,8 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:4317/api/health',{headers:{authorization:'Bearer '+(process.env.KOS_DASHBOARD_TOKEN||'')}}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"
+        # Without the token: 401 is KOS up and asking for it, 503 is KOS still starting.
+        - "fetch('http://127.0.0.1:4317/api/health',{redirect:'error'}).then((r)=>process.exit(r.ok||r.status===401?0:1),()=>process.exit(1))"
       interval: 30s
       timeout: 10s
       start_period: 120s

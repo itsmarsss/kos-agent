@@ -4,6 +4,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { OWN_PROCESSES_ONLY } from "../../sandbox/processes.js";
+
 /**
  * What macOS reads that KOS does not: an old Word file, RTF and OpenDocument
  * text, through textutil, which ships with every Mac and asks the owner
@@ -27,7 +29,8 @@ const quoted = (path: string): string => `"${path.replace(/["\\]/g, "\\$&")}"`;
  * textutil's sandbox: no network, no writes, no Mach services (it converts
  * without any), nothing read from anyone's files or any temp folder but the
  * one copy it was given (system paths stay readable, as it needs its
- * frameworks and fonts), and nothing run but itself.
+ * frameworks and fonts), nothing run but itself, and no other process looked
+ * into.
  */
 export function textutilProfile(dir: string): string {
   return [
@@ -41,6 +44,7 @@ export function textutilProfile(dir: string): string {
     `(allow file-read* (subpath ${quoted(realpathSync(dir))}))`,
     "(deny process-exec)",
     `(allow process-exec (literal ${quoted(TEXTUTIL)}))`,
+    ...OWN_PROCESSES_ONLY,
   ].join("");
 }
 

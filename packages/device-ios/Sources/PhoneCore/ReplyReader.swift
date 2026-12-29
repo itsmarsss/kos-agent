@@ -28,16 +28,20 @@ public final class ReplyReader: ObservableObject {
     on = preferences.value(Bool.self, Self.key) ?? false
   }
 
-  /// The chat as KOS just showed it: KOS's words that are new since it was last shown are read, when on.
-  public func shown(conversation: String?, lines: [ChatModel.Line]) {
+  /// The chat as KOS just showed it: KOS's words that are new since it was last shown are read, when on. `quiet`:
+  /// they stay unsaid, as after a Stop on their turn, or while the microphone is open and would hear them. Whether KOS had new words.
+  @discardableResult
+  public func shown(conversation: String?, lines: [ChatModel.Line], quiet: Bool = false) -> Bool {
     defer { shown = (conversation, lines) }
-    guard on, let last = shown, last.conversation == conversation, conversation != nil else { return }
-    for line in Self.added(from: last.lines, to: lines) {
-      if case .kos(let text) = line {
-        let words = SpokenWords.plain(text)
-        if !words.isEmpty { speaker.speak(words) }
-      }
+    guard let last = shown, last.conversation == conversation, conversation != nil else { return false }
+    let new = Self.added(from: last.lines, to: lines).compactMap { line -> String? in
+      if case .kos(let text) = line { return text }
+      return nil
     }
+    if on, !quiet {
+      for words in new.map({ SpokenWords.plain($0) }) where !words.isEmpty { speaker.speak(words) }
+    }
+    return !new.isEmpty
   }
 
   /// Quiet now: Stop, the owner speaking, the app going away.

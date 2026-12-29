@@ -116,7 +116,7 @@ describe.skipIf(!CHROME)("the Finder's columns in a real Chrome", () => {
     const css = ["../../../kit/src/kit.css", "../styles.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="dark"><head><style>${css}</style></head><body style="margin:0"><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="dark"><head><style>${css}</style></head><body style="margin:0"><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;

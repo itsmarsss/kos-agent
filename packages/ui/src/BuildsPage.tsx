@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import { AnimatePresence, m } from "motion/react";
-import { Chips, EmptyState, listItem, PageBar, Pill, SheetFoot, type Tone } from "@kos/kit";
+import { Chips, EmptyState, heldItems, HoldMore, listItem, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode } from "@kos/kit";
 
 import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
@@ -47,7 +47,10 @@ function Build({
   onOpen,
   onAgain,
   onForget,
+  held,
 }: {
+  /** On a phone: the list's held menu, and the build is drawn as the kit's tile, its verbs in that menu. */
+  held?: HeldMenu | undefined;
   build: BuildRecord;
   onStop: (id: number) => void;
   onInterrupt: (id: number) => void;
@@ -66,6 +69,25 @@ function Build({
     return () => clearInterval(t);
   }, [live]);
 
+  if (held) {
+    const doing = build.phase && build.phase.phase !== "idle" && live ? `${build.phase.tool ? `preparing ${build.phase.tool}` : build.phase.phase}…` : undefined;
+    const quiet = build.quietFor ? `No output for ${Math.round(build.quietFor / 60000)}m` : undefined;
+    return (
+      <Tile
+        id={String(build.id)}
+        title={build.dir}
+        onOpen={() => onOpen(build.id)}
+        held={held.held === String(build.id)}
+        className={`build-tile build-tile--${build.status}`}
+        lead={<span className="build-tile-dot" data-tone={TONE[build.status] ?? "muted"} aria-hidden="true" />}
+        meta={[LABEL[build.status] ?? build.status, build.askedFor > 0 && `asked ${build.askedFor}×`]}
+        time={elapsed(build.startedAt, build.endedAt ?? now)}
+        {...(quiet ? { note: <span>{quiet}</span>, tone: "warn" as const } : (doing ?? build.latest) ? { note: <span>{doing ?? build.latest}</span> } : {})}
+      >
+        <HoldMore id={String(build.id)} name={build.dir} menu={held} />
+      </Tile>
+    );
+  }
   return (
     // The whole card opens it. The card was inert except for one button on
     // it, which is not how anything else in the app behaves.
@@ -151,8 +173,8 @@ function Build({
           produce nothing. Silence for minutes is worth naming. */}
       {build.quietFor ? (
         <p className="agent-quiet">
-          No output for {Math.round(build.quietFor / 60000)}m. It may be working
-          on something long, or it may be stuck — open it to see, or stop it.
+          No output for {Math.round(build.quietFor / 60000)}m:
+          a long step, or stuck.
         </p>
       ) : null}
 
@@ -226,6 +248,23 @@ export function BuildsPage({
   const active = builds?.filter(
     (b) => b.status === "running" || b.status === "waiting",
   );
+  const again = (b: BuildRecord): void => {
+    setDraft({ dir: b.dir, task: b.task });
+    setStarting(true);
+  };
+  // A phone's builds are tiles: what the card's four buttons do is a long press away, by the same calls.
+  const phone = useSheetMode();
+  const held = useHeldMenu((id) => {
+    const b = builds?.find((each) => String(each.id) === id);
+    if (!b) return undefined;
+    const live = b.status === "running" || b.status === "waiting";
+    return {
+      label: b.dir,
+      items: heldItems([{ label: "Open log", act: () => setReading(b.id) }, live ? { label: "Interrupt", act: () => act(api.interruptBuild(b.id)) } : { label: "Again", act: () => again(b) }], {
+        danger: [live ? { label: "Stop", act: () => act(api.stopBuild(b.id)) } : { label: "Forget", act: () => act(api.forgetBuild(b.id)) }],
+      }),
+    };
+  });
 
   return (
     <div className="builds">
@@ -250,7 +289,7 @@ export function BuildsPage({
       <Drawer
         open={starting}
         title="Start a build"
-        subtitle="It works inside one folder, and asks before anything outside it"
+        subtitle="Works in one folder; asks before anything outside it"
         onClose={() => setStarting(false)}
       >
         <form
@@ -275,7 +314,7 @@ export function BuildsPage({
           }}
         >
           <label className="kos-field">
-            <span className="kos-field-label">Folder</span>
+            <span className="kos-field-label">Folder in the workspace</span>
             {/* A list of what is already there, and still typeable: the
                 folder may not exist yet. A free-text box gave no idea what
                 the paths in this workspace even look like. */}
@@ -297,24 +336,16 @@ export function BuildsPage({
                 <Chips options={folders.slice(0, 8).map((f) => [f, f] as const)} selected={draft.dir} onChoose={(dir) => setDraft({ ...draft, dir })} />
               </div>
             )}
-            <span className="hint">
-              Workspace-relative, created if missing. The build works only in
-              here; anything outside it comes back to you for approval.
-            </span>
           </label>
           <label className="kos-field">
             <span className="kos-field-label">Task</span>
             <textarea
               className="ops-textarea"
               rows={5}
-              placeholder="What to build, in full."
+              placeholder="What to build, in full: it sees no chat"
               value={draft.task}
               onChange={(e) => setDraft({ ...draft, task: e.target.value })}
             />
-            <span className="hint">
-              It cannot see this page or any chat, so say everything it needs
-              to know.
-            </span>
           </label>
           <SheetFoot
             inline
@@ -337,36 +368,31 @@ export function BuildsPage({
       {/* Where the builds will be while they are read, never a blank page. */}
       {builds === null && !error && <EmptyState loading />}
       {builds && builds.length === 0 && (
-        <EmptyState title="Nothing running">
-          KOS starts one when a piece of work is bigger than editing a file, and it
-          appears here while it works. A build works in a folder of its own; any
-          command outside that folder asks you first.
-        </EmptyState>
+        <EmptyState title="Nothing running" />
       )}
 
       {active && active.length === 0 && builds && builds.length > 0 && (
-        <EmptyState variant="inline">Nothing running now. Recent builds below.</EmptyState>
+        <EmptyState variant="inline">Nothing running now.</EmptyState>
       )}
 
-      <div className="builds-list">
-        <AnimatePresence initial={false}>
-        {builds?.map((b) => (
-          <m.div key={b.id} layout variants={listItem} initial="hidden" animate="show" exit="exit">
-          <Build
-            build={b}
-            onStop={(id) => act(api.stopBuild(id))}
-            onInterrupt={(id) => act(api.interruptBuild(id))}
-            onOpen={setReading}
-            onAgain={(b) => {
-              setDraft({ dir: b.dir, task: b.task });
-              setStarting(true);
-            }}
-            onForget={(id) => act(api.forgetBuild(id))}
-          />
-          </m.div>
-        ))}
-        </AnimatePresence>
-      </div>
+      {phone ? (
+        <ul className="builds-list tiles" {...held.area}>
+          {builds?.map((b) => (
+            <Build key={b.id} build={b} held={held} onStop={(id) => act(api.stopBuild(id))} onInterrupt={(id) => act(api.interruptBuild(id))} onOpen={setReading} onAgain={again} onForget={(id) => act(api.forgetBuild(id))} />
+          ))}
+        </ul>
+      ) : (
+        <div className="builds-list">
+          <AnimatePresence initial={false}>
+            {builds?.map((b) => (
+              <m.div key={b.id} layout variants={listItem} initial="hidden" animate="show" exit="exit">
+                <Build build={b} onStop={(id) => act(api.stopBuild(id))} onInterrupt={(id) => act(api.interruptBuild(id))} onOpen={setReading} onAgain={again} onForget={(id) => act(api.forgetBuild(id))} />
+              </m.div>
+            ))}
+          </AnimatePresence>
+        </div>
+      )}
+      {held.menu}
 
       {/* Presence so the drawer can animate out; returning null on close
           skips the exit entirely and it vanishes instead. */}

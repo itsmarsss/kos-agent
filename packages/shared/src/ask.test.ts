@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { alwaysTip, alwaysWords, askNotice, askPlace, askRisk, askView, BEYOND_AUTO_NOTE } from "./ask.js";
+import { alwaysTip, alwaysWords, askNotice, askPlace, askRisk, askView, BEYOND_AUTO_NOTE, FULL_ACCESS } from "./ask.js";
 import { actionSteps, stepText, summarizeAction, type StepLine } from "./format-action.js";
 
 const text = (lines: StepLine[] | undefined): string[] | undefined => lines?.map(stepText);
@@ -296,6 +296,20 @@ describe("why an ask asks, as the card says it", () => {
     expect(view.warns).toBeUndefined();
     expect(view.detail).toBeUndefined();
     expect(view.after).toBe("After reading: a page on platform.claude.com");
+  });
+
+  it("warns, and is opened before a yes, where its rule says it is as good as full access, whatever the reason's words", () => {
+    const reason = `a command that may write, can reach Docker, ${FULL_ACCESS} to this Mac`;
+    for (const tool of ["shell.run", "mcp.any.thing"]) {
+      const view = askView({ tool, args: { command: "docker ps" }, reason: `asked though the chat is in Auto: ${reason}`, fullAccess: true });
+      expect(view).toMatchObject({ openFirst: true, warns: true });
+      expect(view.notice).toContain(FULL_ACCESS);
+    }
+    expect(askView({ tool: "shell.run", args: { command: "docker ps" }, reason: "worded anew", fullAccess: true })).toMatchObject({ openFirst: true, warns: true });
+    // The words alone, from a folder's name, mark nothing.
+    const plain = askView({ tool: "shell.run", args: { command: "make" }, reason: `writes in projects/${FULL_ACCESS}` });
+    expect(plain.openFirst).toBeUndefined();
+    expect(plain.warns).toBeUndefined();
   });
 
   it("says a harmless-sounding name is the page's own, and warns", () => {

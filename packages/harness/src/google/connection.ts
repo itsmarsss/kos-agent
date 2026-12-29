@@ -10,7 +10,11 @@ import type { AccountContext, Call, InstallRun, ProviderAdapter, ServerSpawn, Si
 import { jailedServer, type ServerRun } from "../connections/jail.js";
 import { googleKind } from "../connections/registry.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
+import { WallUnsure } from "../sandbox/jail.js";
+import { Refusals } from "../sandbox/refused.js";
+import { walledEnv } from "../sandbox/walledenv.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
+import { HeldServer } from "../tools/heldserver.js";
 import { renderContent, type McpServerConfig } from "../tools/mcp.js";
 import { callbackPath, deliverCallback } from "./callback.js";
 import { forget, googlePort, otherAccounts, preparePlaces, readAccount, type ServerPlaces, type RevokeFetch } from "./account.js";
@@ -148,21 +152,31 @@ export function jailed(places: ServerPlaces, accounts: string, port: number | un
   });
 }
 
-/** Run the program once with nothing on its input, stopped at the time limit or when the signal aborts. */
-export function spawnInstall(run: InstallRun, timeoutMs: number, signal: AbortSignal): Promise<void> {
+/** What an install or a login is started with: the host's few variables and its own. */
+export function installEnv(run: InstallRun): Record<string, string> {
+  const env = childEnv({ home: run.env["HOME"] ?? run.cwd }, run.env);
+  return run.held ? walledEnv(env) : env;
+}
+
+/** Run the program once with nothing on its input, stopped at the time limit or when the signal aborts. Gives what the sandbox refused it. */
+export function spawnInstall(run: InstallRun, timeoutMs: number, signal: AbortSignal): Promise<string | undefined> {
   return new Promise((done) => {
-    if (signal.aborted) return done();
-    const child: ChildProcess = spawn(run.command, run.args, { cwd: run.cwd, env: childEnv({ home: run.env["HOME"] ?? run.cwd }, run.env), stdio: "ignore" });
+    if (signal.aborted) return done(undefined);
+    const child: ChildProcess = spawn(run.command, run.args, { cwd: run.cwd, env: installEnv(run), stdio: ["ignore", "ignore", "pipe"] });
+    const refusals = new Refusals(run.cwd);
+    child.stderr!.on("data", (chunk: Buffer) => refusals.hear(chunk));
     const stop = (): void => void child.kill("SIGKILL");
     const timer = setTimeout(stop, timeoutMs);
     signal.addEventListener("abort", stop, { once: true });
     const end = (): void => {
       clearTimeout(timer);
       signal.removeEventListener("abort", stop);
-      done();
+      done(run.held ? refusals.said(child.exitCode) : undefined);
     };
     child.on("error", end);
-    child.on("exit", end);
+    child.on("close", end);
+    // One it left running may hold its output open.
+    child.on("exit", () => setTimeout(end, 1_000).unref());
   });
 }
 
@@ -171,7 +185,7 @@ async function spawnAuthSession(config: McpServerConfig, signal: AbortSignal): P
   const env = config.env ?? {};
   const client = new Client({ name: "kos", version: "1.0.0" });
   await client.connect(
-    new StdioClientTransport({
+    new (config.held ? HeldServer : StdioClientTransport)({
       command: config.command!,
       args: config.args ?? [],
       env: childEnv({ home: env["HOME"] ?? config.cwd! }, env),
@@ -255,6 +269,7 @@ export function createGoogleProvider(options: GoogleProviderOptions): ProviderAd
         ...(account.address ? { USER_GOOGLE_EMAIL: account.address } : {}),
       },
       untrusted: true,
+      ...(run.jail === "kos" ? { held: true } : {}),
       hidden: true,
       results: (text) => presentResult(text, client.id),
     };
@@ -262,16 +277,16 @@ export function createGoogleProvider(options: GoogleProviderOptions): ProviderAd
   }
 
   /** The install, jailed, or why it cannot be: no uvx, or no jail on this computer. */
-  function installRun(context: AccountContext): { run?: InstallRun; problem?: string } {
+  function installRun(context: AccountContext): { run?: InstallRun; problem?: string; unsure?: WallUnsure } {
     preparePlaces(context.places);
     let run: ServerRun;
     try {
       run = jailed(context.places, context.accounts, undefined, installArgs(), options.platform, options.contained);
     } catch (err) {
-      return { problem: err instanceof Error ? err.message : String(err) };
+      return { problem: err instanceof Error ? err.message : String(err), ...(err instanceof WallUnsure ? { unsure: err } : {}) };
     }
     if (run.jail === "none") return { problem: run.problem ?? "this computer has no jail for it" };
-    return { run: { command: run.command, args: run.args, cwd: context.places.home, env: { ...placeEnv(context.places), BROWSER: "true" } } };
+    return { run: { command: run.command, args: run.args, cwd: context.places.home, env: { ...placeEnv(context.places), BROWSER: "true" }, ...(run.jail === "kos" ? { held: true } : {}) } };
   }
 
   const call = (c: Call, tool: string, address: string, args: Record<string, unknown>): Promise<string> => c(tool, { ...args, user_google_email: address });
@@ -298,7 +313,8 @@ export function createGoogleProvider(options: GoogleProviderOptions): ProviderAd
     server(context) {
       if (!googleInstalled(context.places)) {
         // Installed only in the jail: where there is none, it never will be, and the account says why rather than waiting.
-        const { problem } = installRun(context);
+        const { problem, unsure } = installRun(context);
+        if (unsure) throw unsure;
         throw new Error(problem ? `the Google server cannot run here: KOS installs and runs it only in its jail, and ${problem}` : "the Google server is not installed in this account's folder yet");
       }
       return spawnConfig(context, false);

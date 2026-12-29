@@ -1,7 +1,7 @@
-import { AnimatePresence, m, type HTMLMotionProps } from "motion/react";
+import { AnimatePresence, m, useReducedMotionConfig, type HTMLMotionProps, type Transition } from "motion/react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
-import { formatDuration, STATE_WORDS, type State } from "@kos/shared";
+import { type ChatLink, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
 
 import { ChevronDown, CloseIcon, QuoteIcon } from "./icons.js";
 import { hover, inPlace, listItem, spring } from "./motion.js";
@@ -67,9 +67,9 @@ export function StatusDot({ state, label }: { state: DotState; label: string }):
 }
 
 /** How many there are, beside a title or a group's name: a small capsule in the accent (or the card's tint). `more` says there are more than were counted ("500+"). */
-export function Count({ n, more = false }: { n: number; more?: boolean }): ReactElement {
+export function Count({ n, more = false, said = false }: { n: number; more?: boolean; /** The page shows this same figure already, beside its title or on the chosen chip: a phone, which says a figure once, leaves this one out. Set from the two numbers, never assumed. */ said?: boolean }): ReactElement {
   return (
-    <span className="count" data-n={n}>
+    <span className="count" data-n={n} data-said={said ? "" : undefined}>
       {more ? `${n}+` : n}
     </span>
   );
@@ -214,13 +214,34 @@ export function IconButton({ label, tone, lit, className, title, type = "button"
   return <m.button type={type} className={cls} aria-label={label} title={title ?? label} {...(lit === undefined ? {} : { "aria-pressed": lit })} {...rest} />;
 }
 
-/** Listening: three bars of the accent that rise and fall, still under reduced motion or while not `on`. */
-export function ListeningBars({ on }: { on: boolean }): ReactElement {
+/** The page's, not a row's: there is one microphone, and the room it learned is the same at the next listening. */
+const heardBars = new VoiceBars();
+
+/**
+ * Listening: the microphone's own level over the last moments (`VoiceBars`), the newest bar at the right. Flat while
+ * not `on`, under reduced motion, and where the level cannot be had (micmeter.ts).
+ */
+export function ListeningBars({ on, level }: { on: boolean; /** The level now, as RMS from 0 to 1. */ level?: () => number | undefined }): ReactElement {
+  const row = useRef<HTMLSpanElement>(null);
+  const read = useRef(level);
+  read.current = level;
+  const moves = useReducedMotionConfig() !== true && on && level !== undefined;
+  useEffect(() => {
+    if (!moves) return;
+    const all = [...row.current!.children] as HTMLElement[];
+    const timer = setInterval(() => {
+      heardBars.heights(performance.now(), read.current?.()).forEach((height, i) => (all[i]!.style.height = `${height}px`));
+    }, VOICE_BARS.stepMs);
+    return () => {
+      clearInterval(timer);
+      for (const bar of all) bar.style.height = "";
+    };
+  }, [moves]);
   return (
-    <span className="listening-bars" data-on={on || undefined} aria-hidden="true">
-      <i />
-      <i />
-      <i />
+    <span ref={row} className="listening-bars" data-on={on || undefined} aria-hidden="true">
+      {Array.from({ length: VOICE_BARS.count }, (_, i) => (
+        <i key={i} />
+      ))}
     </span>
   );
 }
@@ -234,10 +255,25 @@ export function IconLink({ label, href, title, target, rel, children }: { label:
   );
 }
 
-/** KOS at work before it has a step to show: three dots, one after another. */
-export function WorkingDots(): ReactElement {
+/** The line to the KOS whose turn is drawn: out of its reach, what runs there neither moves nor counts, as nobody knows (`workingLine`). */
+export const KosLink = createContext<ChatLink>("on");
+
+/** The time now, told each second; not `on`, the last one told. */
+export function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return undefined;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+
+/** KOS at work before it has a step to show: three dots, one after another; `still`, standing. */
+export function WorkingDots({ still = false }: { still?: boolean }): ReactElement {
   return (
-    <span className="live-dots" aria-hidden="true">
+    <span className="live-dots" data-still={still || undefined} aria-hidden="true">
       <i />
       <i />
       <i />
@@ -256,13 +292,9 @@ export function formatElapsed(ms: number): string {
   return `${hours}h ${minutes % 60}m`;
 }
 
-/** How long KOS has been at it, since a moment in ms, ticking each second. */
-export function Elapsed({ since }: { since: number }): ReactElement {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+/** How long KOS has been at it, since a moment in ms, ticking each second; `still`, where it stood. */
+export function Elapsed({ since, still = false }: { since: number; still?: boolean }): ReactElement {
+  const now = useNow(!still);
   return <span className="live-elapsed">{formatElapsed(now - since)}</span>;
 }
 
@@ -272,38 +304,9 @@ export function Elapsed({ since }: { since: number }): ReactElement {
  * session asks of both device chats show it on the card.
  */
 export function Countdown({ until, lead = "expires in" }: { until: number; lead?: string }): ReactElement {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+  const now = useNow(true);
   const left = until - now;
   return <span className="countdown" data-soon={left < 15_000 || undefined}>{left > 0 ? `${lead} ${formatElapsed(left)}` : "expiring"}</span>;
-}
-
-/**
- * How long a step takes: counting each second while it runs, in whole
- * seconds and tabular digits so it does not jitter, beside a soft pulse;
- * how long it took once it has ("2.4s"). Nothing for a step kept before
- * steps were timed, rather than a wrong time.
- */
-export function StepTime({ running, startedAt, ms }: { running: boolean; startedAt?: number | undefined; ms?: number | undefined }): ReactElement | null {
-  const [now, setNow] = useState(() => Date.now());
-  const live = running && startedAt !== undefined;
-  useEffect(() => {
-    if (!live) return undefined;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [live]);
-  if (live) {
-    return (
-      <span className="step-time step-time--live" aria-label={`running ${formatDuration(now - startedAt, true)}`}>
-        <i aria-hidden="true" />
-        {formatDuration(now - startedAt, true)}
-      </span>
-    );
-  }
-  return !running && ms !== undefined ? <span className="step-time">{formatDuration(ms)}</span> : null;
 }
 
 /** A small uppercase head over what it labels, with an action at its right. */
@@ -319,16 +322,18 @@ export function Section({ label, action, children }: { label: string; action?: R
   );
 }
 
-/** What is under a drawer: it opens to its height and closes from it, fading as it goes. */
+/** What is under a drawer: it opens to its height and closes from it, fading as it goes; at once where motion is reduced. */
 export function Collapse({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
+  const still = useReducedMotionConfig() === true;
+  const moves = (fade: Transition): Transition => (still ? { duration: 0 } : { height: spring, opacity: fade });
   return (
     <AnimatePresence initial={false}>
       {open && (
         <m.div
           className="collapse"
           initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1, transition: { height: spring, opacity: inPlace.enter } }}
-          exit={{ height: 0, opacity: 0, transition: { height: spring, opacity: inPlace.exit } }}
+          animate={{ height: "auto", opacity: 1, transition: moves(inPlace.enter) }}
+          exit={{ height: 0, opacity: 0, transition: moves(inPlace.exit) }}
         >
           <div className="collapse-body">{children}</div>
         </m.div>

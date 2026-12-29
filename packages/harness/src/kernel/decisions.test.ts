@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import { fullAccessElsewhere } from "@kos/shared";
+
 import type { PendingAction } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { Taint } from "../risk/taint.js";
+import { watchCall } from "./aftercall.js";
 import { approvedAs, caller, isAttended, isOwnerTurn } from "./caller.js";
 import { askAgainRefusal, Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
 
 function pending(over: Partial<PendingAction> = {}): PendingAction {
-  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, runId: null, againOf: null, assessed: null, ...over };
+  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, reach: null, waits: false, yours: false, reached: false, beyondAuto: false, fullAccess: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, runId: null, againOf: null, assessed: null, ...over };
 }
 
 function deps(action: PendingAction | undefined, awaited: boolean, over: Partial<DecisionsDeps> = {}) {
@@ -73,6 +77,17 @@ describe("remembering", () => {
   });
 });
 
+describe("the ask for a server in mcp.json", () => {
+  it("runs no tool and resumes no chat, on a yes or a no: the gate that asked acts on it", async () => {
+    const yes = deps(pending({ tool: "mcp.trust", args: "{}", conversationId: null, fullAccess: true }), false);
+    expect(await new Decisions(yes.d).approve(5, "owner", { surface: "dashboard" })).toMatchObject({ ok: true, message: "Approved. KOS starts the server now." });
+    expect(yes.log).toEqual(["approve:5:owner", "audit:mcp.trust:ok"]);
+    const no = deps(pending({ tool: "mcp.trust", args: "{}", conversationId: null, fullAccess: true }), false);
+    expect(await new Decisions(no.d).deny(5, "owner", { surface: "dashboard" })).toMatchObject({ ok: true });
+    expect(no.log.some((line) => /^(run|resume|lane):/.test(line))).toBe(false);
+  });
+});
+
 describe("approving", () => {
   it("releases a waiting turn and does nothing else", async () => {
     const { d, log } = deps(pending(), true);
@@ -99,19 +114,32 @@ describe("approving", () => {
     expect(r).toMatchObject({ ok: true, message: "removed", isError: false, reply: "carried on" });
   });
 
+  it("runs an orphaned action in its turn, what it could change looked at inside, and none halted as it waited", async () => {
+    let halted = false;
+    const { d, log } = deps(pending(), false, { halted: () => halted, undo: () => (log.push("looks"), () => undefined) });
+    d.registry.inTurn = async (_tool, _input, work) => (log.push("turn"), work().finally(() => log.push("over")));
+    await new Decisions(d).approve(5, undefined, { surface: "dashboard" });
+    expect(log.slice(3, 7)).toEqual(["turn", "looks", "run:files.rm", "over"]);
+    log.length = 0;
+    d.registry.inTurn = async (_tool, _input, work) => ((halted = true), work());
+    expect(await new Decisions(d).approve(5, undefined, { surface: "dashboard" })).toMatchObject({ message: expect.stringContaining("KOS is halted"), isError: true });
+    expect(log).not.toContain("run:files.rm");
+  });
+
   it("carries the asking turn's taint into the turn it resumes, with what the approved call itself read", async () => {
     const seen: unknown[] = [];
-    const resume = { handleMessage: async (_text: string, opts: { tainted?: unknown }) => { seen.push(opts.tainted); return { reply: "ok" }; } };
+    const resume = { handleMessage: async (_text: string, opts: { taint: Taint }) => { seen.push(opts.taint.sources); return { reply: "ok" }; } };
+    const watch: DecisionsDeps["watch"] = (action, input, taint) => watchCall({ registry: { untrusted: () => undefined } }, { tool: action.tool, input, taint, conversationId: action.conversationId ?? undefined });
     const asked = pending({ tool: "http.fetch", args: JSON.stringify({ url: "https://news.example/a" }), taint: [{ kind: "mail", where: "x@evil.example" }] });
-    await new Decisions(deps(asked, false, resume).d).approve(5, undefined, { surface: "dashboard" });
+    await new Decisions(deps(asked, false, { ...resume, watch }).d).approve(5, undefined, { surface: "dashboard" });
     expect(seen.at(-1)).toEqual([{ kind: "mail", where: "x@evil.example" }, { kind: "page", where: "news.example" }]);
     await new Decisions(deps(pending(), false, resume).d).approve(5, undefined, { surface: "dashboard" });
-    expect(seen.at(-1)).toBeUndefined();
+    expect(seen.at(-1)).toEqual([]);
   });
 
   it("carries the asking turn's taint into the turn a denial resumes", async () => {
     const seen: unknown[] = [];
-    const resume = { handleMessage: async (_text: string, opts: { tainted?: unknown }) => { seen.push(opts.tainted); return { reply: "ok" }; } };
+    const resume = { handleMessage: async (_text: string, opts: { taint: Taint }) => { seen.push(opts.taint.sources); return { reply: "ok" }; } };
     const asked = pending({ taint: [{ kind: "guest", where: "Sam" }] });
     await new Decisions(deps(asked, false, resume).d).deny(5, undefined, { surface: "dashboard" });
     expect(seen).toEqual([[{ kind: "guest", where: "Sam" }]]);
@@ -404,6 +432,60 @@ describe("the consent a yes gives a job", () => {
     firstAfterJob.d.approvals.firstAskedAt = () => 150;
     await new Decisions(firstAfterJob.d).approve(5, "owner", { remember: true, surface: "dashboard" });
     expect(kept).toEqual([rule]);
+  });
+
+  it("is judged as its turn comes: nothing for a job gone by then, whose id is another's, or for a chat gone or a tool that refuses as it is about to run", async () => {
+    const asked = ask({ args: JSON.stringify({ url: "https://api.example/x" }), conversationId: "c1" });
+    const kept: unknown[] = [];
+    let jobMade = 100;
+    let gone = false;
+    let refused: string | undefined;
+    let meanwhile = (): void => undefined;
+    const say = async () => {
+      const { d } = deps(asked, false, { jobMadeAt: () => jobMade, chatGone: () => gone, permissions: { add: (r) => void kept.push(r) }, queue: { enqueue: async (work) => (meanwhile(), work()) } });
+      return new Decisions({ ...d, registry: { ...d.registry, refusal: async () => (duringRefusal(), refused) } }).approve(5, "owner", { remember: true, surface: "dashboard" });
+    };
+    let duringRefusal = (): void => undefined;
+    meanwhile = () => void (jobMade = 300);
+    expect(await say()).toMatchObject({ ok: true, remembered: false });
+    [jobMade, meanwhile, duringRefusal] = [100, () => undefined, () => void (gone = true)];
+    expect(await say()).toMatchObject({ ok: false, lapsed: true });
+    [gone, duringRefusal, refused] = [false, () => undefined, "not from here"];
+    expect(await say()).toMatchObject({ isError: true, remembered: false });
+    expect(kept).toEqual([]);
+    refused = undefined;
+    expect(await say()).toMatchObject({ ok: true, remembered: true });
+    expect(kept).toEqual([rule]);
+  });
+});
+
+describe("an ask as good as full access", () => {
+  it("is never approved by a typed yes, on any surface, and says where to open it; its card's button, or a denial, decides it", async () => {
+    const ask = pending({ tool: "shell.run", args: JSON.stringify({ command: "docker ps", sockets: "outside" }), fullAccess: true });
+    for (const surface of ["discord", "sms", "dashboard", "phone"]) {
+      const { d, log } = deps(ask, true);
+      const typed = await new Decisions(d).approve(5, "owner", { surface, typed: true });
+      expect(typed.ok).toBe(false);
+      expect(typed.message).toBe(fullAccessElsewhere(5));
+      expect(log).toEqual([]);
+    }
+    const pressed = deps(ask, true);
+    expect((await new Decisions(pressed.d).approve(5, "owner", { surface: "discord" })).ok).toBe(true);
+    const denied = deps(ask, true);
+    await new Decisions(denied.d).deny(5, "owner", { surface: "discord", typed: true });
+    expect(denied.log).toContain("deny:5:owner");
+  });
+
+  it("takes no yes from a text message, whatever its form, and always a no", async () => {
+    for (const surface of ["sms", "imessage", "telegram"]) {
+      for (const typed of [false, true]) {
+        const { d, log } = deps(pending({ tool: "shell.run", args: "{}", fullAccess: true }), true);
+        expect(await new Decisions(d).approve(5, "owner", { surface, typed })).toEqual({ ok: false, message: fullAccessElsewhere(5) });
+        expect(log).toEqual([]);
+        expect((await new Decisions(d).deny(5, "owner", { surface, typed })).ok).toBe(true);
+        expect(log).toEqual(["deny:5:owner"]);
+      }
+    }
   });
 });
 

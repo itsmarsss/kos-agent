@@ -1,10 +1,14 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { homedir, userInfo } from "node:os";
+import { dirname, resolve, sep } from "node:path";
 
+import { envFilePath } from "../secrets/envpath.js";
 import { realOf, vaultDir } from "../secrets/vault.js";
 import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
+import { commandWall, landlock, landlockCommand, landlockForRun, type CommandWall } from "./landlock.js";
+import { OWN_PROCESSES_ONLY } from "./processes.js";
+import { SET_AND_RUN } from "./walledenv.js";
 import { backupFile, connectionsDir, registryFile } from "../connections/registry.js";
 import { googleDir, googlePort } from "../google/account.js";
 
@@ -22,13 +26,40 @@ import { googleDir, googlePort } from "../google/account.js";
  * else there is no jail, and the shell is refused rather than run unconfined.
  */
 
+/**
+ * The homes shut to a jailed program: the one HOME names, and the account's
+ * own whatever HOME says. A host started with another HOME (a scratch host,
+ * a service's unit) would otherwise leave the owner's real one open to read.
+ */
+export function shutHomes(account: () => string = () => userInfo().homedir): string[] {
+  const homes = [homedir()];
+  try {
+    homes.push(account());
+  } catch {
+    // An account the system does not list has no home of its own.
+  }
+  return [...new Set(homes)].filter((home) => home !== "" && resolve(home) !== "/");
+}
+
+/** Every folder shut to a program jailed on macOS: this account's homes, everyone else's with what they share, and mounted disks. */
+export function shutFolders(): string[] {
+  return [...new Set([...shutHomes(), "/Users", "/Volumes"])];
+}
+
 export interface JailOptions {
   workspaceRoot: string;
-  /** Home directories whose contents the command must not see. The owner's by default. */
+  /** Folders whose contents the command must not see. `shutFolders` by default. */
   homes?: string[];
   platform?: NodeJS.Platform;
   /** True when the host itself runs in the container, which is the jail. */
   contained?: boolean;
+  /**
+   * True for a program the container alone does not hold: Landlock narrows it
+   * there, as far as the kernel's can (landlock.ts). Every kind but a
+   * build, which runs as the container lets it. `readyJail` is
+   * awaited before such a run; where the kernel has none, `bare` says so.
+   */
+  landlock?: boolean;
   /** The bwrap that jails on Linux, or false for none: found and tried once when not given. */
   bubblewrap?: string | false;
   /** The NAT that gives a networked bwrap run its own network, or false for none: found when not given. */
@@ -39,7 +70,7 @@ export interface JailOptions {
   hidden?: string[];
   /** Under the workspace yet not to be written: KOS's own settings and database, whatever path, glob or link names them; a folder ends in a slash. */
   readOnly?: string[];
-  /** Inside a read-only folder yet writable again: KOS's temp and caches under its own state. */
+  /** Inside a read-only folder yet writable again: KOS's temp and caches under its own state. Or beside the workspace, or holding it: what is read-only in it stays so. */
   writableWithin?: string[];
   /** Regexes over absolute paths not to be written, wherever they fall: a repository's config and hooks. */
   unwritable?: string[];
@@ -69,9 +100,21 @@ export interface JailOptions {
    * (a v4 address in v6 form included): see `kosPorts`.
    */
   kosPorts?: number[];
+  /**
+   * True to let it reach unix sockets outside the workspace on macOS, and
+   * through them programs outside the sandbox: only for a command the owner
+   * was told that of. Under bubblewrap no such socket is there.
+   */
+  outsideSockets?: boolean;
   /** Files and folders never read, wherever they are: see `kosSecretFiles`. */
   secretFiles?: string[];
 }
+
+/** Where the Chrome of a KOS before the pipe listened: one a crash left running still would, signed in, until it is next replaced. */
+const OLD_CHROME_PORT = 9225;
+
+/** Where a Node program sent SIGUSR1 opens its debugger. */
+const NODE_DEBUGGER_PORT = 9229;
 
 /** A port named in the environment, or the default. */
 function portIn(value: string | undefined, fallback: number): number {
@@ -82,32 +125,40 @@ function portIn(value: string | undefined, fallback: number): number {
 /**
  * Every port KOS itself listens on, as this host was started: the API, the
  * sites server after it, the Wi-Fi listener for phones (the API's plus two
- * unless KOS_DEVICE_LAN_PORT says), and KOS's own Chrome's debugging port
- * (9225 unless KOS_BROWSER_PORT says), which drives a browser signed in to
- * whatever KOS browses, and the Google sign-in's callback (4327 unless
- * KOS_GOOGLE_PORT says), where a code handed in would sign KOS in.
+ * unless KOS_DEVICE_LAN_PORT says), and the Google sign-in's callback (4327
+ * unless KOS_GOOGLE_PORT says), where a code handed in would sign KOS in. Two
+ * more KOS never listens on, refused in case: where an older KOS's Chrome did,
+ * and where a Node program opens its debugger (cli's debugger.ts).
  */
 export function kosPorts(env: NodeJS.ProcessEnv = process.env): number[] {
   const api = portIn(env.KOS_PORT, 4317);
-  return [...new Set([api, api + 1, portIn(env.KOS_DEVICE_LAN_PORT, api + 2), portIn(env.KOS_BROWSER_PORT, 9225), googlePort(env)])];
+  return [...new Set([api, api + 1, portIn(env.KOS_DEVICE_LAN_PORT, api + 2), OLD_CHROME_PORT, googlePort(env), NODE_DEBUGGER_PORT])];
 }
 
 /**
  * Files no jailed program may read wherever they are: this boot's write key,
- * KOS's keys under ~/.kos, and the secrets vault's folder (with its key and
- * scrub index) and sequence record wherever KOS_VAULT_DIR puts them, and
+ * the env file wherever it is (envFilePath), KOS's keys under every home's
+ * ~/.kos, HOME's own even where HOME is "/", and the secrets vault's folder
+ * (with its key and scrub index) and sequence record wherever KOS_VAULT_DIR puts them, and
  * the Google sign-in wherever KOS_GOOGLE_DIR puts it, and the owner's
  * connected accounts and their record wherever KOS_CONNECTIONS_DIR puts them.
  */
-export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env): string[] {
+export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env, homes: readonly string[] = shutHomes()): string[] {
   // Real, so a vault folder reached through a link is denied where it really is.
   const vault = realOf(vaultDir(env));
-  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), env.KOS_WEBPUSH_KEY_FILE?.trim() ? resolve(env.KOS_WEBPUSH_KEY_FILE.trim()) : undefined, env.KOS_APNS_KEY_FILE?.trim() ? resolve(env.KOS_APNS_KEY_FILE.trim()) : undefined, env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, resolve(homedir(), ".kos"), vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`, realOf(connectionsDir(env)), registryFile(realOf(connectionsDir(env))), backupFile(realOf(connectionsDir(env)))].filter((p): p is string => !!p))];
+  const kos = [homedir(), ...homes].map((home) => realOf(resolve(home, ".kos")));
+  // One in a ~/.kos is shut with that folder.
+  const envFile = realOf(envFilePath(env));
+  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), kos.some((folder) => envFile.startsWith(`${folder}${sep}`)) ? undefined : envFile, env.KOS_WEBPUSH_KEY_FILE?.trim() ? resolve(env.KOS_WEBPUSH_KEY_FILE.trim()) : undefined, env.KOS_APNS_KEY_FILE?.trim() ? resolve(env.KOS_APNS_KEY_FILE.trim()) : undefined, env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, ...kos, vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`, realOf(connectionsDir(env)), registryFile(realOf(connectionsDir(env))), backupFile(realOf(connectionsDir(env)))].filter((p): p is string => !!p))];
 }
 
 export interface JailedCommand {
   file: string;
   args: string[];
+  /** A wall is put up before the program runs: started only with `walledEnv` of its environment. Absent, there is none, and it is started with its own. */
+  walled?: true;
+  /** Why the container alone holds it, where Landlock was asked for and the kernel has none: to be told, never kept quiet. */
+  bare?: string;
   /**
    * Undoes what jailing it put in place, once the program has ended (see
    * placeholder.ts), and says what it moved out of the workspace after a
@@ -153,26 +204,40 @@ const SEALED_SERVICES = [
  * The system's own ways out of the sandbox, programs that hand their work
  * to something outside it: an app launched through LaunchServices, a
  * script or workflow run by another process, a preference written for an
- * app to act on.
+ * app to act on, a launchd job started.
  */
-export const HANDOFF_PROGRAMS = ["/usr/bin/open", "/usr/bin/osascript", "/usr/bin/automator", "/usr/bin/shortcuts", "/usr/bin/defaults"];
+export const HANDOFF_PROGRAMS = ["/usr/bin/open", "/usr/bin/osascript", "/usr/bin/automator", "/usr/bin/shortcuts", "/usr/bin/defaults", "/bin/launchctl"];
 
 /**
  * Held for every jailed program, an approved or remembered run included: no
- * Apple Event to an app, no preference written, and none of the hand-off
- * programs run. Mach lookups stay open, which builds and test servers need;
- * LaunchServices is still reachable through them by a program that calls it
- * itself rather than through /usr/bin/open: the README's Constraints name
- * that residual. Signals stay too, as an approved run's test runner stops
- * the server it started in a group of its own.
+ * Apple Event to an app, no preference written, none of the hand-off
+ * programs run, no launchd job made, and no look into a process outside the
+ * run nor signal to one. Mach lookups
+ * stay open, which builds and test servers need; LaunchServices is still
+ * reachable through them by a program that calls it itself rather than
+ * through /usr/bin/open: the README's Constraints name that residual.
+ * A run signals its own processes in whatever group, as a test runner stops
+ * its server; one an earlier run left is the owner's to stop (docs/security.md).
  */
 const HELD = [
   "(deny appleevent-send)",
   "(deny user-preference-write)",
+  "(deny job-creation)",
   `(deny process-exec ${HANDOFF_PROGRAMS.map((p) => `(literal ${sb(p)})`).join(" ")})`,
+  ...OWN_PROCESSES_ONLY,
 ];
 
-/** Sealed besides: no signal past its own process group, and only the mach services a plain program needs and those named, so no daemon does its bidding. */
+/**
+ * A program with the network open reaches unix sockets in the workspace
+ * alone, and the resolver's: Docker's or a terminal multiplexer's runs what
+ * it is sent outside the sandbox, and ssh-agent signs in as the owner.
+ * Without the network it reaches none.
+ */
+function ownSocketsOnly(workspace: string): string[] {
+  return ["(deny network-outbound (remote unix-socket))", `(allow network-outbound (literal "/private/var/run/mDNSResponder") ${workspace})`];
+}
+
+/** Sealed besides: no signal to a process group of its own making either, and only the mach services a plain program needs and those named, so no daemon does its bidding. */
 function sealedRules(extra: readonly string[]): string[] {
   const services = [...new Set([...SEALED_SERVICES, ...extra])];
   return ["(deny signal (target others))", "(deny mach-lookup)", `(allow mach-lookup ${services.map((name) => `(global-name ${sb(name)})`).join(" ")})`];
@@ -206,14 +271,28 @@ function networkRules(network: JailOptions["network"], ports: readonly number[])
   return kos;
 }
 
+/** Whether a folder is a path, or holds it. */
+const holds = (folder: string, path: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
+
+/** The folders that hold a path, up to `outer`, itself among them. */
+function upTo(outer: string, path: string): string[] {
+  const at = dirname(path);
+  return at === path || !holds(outer, at) ? [] : [at, ...upTo(outer, at)];
+}
+
 export function sandboxProfile(options: JailOptions): string {
-  const homes = options.homes ?? [homedir()];
+  const homes = options.homes ?? shutFolders();
   const ws = subpaths([options.workspaceRoot]);
   const writes = options.writes ? subpaths(options.writes) : ws;
+  const shut = (options.readOnly ?? []).map(realOf);
+  const [inside, around] = [true, false].map((is) => (options.writableWithin ?? []).filter((path) => shut.some((p) => holds(p, realOf(path))) === is)) as [string[], string[]];
+  // Each folder from such a one down to what it holds read-only stays in its place: moved away, another could be put there.
+  const above = [...new Set(around.map(realOf).flatMap((outer) => shut.filter((path) => holds(outer, path)).flatMap((path) => upTo(outer, path))))];
   const lines = [
     "(version 1)",
     "(allow default)",
     ...networkRules(options.network, options.kosPorts ?? kosPorts()),
+    ...((options.network ?? true) === true && !options.outsideSockets ? ownSocketsOnly(ws) : []),
     "(deny file-write*)",
     `(allow file-write* ${writes} (literal "/dev/null") (literal "/dev/tty"))`,
     // Each home as named and where it really is: a home reached through a link is denied at its real place too.
@@ -221,8 +300,11 @@ export function sandboxProfile(options: JailOptions): string {
     `(allow file-read* ${[ws, ...(options.reads?.length ? [subpaths(options.reads)] : [])].join(" ")})`,
     ...(options.hidden?.length ? [`(deny file-read* ${subpaths(options.hidden)})`] : []),
     ...(options.writes?.length ? [`(allow file-read* ${writes})`] : []),
+    // The later rule wins: a folder that holds what is read-only is opened before that is shut, one inside it after.
+    ...(around.length ? [`(allow file-write* ${subpaths(around)})`] : []),
     ...(options.readOnly?.length ? [`(deny file-write* ${subpaths(options.readOnly)})`] : []),
-    ...(options.writableWithin?.length ? [`(allow file-write* ${subpaths(options.writableWithin)})`] : []),
+    ...(above.length ? [`(deny file-write* ${above.flatMap(spellings).map((p) => `(literal ${sb(p)})`).join(" ")})`] : []),
+    ...(inside.length ? [`(allow file-write* ${subpaths(inside)})`] : []),
     ...(options.unwritable?.length ? [`(deny file-write* ${options.unwritable.map((r) => `(regex #"${r}")`).join(" ")})`] : []),
     ...(options.unreadable?.length ? [`(deny file-read* ${options.unreadable.map((r) => `(regex #"${r}")`).join(" ")})`] : []),
     // Last, so no allow above carves them back out.
@@ -244,18 +326,59 @@ export function ownJail(platform: NodeJS.Platform = process.platform, bwrap?: st
   return platform === "darwin" || (platform === "linux" && !!(bwrap ?? bubblewrap()));
 }
 
+/** Whether the programs KOS starts here run in that jail, so what it hides is hidden from them; bubblewrap holds in the container too. */
+export function ownJailHolds(platform: NodeJS.Platform = process.platform, bwrap?: string | false, contained: boolean = isContained()): boolean {
+  return ownJail(platform, bwrap) && (platform === "linux" || !contained);
+}
+
+/** How far a command is held in the container, as last found; nothing to say outside it. */
+export function containerWall(contained: boolean = isContained()): CommandWall | undefined {
+  if (!contained) return undefined;
+  return ownJailHolds(process.platform, undefined, true) ? { holds: "all" } : commandWall(landlock());
+}
+
+/** Looks for the container's Landlock where it is not known yet, without blocking the host: awaited before a run it is to hold. */
+export async function readyJail(options: Pick<JailOptions, "contained" | "platform" | "bubblewrap"> = {}): Promise<void> {
+  if (!(options.contained ?? isContained()) || (options.platform ?? process.platform) !== "linux" || (options.bubblewrap ?? bubblewrap())) return;
+  await landlockForRun();
+}
+
+/** KOS could not find out what holds a program here, so it was not run: looked for again meanwhile, so the next try may. */
+export class WallUnsure extends Error {}
+
+/** How long a program waits, when KOS could not tell what holds it here, before it is tried again. */
+export const LOOK_AGAIN_MS = 15_000;
+
+/** Starts again what `WallUnsure` stopped, a while after it was last told of one: one wait, however many it stopped. */
+export function lookAgain(start: () => unknown, ms = LOOK_AGAIN_MS): () => void {
+  let waiting: NodeJS.Timeout | undefined;
+  return () => {
+    waiting ??= setTimeout(() => {
+      waiting = undefined;
+      start();
+    }, ms).unref();
+  };
+}
+
 /** A program and its arguments, jailed for this platform. */
 export function jailedProgram(file: string, args: string[], options: JailOptions): JailedCommand {
   const platform = options.platform ?? process.platform;
   // Bubblewrap where it works, the container included: it narrows what the container allows.
   const bwrap = platform === "linux" ? (options.bubblewrap ?? bubblewrap()) : undefined;
   if (bwrap) return bwrapCommand(bwrap, file, args, { ...options, secretFiles: options.secretFiles ?? kosSecretFiles() });
-  // The container is the jail: network, kosPorts and the rest hold nothing here, so shell.run is never Auto's in it.
+  // The container is the jail. Landlock narrows a run in it, but not off KOS's ports or the network, so shell.run is never Auto's in it.
   if (options.contained ?? isContained()) {
-    return { file, args };
+    const wall = options.landlock && platform === "linux" ? landlock() : undefined;
+    // Only the kernel's own no lets a run go without the wall.
+    if (wall && "why" in wall && wall.unsure) {
+      void landlockForRun();
+      throw new WallUnsure(`not run, as its sandbox could not be set up: ${wall.why}. Try again`);
+    }
+    if (wall && "abi" in wall) return landlockCommand(wall, file, args, { ...options, homes: options.homes ?? shutHomes(), secretFiles: options.secretFiles ?? kosSecretFiles() });
+    return { file, args, ...(wall ? { bare: wall.why } : {}) };
   }
   if (platform === "darwin") {
-    return { file: "/usr/bin/sandbox-exec", args: ["-p", sandboxProfile(options), file, ...args] };
+    return { file: "/usr/bin/sandbox-exec", args: ["-p", sandboxProfile(options), "/bin/dash", "-c", SET_AND_RUN, "kos", file, ...args], walled: true };
   }
   throw new Error("this needs a jail: install bubblewrap (bwrap), run the host in the container (docker compose up), or run on macOS");
 }

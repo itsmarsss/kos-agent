@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ModelMessage } from "../models/types.js";
 import { Workspace } from "../store/workspace.js";
@@ -172,7 +172,7 @@ describe("SessionStore", () => {
     expect(sessions.earlier("s1")).toHaveLength(1);
     // A compaction sets the long version aside and keeps the summary as the chat.
     sessions.record("s1", toolExchange("second", "sql"));
-    sessions.replace("s1", [{ role: "user", content: [{ type: "text", text: "summary" }] }], "compacted");
+    sessions.fold("s1", sessions.get("s1"), [{ role: "user", content: [{ type: "text", text: "summary" }] }]);
     expect(sessions.get("s1")).toHaveLength(1);
     expect(sessions.earlier("s1").map((e) => e.why)).toEqual(["cleared", "compacted"]);
     // Only so many stretches are kept: the oldest goes.
@@ -184,6 +184,41 @@ describe("SessionStore", () => {
     expect(kept).toHaveLength(8);
     expect(kept[0]!.why).toBe("cleared");
     expect(JSON.stringify(kept[0])).toContain("round 1");
+  });
+});
+
+describe("a chat folded into a summary", () => {
+  const ws = Workspace.open(mkdtempSync(join(tmpdir(), "kos-fold-")));
+  const say = (text: string): ModelMessage[] => [{ role: "user", content: [{ type: "text", text }] }, { role: "assistant", content: [{ type: "text", text: `re ${text}` }] }];
+  const summary: ModelMessage[] = [{ role: "user", content: [{ type: "text", text: "summary" }] }];
+  const words = (all: readonly ModelMessage[]): string[] => all.map((m) => (m.content[0] as { text: string }).text);
+  afterAll(() => {
+    ws.close();
+    rmSync(ws.root, { recursive: true, force: true });
+  });
+
+  it("keeps all said since after the summary, and what a trim let go is set aside once", () => {
+    const sessions = new SessionStore(ws.db, { maxExchanges: 3 });
+    sessions.record("a", [...say("1"), ...say("2"), ...say("3")]);
+    const part = sessions.get("a");
+    sessions.record("a", [...part, ...say("4")]);
+    expect(sessions.fold("a", part, summary)).toBe(true);
+    expect(words(sessions.get("a"))).toEqual(["summary", "4", "re 4"]);
+    expect(sessions.earlier("a").map((e) => [e.why, ...words(e.messages)])).toEqual([["trimmed", "1", "re 1"], ["compacted", "2", "re 2", "3", "re 3"]]);
+  });
+
+  it("does nothing when the part no longer stands: cut, cleared or folded", () => {
+    const sessions = new SessionStore(ws.db);
+    for (const change of [(id: string) => sessions.set(id, sessions.get(id).slice(0, 2)), (id: string) => sessions.clear(id), (id: string) => void sessions.fold(id, sessions.get(id), summary)]) {
+      const id = `b${sessions.earlier("b").length}-${change}`;
+      sessions.record(id, [...say("1"), ...say("2")]);
+      const part = sessions.get(id);
+      change(id);
+      sessions.append(id, say("3"));
+      const before = sessions.get(id);
+      expect(sessions.fold(id, part, summary)).toBe(false);
+      expect(sessions.get(id)).toEqual(before);
+    }
   });
 });
 
@@ -249,7 +284,7 @@ describe("when each message was written", () => {
   it("stamps a summary put in a compacted chat's place", () => {
     sessions.record("c", [said("hi")]);
     clock = 3_000;
-    sessions.replace("c", [said("summary")], "compacted");
+    sessions.fold("c", sessions.get("c"), [said("summary")]);
     expect(sessions.get("c")[0]?.at).toBe(3_000);
     expect(sessions.earlier("c")[0]?.messages[0]?.at).toBe(1_000);
   });

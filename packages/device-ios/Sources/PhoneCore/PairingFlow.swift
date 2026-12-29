@@ -1,6 +1,7 @@
 import DeviceCore
 import DeviceLink
 import Foundation
+import OSLog
 
 /// Pairing with a KOS, the way KOS for Mac does (a code and a key), over the
 /// home Wi-Fi: KOS's listener there shows a certificate KOS made itself, so
@@ -44,12 +45,15 @@ public final class PairingFlow: ObservableObject {
   @Published public var name: String
   @Published public private(set) var step: Step = .enter
   @Published public private(set) var error: String?
+  /// Asked for by the owner while paired: the pairing they have no longer reaches their KOS.
+  @Published public private(set) var again = false
 
   /// A pairing made: the app keeps it and dials.
   public var paired: (Pairing) -> Void = { _ in }
   /// The address of the KOS this phone is paired with now, none before it is.
   public var current: () -> String? = { nil }
 
+  private static let log = Logger(subsystem: "com.itsmarsss.kos-phone", category: "pairing")
   private let pairer: Pairer
   /// Each certificate asked for, counted, so only the latest one's answer is shown.
   private var probes = 0
@@ -66,8 +70,8 @@ public final class PairingFlow: ObservableObject {
     return (try? PairingLink.parse(typed)) != nil || (!typed.isEmpty && !code.trimmingCharacters(in: .whitespaces).isEmpty)
   }
 
-  /// Between entering and pairing: a step the owner answers, or one waiting on KOS.
-  public var underway: Bool { step != .enter }
+  /// Up over the chat while paired: asked for, a step the owner answers or one waiting on KOS, or what went wrong.
+  public var shown: Bool { again || step != .enter || error != nil }
 
   /// A pairing link opened from elsewhere (the dashboard on this phone, a message): read as if pasted, and
   /// confirmed by the owner before anything is sent. One opened while another is being asked about, checked
@@ -139,10 +143,10 @@ public final class PairingFlow: ObservableObject {
     }
   }
 
-  /// Something to say over the pairing screen: why the phone is back on it.
-  public func note(_ words: String) {
-    step = .enter
-    error = words
+  /// The owner pairs again; the pairing they have stays until a new one takes its place.
+  public func pairAgain() {
+    dismiss()
+    again = true
   }
 
   /// Back to what was entered: the words did not match, or the owner thought again.
@@ -156,6 +160,7 @@ public final class PairingFlow: ObservableObject {
     address = ""
     code = ""
     error = nil
+    again = false
   }
 
   private func pair(_ link: PairingLink, pin: String?) async {
@@ -166,6 +171,7 @@ public final class PairingFlow: ObservableObject {
       step = .enter
       address = ""
       code = ""
+      again = false
       paired(pairing)
     } catch {
       fail(error)
@@ -174,7 +180,9 @@ public final class PairingFlow: ObservableObject {
 
   private func fail(_ error: Error) {
     step = .enter
-    self.error = (error as? DeviceError)?.message ?? error.localizedDescription
+    let refused = error as? DeviceError
+    Self.log.error("did not pair: \(refused?.logged ?? error.localizedDescription, privacy: .public)")
+    self.error = refused?.message ?? error.localizedDescription
   }
 
   /// The pairing link pasted, or the address and code. KOS on the Wi-Fi speaks only https, so an http

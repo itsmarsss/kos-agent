@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { fullAccessElsewhere } from "@kos/shared";
+
 import type { Inference } from "../agent/loop.js";
 import { AllowlistMapping } from "../channels/identity.js";
 import { InMemoryAdapter } from "../channels/memory.js";
@@ -215,6 +217,17 @@ describe("connectChannel", () => {
     }
     expect((await kernel.approve(action.id, undefined, { surface: "dashboard" })).ok).toBe(true);
     expect(kernel.approvals.get(action.id)?.status).not.toBe("pending");
+  });
+
+  it.each(["sms", "imessage"])("refuses a typed /approve of a full-access ask on %s, and takes the /deny it names", async (channel) => {
+    await boot(stub([]));
+    const { id } = kernel.approvals.enqueue({ tool: "shell.run", args: { command: "docker ps", sockets: "outside" }, riskTier: "risky", fullAccess: true });
+    const type = (text: string) => kernel.handleChannelTurn({ text, userId: kernel.profile.ownerId, channel });
+    const { reply } = await type(`/approve ${id}`);
+    expect(reply).toBe(fullAccessElsewhere(id));
+    expect(kernel.approvals.get(id)?.status).toBe("pending");
+    await type(/"(\/deny \d+)"/.exec(reply)![1]!);
+    expect(kernel.approvals.get(id)?.status).toBe("denied");
   });
 
   it("refuses a secret ask from a surface it does not know, and takes one from the CLI", async () => {

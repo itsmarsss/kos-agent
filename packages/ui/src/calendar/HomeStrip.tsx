@@ -1,16 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import { GroupHead } from "@kos/kit";
+import { GroupHead, SourceDot } from "@kos/kit";
+import { daysOf, dayWords, todayIn, type CalendarFeed } from "@kos/shared/calendar";
 
-import { api, HttpError, type CalendarFeed } from "../api.js";
+import { api, HttpError } from "../api.js";
 import { keep, peek } from "../resource.js";
-import { ItemTitle, SourceDot } from "./bits.js";
+import { ItemTitle } from "./bits.js";
 import { ItemHover } from "./facts.js";
 import { noteCalendarOn, useCalendarOn } from "./enabled.js";
 import { dayStrip, itemLabel, whenWords } from "./items.js";
-import { daysOf } from "./layout.js";
 import { useNarrow } from "./narrow.js";
 import { placeHref } from "./range.js";
-import { dayWords, todayIn } from "./time.js";
 
 /** The strip's feed, as the dashboard keeps it between visits. */
 const STRIP_KEY = "home:calendar";

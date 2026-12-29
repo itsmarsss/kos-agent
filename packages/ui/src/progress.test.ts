@@ -61,6 +61,23 @@ describe("progress handover", () => {
     expect(result.current["c1"]).toMatchObject({ said: "and the red one", pendingId: 9 });
   });
 
+  it("keeps what ran as it was while the line is out, and takes KOS's word for it once it is back", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useProgress());
+      act(() => source.onopen?.());
+      deliver({ kind: "turn-start", conversationId: "c1", said: "count the books" });
+      deliver({ kind: "delta", conversationId: "c1", of: "text", text: "Forty so" });
+      act(() => source.onclose?.());
+      expect(result.current["c1"]).toMatchObject({ said: "count the books", text: "Forty so" });
+      act(() => void vi.advanceTimersByTime(10_000));
+      act(() => source.onopen?.());
+      expect(result.current["c1"]).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts a turn from when the host says it began, so a replay after a reconnect keeps its clock", () => {
     const { result } = renderHook(() => useProgress());
     const began = Date.now() - 90_000;
@@ -103,6 +120,7 @@ describe("progress handover", () => {
     deliver({ kind: "tool-start", conversationId: "c9", tool: "skills.run", summary: "Run research_job_scan" });
     expect(result.current.c9!.steps.map((s) => s.kind)).toEqual(["tool"]);
     expect(result.current.c9!.text).toBe("");
+    act(() => clearProgress("c9"));
   });
 
   it("puts words said mid-turn after the step that took them in, as the transcript keeps them", () => {
@@ -219,6 +237,16 @@ describe("hearing a turn end", () => {
     stop();
     deliver({ kind: "turn-end", conversationId: "c1" });
     expect(ended).toEqual(["c1"]);
+  });
+
+  it("tells whoever keeps a list that KOS archived a chat, and shows it as no turn", () => {
+    const { result } = renderHook(() => useProgress());
+    const told: string[] = [];
+    const stop = onTurnEnd((id) => told.push(id));
+    act(() => deliver({ kind: "archived", conversationId: "c1" }));
+    stop();
+    expect(told).toEqual(["c1"]);
+    expect(result.current).toEqual({});
   });
 
   it("tells a listener a chat's new name, and leaves the running turn as it was", () => {

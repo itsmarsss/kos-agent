@@ -32,8 +32,8 @@ function Composer() {
   const [draft, setDraft] = useState("");
   const ref = useRef(null);
   useAutoGrow(ref, draft, 12);
-  return h("div", { className: "composer-box" },
-    h("div", { className: "composer-input" },
+  return h("div", { className: "composer chats-composer" },
+    h("div", { className: "composer-field" },
       h(HighlightedInput, { value: draft, textareaRef: ref },
         h("textarea", { className: "hl-area", ref, rows: 1, value: draft, onChange: (e) => setDraft(e.target.value) }))));
 }
@@ -154,7 +154,7 @@ describe.skipIf(!CHROME)("the composer's caret in a real Chrome", () => {
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "styles.css", "touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="dark"><head><style>${css}</style></head><body style="margin:0;padding:16px"><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="dark"><head><style>${css}</style></head><body style="margin:0;padding:16px"><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;

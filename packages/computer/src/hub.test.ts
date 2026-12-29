@@ -502,6 +502,25 @@ describe("a session", () => {
     cloud.event("session.ended", { session: away.id, reason: "done" });
     now += 1_000;
     expect(hub.workedLately(60_000)).toBe(false);
+    // Asked of a moment gone by: over the session, within the minute after it, before it, and long after it.
+    now += 10 * 60_000;
+    expect([660_000, 601_000, 600_000, 0].map((ago) => hub.workedLately(60_000, ago))).toEqual([true, true, false, false]);
+    // From before this host started, or further back than it keeps, it cannot say no.
+    expect(hub.workedLately(60_000, now - 999_999)).toBe(true);
+    now += 25 * 60 * 60_000;
+    expect([hub.workedLately(60_000, 60_000), hub.workedLately(60_000, 24 * 60 * 60_000 + 1)]).toEqual([false, true]);
+  });
+
+  it("does not count a session begun after the moment asked of", async () => {
+    let now = 1_000_000;
+    const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey, halted: () => false, now: () => now, log: () => undefined, beginTimeoutMs: 200, callTimeoutMs: 200, lineGraceMs: 0 });
+    await online(hub);
+    // Just started, it knows nothing of a session that ended with the host before it.
+    now += 70_000;
+    expect([20_000, 5_000].map((ago) => hub.workedLately(60_000, ago))).toEqual([true, false]);
+    now += 50_000;
+    await hub.begin({ conversation: "c1", device: hub.find("studio")!, task: "t", requester: "r", minutes: 5 });
+    expect([hub.workedLately(60_000), hub.workedLately(60_000, 1_000)]).toEqual([true, false]);
   });
 
   it("tells a computer what it is at, and never a Chrome, which has no bar for it", async () => {

@@ -39,7 +39,10 @@ export class ChatTaints {
   /** Keep a turn's sources with its chat. */
   add(conversationId: string, sources: readonly TaintSource[], now = Date.now()): void {
     if (!sources.length) return;
-    const merged = keptSources([...this.of(conversationId), ...sources]);
+    const had = this.of(conversationId);
+    const merged = keptSources([...had, ...sources]);
+    // A turn says each read of its again: most are the chat's already.
+    if (merged.length === had.length) return;
     this.db
       .prepare(`INSERT INTO chat_taint (conversation_id, sources, since) VALUES (?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET sources = excluded.sources`)
       .run(conversationId, JSON.stringify(merged), now);

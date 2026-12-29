@@ -95,7 +95,7 @@ export interface MemoryToolDeps {
   staleDays?: number;
   /** Threads, for observations: the transcripts, the conversations, where notes go, and who is busy. */
   threads?: {
-    sessions: { get: (id: string) => ModelMessage[]; set: (id: string, messages: ModelMessage[]) => void; retention: () => { maxChars: number } };
+    sessions: { get: (id: string) => ModelMessage[]; fold: (id: string, part: ModelMessage[], summary: ModelMessage[]) => boolean; retention: () => { maxChars: number } };
     conversations: { list: (userId: string) => { id: string; title: string; projectSlug: string | null }[] };
     observations: ObservationStore;
     busy: () => string[];
@@ -776,12 +776,8 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       const when = new Date().toISOString().slice(0, 10);
       const earlier = t.observations.list(id);
       const stood = earlier.map((o) => `${new Date(o.createdAt).toISOString().slice(0, 10)}: ${o.text}`).concat(`${when}: ${note}`).join("\n\n");
-      // The summary stands where the kept messages begin, at their time: stamped now, it would sit a day line ahead of them.
-      const from = kept[0]?.at;
-      t.sessions.set(id, [
-        { role: "user", content: [{ type: "text", text: `${COMPACTED_PREFIX}\n\n${stood}` }], ...(from !== undefined ? { at: from } : {}) },
-        ...kept,
-      ]);
+      // What it covers stays above a line for the owner, as after /compact.
+      t.sessions.fold(id, covered.flat(), [{ role: "user", content: [{ type: "text", text: `${COMPACTED_PREFIX}\n\n${stood}` }] }]);
       const observation = t.observations.add(id, note, covered.flat().length);
       // The log keeps the words; they leave the model's context, not the record.
       if (deps.events) {

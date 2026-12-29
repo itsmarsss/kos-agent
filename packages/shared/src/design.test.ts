@@ -113,6 +113,14 @@ describe("the design tokens", () => {
     }
   });
 
+  it("are the slots a calendar's colours are drawn from in KOS for Chrome", () => {
+    const [dark, light] = [roots(STYLESHEETS.extension).join("\n"), lightRoot(STYLESHEETS.extension)];
+    for (const slot of [2, 3, 4, 5]) {
+      expect(declared(dark, `chart-${slot}`), `dark --chart-${slot}`).toBe(CHART_COLOURS.dark[slot - 1]);
+      expect(declared(light, `chart-${slot}`), `light --chart-${slot}`).toBe(CHART_COLOURS.light[slot - 1]);
+    }
+  });
+
   it("are the dashboard's report series: the palette's own tokens in order, Other's neutral last, named once", () => {
     const blocks = roots(STYLESHEETS.dashboard).join("\n");
     SERIES_TOKENS.forEach((token, i) => expect(declared(blocks, `series-${i + 1}`), `--series-${i + 1}`).toBe(`var(--${token})`));
@@ -210,7 +218,7 @@ function rules(css: string, property: string): { line: number; selector: string;
 }
 
 /** Glyphs drawn in a box and sized to it, by their class: a project's letter, a caret, a +. */
-const GLYPHS = ["project-mark", "sel-caret", "list-group-caret", "chats-welcome-glyph", "quickask-glyph", "chats-group-add", "rail-group-add"];
+const GLYPHS = ["project-mark", "sel-caret", "list-group-caret", "quickask-glyph", "chats-group-add", "rail-group-add"];
 
 /**
  * A size is a step of the scale or `--text-inline` for what sits in a line of
@@ -238,8 +246,8 @@ function sizeOk({ selector, value }: { selector: string; value: string }): boole
 /** The artifact frame's reading scale (page.css), in rem: what an artifact is read at, apart from the dashboard's dense steps. */
 const READING = { body: 0.9375, small: 0.8125, label: 0.75, h3: 1, h2: 1.0625, h1: 1.625, figure: 1.625 } as const;
 
-/** A corner is a token, a capsule (999px), a circle or other share of the box, none, or its parent's. */
-const cornerOk = (value: string): boolean => value.split(/\s+/).every((v) => /^var\(--r-(xs|sm|md|lg)\)$/.test(v) || /^(0|999px|inherit|\d+(\.\d+)?%)$/.test(v));
+/** A corner is a token, the phone message box's own (--box-r, held to composer.json's look), a capsule (999px), a circle or other share of the box, none, or its parent's. */
+const cornerOk = (value: string): boolean => value.split(/\s+/).every((v) => /^var\(--(r-(xs|sm|md|lg)|box-r)\)$/.test(v) || /^(0|999px|inherit|\d+(\.\d+)?%)$/.test(v));
 
 /** A list's items split at its commas, not those inside a function's brackets. */
 function topLevel(value: string): string[] {
@@ -334,6 +342,20 @@ function contrast(a: string, b: string): number {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 }
+
+describe("a switch that is off", () => {
+  it("has a knob that stands out from its track, and in light a white one that a track on white shows", () => {
+    // Every web switch is the kit's, and its knob the page's light in both palettes.
+    expect(KIT).toMatch(/\.switch \{[^}]*background: var\(--track\);/);
+    expect(KIT).toMatch(/\.switch span \{[^}]*background: var\(--text\);/);
+    expect(KIT).toMatch(/:root\[data-theme="light"\] \.switch span \{ background: var\(--on-accent\); \}/);
+    expect(contrast(COLOURS.text, COLOURS.track)).toBeGreaterThanOrEqual(3);
+    expect(LIGHT_COLOURS["on-accent"]).toBe("#ffffff");
+    for (const track of ["track", "faint"] as const) expect(contrast("#ffffff", LIGHT_COLOURS[track])).toBeGreaterThanOrEqual(3);
+    // And the track stands out from whatever a switch sits on: a card, the page, a row's panel-2.
+    for (const under of ["panel", "bg", "panel-2"] as const) expect(contrast(LIGHT_COLOURS[under], LIGHT_COLOURS.track), under).toBeGreaterThanOrEqual(3);
+  });
+});
 
 describe("the text tokens", () => {
   // Small text (11 to 14 px) is set in all three, the faint tier too: rail times, labels, the meter's detail.

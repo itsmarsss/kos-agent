@@ -1,35 +1,28 @@
+import DeviceCore
 import SwiftUI
 
-/// Listening: three bars of the accent that rise and fall, still under Reduce Motion or while not `on`.
-/// `compact` is the size of a line of a Mac's text; else a phone's 44 point row's.
-public struct ListeningBars: View {
-  private let on: Bool
-  private let compact: Bool
+/// Listening: the microphone's own level over the last moments (`VoiceBars`), the newest bar at the end; as many of them
+/// as there is room for. Flat under Reduce Motion or while not `on`.
+struct ListeningBars: View {
+  let on: Bool
+  /// The bars moved on to a time, the newest first.
+  let heights: @MainActor (TimeInterval) -> [Double]
   @Environment(\.accessibilityReduceMotion) private var still
 
-  public init(on: Bool, compact: Bool = false) {
-    self.on = on
-    self.compact = compact
-  }
-
-  public var body: some View {
+  var body: some View {
     LiveTimeline(.pulse, paused: still || !on) { date in
-      let t = date.timeIntervalSinceReferenceDate
-      let scale: CGFloat = compact ? 0.7 : 1
-      HStack(spacing: 3 * scale) {
-        ForEach(0..<3, id: \.self) { i in
-          Capsule()
-            .fill(Theme.accent)
-            .frame(width: 4 * scale, height: Self.height(at: t, bar: i, live: on && !still) * scale)
+      let drawn = on && !still ? heights(date.timeIntervalSinceReferenceDate) : Array(repeating: VoiceBars.flat, count: VoiceBars.count)
+      ViewThatFits(in: .horizontal) {
+        ForEach([VoiceBars.count, 14, 9, 5], id: \.self) { count in
+          HStack(spacing: 3) {
+            ForEach((0..<count).reversed(), id: \.self) { i in
+              Capsule().fill(Theme.accent).frame(width: 3, height: drawn[i])
+            }
+          }
         }
       }
-      .frame(width: 20 * scale, height: 22 * scale)
+      .frame(height: VoiceBars.tall)
     }
     .accessibilityHidden(true)
-  }
-
-  static func height(at t: Double, bar: Int, live: Bool) -> CGFloat {
-    guard live else { return [10, 16, 10][bar] }
-    return 6 + 14 * abs(sin(t * 5 + Double(bar) * 1.1))
   }
 }

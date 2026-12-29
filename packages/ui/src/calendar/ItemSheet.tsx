@@ -1,11 +1,11 @@
 import type { ReactElement } from "react";
 import { SheetFoot, StatusPill } from "@kos/kit";
+import { titleWords, type CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { CommandLine } from "../kit.js";
 import { FactValue, fixedWords, itemFacts, kindLine, RecentRuns, trustWords, useItemMore } from "./facts.js";
-import { accountLink, itemHref, runState, titleWords } from "./items.js";
+import { accountLink, itemHref, runState } from "./items.js";
 
 /**
  * Something on the calendar KOS does not keep, to read: an account's event, a
@@ -30,7 +30,8 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
   const runId = item?.runId ?? more.detail?.run?.runId;
   const error = more.detail?.run?.error ?? item?.error;
   const recent = more.detail?.schedule?.recent ?? [];
-  const fixed = item ? fixedWords(item) : undefined;
+  // A schedule's run has Open schedule in the foot, which says it.
+  const fixed = item && item.source !== "cron" ? fixedWords(item) : undefined;
   const trust = item ? trustWords(item) : undefined;
   return (
     <Drawer

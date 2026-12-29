@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { tick } from "./resource.js";
-import { AgentFaces, Announcer, PageBar, PageBarShell, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, RowsLoading, sheetOpen, toast, ToastHost } from "@kos/kit";
+import { AgentFaces, Announcer, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost } from "@kos/kit";
 import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -57,10 +57,11 @@ import { CalendarPage } from "./calendar/CalendarPage.js";
 import { noteCalendarOn, useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
+import { PageCrash } from "./PageCrash.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
 import { Refreshes } from "./refreshes.js";
 import { HostBanner } from "./HostBanner.js";
-import { decidedWords, refusedWords } from "./decidedwords.js";
+import { decidedWords, refusedWords, saidByThread } from "./decidedwords.js";
 import { waitTitle } from "./inboxstate.js";
 import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
@@ -87,6 +88,8 @@ export function App(): React.ReactElement {
   const shown = useRef(route);
   shown.current = route;
   const [status, setStatus] = useState<Status | null>(null);
+  /** The chat's microphone is open. */
+  const [listening, setListening] = useState(false);
   /** Whether the calendar module is on: its nav entry and Home's strip go while it is off. */
   const calendarOn = useCalendarOn();
   useEffect(() => {
@@ -469,7 +472,7 @@ export function App(): React.ReactElement {
     go({ name: "page", id });
   };
 
-  const decide = async (id: number, approved: boolean, remember = false, code?: string, keyed = false): Promise<void> => {
+  const decide = async (id: number, approved: boolean, remember = false, code?: string, keyed = false, inItsChat = false): Promise<void> => {
     // Tracked per id rather than as one busy flag, so a second approval
     // pending elsewhere is not disabled by this one, and every copy of the
     // buttons for this action agrees about what is happening.
@@ -502,10 +505,16 @@ export function App(): React.ReactElement {
         await refresh();
         return;
       }
+      const held = (res.waiting?.length ?? 0) > 0;
+      // Decided beside the steps it joins: the thread says how it went.
+      if (inItsChat && saidByThread({ remember, kept, held })) {
+        await refresh();
+        return;
+      }
       // A no is said in the quiet tone: the green check is for what was done, not for what was refused.
       // A yes ran: its toast leads to the chat that asked, where the result lands. Never an Undo: what ran, ran.
       const chat = approved && ask?.conversationId ? { link: { label: "Open the chat", href: hrefFor({ name: "chats", id: ask.conversationId }) } } : {};
-      (approved ? toast.success : toast.info)(decidedWords(approved, what, { remember, kept, held: /still waiting/.test(res.message ?? "") }), chat);
+      (approved ? toast.success : toast.info)(decidedWords(approved, what, { remember, kept, held }), chat);
       await refresh();
     } catch (err) {
       toast.error(err);
@@ -718,15 +727,10 @@ export function App(): React.ReactElement {
     }
   };
 
-  /** Pending-action ids, so a queued tool call can offer a decision in place. */
-  const pendingIds = useMemo(
-    () => new Set(approvals.map((a) => String(a.id))),
-    [approvals],
-  );
-
+  /** From the chat that asks, on its own card. */
   const decideByPendingId = (pendingId: string, approved: boolean, remember = false, code?: string): void => {
     const id = Number(pendingId);
-    if (Number.isInteger(id)) void decide(id, approved, remember, code);
+    if (Number.isInteger(id)) void decide(id, approved, remember, code, false, true);
   };
 
   // A drawer belongs to the page it was opened over: leaving the page shuts it.
@@ -750,7 +754,7 @@ export function App(): React.ReactElement {
       : shownId
         ? conversations.find((c) => c.id === shownId)?.title
         : undefined;
-  const title = pageTitle(route, named);
+  const title = pageTitle(route, named, listening);
   useEffect(() => {
     document.title = title;
   }, [title]);
@@ -783,13 +787,15 @@ export function App(): React.ReactElement {
   lastInspect.current = inspectKey;
 
   /** A project's threads open inside the project; the rest open in Chats. */
-  const openConversation = (id: string): void => {
-    const known = conversations.find((c) => c.id === id);
+  const openConversation = (id: string, made?: Conversation): void => {
+    const known = made ?? conversations.find((c) => c.id === id);
     if (known) {
       go(placeOf(id, known));
       return;
     }
-    // Just made (the + in a project, /agent, /fork), so not in the list this
+    // A project just made: its page is there once the project is read, and says "No project" before.
+    if (id.startsWith("project:")) return void refresh().finally(() => go(placeOf(id)));
+    // Made elsewhere (the + in a project, /agent, /fork), so not in the list this
     // render has: ask for the list rather than guess, or an agent opened in
     // Chats instead of in its project.
     void api
@@ -805,12 +811,11 @@ export function App(): React.ReactElement {
     const blob = id ? conversations.find((c) => c.id === id)?.blob : undefined;
     if (id && blob) replaceHash(hrefFor({ name: "blobs", blob, id }));
   }, [route, conversations]);
-  /** An empty project, from the Projects page or the Chats rail; it opens once made. */
-  const createProject = async ({ name, type }: { name: string; type: string }): Promise<void> => {
+  /** An empty project, from the Projects page or the Chats rail. */
+  const createProject = async ({ name, type }: { name: string; type: string }): Promise<{ name: string; slug: string }> => {
     const made = await api.createProject(name, type);
-    toast.success(`Made ${made.name}`);
     await refresh();
-    go({ name: "project", slug: made.slug });
+    return made;
   };
   /** Delete a project wherever it was asked from; a page that was showing it leaves it. */
   const deleteProject = async (slug: string): Promise<void> => {
@@ -842,7 +847,7 @@ export function App(): React.ReactElement {
       <KosLook.Provider value={kosLook}>
       <AgentFaces.Provider value={agentFaces}>
       <MentionNames resolve={mentionName}>
-      <div className="app">
+      <div className="app" data-phone="">
       <Sidebar
         route={route}
         status={status}
@@ -899,12 +904,14 @@ export function App(): React.ReactElement {
             (a reading width and gutter, or the chat's full bleed). */}
         <m.div
           key={pageKeyOf(route)}
-          className={`ops-page ops-page--${frameOf(route)}${route.name === "files" ? " ops-page--files" : route.name === "settings" ? " ops-page--split" : ""}`}
+          className={`ops-page ops-page--${frameOf(route)}${route.name === "files" ? " ops-page--files" : route.name === "settings" ? " ops-page--split" : route.name === "calendar" || route.name === "page" ? " ops-page--wide" : ""}`}
           initial={pageArrive.initial}
           animate={pageArrive.animate}
           transition={ease}
         >
-          {body}
+          <PageCrash title={pageName(route, named)} onBack={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = hrefFor({ name: "home" })))}>
+            {body}
+          </PageCrash>
         </m.div>
 
         {/* A drawer: a schedule has a name, a cron line, a type and a body
@@ -914,7 +921,7 @@ export function App(): React.ReactElement {
           open={editingCron !== null}
           title={editingCron?.job ? jobTitle(editingCron.job.name) : "New schedule"}
           // What is saved, said as saved: the line in the form says the time being set, and this one read as stale beside it.
-          subtitle={editingCron?.job ? `Saved to run ${scheduleWords(editingCron.job.schedule).replace(/^./, (c) => c.toLowerCase())}` : "Pick when it runs and what it does"}
+          {...(editingCron?.job ? { subtitle: `Saved: ${scheduleWords(editingCron.job.schedule).replace(/^./, (c) => c.toLowerCase())}` } : {})}
           onClose={closeCron}
           // Opened by its address, the address's entry is what Back leaves: no entry of its own.
           backCloses={!editingCron?.fromRoute}
@@ -1105,12 +1112,13 @@ export function App(): React.ReactElement {
   if (route.name === "chats") {
     return shell(
       <ChatsPage
+        overWork={status?.overWork === true}
+        onListening={setListening}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
         {...(route.id ? { activeId: route.id } : {})}
         composing={route.compose === true}
-        pendingApprovals={pendingIds}
         approvals={approvals}
         deciding={deciding}
         agents={agents}
@@ -1148,6 +1156,7 @@ export function App(): React.ReactElement {
       return shell(
         record ? (
           <ProjectOverview
+            key={record.slug}
             project={record}
             projects={projects}
             conversations={conversations}
@@ -1172,11 +1181,12 @@ export function App(): React.ReactElement {
     }
     return shell(
       <ChatsPage
+        overWork={status?.overWork === true}
+        onListening={setListening}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
         activeId={route.id}
-        pendingApprovals={pendingIds}
         approvals={approvals}
         deciding={deciding}
         agents={agents}
@@ -1269,11 +1279,12 @@ export function App(): React.ReactElement {
     if (blobFound === "gone") return gone(<NotFound what="blob" name={name} back={{ label: "Back to Blobs", href: hrefFor({ name: "blobs" }) }} />, "Blobs", hrefFor({ name: "blobs" }));
     return shell(
       <ChatsPage
+        overWork={status?.overWork === true}
+        onListening={setListening}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
         activeId={blobThread(name, route.id, read.has("conversations") ? conversations : undefined)}
-        pendingApprovals={pendingIds}
         approvals={approvals}
         deciding={deciding}
         agents={agents}
@@ -1338,7 +1349,7 @@ export function App(): React.ReactElement {
         onOpen={(slug) => go({ name: "project", slug })}
         onCreate={createProject}
         onDelete={deleteProject}
-        onEditCron={(job) => setEditingCron({ job })}
+        onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onChanged={refresh}
       />,
     );

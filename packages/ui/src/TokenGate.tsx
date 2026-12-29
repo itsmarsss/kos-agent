@@ -2,6 +2,7 @@ import { timeWords } from "@kos/shared";
 import { Field, Pill, SettingRow } from "@kos/kit";
 import { Fragment, useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
 
+import { chatKept } from "./chatkept.js";
 import { api, dashboardToken, kosFetch, onUnauthorized, setDashboardToken, type BrowserSessions, type RememberedBrowser } from "./api.js";
 import { MenuRow } from "./settings/rows.js";
 
@@ -21,7 +22,7 @@ export function DashboardTokenField({ onHeld, remembered = false }: { onHeld?: (
   );
 }
 
-const SIGN_IN_HINT = "Only when a dashboard token is set: type it here. Remembered, this browser stays signed in until 90 days after its last use or until you revoke it; otherwise this tab forgets the token when it closes.";
+const SIGN_IN_HINT = "Remembered for 90 days after its last use; otherwise until this tab closes.";
 
 function HeldPills({ held, remembered }: { held: boolean; remembered: boolean }): ReactElement | null {
   if (!held && !remembered) return null;
@@ -103,7 +104,7 @@ export function DashboardAccess({ onRead }: { onRead?: (listed: BrowserSessions 
   return (
     <>
       <SettingRow label="Sign this browser in" pills={<HeldPills held={held} remembered={remembered} />} description={SIGN_IN_HINT} below={<TokenForm remembered={remembered} onHeld={load} onHold={setHeld} />} />
-      {listed?.on && listed.sessions.length === 0 && <SettingRow label="Remembered browsers" description="No browser is remembered. A new dashboard token signs every remembered one out." />}
+      {listed?.on && listed.sessions.length === 0 && <SettingRow label="Remembered browsers" description="None." />}
       {listed?.on && listed.sessions.map((s) => <RememberedRow key={s.id} session={s} current={s.id === listed.current} onChanged={load} />)}
     </>
   );
@@ -124,6 +125,7 @@ function RememberedRow({ session, current, onChanged }: { session: RememberedBro
         act: () =>
           void api.signOutBrowser().then(() => {
             setDashboardToken("");
+            chatKept.clear();
             location.reload();
           }, onChanged),
         confirm: { text: "Sign this browser out? KOS forgets it, and this tab asks for the token again.", yes: "Sign out" },
@@ -176,7 +178,12 @@ export function TokenGate({ children }: { children: ReactNode }): ReactElement |
     let live = true;
     // KOS not reachable is the app's to say, not the gate's.
     void kosFetch("/api/health").then(
-      (res) => live && setGate(res.status === 401 ? "locked" : "open"),
+      (res) => {
+        if (!live) return;
+        // The token it held is refused: the words kept go with the sign-in. One that held none says nothing of another's.
+        if (res.status === 401 && tries === 0 && dashboardToken() !== undefined) chatKept.clear();
+        setGate(res.status === 401 ? "locked" : "open");
+      },
       () => live && setGate("open"),
     );
     return () => {

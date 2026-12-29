@@ -11,8 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronDown, ease, float, markChanged, useDismiss } from "@kos/kit";
-import { middleEllipsis, measure as textWidth, watch } from "./finder/names.js";
+import { ChevronDown, MenuMore, ease, float, markChanged, pointerMoved, useDismiss } from "@kos/kit";
 import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
 /**
@@ -46,8 +45,6 @@ export function Select({
   disabled,
   className = "",
   shown,
-  brief,
-  tip,
 }: {
   value: string;
   options: SelectOption[];
@@ -57,10 +54,6 @@ export function Select({
   className?: string;
   /** What the button says, where that is shorter or truer than the chosen option's label. */
   shown?: string;
-  /** A shorter word still, for a row with no room for `shown` (the composer's, styles.css); the full one stays its description. */
-  brief?: string;
-  /** The button's tooltip: what its words stand for (a model's id under its name). */
-  tip?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const valueId = useId();
@@ -69,12 +62,18 @@ export function Select({
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLUListElement>(null);
+  /** Until a click on a row: the next of a run of clicks (`detail`) is still the one on the button. */
+  const unclicked = useRef(true);
+  /** Shut, the list is drawn a moment longer as it leaves, and takes no press then. */
+  const shownNow = useRef(open);
+  shownNow.current = open;
 
   const current = options.find((o) => o.value === value);
 
   const measure = useCallback(() => {
     const rect = button.current?.getBoundingClientRect();
-    if (rect) setAt(place(rect));
+    const el = menu.current;
+    if (rect) setAt(place(rect, el ? el.scrollHeight + el.offsetHeight - el.clientHeight : 0));
   }, []);
 
   // Before paint, so the menu never appears in the wrong place first.
@@ -83,6 +82,13 @@ export function Select({
   }, [open, measure]);
   // A menu wider than its button can still overrun the edge: kept inside once per placement, after `at` has it where its button is.
   // A resize places it again (measure, then a new `at`), and that placement is nudged in turn, never a stale one.
+  // Drawn, it is placed once more by how tall it is, and opens at the choice.
+  const drawn = open && at !== null;
+  useLayoutEffect(() => {
+    if (!drawn) return;
+    measure();
+    menu.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "center" });
+  }, [drawn, measure]);
   useLayoutEffect(() => {
     const el = menu.current;
     if (!open || !at || !el) return;
@@ -90,22 +96,19 @@ export function Select({
   }, [open, at]);
 
   // A press away or a scroll closes it; it handles its own keys, and a resize places it again.
-  useDismiss(open, () => setOpen(false), { inside: [root, menu], resize: false, escape: false });
+  useDismiss(open, () => setOpen(false), { inside: [root, menu], by: root, resize: false, escape: false });
   useEffect(() => {
     if (!open) return;
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [open, measure]);
 
+  // On the choice as it opens, and where the choices become others; the same ones in a new array leave it where the keys had it.
+  const chosen = Math.max(0, options.findIndex((o) => o.value === value));
+  const values = JSON.stringify(options.map((o) => o.value));
   useEffect(() => {
-    if (open)
-      setCursor(
-        Math.max(
-          0,
-          options.findIndex((o) => o.value === value),
-        ),
-      );
-  }, [open, options, value]);
+    if (open) setCursor(chosen);
+  }, [open, chosen, values]);
 
   // Closed from the keys, the focus goes back to the button, as a native select's does.
   const done = (): void => {
@@ -124,14 +127,16 @@ export function Select({
         type="button"
         ref={button}
         className="sel-button"
-        {...(tip ? { title: tip } : {})}
         aria-label={label}
         // What it holds, said after its name: the label alone hid the choice from a screen reader.
         aria-describedby={valueId}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          unclicked.current = true;
+          setOpen((v) => !v);
+        }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && !open) {
             e.preventDefault();
@@ -141,14 +146,7 @@ export function Select({
       >
         <span className="sel-value" id={valueId}>
           {current?.icon && <span className="sel-icon" aria-hidden="true">{current.icon}</span>}
-          {brief ? (
-            <>
-              <span className="sel-full">{shown ?? current?.label ?? value}</span>
-              <MiddleCut className="sel-brief" text={brief} />
-            </>
-          ) : (
-            (shown ?? current?.label ?? value)
-          )}
+          {shown ?? current?.label ?? value}
         </span>
         <span className="sel-caret"><ChevronDown size={10} title="" /></span>
       </button>
@@ -180,6 +178,11 @@ export function Select({
                   el.focus();
                 }
               }}
+              onClickCapture={(e) => {
+                if (shownNow.current) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onKeyDown={(e) => {
                 // Its own Escape, not the drawer's or dialog's it sits in as well.
                 if (e.key === "Escape") {
@@ -189,13 +192,11 @@ export function Select({
                 }
                 // Tab leaves it as a native select is left: shut, the focus back on its button, and on from there.
                 if (e.key === "Tab") done();
-                if (e.key === "ArrowDown") {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
-                  setCursor((c) => (c + 1) % options.length);
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setCursor((c) => (c - 1 + options.length) % options.length);
+                  const next = (cursor + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length;
+                  setCursor(next);
+                  menu.current?.querySelectorAll<HTMLElement>("[role='option']")[next]?.scrollIntoView?.({ block: "nearest" });
                 }
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -204,6 +205,7 @@ export function Select({
                 }
               }}
             >
+              <MenuMore way="up" box={menu} />
               {options.map((opt, i) => (
                 <li key={opt.value}>
                   <button
@@ -213,8 +215,14 @@ export function Select({
                     className={`sel-option ${i === cursor ? "is-cursor" : ""} ${
                       opt.value === value ? "is-on" : ""
                     }`}
-                    onMouseEnter={() => setCursor(i)}
-                    onClick={() => pick(opt.value)}
+                    // A pointer that is moved, not one the list came or scrolled under: the keys have the cursor then.
+                    onPointerMove={() => pointerMoved() && setCursor(i)}
+                    // The second click of two on the button, however slow, where the menu came over it, picks nothing.
+                    onClick={(e) => {
+                      if (e.detail > 1 && unclicked.current) return;
+                      unclicked.current = false;
+                      pick(opt.value);
+                    }}
                   >
                     <span className="sel-option-label">
                       {opt.icon && <span className="sel-icon" aria-hidden="true">{opt.icon}</span>}
@@ -226,6 +234,7 @@ export function Select({
                   </button>
                 </li>
               ))}
+              <MenuMore way="down" box={menu} />
             </m.ul>
           )}
         </AnimatePresence>,
@@ -234,35 +243,3 @@ export function Select({
     </div>
   );
 }
-
-/**
- * The short word for a narrow row, cut in its middle when it still does not
- * fit, so a model's version stays ("claude…-4-8", not "claude-o…"). Its
- * whole text sits under the cut one, unseen, so the box keeps asking for
- * the room the whole text needs and the cut follows the room it is given.
- */
-function MiddleCut({ className, text }: { className: string; text: string }): ReactElement {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState(text);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const fit = (width: number): void => {
-      const font = getComputedStyle(el).font;
-      const room = width - 1;
-      if (room <= 0 || textWidth(text, font) === undefined) return setShown(text);
-      setShown(middleEllipsis(text, (t) => (textWidth(t, font) ?? 0) <= room, false));
-    };
-    fit(el.clientWidth);
-    return watch(el, fit);
-  }, [text]);
-  return (
-    <span className={className} aria-hidden="true">
-      <span className="sel-brief-room">{text}</span>
-      <span ref={ref} className="sel-brief-shown">
-        {shown}
-      </span>
-    </span>
-  );
-}
-

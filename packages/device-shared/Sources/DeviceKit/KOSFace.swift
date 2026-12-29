@@ -16,19 +16,22 @@ public struct KOSFace: View {
   private let size: CGFloat
   private let mood: BlobMood
   private let look: FaceLook
+  private let bang: Bool
   @StateObject private var driver = BlobDriver()
   @Environment(\.accessibilityReduceMotion) private var still
 
-  public init(size: CGFloat = 40, mood: BlobMood = .idle, look: FaceLook = .kos) {
+  /// `bang`: the "!" beside it while it needs you; left out where the words beside it carry the hand.
+  public init(size: CGFloat = 40, mood: BlobMood = .idle, look: FaceLook = .kos, bang: Bool = true) {
     self.size = size
     self.mood = mood
     self.look = look
+    self.bang = bang
   }
 
   public var body: some View {
     LiveTimeline(FaceSchedule(pace: driver.pace), paused: still) { date in
       let frame = driver.frame(at: date.timeIntervalSinceReferenceDate, mood: mood, look: look, still: still)
-      Canvas { canvas, area in Self.draw(frame, look: look, mood: mood, in: &canvas, size: area.width) }
+      Canvas { canvas, area in Self.draw(frame, look: look, mood: mood, bang: bang, in: &canvas, size: area.width) }
     }
     // Greyer when it is down or asleep, as the dashboard's face is.
     .saturation(mood == .error ? 0.5 : mood == .asleep ? 0.75 : 1)
@@ -41,7 +44,7 @@ public struct KOSFace: View {
     .accessibilityHidden(true)
   }
 
-  private static func draw(_ frame: BlobFrame, look: FaceLook, mood: BlobMood, in canvas: inout GraphicsContext, size: CGFloat) {
+  private static func draw(_ frame: BlobFrame, look: FaceLook, mood: BlobMood, bang: Bool, in canvas: inout GraphicsContext, size: CGFloat) {
     let body = Color(hex: look.fill)
     let ink = Color(hex: look.ink)
     let c = BlobMotion.center
@@ -75,10 +78,11 @@ public struct KOSFace: View {
         }
       }
     }
-    // Over the face, unmoved by the body: the "!" while it needs you, the "z" while asleep, the dashboard's at its places.
+    // Over the face, unmoved by the body: the "!" while it needs you, the "z" while asleep, the dashboard's at its places. The
+    // "z" stands off the body, on what is behind the face: in that theme's text colour, not the face's own ink.
     switch mood {
-    case .needsYou: mark(Text("!").font(.system(size: 20 * size / 100, weight: .heavy)).foregroundColor(Color(hex: 0xF5A524)), at: CGPoint(x: 80, y: 22), frame, in: &canvas, size: size)
-    case .asleep: mark(Text("z").font(.system(size: 16 * size / 100, weight: .bold)).foregroundColor(ink), at: CGPoint(x: 74, y: 24), frame, in: &canvas, size: size)
+    case .needsYou where bang: mark(Text("!").font(.system(size: 20 * size / 100, weight: .heavy)).foregroundColor(Color(hex: 0xF5A524)), at: CGPoint(x: 80, y: 22), frame, in: &canvas, size: size)
+    case .asleep: mark(Text("z").font(.system(size: 16 * size / 100, weight: .bold)).foregroundColor(Theme.text), at: CGPoint(x: 74, y: 24), frame, in: &canvas, size: size)
     default: break
     }
   }

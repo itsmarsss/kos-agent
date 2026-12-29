@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { toast } from "@kos/kit";
 import type { UndoItem, UndoSheet as Sheet, UndoTurn } from "@kos/shared";
 
 import { api, type ChatEvent } from "./api.js";
@@ -54,13 +55,27 @@ describe("the undo sheet", () => {
     const undo = vi.spyOn(api, "undoTurn").mockResolvedValue({ undone: [2], left: [] });
     const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "chat-1" });
     const done = vi.fn();
-    render(<UndoSheet turn="41" conversationId="chat-1" rewindIndex={3} onClose={() => undefined} onDone={done} />);
+    render(<UndoSheet turn="41" conversationId="chat-1" rewindTo={{ index: 3, at: 7 }} onClose={() => undefined} onDone={done} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Put back anyway: budget_rows #4" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Also take the chat back to before this turn" }));
     fireEvent.click(screen.getByRole("button", { name: "Undo 2 changes" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
-    expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [], force: [2], seen: { "2": "abc123" } });
-    expect(rewind).toHaveBeenCalledWith("chat-1", 3, { cut: true });
+    expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [], force: [2], seen: { "2": "abc123" }, cut: { index: 3, at: 7 } });
+    expect(rewind).toHaveBeenCalledWith("chat-1", { index: 3, at: 7 }, { cut: true });
+  });
+
+  it("says what was put back when the chat could not go back after it", async () => {
+    vi.spyOn(api, "undoSheet").mockResolvedValue(CUTTABLE);
+    vi.spyOn(api, "undoTurn").mockResolvedValue({ undone: [1, 2], left: [] });
+    vi.spyOn(api, "rewind").mockRejectedValue(new Error("This chat is working: stop it or wait, then try again."));
+    const warned = vi.spyOn(toast, "warning");
+    const done = vi.fn();
+    render(<UndoSheet turn="41" conversationId="chat-1" rewindTo={{ index: 3, at: 7 }} onClose={() => undefined} onDone={done} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Put back anyway: budget_rows #4" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also take the chat back to before this turn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo 2 changes" }));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(warned).toHaveBeenCalledWith("Put back 2 changes, but not the chat", { description: "This chat is working: stop it or wait, then try again." });
   });
 
   it("leaves a change made since out by the owner's choice, not as one that failed", async () => {
@@ -73,12 +88,12 @@ describe("the undo sheet", () => {
 
   it("offers no way back for the chat while a change stays, or where a program may have written unseen", async () => {
     vi.spyOn(api, "undoSheet").mockResolvedValue(SHEET);
-    render(<UndoSheet turn="41" conversationId="chat-1" rewindIndex={3} onClose={() => undefined} onDone={() => undefined} />);
+    render(<UndoSheet turn="41" conversationId="chat-1" rewindTo={{ index: 3, at: 7 }} onClose={() => undefined} onDone={() => undefined} />);
     await screen.findByText("notes/plan.md");
     expect(screen.queryByRole("checkbox", { name: /take the chat back/ })).toBeNull();
     cleanup();
     vi.spyOn(api, "undoSheet").mockResolvedValue({ ...CUTTABLE, uncertain: true });
-    render(<UndoSheet turn="41" conversationId="chat-1" rewindIndex={3} onClose={() => undefined} onDone={() => undefined} />);
+    render(<UndoSheet turn="41" conversationId="chat-1" rewindTo={{ index: 3, at: 7 }} onClose={() => undefined} onDone={() => undefined} />);
     await screen.findByText("notes/plan.md");
     expect(screen.queryByRole("checkbox", { name: /take the chat back/ })).toBeNull();
   });
@@ -88,7 +103,7 @@ describe("the undo sheet", () => {
     vi.spyOn(api, "undoTurn").mockResolvedValue({ undone: [], left: [{ id: 1, why: "the copy kept of it is gone" }] });
     const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "chat-1" });
     const done = vi.fn();
-    render(<UndoSheet turn="41" conversationId="chat-1" rewindIndex={3} onClose={() => undefined} onDone={done} />);
+    render(<UndoSheet turn="41" conversationId="chat-1" rewindTo={{ index: 3, at: 7 }} onClose={() => undefined} onDone={done} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Also take the chat back to before this turn" }));
     fireEvent.click(screen.getByRole("button", { name: "Undo 1 change" }));
     await waitFor(() => expect(done).toHaveBeenCalled());

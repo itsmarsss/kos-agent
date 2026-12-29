@@ -36,7 +36,7 @@ describe("a turn on the SDK engine", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-sdkturn-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { exists: () => false } });
     kernel.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
     chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Notes" }).id;
   });
@@ -66,6 +66,19 @@ describe("a turn on the SDK engine", () => {
     // The words heard with a result stay in its field.
     const heard = stored[4]!.content[0] as { heard?: unknown };
     expect(heard.heard).toEqual({ mark: "m1", words: [{ text: "and the third" }] });
+  });
+
+  it("tells what the engine says as it says it, before the turn ends, and its thinking apart", async () => {
+    const told: string[] = [];
+    kernel.progress.subscribe((e) => void (e.kind === "delta" ? told.push(`${e.of}: ${e.text}`) : e.kind === "turn-end" ? told.push("end") : undefined));
+    sdk.run = async (o) => {
+      o.onDelta?.({ kind: "reasoning", text: "A story." });
+      o.onDelta?.({ kind: "text", text: "Once upon" });
+      o.onDelta?.({ kind: "text", text: " a time" });
+      return answer([], "Once upon a time");
+    };
+    await turn("tell me a story");
+    expect(told).toEqual(["reasoning: A story.", "text: Once upon", "text:  a time", "end"]);
   });
 
   it("tells the engine, in the turn they open, how words a microphone heard over a session came", async () => {
@@ -179,7 +192,7 @@ describe("a turn on the SDK engine", () => {
     const host = await Kernel.boot({
       rootDir: heldRoot,
       secrets: new SecretsRegistry(),
-      chrome: { port: 1, exists: () => false },
+      chrome: { exists: () => false },
       notify: async (payload) => {
         sent.push(payload);
         return { id: "m1" };
@@ -325,7 +338,7 @@ describe("a turn on the SDK engine", () => {
 
     // A restart, and the chat goes on where it was, on the model it picked.
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { exists: () => false } });
     await turn("second");
     expect(asked[2]).toMatchObject({ model: "engine-small", effort: "high" });
     expect(asked[2]!.prompt).toContain("first");
@@ -503,7 +516,7 @@ describe("a turn on the SDK engine", () => {
     // Kept where a crash would not lose it.
     expect(kernel.settings.get("notes.held")).toEqual({ [chat]: [{ role: "assistant", content: [{ type: "text", text: "The backup finished." }] }] });
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { exists: () => false } });
     kernel.markInterrupted();
     const lines = kernel.sessions.get(chat).map(shape);
     expect(lines.filter((l) => l === "assistant The backup finished.")).toHaveLength(1);

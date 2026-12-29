@@ -30,7 +30,7 @@
   touch-action: none;
 }
 /* A drawer from the side takes a finger down its list and across for its own swipe shut, and nothing else: no pan of the page under it, no pinch. Its scrollers are named too: a scroller does not take its parent's touch-action. */
-:where(.side.is-open, .side.is-open .side-nav, .chats-drawer, .chats-drawer .chats-scroll) {
+:where(.side.is-open, .side.is-open .side-nav, .chats-sheet .chats-scroll) {
   touch-action: pan-y;
 }
 
@@ -77,7 +77,6 @@
   [role="option"],
   .kos-menu-row,
   .ac-item,
-  .mode-chip button,
   .sel-option,
   .sel-button,
   .side-link,
@@ -96,11 +95,6 @@
   .sel-option,
   .kos-menu-row {
     align-items: center;
-  }
-  /* The mode chip under a finger: both its halves a finger's width too. */
-  .mode-chip button {
-    min-width: var(--tap);
-    justify-content: center;
   }
 
   /* A panel's rows (the Overview's chats, blobs, schedules) a finger's height each: drawn 32, their boxes lay over the next row's top, and its top opened the row above. */
@@ -128,10 +122,10 @@
    * in a message, a paragraph, a list, a table): a 44 box round it lay over
    * the lines and the links next to it.
    */
-  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref)) {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .tile-open, .chats-gutter, .finder-divider, .artifact-outline-cell, .howto-head, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref)) {
     position: relative;
   }
-  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref))::after {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .tile-open, .chats-gutter, .finder-divider, .artifact-outline-cell, .howto-head, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref))::after {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -190,10 +184,14 @@
     border: var(--switch-pad) solid transparent;
     background-clip: padding-box;
   }
+  /* Beside a button (Run now), the two boxes meet at the row's gap, not over it. */
+  .setting-ctl > .btn + .switch {
+    margin-inline-start: -0.45rem;
+  }
   /* An attachment's ×: a 24 px circle on its tile's corner, centred on it,
      inside a clear 44 px box, so the box takes a corner of the picture and
      not the half of it a 44 px circle on top did. */
-  .strip {
+  .strip:has(.strip-x) {
     padding: 0.6rem 0.6rem 0 0;
   }
   .icon-btn.strip-x {
@@ -207,17 +205,14 @@
     outline: 1px solid var(--line);
     outline-offset: calc(-1 * var(--x-ring));
   }
-  :is(button.link, a.link, a.setting-value, .setting-more) {
+  :is(button.link, a.link, a.setting-value) {
     --link-pad: calc((var(--tap) - 1lh) / 2);
     margin-block: calc(-1 * var(--link-pad));
     padding-block: var(--link-pad);
   }
   /* A panel's foot ends in a short word (Runs): a finger wide, its word where the line left off. */
   .panel-foot > .link:last-child { display: inline-block; min-width: var(--tap); text-align: start; }
-  /* A setting's More is a word: a finger wide. */
-  .setting-more {
-    min-width: var(--tap);
-  }
+
   /* A link in a line is as tall as its font, not its line. */
   :is(a.link, a.setting-value) {
     --link-pad: calc((var(--tap) - 1em) / 2 + 2px);
@@ -294,9 +289,7 @@
     --filter-row-gap: calc(var(--tap) - var(--control-h-sm));
   }
   .chips button,
-  .mode-chip button,
-  .mode-menu-spans button,
-  :is(.sheet-composer-bar, .list-filters, .list-filter-bar, .artifacts-bar, .know-bar) .sel-button {
+  :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar) .sel-button {
     min-height: 0;
   }
   /* An icon with a ring of its own (a card's menu) is drawn small, its 44 the box round it. */
@@ -311,15 +304,6 @@
   /* A page's title is a press (its details): a finger's height in the bar. */
   .page-bar-title-btn {
     position: relative;
-    min-height: var(--tap);
-  }
-  /* A tool call's head and a fold's line are rows: a finger's height. */
-  .toolcall-head {
-    min-height: var(--tap);
-  }
-  .mode-menu-link {
-    display: flex;
-    align-items: center;
     min-height: var(--tap);
   }
   /* The map's nodes are 18 px and 22 apart at a phone's width: no finger's box fits between them, so they are a picture there, and the panel's All goes to Projects. */
@@ -352,10 +336,6 @@
   .setting-ctl .chips button,
   .setting-ctl .btn {
     height: var(--control-h-sm);
-  }
-  /* What clipped a chip's words clipped its finger's box too: the words cut themselves (.sel-value). */
-  .sheet-composer-bar :is(.sel-button, .recall-chip) {
-    overflow: visible;
   }
   /* A list's filters: one row that scrolls sideways, not two. */
   .list-filter-bar > .chips {
@@ -396,47 +376,11 @@
   .cal-page .list-filter-tail {
     padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
   }
-  /* The composer's row: bare glyphs a finger wide and small chips 8 apart, so no finger's box reaches into the next one's; Send a small circle at its end. Over the field, so the field does not take the top of their boxes. */
-  .composer-box .sheet-composer-bar {
-    position: relative;
-    z-index: 1;
-    gap: 0.5rem;
-  }
-  .sheet-composer-bar > .icon-btn {
-    width: var(--tap);
-    height: var(--control-h-sm);
-  }
-  /* Under words a finger's box reaches down and to the sides, never up into them: a long press on the last line still selects it. The composer's row under its field, a message's actions under its words. */
-  :is(.sheet-composer-bar :is(.icon-btn, .sel-button, .recall-chip, .send, .mode-chip button), .acts > .icon-btn)::after {
-    top: 0;
-    transform: translateX(-50%);
-  }
-  /* A message's actions: glyphs a finger wide and drawn low, the outer one on the words' edge with its box inside the column. */
-  .acts > .icon-btn {
-    height: var(--control-h-sm);
-  }
-  .turn--kos > .acts {
-    margin-left: 0;
-  }
-  .turn--kos > .acts > .icon-btn:first-child {
-    justify-content: flex-start;
-  }
-  .turn--you > .acts {
-    margin-right: 0;
-  }
-  .turn--you > .acts > .icon-btn:last-child {
-    justify-content: flex-end;
-  }
-  .sheet-composer-bar .icon-btn:not(:active) {
-    background: none;
-    border-color: transparent;
-  }
 }
 
 @media (hover: none) {
-  /* What the pointer reveals on a row or a message is always there. */
-  .chats-more,
-  .acts {
+  /* What the pointer reveals on a row is always there. */
+  .chats-more {
     opacity: 1;
   }
   .chats-row > .chats-item {
@@ -519,83 +463,33 @@
 /*
  * Short windows and the keyboard up (docs/design.md, Touch). A phone on its
  * side is 390 px tall, 220 with the keyboard up; upright with the keyboard up
- * it keeps about 500. The bar, the chat's head and a composer of three rows
- * left the messages 32 to 163 px of that. So: the composer folds to one row
- * (the field, then attach, the mode and Send), the bar goes while the chat is
- * typed into, and the head keeps one line, or none while typing on a side.
+ * it keeps about 500. So the bar goes while the chat is typed into, and the
+ * head keeps one line, or none while typing on a side.
  */
 @media (pointer: coarse) and (max-width: 860px), (pointer: coarse) and (max-height: 500px) {
-  .app:has(.composer-input textarea:focus) {
+  .app:has(.chats-composer textarea:focus) {
     --phonebar-h: 0px;
   }
-  .app:has(.composer-input textarea:focus) .phonebar {
+  .app:has(.chats-composer textarea:focus) .phonebar {
     display: none;
   }
-  .composer-box:has(textarea:focus) {
-    position: relative;
-    flex-flow: row wrap;
-    align-items: flex-end;
-  }
-  .composer-box:has(textarea:focus) > :not(.composer-input, .sheet-composer-bar) {
-    flex-basis: 100%;
-  }
-  /* The @ and / menus hang from the whole box, not the field narrowed beside the buttons. */
-  .composer-box:has(textarea:focus) > .composer-input {
-    position: static;
-    flex: 1 1 8rem;
-    min-width: 0;
-  }
-  .composer-box:has(textarea:focus) > .sheet-composer-bar {
-    flex: none;
-    flex-wrap: nowrap;
-  }
-  .composer-box:has(textarea:focus) .sheet-composer-bar > :is(.voice-input:not(.is-listening), .composer-model, .composer-engine, .ctx, .recall, .composer-spacer) {
-    display: none;
-  }
-  .ops-page--full:has(.composer-input textarea:focus) {
+  .ops-page--full:has(.chats-composer textarea:focus) {
     padding-bottom: 0;
   }
-  .chats:has(.composer-input textarea:focus) .chats-composer {
+  /* Once a keyboard is up, not at the tap: the box does not move under the finger. */
+  :root[data-keyboard] .chats:has(.chats-composer textarea:focus) .chats-composer {
     padding-block: 0.35rem;
   }
-  /* Typing, the chat's head keeps only its title: the menu, the list, the panel and ⋯ are back when the keyboard goes. */
-  .chats:has(.composer-input textarea:focus) .chats-view-head :is(.page-bar-lead, .page-bar-acts) {
+  /* Typing on a wide touch screen, the chat's bar keeps only its title: the list, the panel and ⋯ are back when the keyboard goes. */
+  .chats:has(.chats-composer textarea:focus) .chats-view-head :is(.page-bar-lead, .page-bar-acts) {
     display: none;
   }
   /* The project's artifacts are not pinned over the keyboard: back when it goes. */
-  .chats.is-project:has(.composer-input textarea:focus) .artifact-strip {
+  .chats.is-project:has(.chats-composer textarea:focus) .artifact-strip {
     display: none;
   }
 }
-/* Upright, the row has no room for the mode: it is read again when the keyboard goes. */
-@media (pointer: coarse) and (max-width: 520px) {
-  .composer-box:has(textarea:focus) .sheet-composer-bar > .mode-chip {
-    display: none;
-  }
-}
-
 @media (pointer: coarse) and (max-height: 500px) {
-  /* Folded with the keyboard down too: a short window has no room for three rows. */
-  .composer-box {
-    position: relative;
-    flex-flow: row wrap;
-    align-items: flex-end;
-  }
-  .composer-box > :not(.composer-input, .sheet-composer-bar) {
-    flex-basis: 100%;
-  }
-  .composer-box > .composer-input {
-    position: static;
-    flex: 1 1 12rem;
-    min-width: 0;
-  }
-  .composer-box > .sheet-composer-bar {
-    flex: none;
-    flex-wrap: nowrap;
-  }
-  .sheet-composer-bar > :is(.voice-input:not(.is-listening), .composer-model, .composer-engine, .ctx, .recall, .composer-spacer) {
-    display: none;
-  }
   .ops-page--full {
     padding-bottom: 0;
   }
@@ -608,11 +502,17 @@
   }
 }
 
+/* A chat in a short, narrow window, whose root is held: a long draft takes a quarter of the window, not two fifths, and the thread
+   gives up half its padding, so the bar, a finger's height of thread and the composer all end inside the window. At two fifths
+   six lines at 860 by 260 ended 2.6 px under its foot, where a held root cannot be scrolled to. */
+@media (max-width: 860px) and (max-height: 500px) {
+  .chats-composer textarea { max-height: 25vh; }
+  .chats-thread { padding-block: 0.5rem; }
+}
 /* A list's sheet in a short window scrolls as one, its actions and its Delete with it: pinned, they left its facts a strip of 50 px. */
 @media (max-height: 500px) {
   .list-pane--sheet { overflow-y: auto; overscroll-behavior: contain; }
   .list-pane--sheet > .list-pane-body { flex: none; overflow: visible; }
-  .list-pane--sheet .list-pane-acts { position: static; }
 }
 /* Quick Look's sheet starts under the status bar. */
 @media (max-width: 700px) {
@@ -620,8 +520,8 @@
 }
 
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
-  /* Typing, the head goes too: the list and the bar are back when the keyboard is. */
-  .chats:has(.composer-input textarea:focus) .chats-view-head {
+  /* Typing, the head goes too, unless it says KOS cannot be reached: the list and the bar are back when the keyboard is. */
+  .chats:has(.chats-composer textarea:focus) :is(.chats-view-head:not(.is-away), .chat-head:not(:has([data-tone="warn"]))) {
     display: none;
   }
 }
@@ -661,7 +561,6 @@ body::before {
 }
 /* What covers the whole window (a dim, a drawer from its side, a dialog's wrap) is as tall as the window from its top (--window-h), not stretched to a foot the browser measures (bottom: 0): an installed app on iOS puts that foot a status bar's height short of the screen's. */
 .side-backdrop,
-.chats-drawer,
 .chats-backdrop,
 .modal-backdrop,
 .list-pane-backdrop,
@@ -703,6 +602,31 @@ body::before {
 @media (max-width: 860px) {
   /* A phone's page never pans or rubber-bands sideways: nothing of it is wider than the window, and what moves across it (the menu, a pushed page) is moved by its own gesture and stops at its ends. clip, not hidden: no scroller is made, so what sticks still sticks to the window. Only here: at a desk a trackpad's swipe across is the browser's Back and Forward, which the root's overscroll would take away. */
   html, body { overflow-x: clip; overscroll-behavior-x: none; }
+  /* Nor is a swipe across it the browser's Back. Chrome on a touch screen heeds the root's overscroll-behavior-x for that, and a scroller
+     that contains its own keeps the swipe from the root: across the chats' list or a thread, and from the edge as the menu came out, it
+     went Back. So here every scroller contains its ends up and down alone, and leaves across to the root's rule (phonelayout.test.ts
+     holds this list to every one that contains). */
+  html:root :is(
+    .drawer-body, .modal-body, .recall-body, .pal-list, .side-nav, .preview-body, .artifact-notes-panel, .artifact-notes, .presenter-notes-body,
+    .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .list-over, .details-card,
+    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .ask-details-scroll, .kos-menu, .sel-menu, .box-menu-body, .chips, .chips--scroll
+  ) {
+    overscroll-behavior-x: auto;
+  }
+  /* And a finger pans the page and what scrolls only up and down in it up and down alone, so a swipe on a slant is not half a scroll and
+     half a Back; what scrolls sideways itself (chips, code) still does, a scroller having its own pans. Zoomed in (watchZoom), it pans
+     every way again, to reach what is past the window's side. */
+  html:not([data-zoomed]),
+  html:not([data-zoomed]) :is(.drawer-body, .modal-body, .recall-body, .pal-list, .artifact-notes-panel, .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .finder-main, .details-card, .cal-grid-scroll) {
+    touch-action: pan-y pinch-zoom;
+  }
+  /* One scroller to a screen. A page the window's height scrolls inside itself (a chat's thread, the chats' list), so the document
+     under it does not scroll as well: iOS measures an installed app's window short of the screen it draws on, the page stood that
+     much past it, and the document's own indicator (which no rule takes off an iPhone) showed at the edge beside the list's. Files
+     on a phone is a list page, which the window scrolls. */
+  html:has(.ops-page--full):not(:has(.ops-page--files .finder--phone)) { overflow: hidden; overscroll-behavior: none; }
+  /* The same under what covers the page with a list of its own and holds no sheet's lock: the menu, a build's log. */
+  html:has(.side.is-open, .term-wrap) { overflow: hidden; }
   .phonebar { top: var(--safe-top); }
   .ops { min-height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top)); }
   .ops-page { padding-bottom: calc(var(--page-end) + var(--safe-bottom)); }

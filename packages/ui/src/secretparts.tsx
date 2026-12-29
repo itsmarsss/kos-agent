@@ -1,8 +1,10 @@
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { CardIcon, Chips, EmptyState, Field, hintWords, KeyIcon, LoginIcon, OriginList, PageIcon, PAYMENT_FRAMES, SecretField, Switch, Tag, type RowTone } from "@kos/kit";
-import type { SecretFieldName, SecretKind, SecretSummary, SecretUse } from "@kos/shared";
+import type { SecretFieldName, SecretKind, SecretServer, SecretSummary, SecretUse } from "@kos/shared";
 
+import { api } from "./api.js";
 import { ASK_WORDS, BILLING_PARTS, FIELD_LABEL, type SecretDraft } from "./secrets.js";
+import { bareOrigin, serverPlace } from "./secretstate.js";
 
 /**
  * The parts a secret is written with, the same in the sheet that adds one
@@ -75,7 +77,7 @@ export function ValueFields({ kind, kept, missing, seedFor }: { kind: SecretKind
             {field("cvc", { inputMode: "numeric" })}
           </div>
           {field("name", { plain: true })}
-          <Field label={FIELD_LABEL.billing} group {...(set("billing") ? { hint: "Leave it blank to keep the address. Parts you type replace those parts; the rest are kept." } : {})}>
+          <Field label={FIELD_LABEL.billing} group {...(set("billing") ? { hint: "Blank keeps the address; parts you type replace those parts." } : {})}>
             <div className="secret-billing">
               {BILLING_PARTS.map((p) => (
                 <SecretField key={p.key} label={p.label} name={`billing.${p.key}`} plain {...(kept ? { placeholder: "Unchanged" } : {})} />
@@ -101,24 +103,72 @@ export function WhereFields({ kind, use, disabled = false, onChange }: { kind: S
     <div className="secret-fields">
       {kind === "apikey" ? (
         <>
-          <OriginList label="API hosts" mode="host" value={use.http.hosts} disabled={disabled} hint="Such as api.example.com" onChange={(hosts) => onChange({ ...use, http: { ...use.http, hosts } })} />
-          {use.http.hosts.length === 0 && !disabled && (
+          <OriginList label="API hosts" mode="host" value={use.http.hosts} disabled={disabled} onChange={(hosts) => onChange({ ...use, http: { ...use.http, hosts } })} />
+          {use.http.hosts.length === 0 && !use.mcp?.servers.length && !disabled && (
             <p className="secret-warn" role="note">
               No host: the key can't be sent.
             </p>
           )}
-          <Field label="Sent as" group>
-            <Chips small options={[["bearer", "Bearer token"], ["basic", "Basic auth"]] as const} selected={use.http.as ?? "bearer"} onChoose={(as) => !disabled && onChange({ ...use, http: { ...use.http, as } })} label="Sent as" />
-          </Field>
+          {use.http.hosts.length > 0 && (
+            <Field label="Sent as" group>
+              <Chips small options={[["bearer", "Bearer token"], ["basic", "Basic auth"]] as const} selected={use.http.as ?? "bearer"} onChoose={(as) => !disabled && onChange({ ...use, http: { ...use.http, as } })} label="Sent as" />
+            </Field>
+          )}
+          <ServerPicks bound={use.mcp?.servers ?? []} disabled={disabled} onChange={(servers) => onChange(withServers(use, servers))} />
         </>
       ) : (
         <>
-          <OriginList label="Sites" value={use.web.origins} disabled={disabled} hint="Such as https://github.com or https://*.example.com" onChange={(origins) => onChange({ ...use, web: { ...use.web, origins } })} />
-          <OriginList label="Payment boxes" value={use.web.frames} disabled={disabled} {...(kind === "card" ? { presets: PAYMENT_FRAMES } : {})} hint="A payment provider's card form" onChange={(frames) => onChange({ ...use, web: { ...use.web, frames } })} />
+          <OriginList label="Sites" value={use.web.origins} disabled={disabled} onChange={(origins) => onChange({ ...use, web: { ...use.web, origins } })} />
+          <OriginList label="Card forms" value={use.web.frames} disabled={disabled} {...(kind === "card" ? { presets: PAYMENT_FRAMES } : {})} onChange={(frames) => onChange({ ...use, web: { ...use.web, frames } })} />
         </>
       )}
-      <OriginList label="Mac apps" mode="bundle" value={use.apps} disabled={disabled} hint="Bundle ID, such as com.apple.Safari" onChange={(apps) => onChange({ ...use, apps })} />
+      <OriginList label="Mac apps" mode="bundle" value={use.apps} disabled={disabled} onChange={(apps) => onChange({ ...use, apps })} />
     </div>
+  );
+}
+
+/** The use with these MCP servers and no others; none is no `mcp` at all, as the host keeps it. */
+function withServers({ mcp: _was, ...use }: SecretUse, servers: SecretServer[]): SecretUse {
+  return servers.length ? { ...use, mcp: { servers } } : use;
+}
+
+/** The MCP servers a key may go to: those in mcp.json, each at the address it has now, and any it was bound to that is not there as it was. */
+function ServerPicks({ bound, disabled, onChange }: { bound: SecretServer[]; disabled: boolean; onChange: (servers: SecretServer[]) => void }): ReactElement | null {
+  const [listed, setListed] = useState<SecretServer[]>([]);
+  useEffect(() => {
+    let on = true;
+    void api.mcpServers().then(
+      ({ servers }) => on && setListed(servers.map((s) => ({ name: s.name.toLowerCase(), ...(s.at ? { at: s.at } : {}) }))),
+      () => undefined,
+    );
+    return () => void (on = false);
+  }, []);
+  const same = (a: SecretServer, b: SecretServer): boolean => a.name === b.name && a.at === b.at;
+  const gone = bound.filter((b) => !listed.some((s) => same(s, b)));
+  if (listed.length === 0 && gone.length === 0) return null;
+  return (
+    <Field label="MCP servers" group>
+      {listed.length > 0 && (
+        <div className="origin-ticks">
+          {listed.map((s) => (
+            <label key={s.name} className="origin-tick">
+              <input type="checkbox" className="kos-check" disabled={disabled} checked={bound.some((b) => same(b, s))} onChange={(e) => onChange([...bound.filter((b) => b.name !== s.name), ...(e.target.checked ? [s] : [])])} />
+              <span>{s.name}</span>
+              {s.at && <span className="origin-tick-origin">{bareOrigin(s.at)}</span>}
+            </label>
+          ))}
+        </div>
+      )}
+      {gone.length > 0 && (
+        <div className="origin-items">
+          {gone.map((s) => (
+            <Tag key={s.name} mono {...(disabled ? {} : { remove: { label: `Remove ${s.name}`, onRemove: () => onChange(bound.filter((b) => b !== s)) } })}>
+              {serverPlace(s)}
+            </Tag>
+          ))}
+        </div>
+      )}
+    </Field>
   );
 }
 
@@ -142,7 +192,8 @@ export function AskFields({ kind, policy, conversations, disabled = false, onCha
   );
 }
 
-function SwitchLine({ label, hint, on, disabled, onChange }: { label: string; hint?: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }): ReactElement {
+/** A switch with its words at the left, a line of a form. */
+export function SwitchLine({ label, hint, on, disabled, onChange }: { label: string; hint?: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }): ReactElement {
   return (
     <div className="secret-switch">
       <span className="secret-switch-text">

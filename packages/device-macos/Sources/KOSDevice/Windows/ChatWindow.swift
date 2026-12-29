@@ -53,6 +53,7 @@ final class ChatWindow: NSPanel {
   }
 
   func present() {
+    fitScreen(smallest: ChatView.smallest)
     orderFrontRegardless()
     makeKey()
   }

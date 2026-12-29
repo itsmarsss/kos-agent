@@ -3,15 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiExtension, ApiResponse } from "../kernel/server.js";
 import { SecretUses } from "../ops/secretuses.js";
 import { REVEAL_WINDOW_MS, secretsRoutes } from "./routes.js";
+import { kdf } from "./scrypttest.js";
 import { SecretsRegistry } from "./secrets.js";
 import { Vault } from "./vault.js";
+import type { VaultStatus } from "@kos/shared";
 import { deviceInfo, keyFrom, p256Pair } from "./vaultkeys.js";
 import type { VaultDevices } from "./routes.js";
+
+vi.mock("node:crypto", async (real) => (await import("./scrypttest.js")).cheapScrypt(real));
 
 let root: string;
 let vault: Vault;
@@ -34,7 +38,10 @@ beforeEach(() => {
   routes = secretsRoutes({ vault, secrets, uses, audit: (e) => audited.push(e) });
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  kdf.real = false;
+  rmSync(root, { recursive: true, force: true });
+});
 
 const login = { label: "GitHub", kind: "login", values: { username: "owner", password: "pw-route-canary-123" }, use: { web: { origins: ["https://github.com"] } }, policy: { ask: "site" } };
 
@@ -112,6 +119,8 @@ describe("secrets routes", () => {
   });
 
   it("asks the passphrase when the vault has one, and unlocks with it", async () => {
+    // At the format's own cost.
+    kdf.real = true;
     await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
     const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
     expect((await call("POST", `/api/secrets/${handle}/reveal`, { field: "password", label: "GitHub" })).status).toBe(400);
@@ -128,8 +137,11 @@ describe("secrets routes", () => {
     routes = secretsRoutes({ vault: new Vault({ dir: join(root, "secrets") }), secrets: new SecretsRegistry(), uses, audit: () => undefined });
     for (let i = 0; i < 4; i++) expect((await call("POST", "/api/secrets/unlock", { passphrase: `wrong guess ${i}` })).status).toBe(400);
     expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).status).toBe(200);
-    expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).status).toBe(429);
-    clock += REVEAL_WINDOW_MS;
+    expect(await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).toMatchObject({ status: 429, body: { retryMs: REVEAL_WINDOW_MS } });
+    clock += REVEAL_WINDOW_MS - 1000;
+    // Told how long, down to the moment a try is free.
+    expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).body).toMatchObject({ retryMs: 1000 });
+    clock += 1000;
     expect((await call("POST", "/api/secrets/unlock", { passphrase: "wrong once more" })).status).toBe(400);
   }, 30_000);
 
@@ -253,12 +265,15 @@ describe("secrets routes on a vault that is not open", () => {
 
 describe("unlock at login", () => {
   /** The Mac here, its key in software where the Secure Enclave would be. */
+  let paired: string | "unpaired" | "unseen" = "dev_mac";
+  beforeEach(() => (paired = "dev_mac"));
   function macHere(): VaultDevices {
     const pair = p256Pair();
     return {
       here: () => ({ id: "dev_mac", name: "Studio Mac" }),
       key: async () => pair.pub,
       unwrapper: () => async (req) => keyFrom(pair.priv, pair.pub, Buffer.from(req.epk, "base64"), deviceInfo(req.vault, req.slot)),
+      holder: (key) => (key === pair.pub.toString("base64") ? paired : "unpaired"),
     };
   }
 
@@ -271,7 +286,7 @@ describe("unlock at login", () => {
     expect(await call("POST", "/api/secrets/devices", { passphrase: "not it at all" })).toMatchObject({ status: 400 });
     expect(audited.at(-1)).toMatchObject({ tool: "secrets.device", result: "refused: not the passphrase", isError: true });
     const added = await call("POST", "/api/secrets/devices", { passphrase: "a long passphrase" });
-    expect(added.body).toMatchObject({ state: "ready", slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }] });
+    expect(added.body).toMatchObject({ state: "ready", slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac", device: "dev_mac" }] });
     expect(audited.at(-1)).toMatchObject({ tool: "secrets.device", args: { change: "add", slot: "s2" }, isError: false });
     expect((await call("POST", "/api/secrets/devices/remove", { slot: "s2", passphrase: "not it at all" })).status).toBe(400);
     expect(audited.at(-1)).toMatchObject({ tool: "secrets.device", isError: true });
@@ -279,8 +294,29 @@ describe("unlock at login", () => {
     expect(removed.body).toMatchObject({ state: "ready", slots: ["passphrase"] });
   }, 30_000);
 
+  it("marks a slot whose Mac is no longer paired, and says no more of why that Mac did not open it", async () => {
+    const mac = macHere();
+    routes = secretsRoutes({ vault, secrets: new SecretsRegistry(), uses, audit: () => undefined, devices: mac });
+    await call("POST", "/api/secrets/init", { passphrase: "a long passphrase" });
+    const added = (await call("POST", "/api/secrets/devices", { passphrase: "a long passphrase" })).body as VaultStatus;
+    expect(added.devices).toEqual([{ id: "s2", name: "Studio Mac", device: "dev_mac" }]);
+    const shut = new Vault({ dir: join(root, "secrets") });
+    await shut.unlockWithDevice(async () => {
+      throw new Error("the device is offline");
+    });
+    routes = secretsRoutes({ vault: shut, secrets: new SecretsRegistry(), uses, audit: () => undefined, devices: mac });
+    expect((await call("GET", "/api/secrets/status")).body).toMatchObject({ atLogin: expect.stringMatching(/Studio Mac: the device is offline/) });
+    // A Mac that never said its key may be the one: its reason is still told.
+    paired = "unseen";
+    expect((await call("GET", "/api/secrets/status")).body).toMatchObject({ devices: [{ id: "s2", name: "Studio Mac", standing: "unseen" }], atLogin: expect.stringMatching(/the device is offline/) });
+    paired = "unpaired";
+    const after = (await call("GET", "/api/secrets/status")).body as VaultStatus;
+    expect(after.devices).toEqual([{ id: "s2", name: "Studio Mac", standing: "unpaired" }]);
+    expect(after.atLogin).toBeUndefined();
+  }, 30_000);
+
   it("says why when there is no Mac here, and needs a passphrase first", async () => {
-    const away: VaultDevices = { here: () => ({ reason: "KOS for Mac is not running on this computer" }), key: async () => Buffer.alloc(0), unwrapper: () => async () => Buffer.alloc(0) };
+    const away: VaultDevices = { here: () => ({ reason: "KOS for Mac is not running on this computer" }), key: async () => Buffer.alloc(0), unwrapper: () => async () => Buffer.alloc(0), holder: () => "unseen" };
     routes = secretsRoutes({ vault, secrets: new SecretsRegistry(), uses, audit: () => undefined, devices: away });
     await call("POST", "/api/secrets/init", {});
     expect((await call("GET", "/api/secrets/status")).body).toMatchObject({ mac: { reason: "KOS for Mac is not running on this computer" } });

@@ -1,9 +1,9 @@
 import type { ReactElement } from "react";
 import { Tag } from "@kos/kit";
+import { reminderWords } from "@kos/shared/calendar";
 
 import { Select } from "../Select.js";
 import { REMINDER_CHOICES } from "./items.js";
-import { reminderWords } from "./time.js";
 
 /** At most this many reminders on one event, as KOS keeps them. */
 export const REMINDERS_MAX = 5;

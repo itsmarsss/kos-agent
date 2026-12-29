@@ -269,7 +269,6 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "kos",
       label: "Open KOS",
-      hint: "the thread that routes work across your chats",
       group: "Actions",
       keywords: "orchestrator ask agent",
       run: () => ctx.openChat("orchestrator"),
@@ -277,7 +276,6 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "new-chat",
       label: "New chat",
-      hint: "start a fresh conversation",
       group: "Actions",
       keywords: "compose message talk",
       run: ctx.newChat,
@@ -285,15 +283,13 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "settings",
       label: "Settings",
-      hint: "models, keys, workspace, spend",
       group: "Actions",
-      keywords: "preferences config api key provider",
+      keywords: "preferences config api key provider models workspace spend",
       run: ctx.openSettings,
     },
     {
       id: "open-workspace",
       label: "Open workspace folder",
-      hint: "reveal it on this machine",
       group: "Actions",
       keywords: "finder explorer reveal files folder",
       run: ctx.openWorkspace,
@@ -301,7 +297,7 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "snapshot",
       label: "Back up now",
-      hint: "save a copy of the workspace, as the nightly Backup does",
+      hint: "No restore here yet",
       group: "Actions",
       keywords: "snapshot backup copy save",
       run: ctx.snapshot,
@@ -316,14 +312,14 @@ export function buildActions(ctx: PaletteContext): Action[] {
     // Each page's own create, so "new project" is typed rather than found.
     ...(
       [
-        ["new-project", "New project", "a chat of its own, with its tables and files", "make create", { name: "projects" }],
-        ["new-schedule", "New schedule", "something KOS runs on its own, on a timer", "make create cron job timer", { name: "crons" }],
-        ["new-claim", "New claim", "something KOS should know, in Memory", "make create memory fact remember", { name: "memory" }],
+        ["new-project", "New project", "make create", { name: "projects" }],
+        ["new-schedule", "New schedule", "make create cron job timer", { name: "crons" }],
+        ["new-claim", "New claim", "make create memory fact remember", { name: "memory" }],
       ] as const
-    ).map(([id, label, hint, keywords, route]): Action => ({ id, label, hint, group: "Actions", keywords, run: () => void (window.location.hash = createHref(route)) })),
+    ).map(([id, label, keywords, route]): Action => ({ id, label, group: "Actions", keywords, run: () => void (window.location.hash = createHref(route)) })),
   ];
-  if (ctx.quickAsk) actions.push({ id: "quick-ask", label: "Quick ask", hint: "a question beside the open chat · ⌘⇧K", group: "Actions", keywords: "btw aside question", run: ctx.quickAsk });
-  if (ctx.openBrowser) actions.push({ id: "browser", label: "KOS's browser", hint: "watch it browse · ⌘⇧B", group: "Actions", keywords: "web tab watch window", run: ctx.openBrowser });
+  if (ctx.quickAsk) actions.push({ id: "quick-ask", label: "Quick ask", hint: "⌘⇧K", group: "Actions", keywords: "btw aside question", run: ctx.quickAsk });
+  if (ctx.openBrowser) actions.push({ id: "browser", label: "KOS's browser", hint: "⌘⇧B", group: "Actions", keywords: "web tab watch window", run: ctx.openBrowser });
   if (ctx.setTheme) {
     const setTheme = ctx.setTheme;
     for (const [theme, label] of [["light", "Light"], ["dark", "Dark"], ["system", "Match the system"]] as const) {
@@ -729,7 +725,10 @@ export function CommandPalette({
                   <kbd>&gt;</kbd> commands
                 </span>
                 <span>
-                  <kbd>file:</kbd> or <kbd>msg:</kbd> searches only files or chats
+                  <kbd>file:</kbd> files
+                </span>
+                <span>
+                  <kbd>msg:</kbd> chats
                 </span>
               </footer>
             </m.div>

@@ -61,6 +61,7 @@ struct EndToEndTests {
     // Words by voice, and the reply.
     phone.voice.press()
     try await until("listening") { phone.voice.state == .listening }
+    phone.voice.press()
     speech.say("hello from the phone", final: true)
     try await until("KOS's reply", 30) { phone.chat.lines.contains(.kos("Hello from the stub model.")) }
     #expect(phone.chat.lines.contains(.you("hello from the phone", files: [])))

@@ -86,7 +86,7 @@ export function routingForSecrets(secrets: SecretsRegistry): RoutingTable {
  * scheduled runs fired together and every quick retry met the same full
  * minute of tokens, so these are asked again a few times, waiting longer.
  */
-const RETRYABLE = /rate limit|\b(429|500|502|503|504|529)\b|overloaded|terminated|econnreset|etimedout|socket hang up|fetch failed|connection error/i;
+const RETRYABLE = /rate limit|\b(429|500|502|503|504|529)\b|overloaded|terminated|econnreset|etimedout|socket hang up|fetch failed|connection error|stream ended without|ended without sending/i;
 export const MODEL_RETRIES = 3;
 /** Waits between attempts when the provider does not say: a rate limit is a per-minute window. */
 const BACKOFF_MS = [2_000, 8_000, 20_000];
@@ -317,9 +317,24 @@ export class ModelRouter {
     }
     const apiKey = provider.optionalKey ? (this.secrets.get(provider.keyName) ?? "") : this.secrets.require(provider.keyName);
     // Asked again only while nothing of the answer has gone out: a retry
-    // after words were shown would say them twice.
+    // after words were shown would say them twice. Thinking is no part of
+    // the answer, so a call lost while it only thought is asked again.
+    // Its thinking is not told a second time.
     let spoke = false;
-    const asked = req.onDelta ? { ...req, onDelta: (d: Parameters<NonNullable<GenerateRequest["onDelta"]>>[0]) => { spoke = true; req.onDelta!(d); } } : req;
+    let thought = false;
+    let retoldThinking = false;
+    const { onDelta } = req;
+    const asked = onDelta
+      ? {
+          ...req,
+          onDelta: (d: Parameters<typeof onDelta>[0]) => {
+            if (d.kind === "text") spoke = true;
+            else if (retoldThinking) return;
+            else thought = true;
+            onDelta(d);
+          },
+        }
+      : req;
     let response: ModelResponse;
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -330,6 +345,7 @@ export class ModelRouter {
         if (spoke || req.signal?.aborted || attempt >= MODEL_RETRIES || !RETRYABLE.test(message)) throw err;
         await this.wait(Math.max(retryAfterMs(message) ?? 0, BACKOFF_MS[attempt] ?? BACKOFF_MS.at(-1)!), req.signal);
         if (req.signal?.aborted) throw err;
+        retoldThinking = thought;
       }
     }
     try {

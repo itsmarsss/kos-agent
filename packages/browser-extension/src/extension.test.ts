@@ -10,19 +10,27 @@ import { Link, said, type Hello, type LinkState } from "./link.js";
 import { isChallenge } from "@kos/browser/frames";
 import { HandFrames } from "./handframes.js";
 import { Lines } from "./lines.js";
-import { linkWords, needsPairing, type LineOf } from "./linkwords.js";
+import { asksWords, cureOf, linkWords, type LineOf } from "./linkwords.js";
 import { CURSOR } from "./cursorlook.js";
 import { installOverlay } from "./overlay.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
-import { checkCommand, checkFrameCommand, forwarded, isKosPage, isWebPage, isWebUrl, Worlds } from "./relay.js";
+import { adding, asksAfter, movedTo, readPairings, removing, replacedBy, shownOf, withWas, type Paired } from "./pairings.js";
+import { checkCommand, checkFrameCommand, forwarded, isKosPage, isWebPage, isWebUrl, releaseOf, Worlds } from "./relay.js";
 import { GRACE_MS, Session } from "./session.js";
-import { DEFAULTS, DEFAULT_HIDDEN, asksFirst, isHidden, readSettings, siteOf, themeOf } from "./settings.js";
+import { DEFAULTS, DEFAULT_HIDDEN, TAKEOVERS, asksFirst, isHidden, readSettings, siteOf, themeOf, travelOf } from "./settings.js";
 
 /**
  * The parts of the extension that keep the owner's Chrome theirs: where it
  * will connect, what it passes on to a tab, and whose hand is on the page.
  */
+
+describe("what lets go of a press", () => {
+  it("is the same button or key released, with none of what a key types or does, and nothing for the rest", () => {
+    expect(releaseOf("Input.dispatchMouseEvent", { type: "mousePressed", x: 4, y: 5, button: "left", buttons: 1, clickCount: 1 })).toEqual({ type: "mouseReleased", x: 4, y: 5, button: "left", buttons: 0, clickCount: 1 });
+    expect(releaseOf("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: 4, text: "a", unmodifiedText: "a", commands: ["selectAll"], autoRepeat: true })).toEqual({ type: "keyUp", key: "a", code: "KeyA", modifiers: 4 });
+    for (const [method, type] of [["Input.dispatchMouseEvent", "mouseMoved"], ["Input.dispatchMouseEvent", "mouseReleased"], ["Input.dispatchMouseEvent", "mouseWheel"], ["Input.dispatchKeyEvent", "keyUp"], ["Input.dispatchKeyEvent", "char"], ["Input.insertText", undefined]] as const) expect(releaseOf(method, { type })).toBeUndefined();
+  });
+});
 
 describe("where the extension connects", () => {
   it("goes to KOS encrypted: https anywhere, plain http only to this computer or a tailnet", () => {
@@ -304,6 +312,33 @@ describe("a session", () => {
     expect(session.isOwners({ type: "pointerdown" }, 50)).toBe(false);
     expect(session.isOwners({ type: "pointerdown" }, 60)).toBe(true);
   });
+
+  const line = (from: number, to: number, step = 4): { x: number; y: number }[] => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => ({ x: from + i * step, y: 100 }));
+
+  it("takes a movement of the owner's pointer for theirs once it has gone far enough, and a rest or a jitter for nothing", () => {
+    const at = GRACE_MS + 1;
+    expect(new Session(info, 0).moved(line(0, 36), at, 40)).toBe(false);
+    expect(new Session(info, 0).moved(line(0, 40), at, 40)).toBe(true);
+    expect(new Session(info, 0).moved(line(0, 8), at, 6)).toBe(true);
+    // A nudge now and then is not one movement, and the first sight of the pointer, wherever it is, is none.
+    const nudged = new Session(info, 0);
+    for (let i = 0; i < 20; i++) expect(nudged.moved([{ x: i * 30, y: 0 }], at + i * 600, 40)).toBe(false);
+    // Slow all the way: 20 px a second never comes to 40 in half of one.
+    const slow = new Session(info, 0);
+    for (let i = 0; i < 60; i++) expect(slow.moved([{ x: i * 2, y: 0 }], at + i * 100, 40)).toBe(false);
+  });
+
+  it("counts no move in the moment after they allowed it, nor KOS's own pointer, seen again when the page changes under it", () => {
+    const session = new Session(info, 0);
+    expect(session.moved(line(0, 400), GRACE_MS - 1, 6)).toBe(false);
+    const own = new Session(info, 0);
+    const at = GRACE_MS + 1;
+    for (const p of line(0, 400, 40)) own.dispatching("Input.dispatchMouseEvent", { type: "mouseMoved", ...p }, at);
+    expect(own.moved(line(0, 400, 40), at + 200, 6)).toBe(false);
+    expect(own.moved([{ x: 400, y: 100 }], at + 60_000, 6)).toBe(false);
+    // Theirs, over where KOS's went, is still theirs.
+    expect(own.moved(line(0, 400).map((p) => ({ ...p, y: p.y + 60 })), at + 60_100, 40)).toBe(true);
+  });
 });
 
 describe("a frame KOS's overlay is put in", () => {
@@ -420,7 +455,13 @@ describe("the owner's settings", () => {
     // Clicks and keys take a tab over; scrolling does not, unless the owner says so.
     expect(DEFAULTS.takeover).toBe("clicksAndKeys");
     expect(readSettings({ takeover: "anyInput" }).takeover).toBe("anyInput");
+    expect(readSettings({ takeover: "realMove" }).takeover).toBe("realMove");
     expect(readSettings({ takeover: "wheel" }).takeover).toBe("clicksAndKeys");
+    // As far as the Mac's go (Takeover.travel).
+    expect(TAKEOVERS.map(travelOf)).toEqual([6, 40, undefined]);
+    // Quick, and silent, until the owner says otherwise.
+    expect([DEFAULTS.pace, readSettings({ pace: "shown" }).pace, readSettings({ pace: "slow" }).pace]).toEqual(["quick", "shown", "quick"]);
+    expect([DEFAULTS.sounds, readSettings({ sounds: true }).sounds, readSettings({ sounds: "yes" }).sounds]).toEqual([false, true, false]);
     const s = readSettings({ longestMinutes: 240, promptWaitSeconds: 7, idleMinutes: 3, takeover: "clicksAndKeys", timeOnIcon: false, askFirst: { dev_a: false, dev_b: "no" } });
     expect(s).toMatchObject({ longestMinutes: 240, promptWaitSeconds: 60, idleMinutes: 3, takeover: "clicksAndKeys", connectOnStart: true, timeOnIcon: false, fullBar: true, askFirst: { dev_a: false } });
     // KOS's bar on the page shows unless the owner put it away.
@@ -505,6 +546,50 @@ describe("the KOS this Chrome is paired with", () => {
     expect(adding({ ...work, url: home.url }, [home, work])).toEqual([{ ...work, url: home.url }]);
     expect(removing("d1", [home, work])).toEqual([work]);
   });
+
+  it("keeps sessions unasked only for a KOS with the same key", () => {
+    const again = { ...home, device: "d3" };
+    const other = { ...again, hostKey: "another" };
+    expect(asksAfter(again, [], () => false)).toBe(true);
+    expect(asksAfter(again, [home], () => false)).toBe(false);
+    expect(asksAfter(again, [home], () => true)).toBe(true);
+    expect(asksAfter(other, [home], () => false)).toBe(true);
+    // The same device id is no proof either, nor is a key that is not known.
+    expect(asksAfter({ ...home, hostKey: "another" }, [home], () => false)).toBe(true);
+    expect(asksAfter({ ...again, hostKey: "" }, [{ ...home, hostKey: "" }], () => false)).toBe(true);
+    // Two in one: any that asks, asks.
+    expect(asksAfter(again, [home, { ...home, device: "d2" }], (id) => id === "d2")).toBe(true);
+    // The cloud browser has nobody at its screen: a KOS new to it leaves sessions to KOS's approvals.
+    expect(asksAfter(other, [home], () => true, false)).toBe(false);
+    expect(asksAfter(again, [home], () => true, false)).toBe(true);
+  });
+});
+
+describe("what was written for a KOS paired again", () => {
+  const home: Paired = { url: "https://kos.example.ts.net", device: "d1", hostKey: "k", name: "Chrome" };
+
+  it("is still its own under the same key, through every pairing, and no other's at its address", () => {
+    const again = withWas({ ...home, device: "d2" }, [home]);
+    expect(again.was).toEqual(["d1"]);
+    expect(withWas({ ...home, device: "d3" }, [again]).was).toEqual(["d1", "d2"]);
+    expect(readPairings([again], undefined)).toEqual([again]);
+    expect(withWas({ ...home, device: "d2", hostKey: "another" }, [home]).was).toBeUndefined();
+    expect(withWas({ ...home, device: "d2", hostKey: "" }, [{ ...home, hostKey: "" }]).was).toBeUndefined();
+  });
+});
+
+describe("a KOS at another address", () => {
+  const home: Paired = { url: "https://kos.example.ts.net", device: "d1", hostKey: "k", name: "Chrome" };
+  const work: Paired = { url: "https://kos.work.ts.net", device: "d2", hostKey: "w", name: "Chrome" };
+
+  it("is the same pairing, at the address typed", () => {
+    expect(movedTo("d1", "kos.example.ts.net:4317", [home, work])).toEqual({ ...home, url: "http://kos.example.ts.net:4317" });
+  });
+
+  it("is refused where it is no move, or not an address", () => {
+    for (const text of ["https://KOS.example.ts.net/", work.url, "http://example.com", "kos-device://pair?url=https://a.example&code=K7QX-M2PA"]) expect(() => movedTo("d1", text, [home, work]), text).toThrow();
+    expect(() => movedTo("d9", "https://a.example", [home, work])).toThrow();
+  });
 });
 
 describe("a KOS's line in words", () => {
@@ -517,18 +602,26 @@ describe("a KOS's line in words", () => {
     expect(said("  ", "KOS gave no reason.")).toBe("KOS gave no reason.");
   });
 
-  it("names each state precisely, and offers pairing again only where that is the fix", () => {
-    expect(linkWords(line({}))).toEqual({ word: "Connected", tone: "ok", detail: "As Chrome on macOS · asks here first" });
-    expect(linkWords(line({ link: "connecting" })).word).toBe("Connecting");
-    expect(linkWords(line({ link: "offline" }))).toMatchObject({ word: "Can't reach KOS", detail: "No answer from 127.0.0.1:4317. Trying again." });
-    const unpaired = line({ link: "unpaired", detail: "Bad signature: not signed by the key this device paired with; pair again." });
-    expect(linkWords(unpaired)).toMatchObject({ word: "Not paired", tone: "danger", detail: unpaired.detail });
-    expect(needsPairing(unpaired)).toBe(true);
-    expect(linkWords(line({ link: "refused", detail: "Another copy of this extension connected to KOS in its place." })).word).toBe("Refused");
-    expect(needsPairing(line({ link: "refused" }))).toBe(false);
-    // Held by the owner, whatever its line last was: disconnected, and nothing to pair.
-    expect(linkWords(line({ link: "unpaired", held: true })).word).toBe("Disconnected");
-    expect(needsPairing(line({ link: "unpaired", held: true }))).toBe(false);
+  it("names each state precisely, says why where the word does not, and offers the one thing that puts it right", () => {
+    const said = (over: Partial<LineOf>): unknown[] => {
+      const k = line(over);
+      const { word, tone, detail } = linkWords(k);
+      return [word, tone, detail, cureOf(k)?.words];
+    };
+    expect(said({})).toEqual(["Connected", "ok", undefined, undefined]);
+    expect(said({ link: "connecting" })).toEqual(["Connecting", "accent", undefined, undefined]);
+    expect(said({ link: "offline" })).toEqual(["Can't reach KOS", "warn", "No answer. Trying again.", "Try now"]);
+    expect(said({ link: "offline", detail: "KOS is stopping. Trying again." })[2]).toBe("KOS is stopping. Trying again.");
+    expect(said({ link: "not-there" })).toEqual(["Wrong address", "warn", "127.0.0.1:4317 answers, but KOS is not there.", "Change address"]);
+    expect(said({ link: "not-kos" })).toEqual(["Not KOS", "danger", "Not the KOS you paired with. Nothing it says is acted on.", "Pair again"]);
+    expect(said({ link: "unpaired", detail: "Unknown device: KOS has no device by this id; pair again." })).toEqual(["Not paired", "danger", "KOS removed this Chrome.", "Pair again"]);
+    // Turned away for its key, not because it was removed: not said to have been.
+    expect(said({ link: "unpaired", detail: "Bad signature: not signed by the key this device paired with; pair again." })[2]).toBe("KOS does not take this pairing.");
+    expect(said({ link: "replaced" })).toEqual(["Elsewhere", "warn", "Another copy of KOS for Chrome took the line.", "Try now"]);
+    expect(said({ link: "version" })).toEqual(["Update", "warn", "KOS speaks a newer protocol. Update KOS for Chrome.", undefined]);
+    // Held by the owner, whatever its line last was: disconnected, and only to connect.
+    for (const link of ["unpaired", "online", "not-there"] as const) expect(said({ link, held: true })).toEqual(["Disconnected", "muted", "KOS can't reach this Chrome.", "Connect"]);
+    expect([asksWords(line({})), asksWords(line({ askFirst: false }))]).toEqual(["Asks first", "Its approvals decide"]);
   });
 });
 
@@ -647,7 +740,7 @@ describe("a line KOS closes", () => {
 
   it("waits for the owner after KOS does not take its pairing, or speaks another protocol", () => {
     expect(closed(4003, "unknown device: KOS has no device by this id; pair again")).toEqual({ states: [["connecting", undefined], ["unpaired", "Unknown device: KOS has no device by this id; pair again."]], dials: 1 });
-    expect(closed(4010, "protocol version: KOS speaks protocol 2; update this app")).toMatchObject({ states: [["connecting", undefined], ["refused", "Protocol version: KOS speaks protocol 2; update this app."]], dials: 1 });
+    expect(closed(4010, "protocol version: KOS speaks protocol 2; update this app")).toMatchObject({ states: [["connecting", undefined], ["version", "Protocol version: KOS speaks protocol 2; update this app."]], dials: 1 });
   });
 });
 

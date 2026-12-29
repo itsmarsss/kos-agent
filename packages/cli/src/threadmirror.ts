@@ -110,7 +110,7 @@ export class ThreadMirror {
   onProgress(event: ProgressEvent): void {
     const conv = event.conversationId;
     if (event.kind === "turn-start") void this.run(conv, () => this.start(event));
-    else if (event.kind === "tool-start" || event.kind === "tool-end" || event.kind === "delta") void this.run(conv, () => this.step(conv, event));
+    else if (event.kind === "tool-start" || event.kind === "tool-held" || event.kind === "tool-end" || event.kind === "delta") void this.run(conv, () => this.step(conv, event));
     else if (event.kind === "turn-end") void this.run(conv, () => this.finish(conv));
     else if (event.kind === "heard") void this.run(conv, () => this.heard(event));
   }

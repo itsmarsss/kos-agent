@@ -1,6 +1,8 @@
 import type { TaintSource } from "@kos/shared";
 
+import type { OutsideRowids } from "../kernel/outsiderows.js";
 import { codeOf } from "../tools/fence.js";
+import { folderListed, listed, namedIn } from "./outsidefiles.js";
 import { hostOf } from "./rules.js";
 
 /**
@@ -17,11 +19,13 @@ export interface ReadContext {
   site?: string;
   /** Table-name prefixes of projects a guest may write in (`leetcode_daily_`): rows read from them are guests' words. */
   guestTables?: readonly string[];
-  /** Tables a tainted turn wrote: rows read from them are as untrusted as what that turn read. */
-  taintedTables?: readonly string[];
+  /** The first of these tables that holds a row a tainted turn wrote: rows read from it are as untrusted as what that turn read. */
+  taintedAmong?: (tables: readonly string[]) => string | undefined;
+  /** Which of a table's rows hold such words now, for a tool that says which rows it read. */
+  outsideRows?: (table: string) => OutsideRowids;
   /** Whether a chat's history holds text the owner did not write, for a read of that chat. */
   chatTainted?: (conversationId: string) => boolean;
-  /** Workspace files that came from outside or that a tainted turn wrote, from the workspace's root. */
+  /** Workspace files that came from outside or that a tainted turn wrote, from the workspace's root (outsidefiles.ts). */
   taintedFiles?: readonly string[];
   /** A path as the call names it, placed from the workspace's root; and the calling turn's folder there. */
   place?: (path: string) => string;
@@ -30,13 +34,7 @@ export interface ReadContext {
 
 /** Whether a file, from the workspace's root, came from outside or was written by a tainted turn. */
 export function fileTainted(path: string, context: ReadContext): boolean {
-  return INBOUND.test(path) || (context.taintedFiles ?? []).includes(path);
-}
-
-/** Whether a folder, from the workspace's root, holds a file that came from outside or a tainted turn wrote. */
-function folderHolds(folder: string, context: ReadContext): boolean {
-  const prefix = folder.replace(/\/+$/, "");
-  return (context.taintedFiles ?? []).some((f) => prefix === "" || f === prefix || f.startsWith(`${prefix}/`));
+  return INBOUND.test(path) || listed(context.taintedFiles ?? [], path);
 }
 
 /** Memory tools whose answer may hold a claim or an event from outside text, marked as such. */
@@ -118,8 +116,7 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
   }
   if (tool.startsWith("search.")) {
     // A hit names a file from the workspace's root, or from the searching chat's own folder.
-    const own = context.folder ? `${context.folder}/` : "";
-    const named = (context.taintedFiles ?? []).find((f) => result.includes(f) || (own !== "" && f.startsWith(own) && result.includes(f.slice(own.length))));
+    const named = result === "(no matches)" ? undefined : namedIn(result, context.taintedFiles ?? [], context.folder);
     return INBOUND.test(result) || named ? { kind: "file", where: named ? baseName(named) : "a file in uploads or downloads" } : undefined;
   }
   if (tool === "discord.messages" || tool === "discord.reactions" || tool === "discord.member") {
@@ -134,7 +131,7 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     if (names.includes("calendar_events")) return { kind: "stored", where: "the calendar" };
     const table = sql ? guestTablesIn(sql, context.guestTables ?? []) : undefined;
     if (table) return { kind: "rows", where: table };
-    const stored = sql ? namesIn(sql).find((n) => (context.taintedTables ?? []).includes(n)) : undefined;
+    const stored = context.taintedAmong?.([...new Set(names)]);
     return stored ? { kind: "stored", where: stored } : undefined;
   }
   // An artifact's text, whole or as its files, may carry outside text it was written from.
@@ -149,7 +146,7 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     const cwd = str(input, "cwd");
     const folder = cwd ? (context.place?.(cwd) ?? cwd) : context.folder;
     if (INBOUND.test(said)) return { kind: "file", where: "a file in uploads or downloads" };
-    return folder !== undefined && folderHolds(folder, context) ? { kind: "file", where: "files in this folder that came from outside" } : undefined;
+    return folder !== undefined && folderListed(context.taintedFiles ?? [], folder) ? { kind: "file", where: "files in this folder that came from outside" } : undefined;
   }
   if (tool === "chats.read" || tool === "chats.search") {
     const chat = str(input, "id") ?? str(input, "conversationId") ?? str(input, "query");

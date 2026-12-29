@@ -1,8 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { act, stepsOf } from "./hands.js";
 import * as inpage from "./inpage.js";
 import { BrowserClock, Page, Stopped, type Session } from "./page.js";
+
+/*
+ * These pages are played here, not drawn, so nothing outside the test is ever
+ * waited for: the clock is the test's own, and goes on to the next timer
+ * whenever everything already due has run. A wait takes its whole time by
+ * that clock, which the times asserted are read from, and none of the test's.
+ */
+const turn = setImmediate;
+let ticking = false;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+  ticking = true;
+  const tick = async (): Promise<void> => {
+    if (!ticking) return;
+    await vi.advanceTimersToNextTimerAsync();
+    if (ticking) turn(() => void tick());
+  };
+  turn(() => void tick());
+});
+afterEach(() => {
+  ticking = false;
+  vi.useRealTimers();
+});
 
 type Handler = (params: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
@@ -12,6 +35,8 @@ function tab(handlers: Record<string, Handler>): { session: Session; calls: { me
   const session: Session = {
     send: async (method, params = {}) => {
       calls.push({ method, params });
+      // A command takes a moment, as a browser's does: answered in no time at all, a page watched in a loop would never let the clock go on.
+      await new Promise((r) => setTimeout(r, 1));
       const handler = handlers[method];
       return handler ? handler(params) : {};
     },
@@ -499,12 +524,15 @@ describe("the time a page is given after a click that asks the server something"
 
 describe("a key pressed several times in one step", () => {
   /** A page that hears each key; `onKey` says what the tab does as the nth goes down. */
-  const keyed = (onKey: (page: Page, n: number) => void): { page: Page; downs: () => number } => {
+  const keyed = (onKey: (page: Page, n: number) => void, onTree: (page: Page, downs: number) => void = () => undefined): { page: Page; downs: () => number } => {
     const made: { page?: Page } = {};
     let downs = 0;
     const quiet = `(${inpage.domQuiet.toString()})(`;
     const { session } = tab({
-      "Page.getFrameTree": () => FRAME,
+      "Page.getFrameTree": () => {
+        if (made.page) onTree(made.page, downs);
+        return FRAME;
+      },
       "Page.getNavigationHistory": () => HISTORY,
       "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
       "Runtime.evaluate": (p) => (String(p["expression"]).startsWith(quiet) ? { result: { value: true } } : { result: { objectId: "el", value: "complete" } }),
@@ -531,6 +559,18 @@ describe("a key pressed several times in one step", () => {
     const seen = await act({ page, capture: async () => undefined }, stepsOf([{ press: { key: "ArrowDown", times: 5 } }]), "none");
     expect(downs()).toBe(2);
     expect(seen.text).toBe("Done: pressed ArrowDown 2 of 5 times: the page began to load another, so the rest were not pressed.");
+  });
+
+  it("presses no more when Chrome says a key was taken before it says that the key sent the tab elsewhere", async () => {
+    let left = false;
+    const { page, downs } = keyed(
+      () => undefined,
+      // The word comes after the key's answer, and before the page's next one.
+      (p, n) => void (n === 1 && !left && ((left = true), leaves(p))),
+    );
+    const seen = await act({ page, capture: async () => undefined }, stepsOf([{ press: { key: "ArrowDown", times: 5 } }]), "none");
+    expect(downs()).toBe(1);
+    expect(seen.text).toBe("Done: pressed ArrowDown 1 of 5 times: the page began to load another, so the rest were not pressed.");
   });
 
   it("asks what holds the run before each press after the first, and stops where it says so", async () => {

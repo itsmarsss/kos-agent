@@ -40,8 +40,9 @@ const PINNED: ReadonlyArray<readonly [string, string]> = [
   ["safe.bareRepository", "explicit"],
 ];
 
-/** Pinned too for a run nobody approved: the repository's hooks. */
-const HELD: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"]];
+/** Pinned too for a run nobody approved: the repository's hooks, and those its config names, each by its event, as their own names are not known. Git reads such hooks from 2.54 and this switch from 2.55. */
+const EVENTS = "applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-push pre-receive receive-report update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change".split(" ");
+const HELD: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"], ...EVENTS.map((event) => [`hook.${event}.enabled`, "false"] as const)];
 
 /** The empty tree's id: attributes read from it are none. */
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -51,10 +52,13 @@ export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
  * 2.31 and GIT_ATTR_SOURCE in 2.40, and without both git is not held.
  */
 export function gitHoldable(version: string): boolean {
+  return gitSince(version, 40);
+}
+
+/** Whether a `git --version` is of 2.<minor> or later. */
+export function gitSince(version: string, minor: number): boolean {
   const m = /(\d+)\.(\d+)/.exec(version);
-  if (!m) return false;
-  const [major, minor] = [Number(m[1]), Number(m[2])];
-  return major > 2 || (major === 2 && minor >= 40);
+  return m !== null && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= minor));
 }
 
 const probed = new Map<string, boolean>();

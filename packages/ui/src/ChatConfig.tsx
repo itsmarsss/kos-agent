@@ -8,7 +8,7 @@ import { changedParts, changeOf, changeWords, draftOf, elsewhereWords, heldWords
 import { ModelFields, modelWords, pickChangeWords, useModelsRead } from "./ChatConfigModel.js";
 import { Drawer } from "./Drawer.js";
 import { Modal } from "./Modal.js";
-import { MODELS_HREF } from "./ModelPicker.js";
+import { MODELS_HREF } from "./chatmodel.js";
 import { hrefFor } from "./routes.js";
 import { familiesOf, scopeAdds, scopeWords, ToolPicker, useTools } from "./ToolPicker.js";
 

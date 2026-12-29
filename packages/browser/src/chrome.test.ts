@@ -1,11 +1,14 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { Socket } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ChromeHost, chromeArgs, findChrome } from "./chrome.js";
+import { ChromeHost, chromeArgs, findChrome, type ChromeOptions } from "./chrome.js";
+import { BrowserLive, DEFAULT_CONFIG } from "./live.js";
 import { removeTree, stopChromeGroup } from "./testing.js";
 
 /** Room for a process to start or go on a machine busy running the whole suite. */
@@ -13,13 +16,23 @@ const WAIT = { timeout: 10_000 };
 
 /**
  * One Chrome, found where Chromes are, started with a tab per window in
- * mind, adopted when already there, and forgotten when it dies.
+ * mind, spoken to over the pipe it was started with and nothing else, and
+ * forgotten when it dies.
  */
+
+/** What a Chrome says to KOS's first question, on its pipe. */
+const HELLO = JSON.stringify({ id: 0, result: {} }) + "\0";
 
 class FakeChild extends EventEmitter {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   killed = false;
+  readonly stdio = [null, null, null, new PassThrough(), new PassThrough()] as const;
+  /** Answers on its pipe, as Chrome does once it is up, unless it is told to stay quiet. */
+  constructor(answers = true) {
+    super();
+    if (answers) this.stdio[3].once("data", () => this.stdio[4].write(HELLO));
+  }
   kill(): boolean {
     this.killed = true;
     this.exitCode = 0;
@@ -36,14 +49,16 @@ describe("finding and starting Chrome", () => {
     expect(findChrome(undefined, () => false)).toBeUndefined();
   });
 
-  it("runs headless on the named port and profile unless told to show the window", () => {
-    const args = chromeArgs({ port: 9225, profileDir: "/w/.kos/browser-profile" });
+  it("runs headless on the named profile unless told to show the window", () => {
+    const args = chromeArgs({ profileDir: "/w/.kos/browser-profile" });
     expect(args[0]).toBe("--headless=new");
-    expect(args).toContain("--remote-debugging-port=9225");
+    // A pipe, which only the process KOS started holds: no port for another program to take, or to drive the browser by.
+    expect(args).toContain("--remote-debugging-pipe");
+    expect(args.some((a) => a.startsWith("--remote-debugging-port"))).toBe(false);
     expect(args).toContain("--user-data-dir=/w/.kos/browser-profile");
     expect(args).toContain("--window-size=1600,1000");
     expect(args).not.toContain("--enable-unsafe-extension-debugging");
-    expect(chromeArgs({ port: 9225, profileDir: "/w", headed: true })[0]).not.toBe("--headless=new");
+    expect(chromeArgs({ profileDir: "/w", headed: true })[0]).not.toBe("--headless=new");
   });
 
   it("finds none when told there is none, as a machine without Chrome would", () => {
@@ -59,40 +74,26 @@ describe("finding and starting Chrome", () => {
   });
 
   it("cuts a sealed Chrome off at its resolver and proxy, but its own loopback ports, and leaves the web browser's network alone", () => {
-    const sealed = chromeArgs({ port: 9225, profileDir: "/w", sealed: { loopback: [4100, 4101] } });
+    const sealed = chromeArgs({ profileDir: "/w", sealed: { loopback: [4100, 4101] } });
     expect(sealed).toContain("--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
     expect(sealed).toContain("--proxy-server=127.0.0.1:9");
     expect(sealed).toContain("--proxy-bypass-list=<-loopback>;127.0.0.1:4100;127.0.0.1:4101");
-    const web = chromeArgs({ port: 9225, profileDir: "/w" });
+    const web = chromeArgs({ profileDir: "/w" });
     expect(web.some((a) => /host-resolver|proxy|webrtc/.test(a))).toBe(false);
   });
 
   it("allows extensions to be loaded over the protocol when it has some, and reads the launch afresh each start", async () => {
-    const withExtensions = chromeArgs({ port: 9225, profileDir: "/w", extensions: ["/x/one", "", "/x/two"] });
+    const withExtensions = chromeArgs({ profileDir: "/w", extensions: ["/x/one", "", "/x/two"] });
     expect(withExtensions).toContain("--enable-unsafe-extension-debugging");
     // Branded Chrome ignores the flag, so it is not relied on.
     expect(withExtensions.some((a) => a.startsWith("--load-extension"))).toBe(false);
     let headed = false;
-    // The port answers while a spawned Chrome lives, and not after it is stopped.
-    let alive = false;
-    const spawn = vi.fn(() => {
-      const child = new FakeChild();
-      child.on("exit", () => {
-        alive = false;
-      });
-      alive = true;
-      return child;
-    });
+    const spawn = vi.fn(() => new FakeChild());
     const host = new ChromeHost({
-      port: 9225,
       profileDir: "/tmp/kos-chrome-test",
       launch: () => ({ binary: "/opt/mine/chrome", headed, extensions: ["/x/one"] }),
       exists: (p) => p === "/opt/mine/chrome",
       spawn: spawn as never,
-      fetchJson: async () => {
-        if (!alive) throw new Error("refused");
-        return { webSocketDebuggerUrl: "ws://127.0.0.1:9225/devtools/browser/new" };
-      },
     });
     expect(host.launch).toEqual({ binary: "/opt/mine/chrome", headed: false, extensions: ["/x/one"], found: "/opt/mine/chrome" });
     await host.ensure();
@@ -100,42 +101,21 @@ describe("finding and starting Chrome", () => {
     expect(first[0]).toBe("--headless=new");
     expect(first).toContain("--enable-unsafe-extension-debugging");
     headed = true;
-    host.stop();
+    await host.stop();
     await host.ensure();
     const second = (spawn.mock.calls[1] as unknown[])[1] as string[];
     expect(second[0]).not.toBe("--headless=new");
   });
 
-  it("waits for a Chrome told to close to stop answering", async () => {
-    let answers = 2;
-    const host = new ChromeHost({
-      port: 9225,
-      profileDir: "/tmp/x",
-      fetchJson: async () => {
-        if (answers-- > 0) return { webSocketDebuggerUrl: "ws://old" };
-        throw new Error("refused");
-      },
-    });
-    await host.waitGone();
-    expect(answers).toBeLessThan(0);
-  });
-
   it("waits for the Chrome it started to exit, so what it writes as it closes is written", async () => {
     let child: FakeChild | undefined;
-    let up = false;
     const host = new ChromeHost({
-      port: 9225,
       profileDir: "/tmp/kos-chrome-test",
       exists: () => true,
       spawn: (() => {
         child = new FakeChild();
-        up = true;
         return child;
       }) as never,
-      fetchJson: async () => {
-        if (!up) throw new Error("refused");
-        return { webSocketDebuggerUrl: "ws://new" };
-      },
     });
     await host.ensure();
     let done = false;
@@ -150,51 +130,91 @@ describe("finding and starting Chrome", () => {
     expect(done).toBe(true);
   });
 
-  it("adopts a Chrome already answering on the port", async () => {
-    const spawn = vi.fn();
-    const host = new ChromeHost({
-      port: 9225,
-      profileDir: "/tmp/kos-chrome-test",
-      spawn: spawn as never,
-      fetchJson: async () => ({ webSocketDebuggerUrl: "ws://127.0.0.1:9225/devtools/browser/abc" }),
-    });
-    expect(host.state).toBe("stopped");
-    expect(await host.ensure()).toBe("ws://127.0.0.1:9225/devtools/browser/abc");
-    expect(spawn).not.toHaveBeenCalled();
-    expect(host.state).toBe("running");
-  });
+  const launched = (spawn: unknown, over: Partial<ChromeOptions> = {}): ChromeHost =>
+    new ChromeHost({ profileDir: "/tmp/kos-chrome-test", launch: () => ({ binary: "/opt/mine/chrome" }), exists: (p) => p === "/opt/mine/chrome", spawn: spawn as never, ...over });
 
-  it("starts one when nothing answers, waits for the port, and notices it dying", async () => {
-    let answers = 0;
+  it("starts one, hands on its pipe, and notices it dying", async () => {
     const child = new FakeChild();
-    const spawn = vi.fn(() => child);
-    const host = new ChromeHost({
-      port: 9225,
-      profileDir: "/tmp/kos-chrome-test",
-      launch: () => ({ binary: "/opt/mine/chrome" }),
-      exists: (p) => p === "/opt/mine/chrome",
-      spawn: spawn as never,
-      fetchJson: async () => {
-        answers++;
-        if (answers < 3) throw new Error("refused");
-        return { webSocketDebuggerUrl: "ws://127.0.0.1:9225/devtools/browser/new" };
-      },
-    });
+    const spawn = vi.fn((_binary: string, _args: string[], _options: { stdio: unknown }) => child);
+    const host = launched(spawn);
     const gone = vi.fn();
     host.onExit(gone);
-    const url = await host.ensure();
-    expect(url).toBe("ws://127.0.0.1:9225/devtools/browser/new");
+    expect(host.state).toBe("stopped");
+    const line = await host.ensure();
+    expect(await host.ensure()).toBe(line);
     expect(spawn).toHaveBeenCalledTimes(1);
-    expect((spawn.mock.calls[0] as unknown[])[0]).toBe("/opt/mine/chrome");
+    expect(spawn.mock.calls[0]![0]).toBe("/opt/mine/chrome");
+    expect(spawn.mock.calls[0]![2].stdio).toEqual(["ignore", "ignore", "ignore", "pipe", "pipe"]);
     expect(host.state).toBe("running");
+    child.exitCode = 1;
     child.emit("exit", 1);
     expect(gone).toHaveBeenCalledTimes(1);
     expect(host.state).toBe("stopped");
   });
 
-  it("says plainly when there is no Chrome to run", async () => {
-    const host = new ChromeHost({ port: 9225, profileDir: "/tmp/x", exists: () => false, fetchJson: async () => { throw new Error("refused"); } });
-    await expect(host.ensure()).rejects.toThrow(/no Chrome found/);
+  it("says how a Chrome went before it answered, or that it could not be started, and tries afresh the next time", async () => {
+    const quits = new FakeChild(false);
+    const missing = new FakeChild(false);
+    const children = [quits, missing, new FakeChild()];
+    const host = launched(() => children.shift());
+    let started = host.ensure();
+    setTimeout(() => {
+      quits.stdio[4].end();
+      quits.exitCode = 21;
+      quits.emit("exit", 21);
+    }, 5);
+    await expect(started).rejects.toThrow("Chrome exited with 21 before it answered");
+    started = host.ensure();
+    setTimeout(() => missing.emit("error", new Error("EACCES")), 5);
+    await expect(started).rejects.toThrow("Chrome could not be started: EACCES");
+    await host.ensure();
+    expect(host.state).toBe("running");
+  });
+
+  it("stops one it lost its line to before it starts another", async () => {
+    const [first, second] = [new FakeChild(), new FakeChild()];
+    const children = [first, second];
+    const host = launched(() => children.shift());
+    await host.ensure();
+    first.stdio[4].destroy();
+    await vi.waitFor(() => expect(host.state).toBe("stopped"), WAIT);
+    await host.ensure();
+    expect(first.killed).toBe(true);
+    expect(second.killed).toBe(false);
+  });
+});
+
+describe("the only browser KOS speaks to", () => {
+  const dialled = vi.fn(() => {
+    throw new Error("dialled");
+  });
+  beforeEach(() => {
+    dialled.mockClear();
+    vi.stubGlobal("fetch", dialled);
+    vi.stubGlobal("WebSocket", dialled);
+    vi.spyOn(Socket.prototype, "connect").mockImplementation(dialled);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("is none without a Chrome: refused, with why, and nothing dialled", async () => {
+    const spawn = vi.fn();
+    const live = new BrowserLive({ config: () => DEFAULT_CONFIG, chrome: new ChromeHost({ profileDir: "/tmp/kos-chrome-test", exists: () => false, spawn: spawn as never }), report: () => undefined });
+    const refused = /no Chrome found; name its path/;
+    for (const way of [() => live.ensure(), () => live.tabFor("c1"), () => live.openTab("https://bank.example"), () => live.restart()]) await expect(way()).rejects.toThrow(refused);
+    live.subscribe(() => undefined);
+    await vi.waitFor(() => expect(live.status()).toMatchObject({ chrome: "stopped", attached: false, problem: expect.stringMatching(refused) }), WAIT);
+    expect(dialled).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("is the one it started: nothing is dialled", async () => {
+    const child = new FakeChild();
+    const host = new ChromeHost({ profileDir: "/tmp/kos-chrome-test", exists: () => true, spawn: (() => child) as never });
+    await host.ensure();
+    expect(dialled).not.toHaveBeenCalled();
   });
 });
 
@@ -212,21 +232,14 @@ describe("stopping Chrome", () => {
     const dir = mkdtempSync(join(tmpdir(), "chrome-stop-"));
     try {
       const helperPid = join(dir, "helper.pid");
-      let spawned = false;
       // Stands in for Chrome: a browser and a helper of its own, both deaf to SIGTERM.
-      const script = `trap '' TERM; sleep 60 & echo $! > '${helperPid}'; wait`;
+      const script = `trap '' TERM; printf '%s\\0' '{"id":0,"result":{}}' >&4; sleep 60 & echo $! > '${helperPid}'; wait`;
       const host = new ChromeHost({
-        port: 9225,
         profileDir: join(dir, "profile"),
         exists: () => true,
         spawn: ((_binary: string, _args: string[], options: object) => {
-          spawned = true;
           return nodeSpawn("/bin/sh", ["-c", script], options);
         }) as never,
-        fetchJson: async () => {
-          if (!spawned) throw new Error("refused");
-          return { webSocketDebuggerUrl: "ws://new" };
-        },
       });
       await host.ensure();
       await vi.waitFor(() => expect(readFileSync(helperPid, "utf8").trim()).not.toBe(""), WAIT);
@@ -248,20 +261,13 @@ describe("stopping Chrome", () => {
       const deaf = (who: string): string => `process.on("SIGTERM", () => require("fs").appendFileSync(${JSON.stringify(heard)}, "${who}\\n")); setInterval(() => {}, 1000);`;
       // A browser and a helper in its group, each noting a SIGTERM and staying. The helper says it is listening.
       const helperCode = `${deaf("helper")} require("fs").writeFileSync(${JSON.stringify(helperPid)}, String(process.pid));`;
-      const browser = `${deaf("browser")} require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(helperCode)}], { stdio: "ignore" });`;
-      let spawned = false;
+      const browser = `${deaf("browser")} require("fs").writeSync(4, ${JSON.stringify(HELLO)}); require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(helperCode)}], { stdio: "ignore" });`;
       const host = new ChromeHost({
-        port: 9225,
         profileDir: join(dir, "profile"),
         exists: () => true,
         spawn: ((_binary: string, _args: string[], options: object) => {
-          spawned = true;
           return nodeSpawn(process.execPath, ["-e", browser], options);
         }) as never,
-        fetchJson: async () => {
-          if (!spawned) throw new Error("refused");
-          return { webSocketDebuggerUrl: "ws://new" };
-        },
       });
       await host.ensure();
       await vi.waitFor(() => expect(readFileSync(helperPid, "utf8")).not.toBe(""), WAIT);
@@ -329,7 +335,7 @@ describe("stopping Chrome", () => {
   });
 
   it("resolves at once when there is nothing of its own to stop", async () => {
-    const host = new ChromeHost({ port: 9225, profileDir: "/tmp/x" });
+    const host = new ChromeHost({ profileDir: "/tmp/x" });
     await expect(host.stop()).resolves.toBeUndefined();
   });
 });

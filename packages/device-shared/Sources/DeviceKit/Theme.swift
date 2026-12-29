@@ -24,6 +24,7 @@ public enum Theme {
     public static let panel2 = Color(hex: 0x181C26)
     public static let line = Color(hex: 0x262B36)
     public static let lineStrong = Color(hex: 0x3A4150)
+    public static let track = Color(hex: 0x3A4150)
     public static let text = Color(hex: 0xE7EBF3)
     public static let muted = Color(hex: 0x8B93A7)
     public static let faint = Color(hex: 0x758095)
@@ -43,6 +44,7 @@ public enum Theme {
     public static let panel2 = Color(hex: 0xECEEF3)
     public static let line = Color(hex: 0xDDE1E8)
     public static let lineStrong = Color(hex: 0xBFC6D3)
+    public static let track = Color(hex: 0x7F879C)
     public static let text = Color(hex: 0x161A22)
     public static let muted = Color(hex: 0x58607A)
     public static let faint = Color(hex: 0x666F88)
@@ -60,6 +62,8 @@ public enum Theme {
   public static let panel2 = Color(dark: Dark.panel2, light: Light.panel2)
   public static let line = Color(dark: Dark.line, light: Light.line)
   public static let lineStrong = Color(dark: Dark.lineStrong, light: Light.lineStrong)
+  /// A switch that is off.
+  public static let track = Color(dark: Dark.track, light: Light.track)
   public static let text = Color(dark: Dark.text, light: Light.text)
   public static let muted = Color(dark: Dark.muted, light: Light.muted)
   public static let faint = Color(dark: Dark.faint, light: Light.faint)
@@ -96,9 +100,11 @@ public enum Theme {
 public enum KOSType: CGFloat {
   /// A window's title: KOS for Mac, Settings, the prompt's question.
   case title = 17
+  /// A chat's name in the list a finger presses.
+  case row = 16
   /// A chat's words, the owner's and KOS's, and the box they are typed in.
   case body = 15
-  /// A table's cells.
+  /// A table's cells; a chat's name in the list a pointer presses, and what an empty chat may be asked there.
   case table = 14
   /// A row's title; code blocks and table heads.
   case dense = 13
@@ -123,6 +129,9 @@ extension KOSType {
     rawValue * (Self.scale ?? 1)
     #endif
   }
+
+  /// The owner's text is at one of the accessibility sizes, larger than the sliders go without them.
+  public static var accessibilitySize: Bool { dense.scaled / dense.rawValue > 1.5 }
 
   /// Every size drawn as if the owner had chosen a larger or smaller text size: for a render of how the
   /// screens take one. Nil draws at the device's own.

@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 
+import { answerProof } from "@kos/harness";
+
 import { isLoopbackHost } from "./bind.js";
 
 type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
@@ -17,9 +19,10 @@ export interface PortClaim {
  * fails before it marks the running host's turns cut short or starts its
  * daemons. Until the dashboard is attached it answers 503. Without the
  * dashboard token it answers nobody but this machine: the page it serves
- * carries the write key.
+ * carries the write key. From the first it proves itself to the CLI
+ * (hostproof.ts), which sends the token only after.
  */
-export function portClaim(options: { token?: string }): PortClaim {
+export function portClaim(options: { token?: string; proof?: { key: string; port: number } }): PortClaim {
   let app: Server | undefined;
   let upgrade: Upgrade | undefined;
   const local = (req: IncomingMessage): boolean => options.token !== undefined || isLoopbackHost(req.socket.remoteAddress ?? "");
@@ -29,8 +32,16 @@ export function portClaim(options: { token?: string }): PortClaim {
       res.end(JSON.stringify({ error: "KOS answers only this machine without KOS_DASHBOARD_TOKEN" }));
       return;
     }
+    const proof = options.proof && answerProof(options.proof.key, req.socket.localAddress ?? "", options.proof.port, req.url ?? "/");
+    if (proof) {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify({ proof }));
+      return;
+    }
     if (!app) {
-      res.writeHead(503, { "content-type": "application/json", "retry-after": "1" });
+      // Readable from any origin where KOS for Chrome asks who is there (whoanswers.ts), as KOS's own answer is.
+      const open = req.url === "/api/devices/pair" ? { "access-control-allow-origin": "*" } : {};
+      res.writeHead(503, { "content-type": "application/json", "retry-after": "1", ...open });
       res.end(JSON.stringify({ ok: false, error: "KOS is starting" }));
       return;
     }

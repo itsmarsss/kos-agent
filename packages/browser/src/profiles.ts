@@ -16,7 +16,7 @@ import { join } from "node:path";
  *
  * - one whose lock names a process that is gone;
  * - one KOS made whose lock names a Chrome left orphaned (its parent gone,
- *   so it is launchd's) and started on exactly that folder: that Chrome is
+ *   so it is launchd's, or systemd's) and started on exactly that folder: that Chrome is
  *   stopped, its group with it, and then the folder goes;
  * - an unlocked one a day old with Chrome's own files in it, that no running
  *   process names as its profile.
@@ -153,15 +153,20 @@ const processTable = (): Promise<ProcessInfo[] | undefined> =>
     });
   });
 
+/** Whether a process's parent is gone, so it is process 1's, or its session's `systemd --user`, which takes them on where there is one. */
+const orphaned = (proc: ProcessInfo, running: ProcessInfo[]): boolean =>
+  proc.ppid === 1 || running.some((p) => p.pid === proc.ppid && /^(\S*\/)?systemd --user(\s|$)/.test(p.args));
+
 /**
  * The process holding a profile, if it is, right now, a Chrome orphaned on
- * exactly that profile: still the pid its lock names, its parent launchd, and
+ * exactly that profile: still the pid its lock names, its parent gone, and
  * started on that folder. Never this process, nor a child of it.
  */
 async function orphanOn(path: string, pid: number, processes: () => Promise<ProcessInfo[] | undefined>): Promise<ProcessInfo | undefined> {
   if (pid === process.pid || process.pid === 1 || lockPid(path) !== pid) return undefined;
-  const proc = (await processes())?.find((p) => p.pid === pid);
-  if (!proc || proc.ppid !== 1 || proc.ppid === process.pid || !namesProfile(proc.args, path)) return undefined;
+  const running = (await processes()) ?? [];
+  const proc = running.find((p) => p.pid === pid);
+  if (!proc || !orphaned(proc, running) || proc.ppid === process.pid || !namesProfile(proc.args, path)) return undefined;
   return proc;
 }
 
@@ -227,7 +232,7 @@ async function sweep(options: SweepOptions): Promise<SweepResult> {
     if (running) {
       for (const { path, pid } of locked) {
         const proc = running.find((p) => p.pid === pid);
-        if (!proc || proc.ppid !== 1 || !namesProfile(proc.args, path)) continue;
+        if (!proc || !orphaned(proc, running) || !namesProfile(proc.args, path)) continue;
         if (!(await stopOrphan(path, pid, processes))) continue;
         stopped.push(pid);
         stale.push(path);
@@ -266,4 +271,19 @@ export function sweepProfiles(options: SweepOptions = {}): Promise<SweepResult> 
     inFlight.set(dir, running);
   }
   return running;
+}
+
+/**
+ * A profile freed of a Chrome an earlier KOS left on it: one orphaned there
+ * is stopped, as the sweep stops one, so its sign-ins are written first.
+ * One whose parent still runs is somebody's, and is named instead.
+ */
+export async function endLeftover(profile: string, processes: () => Promise<ProcessInfo[] | undefined> = processTable): Promise<void> {
+  const pid = lockPid(profile);
+  if (pid === undefined || !alive(pid)) return;
+  const holder = (await processes())?.find((p) => p.pid === pid && namesProfile(p.args, profile));
+  if (!holder || (await stopOrphan(profile, pid, processes))) return;
+  // It may have been on its way out: Chrome lets go of the profile, then goes.
+  if (!alive(pid) || (lockPid(profile) !== pid && (await gone(pid, ORPHAN_GRACE_MS)))) return;
+  throw new Error(`another Chrome (pid ${pid}) is using KOS's browser profile; quit it, then try again`);
 }

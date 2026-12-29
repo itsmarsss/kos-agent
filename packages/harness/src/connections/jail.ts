@@ -1,9 +1,8 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 
 import { serverDirs, type ServerPlaces } from "../google/account.js";
-import { isContained, jailedProgram, kosPorts, kosSecretFiles } from "../sandbox/jail.js";
+import { isContained, jailedProgram, kosPorts, kosSecretFiles, shutFolders, WallUnsure } from "../sandbox/jail.js";
 import { realOf } from "../secrets/vault.js";
 
 /**
@@ -13,10 +12,11 @@ import { realOf } from "../secrets/vault.js";
  * can be swapped for a link), the owner's home unreadable but for the
  * program itself, and every other secret of KOS's denied: the vault, the
  * rest of ~/.kos, the record of accounts, and every other account's folder,
- * those added after this server started included. In the container the
- * container is the jail. On macOS a jail that cannot be set up stops the
- * server; on a Linux without bubblewrap it runs without one, and the owner
- * is told.
+ * those added after this server started included. In the container Landlock
+ * holds it to its own folders, without the ports; a kernel that has none
+ * leaves it to the container, and the owner is told. Where a jail cannot be
+ * set up the server does not run, but on a Linux without bubblewrap, where it
+ * runs without one, and the owner is told.
  */
 
 export type JailKind = "kos" | "container" | "none";
@@ -52,64 +52,54 @@ export function regexOf(path: string): string {
 }
 
 /**
- * KOS's secret files with the account's own folder carved out: a secret
- * folder holding it is replaced by its other entries, level by level down
- * to the account's root, so the server reads its own folder and nothing
- * beside it.
+ * KOS's secret files with a server's own folders carved out: a secret
+ * folder holding one is replaced by its other entries, level by level down
+ * to that folder, so the server reads its own and nothing beside it.
  */
-export function secretsBesides(root: string, secrets: readonly string[] = kosSecretFiles()): string[] {
-  const own = resolve(root);
-  const out: string[] = [];
-  for (const raw of secrets) {
-    const p = resolve(raw);
-    if (p === own) continue;
-    if (!own.startsWith(`${p}${sep}`)) {
-      out.push(p);
-      continue;
+export function secretsBesides(roots: string | readonly string[], secrets: readonly string[] = kosSecretFiles()): string[] {
+  const own = [roots].flat().map((root) => resolve(root));
+  const besides = (path: string): string[] => {
+    if (own.includes(path)) return [];
+    if (!own.some((root) => root.startsWith(`${path}${sep}`))) return [path];
+    try {
+      return readdirSync(path).flatMap((name) => besides(join(path, name)));
+    } catch {
+      return [];
     }
-    // Walk from the secret folder down to the root, denying every sibling on the way.
-    let at = p;
-    for (const part of own.slice(p.length + 1).split(sep)) {
-      let names: string[] = [];
-      try {
-        names = readdirSync(at);
-      } catch {
-        names = [];
-      }
-      for (const name of names) if (name !== part) out.push(join(at, name));
-      at = join(at, part);
-    }
-  }
-  return [...new Set(out)];
+  };
+  return [...new Set(secrets.flatMap((path) => besides(resolve(path))))];
 }
 
 export function jailedServer(places: ServerPlaces, options: ServerJailOptions): ServerRun {
   const platform = options.platform ?? process.platform;
   const contained = options.contained ?? isContained();
   const command = options.program ?? options.install;
-  if (contained) return { command, args: options.args, jail: "container" };
   const refuse = (problem: string): ServerRun => {
-    if (platform === "darwin") throw new Error(`${options.what} needs KOS's jail, and ${problem}`);
+    if (platform === "darwin" || contained) throw new Error(`${options.what} needs KOS's jail, and ${problem}`);
     return { command, args: options.args, jail: "none", problem };
   };
-  if (!options.program) return refuse(`${options.install} is not installed`);
+  const missing = `${options.install} is not installed`;
+  if (!options.program) return contained ? { command, args: options.args, jail: "container", problem: missing } : refuse(missing);
   try {
     const cmd = jailedProgram(options.program, options.args, {
       workspaceRoot: realOf(places.root),
       // Every account's folder is a home of its own: unreadable but this one's, those made later too.
-      homes: [homedir(), realOf(options.accounts)],
+      homes: [...shutFolders(), realOf(options.accounts)],
       writes: serverDirs(places).map(realOf),
-      // Each folder's own entry is not the server's: it may write inside, never remove the folder or put a link in its place.
-      unwritable: serverDirs(places).map((d) => `^${regexOf(realOf(d))}$`),
+      // Each folder's own entry is not the server's: it may write inside, never remove the folder or put a link in its place. Landlock's writes are inside alone.
+      ...(contained ? {} : { unwritable: serverDirs(places).map((d) => `^${regexOf(realOf(d))}$`) }),
       reads: [...new Set([realpathSync(options.program), ...(options.reads ?? []).filter((r) => existsSync(r)).map((r) => realpathSync(r))])],
       network: true,
       kosPorts: kosPorts().filter((p) => p !== options.port),
       secretFiles: secretsBesides(realOf(places.root)),
       platform,
       contained,
+      landlock: true,
     });
+    if (cmd.bare !== undefined) return { command: cmd.file, args: cmd.args, jail: "container", problem: `only the container holds it: ${cmd.bare}` };
     return { command: cmd.file, args: cmd.args, jail: "kos" };
   } catch (err) {
+    if (err instanceof WallUnsure) throw err;
     return refuse(err instanceof Error ? err.message : String(err));
   }
 }

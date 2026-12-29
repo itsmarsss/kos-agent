@@ -23,7 +23,7 @@ export function TaskSheet({ task, setting, route, providers, efforts, models, na
     <Drawer
       open
       title={task.label}
-      subtitle={route ? `In use now: ${providerWord(route.provider)}, ${route.model}` : "Left blank, each uses its provider's usual."}
+      {...(route ? { subtitle: `In use now: ${providerWord(route.provider)}, ${route.model}` } : {})}
       onClose={onClose}
       footer={<SheetFoot onCancel={onClose} primary={<button type="submit" form={FORM_ID} className="btn btn--primary">Save</button>} />}
     >
@@ -39,7 +39,7 @@ export function TaskSheet({ task, setting, route, providers, efforts, models, na
         <SettingRow label="Provider" wide>
           <Select label="Provider" value={draft.provider ?? ""} options={[{ value: "", label: route ? `As now (${providerWord(route.provider)})` : "The usual one" }, ...providers.map((p) => ({ value: p, label: providerWord(p) }))]} onChange={(provider) => put({ provider })} />
         </SettingRow>
-        <SettingRow label="Model" description="The provider's name for it." wide>
+        <SettingRow label="Model" wide>
           <input className="kos-input" list={`models-${task.key}`} aria-label="Model" placeholder={route ? `${route.model}, as now` : "The provider's usual model"} value={draft.model ?? ""} onChange={(e) => put({ model: e.target.value })} />
           <datalist id={`models-${task.key}`}>
             {models.map((m) => (
@@ -50,7 +50,7 @@ export function TaskSheet({ task, setting, route, providers, efforts, models, na
         <SettingRow label="Thinking" wide>
           <Select label="Thinking" value={draft.effort ?? ""} options={[{ value: "", label: "Usual" }, ...efforts.map((e) => ({ value: e, label: e }))]} onChange={(effort) => put({ effort })} />
         </SettingRow>
-        <SettingRow label="Token limit" description="The most it may write in one answer." wide>
+        <SettingRow label="Token limit" wide>
           <input className="kos-input setting-num" inputMode="numeric" aria-label="Token limit" placeholder="Usual" value={draft.maxTokens ?? ""} onChange={(e) => put({ maxTokens: e.target.value ? Number(e.target.value) : undefined })} />
         </SettingRow>
       </form>

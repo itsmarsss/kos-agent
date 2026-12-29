@@ -4,14 +4,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clockWords } from "@kos/shared";
 
 import type { ChatEvent } from "./api.js";
-import { excerpt, MessageTurn, OWNER_FOLD, turnWords } from "./MessageTurn.js";
+import { excerpt, turnWords } from "@kos/kit";
+
+import { MessageTurn, OWNER_FOLD } from "./MessageTurn.js";
 
 const AT = Date.UTC(2026, 10, 18, 14, 41);
+const ways = { open: () => undefined, copy: () => undefined };
 const actions = { tools: [], ask: () => undefined };
 const spaced = (s: string | null | undefined): string => (s ?? "").replace(/\s/g, " ");
 
 function turn(event: Extract<ChatEvent, { kind: "message" }>): HTMLElement {
-  render(<MessageTurn event={event} turn={-1} actions={actions} linkFor={undefined} busy={false} onTurn={() => undefined} />);
+  render(<MessageTurn event={event} id="m1" state={event.role === "kos" ? "kos" : "last"} own ways={ways} actions={actions} linkFor={undefined} />);
   return document.querySelector<HTMLElement>(".turn")!;
 }
 
@@ -21,22 +24,17 @@ describe("a message's time in the thread", () => {
   it("sits left of the owner's bubble, hidden until the message is hovered", () => {
     const el = turn({ kind: "message", role: "you", text: "where is it", at: AT });
     const said = el.querySelector(".turn-said")!;
-    expect([...said.children].map((c) => c.className)).toEqual(["msg-time", "bubble bubble--you"]);
+    expect([...said.children].map((c) => c.className)).toEqual(["bubble bubble--you", "turn-side"]);
+    expect([...said.querySelector(".turn-side")!.children].map((c) => c.className)).toEqual(["msg-time", "msg-mark"]);
     expect(spaced(said.querySelector(".msg-time")?.textContent)).toBe(spaced(clockWords(AT)));
     expect(el.classList.contains("is-timed")).toBe(false);
     fireEvent.pointerEnter(el, { pointerType: "mouse" });
     expect(el.classList.contains("is-timed")).toBe(true);
   });
 
-  it("is also in the owner's actions row, which takes it on a narrow window", () => {
-    const el = turn({ kind: "message", role: "you", text: "where is it", at: AT });
-    expect(el.querySelector(".acts > .msg-time")).not.toBeNull();
-  });
-
-  it("ends KOS's actions row, and shows when focus reaches the row", () => {
+  it("hangs under KOS's words after its mark, and shows when focus reaches that", () => {
     const el = turn({ kind: "message", role: "kos", text: "Under the help tray.", at: AT });
-    const row = el.querySelector(".acts")!;
-    expect(row.lastElementChild?.className).toBe("msg-time");
+    expect([...el.querySelector(".turn-foot")!.children].map((c) => c.className)).toEqual(["msg-mark", "msg-time"]);
     fireEvent.focus(screen.getByRole("button", { name: /^Copy KOS.s reply/ }));
     expect(el.classList.contains("is-timed")).toBe(true);
   });

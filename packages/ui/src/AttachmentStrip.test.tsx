@@ -15,7 +15,7 @@ describe("an attachment opens in the same window as a file", () => {
     const file = vi.spyOn(api, "file").mockResolvedValue({ path: "uploads/wout.pdf", size: 9, modifiedAt: 0, omitted: "binary", language: "" });
     const text = vi.spyOn(api, "fileText").mockResolvedValue({ path: "uploads/wout.pdf", text: "WEEKLY SCHEDULE", extracted: "pdf, 3 pages" });
     render(<AttachmentStrip items={[{ name: "wout.pdf", text: "[wout.pdf: 3 pages]", path: "uploads/wout.pdf" }]} />);
-    fireEvent.click(screen.getByTitle("wout.pdf"));
+    fireEvent.click(screen.getByRole("button", { name: "wout.pdf" }));
     // The Files page's own window: framed, named, with its links.
     expect(screen.getByRole("dialog", { name: "wout.pdf" })).toBeTruthy();
     await waitFor(() => {
@@ -36,7 +36,7 @@ describe("an attachment opens in the same window as a file", () => {
   it("shows a file that is only in the composer by its words, with nothing to fetch and no Raw", () => {
     const file = vi.spyOn(api, "file");
     render(<AttachmentStrip items={[{ name: "notes.txt", text: "just words" }]} onRemove={() => {}} />);
-    fireEvent.click(screen.getByTitle("notes.txt"));
+    fireEvent.click(screen.getByRole("button", { name: "notes.txt" }));
     expect(screen.getByRole("dialog", { name: "notes.txt" })).toBeTruthy();
     expect(screen.getByText("just words")).toBeTruthy();
     expect(file).not.toHaveBeenCalled();

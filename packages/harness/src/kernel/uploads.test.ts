@@ -117,16 +117,18 @@ describe("writeProjectFile", () => {
 
 describe("an upload into any folder of the workspace", () => {
   it("lands in the folder named, and refuses the workspace's own files and anything outside", () => {
-    expect(uploadDirAnywhere("blobs/recap")).toBe("blobs/recap");
-    expect(uploadDirAnywhere("blobs/recap/notes/")).toBe("blobs/recap/notes");
-    expect(uploadDirAnywhere("blobs/recap/../watch")).toBe("blobs/watch");
-    expect(() => uploadDirAnywhere("")).toThrow(/not a folder/);
-    expect(() => uploadDirAnywhere(".")).toThrow(/not a folder/);
-    expect(() => uploadDirAnywhere("/etc")).toThrow(/not a folder/);
-    expect(() => uploadDirAnywhere("../elsewhere")).toThrow(/not inside/);
-    expect(() => uploadDirAnywhere("blobs/../../x")).toThrow(/not inside/);
-    expect(() => uploadDirAnywhere(".kos/secrets")).toThrow(/workspace's own/);
-    expect(() => uploadDirAnywhere("kos.sqlite")).toThrow(/workspace's own/);
+    expect(uploadDirAnywhere(tmpdir(), "blobs/recap")).toBe("blobs/recap");
+    expect(uploadDirAnywhere(tmpdir(), "blobs/recap/notes/")).toBe("blobs/recap/notes");
+    expect(uploadDirAnywhere(tmpdir(), "blobs/recap/../watch")).toBe("blobs/watch");
+    expect(() => uploadDirAnywhere(tmpdir(), "")).toThrow(/not a folder/);
+    expect(() => uploadDirAnywhere(tmpdir(), ".")).toThrow(/not a folder/);
+    expect(() => uploadDirAnywhere(tmpdir(), "/etc")).toThrow(/not a folder/);
+    expect(() => uploadDirAnywhere(tmpdir(), "../elsewhere")).toThrow(/not inside/);
+    expect(() => uploadDirAnywhere(tmpdir(), "blobs/../../x")).toThrow(/not inside/);
+    expect(() => uploadDirAnywhere(tmpdir(), ".kos/secrets")).toThrow(/workspace's own/);
+    expect(() => uploadDirAnywhere(tmpdir(), "kos.sqlite")).toThrow(/workspace's own/);
+    expect(() => uploadDirAnywhere(tmpdir(), ".config/uv")).toThrow(/workspace's top/);
+    expect(() => uploadDirAnywhere(tmpdir(), "node_modules/x")).toThrow(/workspace's top/);
   });
 
   it("writes the file under the folder, making the folder on the way", () => {

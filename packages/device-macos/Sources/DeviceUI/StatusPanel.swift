@@ -22,10 +22,10 @@ public struct StatusLine: Equatable, Identifiable {
 }
 
 /// KOS for Mac's own mark in the menu bar, which is there whatever its windows do: so it is what says the
-/// microphone is open. Open, the mark is a microphone, whatever else KOS is at (the tint and the words beside it
-/// still say that); closed, it is the pointer, as ever.
+/// microphone is on. On, the mark is a microphone, struck through while muted, whatever else KOS is at (the tint and the words beside it
+/// still say that); off, it is the pointer, as ever.
 public enum StatusIcon {
-  public static func symbol(_ turn: MenuTurn.State, connected: Bool, listening: Bool, reconnecting: Bool = false) -> (name: String, says: String) {
+  public static func symbol(_ turn: MenuTurn.State, connected: Bool, mic: MicState = .off, pausedHere: Bool = false) -> (name: String, says: String) {
     let at: String
     switch turn {
     case .idle: at = ""
@@ -33,9 +33,8 @@ public enum StatusIcon {
     case .paused: at = ", paused: you have control"
     case .waiting: at = ", waiting on you"
     }
-    if listening {
-      return reconnecting ? ("mic.slash.fill", "KOS for Mac, microphone reconnecting\(at)") : ("mic.fill", "KOS for Mac, listening\(at)")
-    }
+    if mic != .off { return (mic.symbol, "KOS for Mac, \(mic == .live ? "listening" : "microphone \(mic.says.lowercased())")\(at)") }
+    if turn == .idle, pausedHere { return ("pause.circle", "KOS for Mac, paused on this Mac") }
     if turn == .idle { return (connected ? "cursorarrow" : "cursorarrow.slash", "KOS for Mac") }
     return ("cursorarrow.rays", "KOS for Mac\(at)")
   }
@@ -47,8 +46,12 @@ public struct StatusPanelState: Equatable {
   public var turn: MenuTurn = .idle
   /// A session is live or being asked for: Stop KOS leads the panel.
   public var sessionLive = false
-  /// The chat's microphone is open, hands-free between words included: the panel says so, with the way to close it.
-  public var listening = false
+  /// The chat's microphone: on, the panel says so, with the ways to mute it and to close it.
+  public var mic = MicState.off
+  /// The key that mutes, while KOS for Mac holds it.
+  public var muteKey: String?
+  /// The chat window's key, while KOS for Mac holds it.
+  public var chatKey: String?
   /// "Pause KOS on this Mac" is on.
   public var pausedHere = false
   /// A line dropped or was taken, which Try now dials again; some line is off; some line is on.
@@ -64,6 +67,7 @@ public struct StatusPanelState: Equatable {
 /// What the panel's rows do. Each closes the panel after it, but the pause switch.
 public struct StatusPanelActions {
   public var stop: () -> Void = {}
+  public var toggleMute: () -> Void = {}
   public var stopListening: () -> Void = {}
   public var approve: (String) -> Void = { _ in }
   public var deny: (String) -> Void = { _ in }
@@ -92,7 +96,7 @@ public struct StatusPanelActions {
 /// One row of the panel: what it says, its symbol, its key when it has one, and what it is.
 public struct StatusRow: Equatable, Identifiable {
   public enum Kind: Equatable {
-    case stop, stopListening, approve(String), deny(String), takeOver, handBack, extend, retry, connect, disconnect, chat, sendClipboard, calendar, open, quit
+    case stop, mute, stopListening, approve(String), deny(String), takeOver, handBack, extend, retry, connect, disconnect, chat, sendClipboard, calendar, open, quit
     /// The pause switch, with where it stands.
     case pause(Bool)
   }
@@ -137,8 +141,12 @@ public struct StatusRow: Equatable, Identifiable {
     } else if turn.state != .idle {
       out.append(StatusRow(kind: .stop, title: "Stop", symbol: "stop.fill", tone: .danger))
     }
-    // The microphone open is said here whatever else is: a row that names it, and closes it. Stop closes it too.
-    if state.listening { out.append(StatusRow(kind: .stopListening, title: "Stop listening", symbol: "mic.fill", tone: .accent)) }
+    // The microphone on is said here whatever else is: a row that shows where it stands and mutes it, and one that closes it.
+    if state.mic != .off {
+      let muted = state.mic == .muted
+      out.append(StatusRow(kind: .mute, title: muted ? "Unmute" : "Mute", symbol: state.mic.symbol, keys: state.muteKey, tone: muted ? .danger : .accent))
+      out.append(StatusRow(kind: .stopListening, title: "Stop listening", symbol: "xmark"))
+    }
     switch turn.state {
     case .waiting:
       if let ask = turn.ask {
@@ -159,7 +167,7 @@ public struct StatusRow: Equatable, Identifiable {
     if state.canConnect { lines.append(StatusRow(kind: .connect, title: several ? "Connect All" : "Connect", symbol: "bolt")) }
     if state.canDisconnect { lines.append(StatusRow(kind: .disconnect, title: several ? "Disconnect All" : "Disconnect", symbol: "bolt.slash")) }
     if !state.kos.isEmpty {
-      lines.append(StatusRow(kind: .chat, title: "Chat with KOS", symbol: "bubble.left", keys: "⌥⌘K"))
+      lines.append(StatusRow(kind: .chat, title: "Chat with KOS", symbol: "bubble.left", keys: state.chatKey))
       lines.append(StatusRow(kind: .sendClipboard, title: "Send Clipboard to KOS", symbol: "doc.on.clipboard"))
       lines.append(StatusRow(kind: .calendar, title: "Calendar", symbol: "calendar"))
     }
@@ -188,9 +196,6 @@ public struct RowPlacement: Equatable {
 /// is never moved, everything else is drawn at once; and a press on a deciding row counts only once the row has
 /// stood where it is for a moment.
 public enum StatusPanelRule {
-  /// How long a deciding row must have stood in its place before a press on it counts.
-  public static let settle: TimeInterval = 0.5
-
   /// The rows to draw now, and whether they are in their proper order. With no row under the pointer, or when the
   /// rows as they should be leave that row and all above it where they are, they are drawn as they should be. When
   /// they would move the row under the pointer (`hovered`, its place among `shown`), or the head over the rows has
@@ -223,12 +228,12 @@ public enum StatusPanelRule {
 
   /// Whether a press on a row counts, by the pointer or by Return. Any row that decides nothing, Stop above all,
   /// at once. Approve and Deny only for the ask that is waiting now (`ask`: a row kept under the pointer may be an
-  /// ask's that was settled since), and only after standing in place for `settle`.
+  /// ask's that was settled since), and only after standing in place for `Settle.time`.
   public static func mayPress(_ row: StatusRow, placed: RowPlacement?, ask: String?, now: Date) -> Bool {
     switch row.kind {
     case .approve(let id), .deny(let id):
       guard id == ask, let placed else { return false }
-      return now.timeIntervalSince(placed.since) >= settle
+      return Settle.counts(since: placed.since, now: now)
     default:
       return true
     }
@@ -375,6 +380,7 @@ public struct StatusPanel: View {
     switch row.kind {
     case .pause(let on): return actions.setPaused(!on)
     case .stop: actions.stop()
+    case .mute: actions.toggleMute()
     case .stopListening: actions.stopListening()
     case .approve(let id): actions.approve(id)
     case .deny(let id): actions.deny(id)

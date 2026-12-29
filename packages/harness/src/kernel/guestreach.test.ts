@@ -52,7 +52,7 @@ describe("what a guest's words reach, wherever they are handed", () => {
         return reply("ok");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     // What each turn's toolbox was given, by conversation, last first.
     tools = new Map();
     const k = kernel as unknown as { guardedTools: (o: { conversationId?: string; allow?: string[]; grant?: string[] }) => unknown };
@@ -179,6 +179,7 @@ describe("what a guest's words reach, wherever they are handed", () => {
   });
 
   it("runs a guest's orphaned approval no further than their room", async () => {
+    kernel.ensureProjectConversation(MAINTENANCE.slug);
     const asked = kernel.approvals.enqueue({ tool: "sql", args: { sql: "SELECT id FROM chat_sessions" }, riskTier: "risky", conversationId: maintenance, owner: false, attended: false, guest: { project: MAINTENANCE.slug, chat: maintenance } });
     expect(kernel.approvals.get(asked.id)?.guest).toEqual({ project: MAINTENANCE.slug, chat: maintenance });
     const res = await kernel.approve(asked.id, undefined, { surface: "dashboard" });

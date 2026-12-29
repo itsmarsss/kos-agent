@@ -62,14 +62,19 @@ KOS must be reachable over https, a Tailscale address, or on this Mac itself
 
 A Mac can be paired with more than one KOS, say one at home and one at work:
 Add a KOS in the window pairs another the same way. Each KOS has its own card,
-its own line, its own keys and its own Ask before each session. The Mac has one
+its own line, its own keys and its own Ask before each session, in the card's
+menu (⋯) with Dashboard, Change address, Disconnect and Unpair. The Mac has one
 screen, so one session runs at a time: while one KOS has it, another that asks
 hears the Mac is busy, and only the KOS that owns a session can act in it or
-end it. Pairing again with a KOS already here replaces that pairing.
+end it. Pairing again with a KOS already here replaces that pairing, and
+keeps its Ask before each session only where that KOS's key is the same. A KOS that
+is served somewhere else now needs no new pairing: Change address in its menu,
+taken once the KOS there proves it is the one paired with.
 
 ## Chat with KOS
 
-⌥⌘K, or Chat with KOS in the menu, opens a small window over whatever app
+⌥⌘K (or another key you set in Settings, Shortcuts), or Chat with KOS in the
+menu, opens a small window over whatever app
 you are in: the chat the Chrome side panel has, on the Mac. Drag it anywhere
 by its background; it opens where you left it, stays over your apps and
 never takes the front from them, so the app you were in is what KOS takes
@@ -94,8 +99,8 @@ The window shows both, and Grant opens the right switch.
 The first time you talk to KOS, macOS also asks for **Microphone** and
 **Speech Recognition**. Your words are turned to text on the Mac; KOS is
 sent the text, never the audio. If this Mac cannot recognise your language
-itself, the microphone says so and stays off until you turn on Apple's
-servers for speech in Settings, Voice.
+itself, the microphone says so and stays off until you turn on Online
+speech recognition in Settings, Voice.
 
 Signed ad hoc (the default), macOS ties these grants, and the app's keychain
 access, to this exact build: after a rebuild the old build's row still shows
@@ -124,19 +129,24 @@ hoc.
 ## While KOS has the Mac
 
 - Every session is allowed here first, unless you turn off Ask before each
-  session on that KOS's card; then that KOS's approval queue decides instead.
+  session in that KOS's menu; then that KOS's approval queue decides instead.
 - Click or type and KOS pauses. Resume or Stop from the bar at the top of the
   screen, or from the menu. Settings, What pauses KOS sets how much it takes:
   any move, a real move, or only clicks and keys (the default).
 - Talk to it instead of typing: the microphone in the chat window, or hold
-  the talk shortcut (⌃Space unless something else has it; Settings, Voice)
+  the talk shortcut (⌃ Space unless something else has it; Settings, Shortcuts)
   in any app and let go to send. Speaking pauses KOS and your words hand
   the Mac back; "stop" stops it, and so does Escape twice. Hands-free
   stays on until you turn it off, the Mac locks or sleeps, or you pause
   KOS on this Mac. What it hears while KOS works the Mac steers the work,
   and KOS asks before anything those words lead to that it would hold;
   Settings, Voice, During a session, hear only Stop narrows it to "stop".
-  The menu bar icon is a microphone for as long as it is open.
+  The menu bar icon is a microphone for as long as it is on.
+- Mute with the microphone button on the bar or in the chat window, Mute in
+  the menu, or ⌃⌥⌘M in any app; the same unmutes. Muted, the microphone is
+  off and KOS works on. What was half said is not sent: it waits in the box.
+  It stays muted when a session ends by itself; your Stop, or the Mac
+  locking or sleeping, ends the listening and the mute.
 - A message sent while KOS works, typed or spoken, steers it at its next
   step. Typed while you have control, or said under the button or the talk
   key, it also hands the Mac back; what hands-free hears then is sent, and
@@ -162,21 +172,28 @@ Behind the gear, kept on this Mac, and nothing KOS sends can change them:
 
 - Sessions: the longest one, how long the prompt waits for an answer, and the
   idle limit.
-- While KOS works: what pauses it, and whether its pointer glides so you can
-  follow it or gets there quickly.
-- Voice: the talk shortcut, whether Apple's servers may turn your voice to
-  words where this Mac cannot, and whether hands-free hears only Stop
-  during a session (off: what you say steers the work).
-- App: the theme (as the dashboard is, the default, or light, dark or
-  macOS's own), open at login, connect when it opens, sounds when KOS asks
-  and when a session starts or ends, and the time left beside the menu bar
-  icon.
+- Always allowed: what you said KOS may use without asking, each to take back;
+  there once there is any.
+- While KOS works: what pauses it, and whether its pointer shows each move or
+  gets there quickly.
+- Shortcuts: the key held to talk, the chat window's, and one that stops KOS
+  (none until you set it).
+- Voice: whether Apple may turn your voice to words online where this Mac
+  cannot itself, and whether hands-free hears only Stop during a session
+  (off: what you say steers the work).
+- Appearance: the theme, as the dashboard is (the default), light, dark or
+  macOS's own.
+- App: connect when it opens, sounds when KOS asks and when a session starts
+  or ends, and the time left beside the menu bar icon.
 - Diagnostics: Copy log puts this run's log on the clipboard to send.
+- Only on this Mac: open at login.
+
+Pause KOS on this Mac is on the window itself, with what is hidden from KOS.
 
 ## Log
 
 KOS for Mac writes each line's dialling, proofs, drops and redials, each
-pairing read and kept, and each session asked, allowed, paused and ended, to
+pairing read, kept or failed (with why, never its code nor what the other end said), and each session asked, allowed, paused and ended, to
 the system log. Tasks are kept private. Spelled out as `/usr/bin/log`, since in
 zsh a bare `log` is a builtin of the shell's own:
 
@@ -198,7 +215,7 @@ which of them happened and why:
 
 | Line | It means |
 | --- | --- |
-| `handsFree on reason=owner`, `handsFree off reason=…` | Hands-free turned on, or off and why: `owner`, `locked or asleep: …`, `paused on this Mac`, `owner, the menu bar panel`, `denied`, `unavailable`, `noStart`. |
+| `handsFree on reason=owner`, `handsFree off reason=…` | Hands-free turned on, or off and why: `owner`, `locked or asleep: …`, `paused on this Mac`, `owner, the menu bar panel`, `stop` (while muted), `denied`, `unavailable`, `noStart`. |
 | `began way=pressed|held|open` | A listening began: a press, the key held, or hands-free. |
 | `recognizer locale=… onDevice=… available=…` | The recognizer made at the first listen, and whether it can work on this Mac. |
 | `audio rate=… channels=… onDevice=…` | The microphone as it was tapped. A rate or channel count of 0 is no input (another app has it). |
@@ -207,7 +224,8 @@ which of them happened and why:
 | `recognizer error domain=… code=… quiet=… hadResult=…` | Apple's error as it came. `quiet=true` is its own ordinary end (silence, its time limit). |
 | `ended route=…  chars=N [segments=N]` | How the thing said ended: `final`, `error`, `timeout` (no last result came), `noStart` (a held key's recognizer would not start again), `cancel reason=…`, `silence` (a press nobody spoke into for twenty seconds). `segments` above 1 is the recognizer starting over mid-sentence, or being started again under a held key: joined, not lost. |
 | `sent chars=N duringSession=… byHand=…` | The words went to KOS. `byHand=false` is hands-free, which hands no paused session back. |
-| `dropped reason=working|stopped|tookOver chars=N`, `kept chars=N inBox=…` | Not sent on purpose, and whether the words were put in the box. |
+| `dropped reason=working|stopped|muted|tookOver chars=N`, `kept chars=N inBox=…` | Not sent on purpose, and whether the words were put in the box. |
 | `restart afterMs=N [failures=N] [way=…]` | It listens again after that wait: the recognizer ended by itself, or failed and is being tried again. |
+| `muted chars=N`, `unmuted` | The owner muted the microphone, with how much was half heard, or unmuted it. |
 | `session live`, `session over` | KOS began or stopped working this Mac. |
 

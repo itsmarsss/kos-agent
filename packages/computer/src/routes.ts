@@ -33,6 +33,9 @@ const MAX_UNPROVED_PER_ADDRESS = 4;
 export const PRE_HELLO_BYTES = 16 * 1024;
 const PING_EVERY_MS = 30_000;
 
+/** What lets a page of any origin read an answer: the pairing route's alone. */
+const ANYWHERE = { "access-control-allow-origin": "*" };
+
 const ok = (body: unknown): ApiResponse => ({ status: 200, body });
 const bad = (status: number, error: string): ApiResponse => ({ status, body: { error } });
 
@@ -55,7 +58,8 @@ export function deviceRoutes(
     open: [PAIR_PATH],
     async handle(req: ApiRequest): Promise<ApiResponse | undefined> {
       const hub = hubOf();
-      if (!hub) return bad(503, "computer use is switched off");
+      // Readable from any origin on the open route, as its other answers are: KOS for Chrome tells KOS switched off from a page that is not KOS.
+      if (!hub) return { ...bad(503, "computer use is switched off"), ...(req.path === PAIR_PATH ? { headers: ANYWHERE } : {}) };
       const body = (req.body ?? {}) as Record<string, unknown>;
       const id = typeof body.id === "string" ? body.id : "";
       const route = `${req.method} ${req.path}`;
@@ -64,11 +68,10 @@ export function deviceRoutes(
           // Readable from any origin: KOS for Chrome pairs from its own, and
           // the code is the proof, not where the request comes from. The answer
           // is a device id and KOS's public key.
-          const anywhere = { "access-control-allow-origin": "*" };
           try {
-            return { ...ok(hub.pair({ code: body.code, name: body.name, platform: body.platform, publicKey: body.publicKey, cloud: body.cloud }, sourceOf(req))), headers: anywhere };
+            return { ...ok(hub.pair({ code: body.code, name: body.name, platform: body.platform, publicKey: body.publicKey, cloud: body.cloud }, sourceOf(req))), headers: ANYWHERE };
           } catch (err) {
-            if (err instanceof PairError) return { ...bad(err.status, err.message), headers: anywhere };
+            if (err instanceof PairError) return { ...bad(err.status, err.message), headers: ANYWHERE };
             throw err;
           }
         }

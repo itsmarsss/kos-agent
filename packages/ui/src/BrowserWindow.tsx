@@ -47,6 +47,8 @@ export interface BrowserStatus {
   tabs: BrowserTab[];
   /** Where words typed in the address bar go, with %s for them. */
   search: string;
+  /** Why the browser is not running, when it could not be started. */
+  problem?: string;
 }
 
 type LiveEvent = { type: "status"; status: BrowserStatus } | { type: "tabs"; tabs: BrowserTab[] } | { type: "gone"; tab: string } | { type: "error"; error: string };
@@ -381,7 +383,7 @@ export function BrowserWindow({ open, grab = false, onClose, doing, prefer, pick
     : !status
       ? "connecting"
       : status.chrome !== "running"
-        ? "browser not started"
+        ? (status.problem ?? "browser not started")
         : live.gone
           ? "that tab closed"
           : live.frame
@@ -592,11 +594,11 @@ export function BrowserWindow({ open, grab = false, onClose, doing, prefer, pick
         {!live.frame && (
           <EmptyState variant="inline" className="browserwin-empty">
             {live.lost
-              ? "The live stream dropped. It comes back on its own when the browser does."
+              ? "The live stream dropped. Reconnecting…"
               : live.gone
                 ? "That tab closed. Pick another above."
                 : !current
-                  ? "No tab open yet. Type an address above, press +, or wait for KOS to open a page."
+                  ? "No tab open yet."
                   : "Waiting for the first frame…"}
           </EmptyState>
         )}

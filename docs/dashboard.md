@@ -93,12 +93,22 @@ The list on the left, in one scroll:
 In a chat:
 
 - The header says where it sits: an agent names its project, a project
-  chat says it orchestrates the project.
+  chat says it orchestrates the project. When it began and was last used,
+  and what it is for, are at the foot of its ⋯.
+- On a phone the header is the one every surface has: KOS, or "Can't reach
+  KOS" in its place, with an amber hand and count for what waits on you
+  and an amber globe where the chat read outside text, over the chat's
+  name. Press the name for your chats, a sheet from the foot; hold it for
+  the chat's own actions.
 - A message sent from Discord, a phone or another tab shows in the chat
   the moment its turn starts, marked with where it came from, rather than
   when the turn ends. One sent while a turn is already running waits
-  under it, marked queued and with where it came from, editable until its
-  turn starts; the list says how many wait in each chat, beside the dot,
+  under it, marked queued and with where it came from. One of your own words
+  can be taken back to the box, its files and its quote with it, until its turn
+  starts, and then does not run (`POST /api/pending/take`). Any that waits,
+  a guest's or another chat's too, can be dropped (`POST /api/pending/drop`);
+  its files stay in `uploads/`. KOS's own line after a decision of yours cannot.
+  The list says how many wait in each chat, beside the dot,
   as Discord says queued on the message itself.
 - In a project, the rail lists its overview, its orchestrator and its
   chats; its schedules are in the panel on the right.
@@ -144,12 +154,12 @@ In a chat:
   are a plain Save, which Enter in the name makes too. A change KOS refuses (a model its engine cannot run) writes
   nothing and says which part.
   The settings have a version, moved by every write to them from any
-  surface (the composer's chips, `/mode`, a rename, a schedule), and by
+  surface (the message box's menu, `/mode`, a rename, a schedule), and by
   every end of Auto: with its task, by the clock, by Halt KOS, whichever
   process threw it and whether or not it was released before anything
   read it (the switch counts its flips). A save is held against the
   settings as they are when it arrives, the mode read first. While KOS is
-  halted Auto is refused, here and on the composer's chip ("KOS is halted.
+  halted Auto is refused, here and in the message box's menu ("KOS is halted.
   Resume it, then set Auto."), rather than saved and then cleared. Written
   elsewhere while the sheet is open, they come in under the draft: what
   was not touched here follows them, what was stays, and the foot says so
@@ -160,7 +170,7 @@ In a chat:
   are held and the sheet stays. A changed draft is asked about before it
   is left (the ×, Cancel, Escape, Back, another chat opened under it), and
   on a phone a pull does not shut it. The name is also the page bar's
-  Rename, and the model and mode the composer's chips, which set theirs
+  Rename, and the model and mode the message box's menu, which sets theirs
   at once.
 - `@` references a project, page, file, schedule, chat, site or blob.
 - `#` names a channel on your Discord server, written as Discord writes
@@ -172,6 +182,8 @@ In a chat:
   `/compact`, `/clear`, `/tools`, `/help`. `/clear` and `/compact` take the
   chat out of KOS's context without taking it off your screen: what was
   said stays above a dashed line saying so, and KOS starts afresh below it.
+  What is said while `/compact` writes its summary stays below it; `/clear`
+  waits for a chat that is working, as Edit and Retry do.
   A chat deleted outright takes that with it.
 - A reply renders as markdown: emphasis, code, lists, quotes, tables, and
   two things Discord has that a chat wants too: a line starting with
@@ -197,9 +209,31 @@ In a chat:
   file itself, a PDF in the browser's viewer, an Office file as its text,
   with Open in Files and Download, and File | Raw to see the words KOS
   reads out of a document instead of the document.
-- Beside the composer: the model, how full the conversation is, and a chip
-  that says what memory the last turn was given. Open it to see each claim
-  with its scope and the log moments that came along.
+- Under the message box's plus: files, commands, mentions, how full the
+  conversation is, and what memory the last turn was given. Open that to
+  see each claim with its scope and the log moments that came along. The
+  chip beside the plus is the model and the mode, in one menu.
+- Where your browser has speech recognition the box has a microphone: a
+  press, or a hold, sends what you say; hands-free listens again after
+  each thing said until you mute it, press the cross or Escape (which
+  keeps the words), or go to another chat, whose box is its own: what you
+  had typed, attached or said stays in the chat it was for, other pages
+  opened meanwhile or not, until the page is reloaded. A Stop leaves hands-free as it was, muted or not. Unmuted,
+  hands-free carries on from the words the mute held: what is heard next
+  follows them, and all of it goes at the pause. With anything of yours added,
+  and for whatever else is in the box, a Stop's words too, only Send takes it,
+  and what is heard next is a message of its own. The tab's
+  title says when a tab out of sight is listening. It is the browser's own recognition. Where that cannot stay on the
+  computer, the first press hears nothing and says where your voice goes
+  ("Sends your voice to Google."), with Allow: Escape, typing or the
+  microphone again puts that away until the next press. Asked once in each browser,
+  and forgotten with the site's data. What it hears is sent as heard, as from KOS for
+  Chrome ([browser-extension.md](browser-extension.md)): never a command,
+  held for your yes where it was heard while KOS worked a device of yours,
+  and what a Stop, a mute or a lost line cut off waits in the box, marked.
+- What looks like a card number, a key or a password is not sent the first
+  time, typed or said: the box says so and, with the vault open, offers to
+  keep it as a secret. Send again sends it.
 - A tool call that needs a yes shows who is asking (the blob, the project's
   chat, or KOS itself), then Approve, Always and Deny in place. The same
   name heads the prompt on Discord, iMessage and SMS.
@@ -208,8 +242,9 @@ In a chat:
   message, rows guests wrote), no Always, burst, job consent or Auto covers
   what it does next that reaches outside, and its card says what it read:
   "After reading: an email from x@y, a page on example.com". The chat
-  keeps that taint: its header says "Read outside text" with **Trust this
-  chat again** until you press it (or `/trust`, `/clear`, a new chat). See
+  keeps that taint: its header says "Read outside text" (an amber globe on
+  a phone, in Chrome and on the Mac), which opens **Trust this chat
+  again**, until you press it (or `/trust`, `/clear`, a new chat). See
   [security](security.md#taint-the-chat).
 
 ## Browser
@@ -230,7 +265,7 @@ drawn at your screen's own pixel density, so it reads at any size.
 `⌘⇧B` shows and hides the window. **Following** keeps it on whoever is
 working; pick a tab yourself and it is **Pinned** until you say follow
 again. Each browser step in a thread keeps a small picture of the page as
-the agent left it, under its card; click it to see it large. That is the
+the agent left it, under the turn's steps; click it to see it large. That is the
 record of what a reply was looking at.
 
 **Your own tabs.** The strip ends in a **+**: a tab of your own, nobody's
@@ -340,8 +375,8 @@ a doubled Enter never approves the next ask unread. Each card arrives and
 leaves with a fade and an 8 px rise; the toast after says how it went, a
 no in the quiet tone, never the green check.
 
-A chat's mode chip goes back to Ask in one press; going into Auto is a
-choice in its menu, which says what Auto does.
+A chat's mode is chosen in its message box's menu, Ask and Auto alike; in
+Auto the chip is lit and says how much of it is left.
 
 An approval is a reference like anything else: `@approval:290` in a chat
 is a chip that opens it here, and the Inbox keeps every approval after it
@@ -666,7 +701,8 @@ any row by a few letters (`settingsindex.ts`). Every old address
 - **Security**: the dashboard token and remembered browsers, the network,
   sites KOS may reach, remembered approvals, the vault, a danger zone.
 - **Extensions**: Skills, MCP servers, Modules; Remove asks first.
-- **System**: where KOS runs, Show in Finder on a Mac host, Restart KOS (once
+- **System**: where KOS runs, the command to turn it back on when something
+  turned its launchd job off, Show in Finder on a Mac host, Restart KOS (once
   no chat is mid-turn and no coding agent is running; the page says what it
   waits on, and Cancel takes it back), and Halt KOS in a danger zone.
 

@@ -82,12 +82,12 @@ export function fsyncDir(dir: string): void {
 /**
  * Write `data` so the file is either all old or all new: a temp file made
  * fresh (never one already there, never through a link), fsynced, renamed
- * over, then the directory synced.
+ * over, then the directory synced. The owner's alone unless `mode` says otherwise.
  */
-export function writeAtomic(path: string, data: string | Buffer, dir: string): void {
+export function writeAtomic(path: string, data: string | Buffer, dir: string, mode = 0o600): void {
   const tmp = `${path}.tmp`;
   if (existsSync(tmp)) unlinkSync(tmp);
-  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
   try {
     writeSync(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data);
     fsyncSync(fd);
@@ -161,6 +161,9 @@ function alive(pid: number): boolean {
   }
 }
 
+/** The locks this process holds now. */
+const holding = new Set<string>();
+
 /**
  * Hold `path` while `run` reads the vault and writes it back, so the host
  * and the CLI never interleave a change. The lock is made whole before it
@@ -195,15 +198,17 @@ export function withFileLock<T>(path: string, run: () => T, now: () => number = 
         }
         continue;
       }
-      if (now() > until) throw new VaultFsError("another KOS process is changing the vault; try again in a moment");
+      if (now() > until) throw new VaultFsError("another KOS process is changing it; try again in a moment");
       pause(20);
     }
   } finally {
     unlinkSync(mine);
   }
+  holding.add(path);
   try {
     return run();
   } finally {
+    holding.delete(path);
     try {
       unlinkSync(path);
     } catch {
@@ -227,5 +232,7 @@ function stale(path: string, now: () => number): boolean {
   } catch {
     return false;
   }
+  // In a container a new KOS can have the number of the one that died holding it: its own number on a lock it does not hold is that.
+  if (pid === process.pid) return !holding.has(path);
   return Number.isInteger(pid) && pid > 0 && !alive(pid);
 }

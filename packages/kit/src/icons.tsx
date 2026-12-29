@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useId, type ReactElement, type ReactNode } from "react";
 
 /**
  * The glyphs the dashboard and KOS for Chrome draw, one set for both.
@@ -58,6 +58,12 @@ export const ChevronRight = ({ size = 14, title = "Expand" }: IconProps = {}): R
 export const ChevronDown = ({ size = 14, title = "Collapse" }: IconProps = {}): ReactElement => (
   <Icon title={title} size={size}>
     <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
+export const ChevronUp = ({ size = 14, title = "Expand" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <path d="m6 15 6-6 6 6" />
   </Icon>
 );
 
@@ -121,6 +127,30 @@ export const PinIcon = ({ size, title = "Attached" }: IconProps = {}): ReactElem
   </Icon>
 );
 
+/** Shut, and opened by its owner alone: the vault. */
+export const LockIcon = ({ size, title = "Locked" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <rect x="5" y="11" width="14" height="9.5" rx="2.5" />
+    <path d="M8 11V7.8a4 4 0 0 1 8 0V11" />
+  </Icon>
+);
+
+/** Show what was typed, and hide it again. */
+export const EyeIcon = ({ size, title = "Show" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </Icon>
+);
+
+export const EyeOffIcon = ({ size, title = "Hide" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="2.8" />
+    <path d="M4.5 4.5l15 15" />
+  </Icon>
+);
+
 export const UnpinIcon = ({ size, title = "Detached" }: IconProps = {}): ReactElement => (
   <Icon title={title} size={size}>
     <path d="M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6zM12 14v6M4 4l16 16" />
@@ -154,14 +184,6 @@ export const RetryIcon = ({ size, title = "Retry" }: IconProps = {}): ReactEleme
   </Icon>
 );
 
-/** Put back what a turn changed: an arrow turning back on itself. */
-export const UndoIcon = ({ size, title = "Undo" }: IconProps = {}): ReactElement => (
-  <Icon title={title} size={size}>
-    <path d="M9 14 4 9l5-5" />
-    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-  </Icon>
-);
-
 export const DiceIcon = ({ size, title = "Another shape" }: IconProps = {}): ReactElement => (
   <Icon title={title} size={size}>
     <rect x="4" y="4" width="16" height="16" rx="4.5" />
@@ -169,15 +191,6 @@ export const DiceIcon = ({ size, title = "Another shape" }: IconProps = {}): Rea
     <circle cx="15" cy="15" r="1.1" fill="currentColor" stroke="none" />
     <circle cx="15" cy="9" r="1.1" fill="currentColor" stroke="none" />
     <circle cx="9" cy="15" r="1.1" fill="currentColor" stroke="none" />
-  </Icon>
-);
-
-export const ForkIcon = ({ size, title = "Fork" }: IconProps = {}): ReactElement => (
-  <Icon title={title} size={size}>
-    <circle cx="7" cy="19" r="2.2" />
-    <circle cx="7" cy="5" r="2.2" />
-    <circle cx="17" cy="9" r="2.2" />
-    <path d="M7 7.2v9.6M7 12h5a3 3 0 0 0 3-3" />
   </Icon>
 );
 
@@ -220,10 +233,17 @@ function Glyph({ children, size }: { children: ReactNode; size: number }): React
   );
 }
 
+/** That the message box's chip opens something: sized and weighed by its row. */
+export const ChipChevron = (): ReactElement => (
+  <svg className="composer-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
 /** Send, on the composer's round button, as in the side panel. */
 export const SendIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>
-    <path d="M5 12h14M13 6l6 6-6 6" />
+    <path d="M12 19V5M6 11l6-6 6 6" />
   </Glyph>
 );
 
@@ -365,10 +385,36 @@ export const PlusIcon = ({ size = 14, title = "Add" }: IconProps = {}): ReactEle
   </Icon>
 );
 
-export const MicIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+/** The microphone: `filled` while it listens. */
+export const MicIcon = ({ size = 15, filled = false }: IconProps & { filled?: boolean } = {}): ReactElement => (
   <Glyph size={size}>
-    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <rect x="9" y="3" width="6" height="11" rx="3" fill={filled ? "currentColor" : "none"} />
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+  </Glyph>
+);
+
+/** The microphone, filled, with a stroke through it that stands clear of it: open to nothing until it is pressed again. */
+export const MicOffIcon = ({ size = 15 }: IconProps = {}): ReactElement => {
+  const clear = useId();
+  return (
+    <Glyph size={size}>
+      <mask id={clear} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <path d="M0 0h24v24H0z" fill="#fff" stroke="none" />
+        <path d="m4 4 16 16" stroke="#000" strokeWidth="4.6" />
+      </mask>
+      <g mask={`url(#${clear})`}>
+        <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+      </g>
+      <path d="m4 4 16 16" />
+    </Glyph>
+  );
+};
+
+/** A sound wave: words the microphone heard, not typed. */
+export const HeardIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="M3 10v4M7.5 7v10M12 3.5v17M16.5 7v10M21 10v4" />
   </Glyph>
 );
 
@@ -376,12 +422,6 @@ export const MicIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
 export const RepeatIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>
     <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
-  </Glyph>
-);
-
-export const PaperclipIcon = ({ size = 17 }: IconProps = {}): ReactElement => (
-  <Glyph size={size}>
-    <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 0 1 5.65 5.66l-9.2 9.19a2 2 0 0 1-2.82-2.83l8.49-8.48" />
   </Glyph>
 );
 

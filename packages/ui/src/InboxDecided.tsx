@@ -48,7 +48,7 @@ const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1)
 /** How it was decided and where, without when: the row's time says that. */
 export function outcomeWords(a: DecidedAction): string {
   if (a.decidedBy === AUTO_DECIDER) return "by Auto mode";
-  return lowerFirst(decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: null, requestedAt: a.requestedAt }));
+  return lowerFirst(decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: null, requestedAt: a.requestedAt, ...(a.unrun ? { unrun: true } : {}) }));
 }
 
 /** The rows by the day they were decided on, in the order they came. */
@@ -271,7 +271,7 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
       <div ref={list} className="inbox-rows" tabIndex={-1}>
         {missing !== null && <p className="hint inbox-missing">No ask #{missing}.</p>}
         {!pageRead && listed.length === 0 && <RowsLoading label="What was decided" />}
-        {pageRead && listed.length === 0 && (filter === "all" && !q ? <EmptyState title="Nothing decided yet.">Every approval you or KOS settle is kept here, with where it was decided.</EmptyState> : <EmptyState query={{ noun: "decisions", words: q, onClear: () => choose("all") }} />)}
+        {pageRead && listed.length === 0 && (filter === "all" && !q ? <EmptyState title="Nothing decided yet." /> : <EmptyState query={{ noun: "decisions", words: q, onClear: () => choose("all") }} />)}
         {byDay(listed).map((g) => (
           // No count by the day: only the rows loaded are known here, not the day's.
           <RowGroup key={g.day} title={g.day}>
@@ -334,7 +334,7 @@ function DecidedPane({ a, onClose, onOpenChat }: { a: DecidedAction; onClose: ()
     { label: "Step", value: toolWords(a.tool) },
     ...(a.asker ? [{ label: "Asked by", value: capWords(a.asker, 60) }] : []),
     { label: "Asked", value: momentWords(a.requestedAt) },
-    { label: "Decided", value: decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: a.decidedAt, requestedAt: a.requestedAt }) },
+    { label: "Decided", value: decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: a.decidedAt, requestedAt: a.requestedAt, ...(a.unrun ? { unrun: true } : {}) }) },
     ...(a.decidedDevice ? [{ label: "Device", value: a.decidedDevice }] : []),
     ...(a.reason ? [{ label: "Why it asked", value: capWords(a.reason, 400) }] : []),
   ];
@@ -367,7 +367,7 @@ function DecidedPane({ a, onClose, onOpenChat }: { a: DecidedAction; onClose: ()
       {a.decidedBy === AUTO_DECIDER && (
         <PaneSection>
           <p className="inbox-pane-text">
-            <Tag>Auto mode</Tag> This chat was set to Auto, so KOS went ahead without asking you.
+            <Tag>Auto mode</Tag> KOS went ahead without asking you.
           </p>
         </PaneSection>
       )}

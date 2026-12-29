@@ -14,22 +14,23 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, useStopping, Waiting } from "@kos/kit";
+import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
+import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { voiceConsent } from "./voiceconsent.js";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
-import { SecretOffer } from "./SecretOffer.js";
-import { VoiceInput } from "./VoiceInput.js";
+import { PhoneChatHead } from "./PhoneChatHead.js";
+import { SecretOffer, useSecretGate, type Offers } from "./SecretOffer.js";
 
-import { ContextMeter } from "./ContextMeter.js";
+import { useChatMemory } from "./chatmemory.js";
 import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chattree.js";
 import { AgentPanel, type BlobControls } from "./AgentPanel.js";
 import { ConfirmButton } from "./kit.js";
 import { Gutter } from "./Gutter.js";
-import { NewProjectDialog } from "./NewProjectDialog.js";
+import { NewProjectDialog, type NewProjectDialogProps } from "./NewProjectDialog.js";
 import { railRowKeys, railSearchKeys } from "./railkeys.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { ProjectPanel } from "./ProjectPanel.js";
@@ -41,6 +42,7 @@ import { ArtifactOpen, type ArtifactOpeners } from "./ArtifactStep.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import {
   api,
+  HttpError,
   UnreadError,
   type CronJob,
   type Attachment,
@@ -54,12 +56,13 @@ import {
   type Project,
   type DiscordChannel,
 } from "./api.js";
-import { answeredAside, queuedAnyway, retireAsides, waitingAsides, waitingRows, type Aside } from "./asides.js";
+import { answeredAside, retireAsides, waitingAsides, waitingRows, type Aside } from "./asides.js";
 import { tabName } from "./address.js";
-import { AttachButton, useAttachments, useDropZone } from "./Attachments.js";
-import { AttachmentStrip } from "./AttachmentStrip.js";
+import { useAttachments, useDropZone, useFilePicker, type ChatFiles } from "./Attachments.js";
+import { AttachmentStrip, type StripItem } from "./AttachmentStrip.js";
+import { AWAY_ID } from "./HostBanner.js";
 import { OriginLine, surfaceName } from "./OriginLine.js";
-import { ModelPicker } from "./ModelPicker.js";
+import { MODELS_HREF, useChatModel } from "./chatmodel.js";
 import { useChatMode } from "./chatmode.js";
 import { HighlightedInput } from "./HighlightedInput.js";
 import {
@@ -70,18 +73,16 @@ import {
   type Suggestion,
   type Trigger,
 } from "./Autocomplete.js";
-import { Thinking } from "./Thinking.js";
-import { MessageEditor } from "./MessageActions.js";
-import { MessageTurn, type TurnAction } from "./MessageTurn.js";
+import { MessageTurn } from "./MessageTurn.js";
 import { UndoSheet } from "./UndoSheet.js";
 import { undoAnchors } from "./undoAnchors.js";
-import { UnsentNote } from "./UnsentNote.js";
 import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js";
 import { useBackCloses } from "./backcloses.js";
 import { useKeptScroll } from "./scrollmemory.js";
 import { usePhoneStack } from "./phonestack.js";
-import { useReach } from "./reach.js";
+import { answering, pause, Unreached, useReach } from "./reach.js";
 import { useStable } from "./stable.js";
+import { chatHand, chatKept, leftHere } from "./chatkept.js";
 
 import {
   clearProgress,
@@ -93,9 +94,10 @@ import {
   onRenamed,
   type Live,
 } from "./progress.js";
-import { LiveTurn } from "./LiveTurn.js";
+import { LiveFoot, LiveTurn } from "./LiveTurn.js";
 import { ActivityDot, buildDot, QueuedMark } from "./StatusDot.js";
-import { ToolCall } from "./ToolCall.js";
+import { Signed } from "./signed.js";
+import { isTurnItem, stretchesOf, TurnSteps } from "./TurnSteps.js";
 import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
@@ -103,7 +105,7 @@ import { useFound } from "./found.js";
 import { goUp } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
-import { backInComposer, composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
+import { composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
 
 /**
  * The chats page: a list that stays usable at fifty conversations, and the
@@ -134,6 +136,10 @@ export interface AgentMode {
 }
 
 export interface ChatsPageProps {
+  /** KOS works a device of the owner's, or did a moment ago: what the microphone hears may be the room's (the status says). */
+  overWork?: boolean;
+  /** The microphone opened or closed here: the page's title says so. */
+  onListening?: (on: boolean) => void;
   conversations: Conversation[];
   /** Manifest projects, so the rail shows a project even before it has an orchestrator conversation. */
   projects: Project[];
@@ -142,8 +148,6 @@ export interface ChatsPageProps {
   loading?: boolean;
   /** The landing was asked for (New chat): on a phone it takes the list's place, as an open chat does. */
   composing?: boolean;
-  /** Pending-action ids still awaiting a decision. */
-  pendingApprovals: Set<string>;
   /**
    * Every action waiting on the owner, so this chat can show the ones that
    * belong to it but are not in its transcript: a build's own requests come
@@ -161,11 +165,12 @@ export interface ChatsPageProps {
   crons: CronJob[];
   /** Open the editor on a job, or on a new one for a project. */
   onEditCron: (job?: CronJob, projectSlug?: string) => void;
-  onOpen: (id: string) => void;
+  /** Opens a chat; `made`: it as it was just made, before any list has it. */
+  onOpen: (id: string, made?: Conversation) => void;
   /** A project row opens the project's workspace; its chat is one action from there. */
   onOpenProject: (slug: string) => void;
   /** An empty project from the rail's +, the same dialog the Projects page has. */
-  onCreateProject?: (input: { name: string; type: string }) => Promise<void>;
+  onCreateProject?: NewProjectDialogProps["onCreate"];
   /** Delete a project from its row's menu; two presses, like deleting a chat. */
   onDeleteProject?: (slug: string) => Promise<void>;
   /**
@@ -198,16 +203,199 @@ export interface ChatsPageProps {
   onComposed?: () => void;
 }
 
+/** A desk's bar while KOS cannot be reached. */
+const AWAY: PageStatus = { tone: "warn", word: CHAT_HEAD_WORDS.away };
 
-/** A title cut to a length, with an ellipsis: the composer's placeholder names the chat however long it is. */
-/** A message that did not reach KOS, as Retry sends it again. */
-interface Unsent {
-  text: string;
+/** Each chat's box, kept while another page of the dashboard is open. In memory alone, but for words given back into one (`chatKept`): a draft may hold a secret. */
+export const chatDrafts = newDrafts();
+/** What was given back into them, and the place of each message among those that went: several given back stand in the order they were said. */
+const chatGivenBack = new GivenBack(chatKept);
+let chatSends = 0;
+/** The files beside them, and what became of a secret in them. */
+export const chatFiles: ChatFiles = new Map();
+export const chatSecrets: Offers = new Map();
+/** Those given back into a box as KOS never had them, which it may have yet: the box of each, and its place, with its files. */
+export const chatLapsed = new Map<string, Lapsed>();
+/** The message edited in each chat's box: until it is sent or let go, whatever is open meanwhile; words of the box's own once that message is gone. */
+export const chatEdits = new Map<string, Edit<Reword>>();
+/**
+ * What is edited, and the `files` the box held, given back with its draft: a
+ * message KOS has, by its line, said again there or `anew` in a copy of the
+ * chat, the files it `carried` going along; or one that waited, `queued`, out
+ * of its queue as it was sent.
+ */
+type Reword = { files: Attachment[] } & ({ line: OwnerLine; anew: boolean; carried: StripItem[] } | { queued: Taken });
+/** One that waited, taken back: kept in this browser by its `id`, which it goes by when it is sent, until it is sent, put back or dropped. */
+type Taken = Given & { files: Attachment[]; id: string };
+interface Lapsed {
+  chat: string;
+  n: number;
   files: Attachment[];
 }
+/** The latest few, as their files are held with them. */
+const LAPSED_MAX = 20;
+export function lapse(mid: string, lapsed: Lapsed): void {
+  chatLapsed.set(mid, lapsed);
+  if (chatLapsed.size > LAPSED_MAX) chatLapsed.delete(chatLapsed.keys().next().value!);
+}
+/** Each message that did not reach KOS, or that nobody knows of yet, by its id and with the bubble that stands for it in its chat, for its Retry and Edit. */
+export const chatUnsent = new Map<string, Map<string, Unsent>>();
+function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void {
+  const rest = new Map(chatUnsent.get(chat));
+  rest.delete(mid);
+  chatUnsent.set(chat, unsent ? rest.set(mid, unsent) : rest);
+}
 
-function clipped(title: string, max: number): string {
-  return title.length > max ? `${title.slice(0, max - 1).trimEnd()}…` : title;
+/** What New chat's page sent into the chat it opened, until KOS has answered it: that chat's first read may come before the words are in it. */
+const chatOpenings = new Map<string, Bubble>();
+
+chatHand.typing = () => [...chatDrafts.boxes.values()].some((d) => d.text.trim()) || [...chatFiles.values()].some((files) => files.length > 0) || chatEdits.size > 0;
+
+/** The words that opened a chat, while its events do not hold them yet. */
+function openingOf(id: string, events: ChatEvent[]): ChatEvent[] {
+  const words = chatOpenings.get(id);
+  return !words || events.some((e) => e.kind === "message" && e.mid === words.mid) ? [] : [words];
+}
+
+/** A chat's events as KOS has them, with the owner's messages it does not have among them, each where it was sent: those that did not reach it, and the one that opened it. */
+function withUnsent(id: string, events: ChatEvent[]): ChatEvent[] {
+  const all = [...events];
+  for (const e of [...[...(chatUnsent.get(id)?.values() ?? [])].map((u) => u.bubble), ...openingOf(id, events)]) {
+    const sent = timeOf(e);
+    const next = all.findIndex((x) => timeOf(x) > sent);
+    all.splice(next < 0 ? all.length : next, 0, e);
+  }
+  return all;
+}
+/** Those KOS has after all stand in the chat, or among what waits there, as it has them: said once. */
+function landed(id: string, has: readonly { mid?: string }[]): void {
+  for (const { mid } of has) {
+    if (mid === undefined || !chatUnsent.get(id)?.has(mid)) continue;
+    holdUnsent(id, mid, undefined);
+    chatKept.message(ownMessageId(DASHBOARD_SENDER, mid) ?? mid, undefined);
+  }
+}
+const timeOf = (e: ChatEvent): number => (e.kind === "message" ? (e.at ?? 0) : 0);
+/** What the menus know the words by that opened a turn running here, said somewhere else. */
+const LIVE_SAID = "live-said";
+/** Whether KOS has it: its place in the chat, and the owner's turns, are counted by those alone. */
+const reached = (e: ChatEvent): boolean => e.kind !== "message" || e.unsent === undefined;
+/** Whether it is one of the owner's turns, as rewind counts them. */
+const isTurn = (e: ChatEvent): boolean => e.kind === "message" && e.role === "you" && reached(e);
+
+/** The owner's turns KOS still holds, below the last divider: each as rewind names it, its words and its place among the events. */
+function ownerLines(events: ChatEvent[], ownerAbove: number): { line: OwnerLine; text: string; i: number }[] {
+  const divider = events.map((e) => e.kind).lastIndexOf("divider");
+  let index = divider < 0 ? ownerAbove : 0;
+  return events.flatMap((e, i) =>
+    i > divider && isTurn(e) && e.kind === "message" ? [{ line: { index: index++, ...(e.mid !== undefined ? { mid: e.mid } : e.at !== undefined ? { at: e.at } : {}) }, text: e.text, i }] : [],
+  );
+}
+/** The one a line names, wherever it stands by now. */
+function lineIn(lines: ReturnType<typeof ownerLines>, line: OwnerLine): (typeof lines)[number] | undefined {
+  const same = lines.filter((l) => (line.mid !== undefined ? l.line.mid === line.mid : line.at !== undefined ? l.line.at === line.at : l.line.index === line.index));
+  return same.find((l) => l.line.index === line.index) ?? same[0];
+}
+
+/** How long a heard message waits to hear whether KOS works a device of the owner's: past it, it is taken as heard over that work. */
+const WORK_ASKED_MS = 2_000;
+
+/** Whether typed words name one of KOS's commands; anything else, "/etc/hosts" too, is a message. */
+function isCommand(text: string): boolean {
+  const word = /^\/(\S+)/.exec(text)?.[1]?.toLowerCase();
+  return word !== undefined && CHAT_COMMANDS.some((c) => c.name === word || c.aliases?.includes(word));
+}
+
+/** What a message is besides what the composer holds: a block's Send, one that did not reach KOS sent again, or words just heard. */
+interface Given {
+  text: string;
+  files?: Attachment[];
+  /** What it was said about, as a queued message kept it. */
+  quote?: Quoted;
+  heard?: HeardMark;
+  /** Heard, and typed on. */
+  byHand?: true;
+  /** Sent once already, by the owner: under this id, so that KOS runs it once. */
+  again?: { id: string; n: number };
+  /** Let past the offer over the box it was typed in. */
+  offered?: true;
+  /** The id it is kept by already. */
+  id?: string;
+}
+
+type Bubble = ChatEvent & { kind: "message" };
+
+/** A message in the thread that KOS may not have, its place among those that went, and what is sent again. */
+interface Unsent {
+  bubble: Bubble;
+  given: Given & { again: { id: string; n: number } };
+}
+
+/** A message as it went: what is needed to say what became of it. */
+interface Out extends Unsent {
+  chat: string;
+  command: boolean;
+  midTurn: boolean;
+  /** For a chat being opened: on its way into sight while none is. */
+  opening?: true;
+}
+
+/** Whether the words an earlier page left were taken up yet: once for each page. */
+export const chatPage = { began: false };
+/** What a message of the owner's reads as in its chat, as it goes. */
+const bubbleOf = (mid: string, text: string, files: Attachment[], quote?: Quoted): Bubble => ({
+  kind: "message",
+  role: "you",
+  text,
+  mid,
+  at: Date.now(),
+  ...(quote ? { quote } : {}),
+  ...(files.length ? { attachments: files.map((f) => ({ name: f.name, ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}) })) } : {}),
+});
+
+/** The mark of one that waits, as KOS says it was heard. */
+const markOf = (heard: PendingMessage["heard"]): HeardMark | undefined => heard && { duringSession: heard.duringSession === true, at: [Date.now()] };
+
+/** Whether one asked back is out of its queue, by how it stands. KOS lists every message of this page's; one of another surface's that it does not list may have run. */
+const outOfQueue = (id: string, had: HadMessage | undefined): boolean => (had ? had.standing === "dropped" : !id.includes(":"));
+
+/** One out of its queue, kept as it stands in the box; as it was, where nothing is left of it there or what is may not be written. */
+function keepTaken(chat: string, was: Taken, now?: Draft): void {
+  const as = now?.text.trim() && mayKeep(now.text) && !mayBeginSecret(now.text) ? { words: now.text, mark: now.mark, byHand: now.byHand } : { words: was.text, mark: was.heard, byHand: was.byHand };
+  const { words, mark, byHand } = as;
+  chatKept.message(was.id, { chat, words, at: Date.now(), ...(was.quote ? { quote: was.quote } : {}), ...(was.files.length ? { files: true } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }, now !== undefined);
+}
+
+/** Said where the words of a chat that is gone went to. */
+const CHAT_GONE = "That chat is gone";
+
+/**
+ * How a message stands with KOS, as soon as it says; undefined where it never
+ * had it. Only its own list says that, or a KOS from before there was one
+ * (404). Any other answer is none: a KOS that starts, a proxy in front of it,
+ * a sign-in that lapsed. It is asked again, or a message that waits in there
+ * would run beside its copy.
+ */
+async function standingOf(id: string): Promise<HadMessage | undefined> {
+  for (let time = 0; ; time++) {
+    try {
+      const { standings } = await api.standings([id]);
+      if (standings) return standings[id];
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) return undefined;
+      if (err instanceof Unreached) {
+        await answering();
+        continue;
+      }
+    }
+    await pause(time);
+  }
+}
+
+/** What listens on this page: the browser's own recognizer, where it has one. */
+function pageRecognizer(): Recognizer | undefined {
+  const engine = browserSpeech();
+  return engine && new BrowserRecognizer(engine, navigator.language || "en-US", voiceConsent, () => micAccess(true));
 }
 
 /** What a running conversation is doing, for the list. */
@@ -236,7 +424,7 @@ export function chatRowWords(title: string, chat: Pick<Conversation, "activity" 
   const state =
     opts.waiting || chat.activity === "needs-you" ? "needs you" : opts.working || chat.activity === "working" ? "working" : chat.activity === "error" ? "failed" : chat.unread ? "unread" : null;
   const queued = opts.queued ? `${opts.queued} queued` : null;
-  return [title, state, queued, timeWords(chat.updatedAt)].filter(Boolean).join(", ");
+  return [title, state, queued, chatAgeSaid(chat.updatedAt)].filter(Boolean).join(", ");
 }
 
 function ThreadDot({
@@ -262,15 +450,8 @@ export function landingMode(composing: boolean): LandingMode {
   return composing ? "chat" : "kos";
 }
 
-/** The landing's heading for each choice, so it never promises KOS's routing for a chat of the owner's own. */
-export const LANDING_WORDS: Readonly<Record<LandingMode, { title: string; sub: string }>> = {
-  kos: { title: "What do you want done?", sub: "KOS finds the chat, project or blob it belongs in, or starts one." },
-  chat: { title: "Start a new chat", sub: "A chat of its own, empty until you write. KOS answers here." },
-  project: { title: "Start a project", sub: "Describe it, and KOS makes the project and its chat." },
-};
-
 /** What KOS's own chat is for, in place of the prompt it runs on. */
-export const KOS_CHAT_LINE = "Tell KOS what you want done. It finds the chat, project or blob the work belongs in, or starts one.";
+export const KOS_CHAT_LINE = "Tell KOS what you want done.";
 
 /**
  * The one line under a chat's title. KOS's chat, a project's orchestrator
@@ -286,12 +467,13 @@ export function chatLine(chat: Pick<Conversation, "kind" | "brief" | "projectSlu
 }
 
 export function ChatsPage({
+  overWork = false,
+  onListening,
   conversations,
   projects,
   activeId,
   loading = false,
   composing = false,
-  pendingApprovals,
   approvals,
   deciding,
   agents,
@@ -321,11 +503,16 @@ export function ChatsPage({
   const [events, setEvents] = useState<ChatEvent[]>([]);
   /** The chat whose Configure sheet is up, and whether it is: kept by id, so another chat opened under a changed draft does not take the draft with it. */
   const [editing, setEditing] = useState<{ id: string; open: boolean } | null>(null);
-  const [draft, setDraft] = useState("");
+  const box = useHeardBox(activeId ?? "", undefined, chatDrafts);
+  const { setText: setDraft } = box;
+  const edits = useEditing(box, chatEdits);
+  const draft = box.draft.text;
+  const secrets = useSecretGate(activeId ?? "", chatSecrets);
+  /** The landing's own field is no chat's. */
+  const [landingOffers] = useState<Offers>(() => new Map());
+  const landingSecrets = useSecretGate("", landingOffers);
   // KOS not answering this tab: sending waits, and says so, until it is back.
   const reach = useReach();
-  // The files of each message that did not reach KOS, by its bubble, for its Retry and Edit.
-  const unsentFiles = useRef(new Map<ChatEvent, Attachment[]>());
   /** References put in the composer after what is typed, and the composer focused for the question. */
   const addToDraft = (words: string): void => {
     setDraft((d) => (d.trim() ? `${d.replace(/\s+$/, "")} ${words} ` : `${words} `));
@@ -356,6 +543,10 @@ export function ChatsPage({
   // therefore thrown away by the reload after sending: /help printed nothing
   // at all, and /clear emptied the chat without saying it had.
   const [notes, setNotes] = useState<{ id: number; text: string }[]>([]);
+  /** The one line over the box, until the owner types, sends or leaves the chat. */
+  const [boxLine, setLine] = useState<{ chat: string | undefined; text: string }>();
+  /** Said over a chat's box; the open one's, where none is named. */
+  const setBoxLine = (text: string | undefined, chat = activeIdRef.current): void => setLine(text === undefined ? undefined : { chat, text });
   const [pending, setPending] = useState<PendingMessage[]>([]);
   /**
    * Sent while a turn was running here, until the server answers for it. The
@@ -363,17 +554,25 @@ export function ChatsPage({
    * under the running turn, never above the steps and words already shown.
    */
   const [asides, setAsides] = useState<Aside[]>([]);
-  const asideKeys = useRef(0);
   /** A chat's waiting rows as fetched: each new row is an aside sent here, which it then stands for. */
   const showPending = (id: string, rows: PendingMessage[]): void => {
     if (id === activeIdRef.current) setPending(rows);
     setAsides((a) => retireAsides(a, id, rows));
   };
-  /** The queued message being rewritten, if any. */
-  const [editingQueued, setEditingQueued] = useState<{ id: number; text: string } | null>(
-    null,
-  );
-  const attachments = useAttachments();
+  const attachments = useAttachments(activeId ?? "", chatFiles);
+  /** The files of a message given back, with its words: under an edit, where those go too. */
+  const filesBack = (files: Attachment[], to = activeId ?? ""): void => {
+    const edit = chatEdits.get(to);
+    if (!edit) attachments.restore(files, to);
+    else if (!edit.of.files.length) edit.of.files = files;
+  };
+  /** Ends an edit, and gives the box back what it held. */
+  const takeEdit = (chat: string): Edited<Reword> | undefined => {
+    const was = edits.stop(chat);
+    if (was) attachments.put(was.of.files, chat);
+    if (was && "queued" in was.of) chatKept.message(was.of.queued.id, undefined);
+    return was;
+  };
   const progress = useProgress();
   /** Threads with an approval waiting, from the same list the inbox shows. */
   const waitingOn = useMemo(
@@ -416,9 +615,12 @@ export function ChatsPage({
   /*
    * On a phone there is no room for two panes. The list is the page, and an
    * open chat a layer pushed over it (phonestack.ts); over the chat the list
-   * is a drawer from the toggle, shut again when a chat is picked.
+   * is a sheet from the foot, opened from the chat's name and shut again when
+   * a chat is picked.
    */
   const narrow = useNarrow();
+  /** A phone's rows: no ⋯ of their own (styles.css), so each carries its menu's other door. */
+  const phoneRows = useSheetMode();
   /** A chat, or the landing, is open: on a phone, the layer over the list. */
   const hasView = Boolean(activeId) || composing;
   const [listOpen, setListOpen] = useState(false);
@@ -450,28 +652,37 @@ export function ChatsPage({
   const [mode, setMode] = useState<LandingMode>(landingMode(composing));
   // New chat means a chat of the owner's own; opening Chats bare means KOS's front door.
   useEffect(() => setMode(landingMode(composing)), [composing]);
-  const startFromLanding = async (): Promise<void> => {
-    const text = opening.trim();
-    if (!text || creating) return;
+  /** The chat the landing's words go to: KOS's own thread, where a command that names no chat runs too, or one made for them. */
+  const landingChat = async (text: string, command: boolean): Promise<{ id: string; made?: Conversation }> => {
+    if (startsChat(text)) {
+      const made = await api.newConversation(text.replace(/^\/\S+\s*/, ""));
+      return { id: made.id, made };
+    }
+    if (mode === "project" && !command) return { id: (await api.createProject(text.split("\n")[0]!.slice(0, 48) || "New project")).conversationId };
+    if (mode === "chat" && !command) {
+      const made = await api.newConversation();
+      return { id: made.id, made };
+    }
+    const own = orchestrator ?? (await api.conversations()).find((c) => c.kind === "orchestrator");
+    if (!own) throw new Error("KOS is still starting");
+    return { id: own.id, made: own };
+  };
+  /** Opens the chat at once and sends there, where the words are seen, and what became of them. `asked`: one of the things to ask, pressed; else what is typed. */
+  const startFromLanding = async (asked?: string): Promise<void> => {
+    const text = asked ?? opening.trim();
+    if (!text || creating || reach.down || (asked === undefined && landingSecrets.holds(opening))) return;
+    if (asked === undefined && runLocally(text)) return setOpening("");
     setCreating(true);
     try {
-      let id: string;
-      if (mode === "kos") {
-        id = (await api.orchestrator(text)).conversationId;
-      } else if (mode === "project") {
-        const name = text.split("\n")[0]!.slice(0, 48) || "New project";
-        const r = await api.createProject(name);
-        void api.message(text, r.conversationId).catch(() => undefined);
-        id = r.conversationId;
-      } else {
-        const c = await api.newConversation();
-        void api.message(text, c.id).catch(() => undefined);
-        id = c.id;
-      }
-      setOpening("");
+      const { id, made } = await landingChat(text, isCommand(text));
+      if (asked === undefined) setOpening("");
       onChanged();
-      onOpen(id);
-    } finally {
+      onOpen(id, made);
+      // The chat it asks for is its whole answer.
+      if (!startsChat(text)) void send({ text, offered: true }, id);
+    } catch (err) {
+      // No chat was made: what was typed is still in the field.
+      toast.error(err);
       setCreating(false);
     }
   };
@@ -491,11 +702,12 @@ export function ChatsPage({
   useEffect(() => {
     if (!listOpen) setMenuFor(null);
   }, [listOpen]);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [rewinding, setRewinding] = useState(false);
+  /** A message's menu is open: the thread keeps still under it. */
+  const [menuOpen, setMenuOpen] = useState(false);
   /** The open chat's turns with something to undo, and the one whose sheet is open. */
   const [undoTurns, setUndoTurns] = useState<UndoTurn[]>([]);
-  const [undoing, setUndoing] = useState<{ turn: string; rewind?: number } | null>(null);
+  const [undoing, setUndoing] = useState<{ turn: string; rewind?: OwnerLine } | null>(null);
   const [archived, setArchived] = useState<Conversation[]>([]);
 
   // Fetched only when asked for: an archived chat is something you go looking
@@ -507,7 +719,14 @@ export function ChatsPage({
       .then((all) => setArchived(all.filter((c) => c.archived)))
       .catch(() => setArchived([]));
   }, [showArchived, conversations]);
-  const drop = useDropZone((l) => void attachments.add(l));
+  /** The message KOS has that is edited in the box. */
+  const rewording = edits.now && "line" in edits.now.of ? edits.now.of : undefined;
+  /** Or the one taken back out of its queue. */
+  const waited = edits.now && "queued" in edits.now.of ? edits.now.of.queued : undefined;
+  // Its own files go along with it, and no others.
+  const addFiles = (list: FileList | null): void => void (rewording || attachments.add(list));
+  const drop = useDropZone(addFiles);
+  const picker = useFilePicker(addFiles);
   const live = activeId ? progress[activeId] : undefined;
   /**
    * A message the server was given directly, shown until the transcript
@@ -533,6 +752,8 @@ export function ChatsPage({
   const running = working || sendingIn === activeId;
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
+  const chatsRef = useRef(conversations);
+  chatsRef.current = conversations;
   /**
    * How much of a long chat is read: its newest `CHAT_WINDOW` events, more
    * at each Show earlier, back to that on opening another chat; and what is
@@ -548,13 +769,40 @@ export function ChatsPage({
       return got;
     });
   };
-  const showChat = (got: Awaited<ReturnType<typeof api.conversation>>): void => {
+  /** The same once a turn has ended there, waited for while KOS cannot be reached. */
+  const readAnswered = async (id: string): ReturnType<typeof api.conversation> => {
+    for (;;) {
+      try {
+        return await readChat(id);
+      } catch (err) {
+        if (!(err instanceof Unreached)) throw err;
+        await answering();
+      }
+    }
+  };
+  const showChat = (id: string, got: Awaited<ReturnType<typeof api.conversation>>): void => {
+    const has = [...got.events.filter((e) => e.kind === "message"), ...got.pending];
+    landed(id, has);
+    for (const { mid = "" } of has) {
+      const back = chatLapsed.get(mid);
+      if (!back) continue;
+      chatLapsed.delete(mid);
+      const inHand = chatGivenBack.take(edits.under, back.chat, back.n);
+      const edit = chatEdits.get(back.chat);
+      if (!inHand && edit) edit.of.files = edit.of.files.filter((f) => !back.files.includes(f));
+      else if (!inHand) attachments.withdraw(back.files, back.chat);
+      setBoxLine(inHand ? MESSAGE_WORDS.took : undefined, back.chat);
+    }
     setEvents(got.events);
     const next = { earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 };
     setCut((now) => (now.earlier === next.earlier && now.ownerAbove === next.ownerAbove ? now : next));
   };
   /** When the chat on screen was opened, on the page's clock: what its placeholder's wait is counted from. */
   const openedAt = useRef(performance.now());
+  // What is on screen belongs to a conversation. Keyed only on id and stamp,
+  // returning to a chat mid-turn matched the key it was last loaded under and
+  // skipped the fetch, leaving another conversation's transcript on screen.
+  const [loadedFor, setLoadedFor] = useState<{ id: string; stamp: number } | null>(null);
   /** The chat whose first read failed, and a count that reads it again on Retry. */
   const [unread, setUnread] = useState<string | null>(null);
   const [retries, setRetries] = useState(0);
@@ -594,11 +842,16 @@ export function ChatsPage({
       })),
     };
   }, [project?.slug, conversations, activeId, approvals]);
-  const suggestions = useSuggestions(trigger, suggestionOptions);
+  // Words a microphone heard are never a command, so none is offered over them.
+  const offers = box.draft.mark && (trigger?.char === "/" || trigger?.char === "arg") ? null : trigger;
+  const suggestions = useSuggestions(offers, suggestionOptions);
 
+  /** The words the owner shut the list on: it stays shut until they type on. */
+  const shutAt = useRef<string>(undefined);
   const syncTrigger = (): void => {
     const el = inputRef.current;
-    if (!el) return;
+    if (!el || el.value === shutAt.current) return;
+    shutAt.current = undefined;
     setTrigger(readTrigger(el.value, el.selectionStart ?? el.value.length));
     setAcCursor(0);
   };
@@ -619,14 +872,16 @@ export function ChatsPage({
   const threadScroll = useOverlayScroll(boxRef);
   const railRef = useRef<HTMLDivElement>(null);
   const railScroll = useOverlayScroll(railRef);
-  /** The same rail in the drawer over an open chat on a phone. */
-  const drawerScroll = useOverlayScroll<HTMLDivElement>();
-  /** The keys go in with the drawer, onto the drawer itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
-  const drawerBox = useRef<HTMLDivElement | null>(null);
-  // Open, the drawer holds the keys as a sheet does and gives them back as it shuts; Back shuts it rather than leaving the chat.
-  const drawerOpen = narrow && hasView && listOpen && !agent && !project;
-  useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
-  useBackCloses(drawerOpen, () => setListOpen(false));
+  /** The same rail in the sheet over an open chat on a phone. */
+  const sheetScroll = useOverlayScroll<HTMLDivElement>();
+  /** The keys go in with the sheet, onto the sheet itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
+  const sheetBox = useRef<HTMLDivElement | null>(null);
+  const sheetDim = useRef<HTMLDivElement | null>(null);
+  // Open, the sheet holds the keys and gives them back as it shuts; Back shuts it rather than leaving the chat, and a pull puts it down.
+  const sheetOpen = narrow && hasView && listOpen && !agent && !project;
+  useFocusTrap(sheetBox, sheetOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
+  useBackCloses(sheetOpen, () => setListOpen(false));
+  useSheetDrag(sheetBox, sheetOpen, () => setListOpen(false), sheetDim);
   const viewRef = useRef<HTMLElement>(null);
   usePhoneStack(viewRef, narrow, hasView, (hash) => {
     const next = parseRoute(hash);
@@ -638,7 +893,6 @@ export function ChatsPage({
 
   const active = conversations.find((c) => c.id === activeId);
   const configuring = editing ? conversations.find((c) => c.id === editing.id) : undefined;
-  useAutoGrow(inputRef, draft, COMPOSER_ROWS, active?.id);
   // A chat the address names that is in no list, archived included: said so, not the landing in its place.
   const strayKey = activeId && !active && !loading && !project && !agent ? `chat:${activeId}` : null;
   const stray = useFound(strayKey, () => api.conversations(true).then((all) => all.some((c) => c.id === activeId)));
@@ -646,6 +900,10 @@ export function ChatsPage({
   // on its id alone: the box is not there until the list has the chat, and focus was left on the page. Not over
   // something else that has the focus (a dialog, a field), and not on a phone, where it would raise the keyboard.
   const shownId = active?.id;
+  // The landing takes nothing more until the chat it made is in sight, however long that takes, or the owner is back.
+  useEffect(() => {
+    if (!activeId || shownId) setCreating(false);
+  }, [activeId, shownId]);
   useEffect(() => {
     if (!shownId || narrow) return;
     const held = document.activeElement;
@@ -671,29 +929,55 @@ export function ChatsPage({
    * transcript's copy waits until the turn hands over.
    */
   const liveHasSteps = live?.steps.some((s) => s.kind === "tool") === true;
-  const visible = [...seeded, ...(liveHasSteps ? events.slice(0, runningTail(events)) : events)];
+  const inChat = liveHasSteps ? events.slice(0, runningTail(events)) : events;
+  // Until the chat is read, its placeholder stands alone.
+  const visible = [...seeded, ...(activeId && (loadedFor?.id === activeId || unread === activeId || chatOpenings.has(activeId)) ? withUnsent(activeId, inChat) : inChat)];
   /**
    * Where each turn's Undo shows: KOS's last reply to the owner's message it
    * answered, with that message's place for taking the chat back to before
    * it, numbered as rewind counts them (below the last divider only).
    */
-  const undoAt = new Map<number, { turn: string; rewind?: number }>();
+  const undoAt = new Map<number, { turn: string; rewind?: OwnerLine }>();
+  const lines = ownerLines(visible, cut.ownerAbove);
   {
     const anchors = undoAnchors(visible, undoTurns);
     let lastLine = -1;
     visible.forEach((e, i) => {
       if (e.kind === "divider") lastLine = i;
     });
-    let owner = lastLine >= 0 ? -1 : cut.ownerAbove - 1;
-    visible.forEach((e, i) => {
-      if (e.kind === "message" && e.role === "you" && i > lastLine) owner++;
+    let owner: OwnerLine | undefined = lastLine < 0 && cut.ownerAbove > 0 ? { index: cut.ownerAbove - 1 } : undefined;
+    const byPlace = new Map(lines.map((l) => [l.i, l.line]));
+    visible.forEach((_, i) => {
+      owner = byPlace.get(i) ?? owner;
       const at = anchors.get(i);
       // A yes that ran after its turn ended answered no message of the owner's: nothing to go back to.
-      if (at) undoAt.set(i, { turn: at.turn, ...(owner >= 0 && i > lastLine && !at.turn.startsWith("approval-") ? { rewind: owner } : {}) });
+      if (at) undoAt.set(i, { turn: at.turn, ...(owner && i > lastLine && !at.turn.startsWith("approval-") ? { rewind: owner } : {}) });
     });
   }
+  const lineAt = new Map(lines.map((l) => [l.i, l]));
+  const edited = rewording && lineIn(lines, rewording.line);
+  /** Said again in a copy of the chat: only the last of the owner's messages is changed where it is. */
+  const anew = rewording !== undefined && (rewording.anew || edited !== lines.at(-1));
+  /** What sending the edit replaces starts here, and is dimmed. */
+  const replacedFrom = anew ? undefined : edited?.i;
+  // The message changed or cut under its edit: what was typed is the box's own, never said over another message.
+  const lineGone = rewording !== undefined && !edited && rewording.line.index >= cut.ownerAbove;
+  useEffect(() => {
+    if (!activeId || !lineGone || rewinding || loadedFor?.id !== activeId || Number.isNaN(loadedFor.stamp)) return;
+    loosen(activeId, takeEdit(activeId));
+  }, [activeId, lineGone, rewinding, loadedFor]);
+  /** What an edit had come to, as words given back at the head of the box. */
+  const loosen = (chat: string, was: Edited<Reword> | undefined): void => {
+    if (!was) return;
+    const queued = "queued" in was.of ? was.of.queued : undefined;
+    const typed = was.draft.text.trim() !== "";
+    const words = typed ? was.draft.text : (queued?.text ?? "");
+    const mark = typed ? was.draft.mark : queued?.heard;
+    if (words.trim()) chatGivenBack.put(edits.under, chat, ++chatSends, { words, ...(queued?.quote ? { quote: queued.quote } : {}), ...(mark ? { mark } : {}), byHand: true });
+  };
+  const stretches = stretchesOf(visible, activeId ?? "", cut.ownerAbove);
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */
-  const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && e.text === live.said) ? live.said : undefined;
+  const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && (live.mid !== undefined && e.mid !== undefined ? e.mid === live.mid : e.text === live.said)) ? live.said : undefined;
   /** Those words are KOS's own (a repair it asked of itself): drawn as its note, never as the owner's. */
   const liveRole = live?.origin?.from?.kind === "kos" ? "system" : "you";
   /** The day and pause lines over the messages, and over those words, from when each was said. */
@@ -749,12 +1033,6 @@ export function ChatsPage({
    * means one poll upstream keeps every open thread current.
    */
   const stamp = active?.updatedAt ?? 0;
-  // What is on screen belongs to a conversation. Keyed only on id and stamp,
-  // returning to a chat mid-turn matched the key it was last loaded under and
-  // skipped the fetch, leaving another conversation's transcript on screen.
-  const [loadedFor, setLoadedFor] = useState<{ id: string; stamp: number } | null>(
-    null,
-  );
   // A turn ending is worth a reload straight away rather than at the next
   // poll, which is up to five seconds later. The store says so directly: a
   // ref written during render gave the wrong answer under StrictMode, which
@@ -762,7 +1040,10 @@ export function ChatsPage({
   const justEnded = Boolean(live?.ended);
 
   // Notes belong to the conversation that produced them.
-  useEffect(() => setNotes([]), [activeId]);
+  useEffect(() => {
+    setNotes([]);
+    setLine((was) => (was?.chat === activeId ? was : undefined));
+  }, [activeId]);
 
   // Work that outlives the turn that started it: a dispatched agent
   // finishing, say. Shown where a command's answer is shown rather than
@@ -784,7 +1065,6 @@ export function ChatsPage({
     openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
-    setEditingIndex(null);
     setUnread(null);
     // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
     // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
@@ -842,7 +1122,7 @@ export function ChatsPage({
         if (kept && asked < shownRef.current) return setRetries((n) => n + 1);
         const show = (): void => {
           if (cancelled) return;
-          showChat(got);
+          showChat(id, got);
           setUnread((u) => (u === id ? null : u));
           setLoadedFor({ id, stamp });
           // The transcript now holds what the live view was holding, so the
@@ -896,7 +1176,7 @@ export function ChatsPage({
     // Above what is read: read back to it first, and come here again when it is in.
     if (index < cut.earlier) {
       shownRef.current = cut.earlier + events.length - index + CHAT_WINDOW / 4;
-      void readChat(activeId).then((got) => activeIdRef.current === activeId && showChat(got)).catch(() => clearAt());
+      void readChat(activeId).then((got) => activeIdRef.current === activeId && showChat(activeId, got)).catch(() => clearAt());
       return;
     }
     clearAt();
@@ -913,7 +1193,7 @@ export function ChatsPage({
 
   // The live turn grows as it streams, so it is part of what pins the scroll.
   // Back to a thread read part way (from an artifact it made, say) opens where it was left.
-  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined);
+  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length, pending.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined, menuOpen);
 
   // The orchestrator lives above the list: it is how work gets routed, not one
   // of the threads the routing produces.
@@ -1035,6 +1315,9 @@ export function ChatsPage({
   const shownSurfaces = surfaces.filter((c) => !q || surfaceName(c.channel ?? c.title).toLowerCase().includes(q));
   const shownKos = orchestrator !== undefined && matches(orchestrator);
   const shownArchived = archived.filter(matches);
+  /** A chat's row as a screen reader hears it, from what this page knows of it. */
+  const rowWords = (c: Conversation, label?: string): string =>
+    chatRowWords(label ?? c.title, c, { waiting: waitingOn.has(c.id), working: Boolean(progress[c.id] && !progress[c.id]!.ended), ...(c.queued ? { queued: c.queued } : {}) });
   /** A stream with something to say: only then does its row carry a dot. */
   const stirring = (c: Conversation): boolean =>
     waitingOn.has(c.id) ||
@@ -1142,7 +1425,7 @@ export function ChatsPage({
 
   /** This chat as a markdown file, saved by the browser. */
   const exportTranscript = (): void => {
-    if (!active) return;
+    if (!active) return void toast.info("No chat open");
     const lines = [`# ${active.title}`, ""];
     for (const e of events) {
       if (e.kind === "message") {
@@ -1186,80 +1469,106 @@ export function ChatsPage({
     return true;
   };
 
+  /** Heard messages still asking, for the next to wait behind: they arrive as they were sent. */
+  const asking = useRef<Promise<void>>(undefined);
   /**
-   * Sends what is in the composer, or, given words, those words alone: a
-   * typed block's Send speaks for the owner and leaves the composer as it is.
+   * Sends what the composer holds; or, `given`, that message alone, which
+   * leaves whatever the composer holds now alone. Words a microphone heard
+   * go marked so, for KOS to take as heard: no command, and tainted where
+   * they were heard over its work (`voice` on the send). `to`: the chat it
+   * is for, when that is one being opened rather than the one open.
    */
-  /**
-   * Send what the composer holds; or words said another way (`spoken`); or,
-   * `again`, a message that did not reach KOS, from its bubble, which leaves
-   * whatever the composer holds now alone.
-   */
-  async function send(spoken?: string, again?: Unsent): Promise<void> {
-    const composed = spoken === undefined && again === undefined;
-    const text = again ? again.text : composed ? draft.trim() : (spoken ?? "");
-    const target = activeId;
-    if ((!text && (!composed || attachments.files.length === 0) && !again?.files.length) || !target) return;
-    // Nothing goes while KOS is not answering: the words stay in the box until it is back.
-    if (reach.down) return;
-    if (composed && runLocally(text)) {
+  async function send(given?: Given, to?: string): Promise<void> {
+    const composed = given === undefined;
+    if (composed && rewording) return sendEdit();
+    const target = to ?? activeId;
+    const turnThere = to === undefined ? live : progress[to];
+    const busyThere = to === undefined ? running : turnThere !== undefined && !turnThere.ended;
+    const now = box.now(target);
+    const text = given ? given.text : now.text.trim();
+    const files = given ? (given.files ?? []) : attachments.files;
+    const heard = given ? given.heard : now.mark;
+    const quote = given ? given.quote : (waited?.quote ?? now.quote);
+    const typedOn = (given ?? now).byHand;
+    if ((!text && files.length === 0) || !target) return;
+    const id = given?.again?.id ?? given?.id ?? (composed ? waited?.id : undefined) ?? newMessageId();
+    const mid = messageKey(DASHBOARD_SENDER, id);
+    const bubble = bubbleOf(mid, text, files, quote);
+    const place = given?.again?.n ?? ++chatSends;
+    const again: Unsent["given"] = { text, files, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } };
+    const keepIt = (): void => chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(quote ? { quote } : {}), ...(files.length ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
+    // Nothing goes while KOS is not answering: the words stay in the box until it is back; and one that was put back in its queue, in the thread.
+    if (reach.down) {
+      if (!given?.id) return;
+      keepIt();
+      holdUnsent(target, mid, { bubble: { ...bubble, unsent: "unsent" }, given: again });
+      return setEvents((all) => [...all]);
+    }
+    if (composed && !heard && runLocally(text)) {
       setDraft("");
+      takeEdit(target);
+      return;
+    }
+    // What looks like a secret waits in the box under the offer to keep it, whichever way it came to be sent.
+    if (composed ? secrets.holds(now.text) : !given.again && !given.offered && secretsIn(text).length > 0) {
+      if (composed) return;
+      const under = edits.under.now(target);
+      const next = heard ? dictated(under, text, heard.duringSession, heard.at[0]) : backIn(under, [{ words: text, ...(quote ? { quote } : {}) }]);
+      edits.under.put(typedOn ? { ...next, byHand: true } : next, target);
+      filesBack(files, target);
+      if (target === activeIdRef.current && !chatEdits.has(target)) secrets.holds(next.text);
       return;
     }
     // The message is sent the moment Send is pressed, so it should read that
     // way: the bubble carries its attachments straight away and the composer
     // is empty. Waiting for the turn meant the files sat in the composer,
     // looking unsent, until the answer came back.
-    const files = again ? again.files : composed ? attachments.files : [];
     // A command is not part of the conversation, so it gets no bubble: one
     // appeared and was taken away again by the reload a moment later.
-    const looksLikeCommand = /^\/\S/.test(text) && files.length === 0;
+    setBoxLine(undefined);
+    const looksLikeCommand = !heard && /^\/\S/.test(text) && files.length === 0;
     /*
      * Not blocked while a turn runs: the turn hears it at its next step, or
      * it runs next. A bubble in the transcript would draw it above the
      * running turn's steps and words, so it waits under the turn instead,
      * and the live view puts it where the turn took it in.
      */
-    // The rows waiting now: none of them is this message.
-    const before = pending.map((p) => p.id);
     const aside: Aside | null =
-      running && !looksLikeCommand
+      busyThere && !looksLikeCommand
         ? {
-            key: ++asideKeys.current,
+            mid,
             conversationId: target,
             text,
             attachments: files.map((f) => ({ name: f.name })),
-            at: Date.now(),
-            before,
-            ...(live ? { turn: live.since } : {}),
-            steps: live?.steps.length ?? 0,
           }
         : null;
     if (aside) setAsides((a) => [...a, aside]);
     else setSendingIn(target);
-    // Kept by reference, so a send that fails takes back just this bubble.
-    const bubble: ChatEvent = {
-      kind: "message",
-      role: "you",
-      text,
-      at: Date.now(),
-      ...(files.length
-        ? {
-            attachments: files.map((f) => ({
-              name: f.name,
-              ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}),
-            })),
-          }
-        : {}),
-    };
-    if (!looksLikeCommand && !aside) setEvents((e) => [...e, bubble]);
+    if (!looksLikeCommand && !aside) {
+      if (to === undefined) setEvents((e) => [...e, bubble]);
+      else chatOpenings.set(to, bubble);
+    }
     if (composed) {
       setDraft("");
       attachments.clear();
+      takeEdit(target);
     }
 
+    const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: again };
+    keepIt();
+    let ended = false;
+    const over = (): void => {
+      if (ended) return;
+      ended = true;
+      if (chatOpenings.get(target) === bubble) chatOpenings.delete(target);
+      if (aside) setAsides((a) => a.filter((x) => x.mid !== mid));
+      else setSendingIn((was) => (was === target ? null : was));
+    };
     try {
-      const res = await api.message(text, target, files);
+      const res = await api.message(text, target, files, await heardNow(heard), { mid: id, ...(given?.again ? { again: true } : {}), ...(quote ? { quote } : {}) });
+      // Answered, and not run: as an error is, the words are the owner's still.
+      if (res.halted || res.repeat?.standing === "notrun") throw new Error(res.repeat?.why ?? (res.reply || MESSAGE_WORDS.unsent));
+      chatKept.message(id, undefined);
       if (aside) setAsides((a) => answeredAside(a, aside, res));
       // A command writes nothing to the transcript, so the reload below would
       // drop its reply on the floor. It is kept as a note instead: for /help
@@ -1271,12 +1580,15 @@ export function ChatsPage({
         // report stays in the thread as a note. A move is told over the page
         // too, since a note would be left behind on the thread being left.
         if (res.reply) {
-          if (res.switchedTo || !res.reply.includes("\n")) onNotice(res.reply);
+          if (res.switchedTo || !res.reply.includes("\n")) {
+            // A new chat is its own answer: empty, with the things to ask.
+            if (!startsChat(text)) onNotice(res.reply);
+          }
           else setNotes((n) => [...n, { id: Date.now(), text: res.reply }]);
         }
         // A command may ask the surface to open something. The kernel has no
         // UI, so it names the panel and the surface obliges.
-        if (res.opens === "tools" && activeId) setEditing({ id: activeId, open: true });
+        if (res.opens === "tools") setEditing({ id: target, open: true });
         // A command that moved this surface (/new, /fork, /agent, /switch)
         // moves the page with it; the reply went unheeded before.
         if (res.switchedTo) {
@@ -1288,9 +1600,14 @@ export function ChatsPage({
       // Reload rather than appending the reply: the turn may have made tool
       // calls, and those belong in the transcript too. A turn suspended on an
       // approval answers here too, and the reload is what puts its approval
-      // card on screen.
-      const got = await readChat(target);
-      if (target === activeIdRef.current) showChat(got);
+      // card on screen. It was answered: where the reload fails, that says
+      // nothing of the message, which is never "Not sent" then.
+      const failed = res.repeat?.standing === "failed" && target === activeIdRef.current ? res.repeat.why : undefined;
+      // Sent again, and KOS had it: what became of it then is said now, before what the reload says.
+      if (failed) setBoxLine(failed);
+      const got = await readAnswered(target).catch((err: unknown) => void (failed || setBoxLine(err instanceof Error ? err.message : String(err), target)));
+      if (!got) return onChanged();
+      if (target === activeIdRef.current) showChat(target, got);
       showPending(target, got.pending);
       // Every path that replaces the transcript is a handover: leaving the
       // finished steps up as well shows each tool call twice until something
@@ -1298,46 +1615,142 @@ export function ChatsPage({
       settleProgress(target);
       onChanged();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      /*
-       * Back in the composer only when it is not waiting on the server: an
-       * answer lost on the way back can follow a message that was queued all
-       * the same, and that one shows as its row. Put back as well, it would
-       * be sent twice.
-       */
-      const waiting = await readChat(target).then((r) => r.pending).catch(() => undefined);
-      if (waiting) showPending(target, waiting);
-      const unsent = !waiting || !queuedAnyway(waiting, before, text);
-      // The owner's own bubble stays, marked as not sent and why, where KOS's reply would have gone before.
-      // Never the browser's words in KOS's slot: that read as KOS answering "Error: Failed to fetch".
-      // Its words and files are kept with it, for Retry or Edit, and not put back in the composer as well:
-      // in both places, Send and Retry sent it twice.
-      const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null });
-      if (home === "bubble") unsentFiles.current.set(bubble, files);
-      setEvents((e) => (home === "bubble" ? e.map((x) => (x === bubble ? { ...bubble, unsent: msg } : x)) : e.filter((x) => x !== bubble)));
-      // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
-      if (looksLikeCommand || aside) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
-      if (composed && home === "composer") {
-        // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
-        setDraft((d) => backInComposer(d, err instanceof UnreadError ? err.words : text));
-        attachments.restore(files);
-      }
+      const lost = err instanceof Unreached;
+      const why = lost ? undefined : err instanceof Error ? err : new Error(String(err));
+      if (saidAlready(why)) return await verdict(out, why);
+      // Nobody knows whether KOS has it, and nothing is said of it: it stands where it was until KOS says.
+      if (aside) setAsides((a) => a.map((x) => (x.mid === mid ? { ...x, asking: true } : x)));
+      else over();
+      hold(out, "asking");
+      await verdict(out, why);
     } finally {
-      if (aside) setAsides((a) => a.filter((x) => x !== aside));
-      else setSendingIn((id) => (id === target ? null : id));
+      over();
     }
   }
 
-  /*
-   * Managing what is still waiting. All three refuse once the turn has
-   * started, because by then the message has been asked and changing it would
-   * rewrite the record of a question that was already answered.
+  /** The mark heard words go with, KOS's work on a device asked for fresh: a tab out of sight has not heard of a session begun since, and what cannot be asked is taken as over one. */
+  async function heardNow(heard: HeardMark | undefined): Promise<HeardMark | undefined> {
+    if (!heard && !asking.current) return undefined;
+    let duringSession = heard?.duringSession === true;
+    const late = new Promise<true>((r) => setTimeout(r, WORK_ASKED_MS, true));
+    const overWork = heard && !duringSession ? Promise.race([api.status().then((s) => s.overWork === true, () => true), late]) : duringSession;
+    const asked = Promise.all([overWork, asking.current]);
+    const mine = asked.then(() => {
+      if (asking.current === mine) asking.current = undefined;
+    });
+    asking.current = mine;
+    [duringSession] = await asked;
+    return heard && { ...heard, duringSession };
+  }
+
+  /** What KOS answered says by itself that the words are the owner's: given back, or not run as another went under their id. */
+  function saidAlready(err: Error | undefined): boolean {
+    return err instanceof UnreadError || err?.message === OTHER_WORDS;
+  }
+
+  /** The message in its chat's thread, as this page's own until KOS has it. */
+  function hold({ chat, command, midTurn, bubble, given }: Out, unsent: "asking" | "unsent" | undefined): void {
+    if (unsent && !command && !midTurn) holdUnsent(chat, bubble.mid!, { bubble: { ...bubble, unsent }, given });
+    else holdUnsent(chat, bubble.mid!, undefined);
+    if (chatOpenings.get(chat) === bubble) chatOpenings.delete(chat);
+    setEvents((all) => all.filter((e) => e.kind !== "message" || e.mid !== bubble.mid || e.at !== bubble.at));
+  }
+
+  /**
+   * What became of a message whose send did not answer as it should, once KOS
+   * can say: it has it, and the chat shows it as KOS does; or it has not, and
+   * it says "Not sent" in the thread or stands in the box again. `err` is what
+   * KOS answered, none where the line was lost.
    */
-  const queuedError = (err: unknown): void => {
-    const msg = err instanceof Error ? err.message : String(err);
-    setNotes((n) => [...n, { id: Date.now(), text: msg }]);
-    if (activeIdRef.current) void reloadPending(activeIdRef.current);
-  };
+  async function verdict(out: Out, err?: Error): Promise<void> {
+    const { chat: target, command, midTurn, opening, given } = out;
+    const { id, n } = given.again;
+    // Words a Stop took, or whose chat was deleted, are given back, whether a turn was seen to run or not.
+    const back = err instanceof UnreadError ? err : undefined;
+    const stands = saidAlready(err) ? undefined : await standingOf(id);
+    // One that did not run is the owner's to send again, or not.
+    const had = stands?.standing === "notrun" ? undefined : stands;
+    const seen = target === activeIdRef.current || (opening === true && !activeIdRef.current);
+    if (had) {
+      chatKept.message(id, undefined);
+      hold(out, undefined);
+      const got = await readChat(target).catch(() => undefined);
+      const why = err?.message ?? had.why;
+      // A turn a restart cut says so in the chat itself.
+      const told = !err && why !== undefined && got?.events.slice(-3).some((e) => "text" in e && typeof e.text === "string" && e.text.includes(why));
+      if (had.standing === "failed" && why && !told) {
+        if (seen) setBoxLine(why, target);
+        else onNotice(saidOfChat(chatsRef.current.find((c) => c.id === target)?.title, why));
+      }
+      if (got) {
+        if (target === activeIdRef.current) showChat(target, got);
+        showPending(target, got.pending);
+      }
+      return onChanged();
+    }
+    // Said once: under the bubble, or over the box where the words are back in it. KOS's own words of an error are said there too, as the owner may mend it.
+    const home = unsentHome({ reached: false, command, midTurn: midTurn || back !== undefined || given.files === undefined, seen: seen || opening === true });
+    const why = back !== undefined && !back.gone ? undefined : (err?.message ?? stands?.why);
+    const line = why ?? (given.files === undefined ? MESSAGE_WORDS.files : MESSAGE_WORDS.unsent);
+    hold(out, home === "bubble" ? "unsent" : undefined);
+    // One opened from the landing may not be listed yet, and is there all the same.
+    const title = back?.gone ? undefined : (chatsRef.current.find((c) => c.id === target)?.title ?? (opening ? CHAT_HEAD_WORDS.newChat : undefined));
+    if (home === "bubble") {
+      if (!seen) onNotice(keptInChat(title ?? CHAT_HEAD_WORDS.newChat, line));
+      else if (why !== undefined) setBoxLine(line, target);
+      return;
+    }
+    if (seen) setBoxLine(line, target);
+    // With another chat in sight they are in their own chat's box, or in this one's where theirs is gone, and the page says so.
+    else onNotice(title !== undefined ? keptInChat(title, line) : CHAT_GONE);
+    // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
+    const words = back?.words ?? given.text;
+    const to = title !== undefined || seen ? target : (activeIdRef.current ?? target);
+    if (words.trim()) chatGivenBack.put(edits.under, to, n, { words, ...(given.quote ? { quote: given.quote } : {}), ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
+    filesBack(given.files ?? [], to);
+    chatKept.message(id, undefined);
+    if (!back) lapse(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
+    if (back?.back) void api.tookBack(back.back).catch(() => undefined);
+  }
+
+  // Another KOS answers here: nothing said to the first is drawn, or sent again.
+  useEffect(() => {
+    chatHand.drop = () => {
+      for (const held of [chatUnsent, chatOpenings, chatLapsed]) held.clear();
+      for (const chat of [...chatEdits.keys()]) takeEdit(chat);
+      setEvents((all) => [...all]);
+    };
+  }, []);
+
+  // What an earlier page of this browser left: the boxes with words given back in them, and each message it had no answer for.
+  useEffect(() => {
+    // The chats are read first: which chat a message was for, and whether it is there still, is known by them.
+    if (chatPage.began || !conversations.length) return;
+    chatPage.began = true;
+    void leftHere().then(({ messages, boxes }) => {
+      chatGivenBack.restore(edits.under, boxes);
+      const takeUp = (id: string, { chat, words, at, files, quote, mark, byHand }: KeptMessage): void => {
+        const given = { text: words, ...(files ? {} : { files: [] }), ...(quote ? { quote } : {}), ...(mark ? { heard: mark } : {}), ...(byHand ? { byHand } : {}), again: { id, n: ++chatSends } };
+        const out: Out = { chat, command: !mark && isCommand(words), midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at, ...(quote ? { quote } : {}) }, given };
+        hold(out, "asking");
+        void verdict(out);
+      };
+      for (const [id, { asked, ...message }] of messages) {
+        if (!asked) takeUp(id, message);
+        else
+          void standingOf(id).then((had) => {
+            // Out of its queue for a page that never heard so: another message from here on, as KOS runs this one no more.
+            const back = outOfQueue(id, had);
+            const next = newMessageId();
+            if (back) chatKept.message(next, message);
+            chatKept.message(id, undefined);
+            if (back) takeUp(next, message);
+          });
+      }
+    });
+  }, [conversations.length > 0]);
+  // Words given back are kept as the owner changes them, until they are sent or cleared.
+  useEffect(() => chatGivenBack.follow(edits.under), [edits.under.draft.text, activeId]);
 
   const reloadPending = async (id: string): Promise<void> => {
     try {
@@ -1348,64 +1761,112 @@ export function ChatsPage({
     }
   };
 
-  const saveQueued = async (id: number): Promise<void> => {
-    const draftText = editingQueued?.text.trim();
-    if (!draftText || !activeId) return;
-    try {
-      const { pending: waiting } = await api.editPending(id, draftText, activeId);
-      showPending(activeId, waiting);
-      setEditingQueued(null);
-    } catch (err) {
-      queuedError(err);
-      setEditingQueued(null);
-    }
+  /** A message in the box, the cursor after it: what was there comes back once it is sent or let go. */
+  const startEdit = (chat: string, of: Omit<Extract<Reword, { line: OwnerLine }>, "files"> | Omit<Extract<Reword, { queued: Given }>, "files">, words: Draft, files: Attachment[]): void => {
+    stopEdit(chat);
+    edits.start(chat, { ...of, files: chatFiles.get(chat) ?? [] }, words);
+    attachments.put(files, chat);
+    if (chat !== activeIdRef.current) return;
+    setBoxLine(undefined);
+    inputRef.current?.focus();
+    requestAnimationFrame(() => inputRef.current?.setSelectionRange(words.text.length, words.text.length));
   };
 
-  const dropQueued = async (id: number): Promise<void> => {
+  /** The × over an edit: everything as it was. One that waited goes back to wait, whatever the box had come to. */
+  const stopEdit = (chat: string): void => {
+    const was = takeEdit(chat);
+    if (was && "queued" in was.of) void send(was.of.queued, chat === activeIdRef.current ? undefined : chat);
+  };
+
+  /** The edit in the box, sent: as words, whatever they are, never as a command. */
+  const sendEdit = (): void => {
+    if (!activeId || !rewording || reach.down) return;
+    const { text } = box.now(activeId);
+    if (!text.trim() || secrets.holds(text)) return;
+    // Named where it stands by now.
+    rewind(edited?.line ?? rewording.line, takeEdit(activeId), anew);
+  };
+
+  /** A message that waits, out of its queue and into the box. Its turn begun meanwhile, or a file of it gone, KOS leaves it there and says so. */
+  const takeQueued = async (id: number): Promise<void> => {
+    const chat = activeId;
+    const row = pending.find((p) => p.id === id);
+    if (!chat || !row) return;
+    const kept = ownMessageId(DASHBOARD_SENDER, row.mid) ?? row.mid;
+    const start = (text: string, files: Attachment[], heard?: HeardMark, quote?: Quoted): void => {
+      const queued: Taken = { id: newMessageId(), text, files, offered: true, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}) };
+      keepTaken(chat, queued);
+      startEdit(chat, { queued }, { ...EMPTY_DRAFT, text, ...(heard ? { mark: heard } : {}) }, files);
+    };
+    // Kept from the press on: the page may go before KOS's answer comes.
+    const mark = markOf(row.heard);
+    if (kept) chatKept.message(kept, { chat, words: row.text, at: Date.now(), ...(row.quote ? { quote: row.quote } : {}), ...(mark ? { mark } : {}), ...(row.attachments.length ? { files: true } : {}), asked: true });
+    try {
+      const { text, attachments: files, heard, quote, pending: waiting } = await api.takePending(id, chat);
+      showPending(chat, waiting);
+      start(text, files, markOf(heard), quote);
+    } catch (err) {
+      if (err instanceof Unreached && kept && (await lostTo(chat, row.id, kept))) {
+        start(row.text, [], mark, row.quote);
+        if (row.attachments.length) setBoxLine(MESSAGE_WORDS.files, chat);
+      } else {
+        setBoxLine(err instanceof Error ? err.message : String(err), chat);
+        void reloadPending(chat);
+      }
+    } finally {
+      if (kept) chatKept.message(kept, undefined);
+    }
+  };
+  /** Whether one asked back is out of its queue, the answer that said so lost: not waiting there still, nor begun on. */
+  const lostTo = async (chat: string, id: number, mid: string): Promise<boolean> => {
+    const got = await readAnswered(chat).catch(() => undefined);
+    if (!got) return false;
+    showPending(chat, got.pending);
+    return !got.pending.some((p) => p.id === id) && outOfQueue(mid, await standingOf(mid));
+  };
+  // What the box holds of one out of its queue is kept as it is changed.
+  useEffect(() => {
+    if (activeId && waited) keepTaken(activeId, waited, box.now(activeId));
+  }, [activeId, waited, draft]);
+  // An edit goes with its chat, deleted from somewhere: its words are in the box in sight.
+  const unlisted = useRef(new Set<string>());
+  useEffect(() => {
     if (!activeId) return;
+    for (const chat of chatEdits.keys()) {
+      if (chat === activeId || conversations.some((c) => c.id === chat)) {
+        unlisted.current.delete(chat);
+        continue;
+      }
+      // Not listed, it may be archived: asked once, until it is listed again.
+      if (unlisted.current.has(chat)) continue;
+      unlisted.current.add(chat);
+      api.conversation(chat, 1).catch((err: unknown) => {
+        const to = activeIdRef.current;
+        unlisted.current.delete(chat);
+        if (!(err instanceof HttpError && err.status === 404) || !to || !chatEdits.has(chat)) return;
+        const files = chatFiles.get(chat) ?? [];
+        const was = takeEdit(chat);
+        loosen(to, was);
+        if (was && "queued" in was.of) filesBack(files, to);
+        onNotice(CHAT_GONE);
+      });
+    }
+  }, [activeId, conversations]);
+
+  /** One that waits and is another's words, which are not the owner's to edit. */
+  const dropQueued = async (id: number): Promise<void> => {
+    const chat = activeId;
+    if (!chat) return;
     try {
-      const { pending: waiting } = await api.deletePending(id, activeId);
-      showPending(activeId, waiting);
+      showPending(chat, (await api.dropPending(id, chat)).pending);
     } catch (err) {
-      queuedError(err);
+      setBoxLine(err instanceof Error ? err.message : String(err), chat);
+      void reloadPending(chat);
     }
   };
 
-  const forkQueued = async (id: number): Promise<void> => {
-    try {
-      const { conversationId } = await api.forkPending(id);
-      if (activeIdRef.current) await reloadPending(activeIdRef.current);
-      onChanged();
-      onOpen(conversationId);
-    } catch (err) {
-      queuedError(err);
-    }
-  };
-
-  /**
-   * Approvals for this conversation that no tool call in it is showing.
-   *
-   * A tool the conversation called carries its pending id on the transcript
-   * event and offers the decision there. A build's own requests have no such
-   * event, so without this they were reachable only from Home.
-   */
-  const shownPendingIds = useMemo(
-    () =>
-      new Set(
-        events
-          .filter((e) => e.kind === "tool" && e.pendingId)
-          .map((e) => (e.kind === "tool" ? e.pendingId : undefined)),
-      ),
-    [events],
-  );
-  const loose = useMemo(
-    () =>
-      approvals.filter(
-        (a) =>
-          a.conversationId === activeId && !shownPendingIds.has(String(a.id)),
-      ),
-    [approvals, activeId, shownPendingIds],
-  );
+  /** What this chat asks the owner, a call's own asks and a build's alike: its cards, at the thread's end. The call joins its turn's steps once decided. */
+  const waitCards = useMemo(() => approvals.filter((a) => a.conversationId === activeId), [approvals, activeId]);
 
   /** Builds this conversation started, running first. */
   const mine = useMemo(
@@ -1431,7 +1892,7 @@ export function ChatsPage({
     if (!activeId || !stopFlag.press()) return;
     const failed = (text: string): void => {
       stopFlag.clear();
-      setNotes((n) => [...n, { id: Date.now(), text }]);
+      setBoxLine(text);
     };
     void api
       .stopConversation(activeId)
@@ -1441,51 +1902,95 @@ export function ChatsPage({
       .catch((err: unknown) => failed(`Could not stop: ${err instanceof Error ? err.message : String(err)}`));
   }
 
+  // With no chat open there is no box to say so, and nothing listens; another opened ends the listening (useBoxVoice).
+  const open = active !== undefined;
+  const recognizer = useMemo(() => (open ? pageRecognizer() : undefined), [open]);
+  const mic = useBoxVoice({
+    recognizer,
+    box,
+    online: !reach.down,
+    session: overWork,
+    stoppable: running,
+    stopSaid: stop,
+    stopping: stopping !== undefined,
+    // Heard into an edit whose words were cleared, they are what it says.
+    send: (text, { duringSession }) => (edits.now ? box.put(dictated(box.now(), text, duringSession)) : void send({ text, heard: { duringSession, at: [Date.now()] } })),
+    go: () => void send(),
+    away: (text, { duringSession, at = [Date.now()], edited }, whole) => {
+      if (reach.down || edits.now) return false;
+      const files = whole ? attachments.files : [];
+      if (files.length) attachments.clear();
+      void send({ text, files, heard: { duringSession, at }, ...(edited ? { byHand: edited } : {}) });
+      return true;
+    },
+    added: attachments.files.length > 0 || edits.now !== undefined || secrets.asks(box.draft.text),
+  });
+  // The tab says so for as long as the microphone is open: out of sight too, where hands-free stays the owner's to end.
+  useEffect(() => {
+    onListening?.(mic.open);
+    return () => onListening?.(false);
+  }, [mic.open]);
+  // Words put in the box while what is heard stood in its place are sized as it comes back.
+  useAutoGrow(inputRef, draft, COMPOSER_ROWS, `${active?.id} ${mic.covers}`);
+  /** The box's own Stop: what was being heard waits in the box, and hands-free listens on. */
+  const stopAll = (): void => {
+    mic.drop();
+    stop();
+  };
+  const modelNow = useChatModel(active, onChanged);
+  /** Words put in the box as if typed, and what they open opened. */
+  const typeIn = (words: string): void => {
+    setDraft((d) => (d.trim() ? `${d.replace(/\s+$/, "")} ${words}` : words));
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      syncTrigger();
+    });
+  };
+  const plusRef = useRef<HTMLButtonElement>(null);
+  const memory = useChatMemory({
+    conversationId: active?.id,
+    // Read again once a turn lands.
+    refreshKey: sendingIn === null ? 1 : 0,
+    anchor: plusRef,
+    back: inputRef,
+    compact: draft.trim() === "" ? () => typeIn("/compact ") : undefined,
+  });
 
-  const rewind = (
-    index: number,
-    opts: { text?: string; forkTitle?: string } = {},
-  ): void => {
+
+  /**
+   * A message of the owner's asked again from where it is, as `said` once
+   * edited: here, dropping what answered it, or `anew`, in a copy of the chat
+   * that opens in this one's place, this one whole.
+   */
+  const rewind = (line: OwnerLine, said?: Edited<Reword>, anew = false): void => {
     if (!activeId) return;
     const target = activeId;
-    setRewinding(true);
-    setEditingIndex(null);
-    /*
-     * A rewind runs a whole turn, so it holds the view the way sending does.
-     *
-     * Without this the turn was running while the transcript effect was still
-     * free to refetch on every stamp: the cut-back thread was replaced by the
-     * server's copy mid-turn, so the edited message vanished and came back,
-     * and the reply that was streaming underneath was rebuilt from scratch
-     * each time -- which is what "it gets removed live" was.
-     */
-    setSendingIn(target);
-    // Cut the thread back now. Waiting for the reply left the old answer on
-    // screen while a new one was being written for a question it no longer
-    // matched.
-    if (opts.forkTitle === undefined) {
-      let owner = -1;
-      const upTo = events.findIndex((e) => {
-        if (e.kind !== "message" || e.role !== "you") return false;
-        return ++owner === index;
-      });
-      if (upTo >= 0) {
-        setEvents(
-          opts.text === undefined
-            ? events.slice(0, upTo + 1)
-            : [
-                ...events.slice(0, upTo),
-                { kind: "message", role: "you", text: opts.text },
-              ],
-        );
+    const text = said?.draft.text.trim();
+    const was = events;
+    // Where KOS is to refuse it the chat stays as it is drawn, and as held as it was.
+    const here = !anew && settledHere;
+    if (here) {
+      // It runs a whole turn, so it holds the view the way sending does: read again on every stamp, the edited message
+      // vanished and came back, and the reply streaming under it was rebuilt each time.
+      setRewinding(true);
+      setSendingIn(target);
+      // Cut now: the old answer stayed on screen while a new one was written to a question it no longer matched.
+      const pressed = lineIn(lines, line);
+      const old = pressed && visible[pressed.i];
+      const upTo = old ? events.indexOf(old) : -1;
+      if (upTo >= 0 && old?.kind === "message") {
+        setEvents([...events.slice(0, upTo), text === undefined ? old : { kind: "message", role: "you", text, at: Date.now(), ...(old.attachments ? { attachments: old.attachments } : {}) }]);
       }
     }
-    void api
-      .rewind(target, index, opts)
+    void heardNow(said?.draft.mark)
+      .then((heard) => api.rewind(target, line, { ...(text !== undefined ? { text, heard } : {}), ...(anew ? { forkTitle: "" } : {}) }))
       .then(async (r) => {
         onChanged();
         if (r.conversationId !== target) {
-          onOpen(r.conversationId);
+          if (target === activeIdRef.current) onOpen(r.conversationId);
           return;
         }
         // The turn is over, so the transcript is the authority again.
@@ -1493,35 +1998,52 @@ export function ChatsPage({
         settleProgress(target);
         showPending(target, got.pending);
         if (target !== activeIdRef.current) return;
-        showChat(got);
+        showChat(target, got);
       })
-      .catch((err: unknown) =>
-        setEvents((e) => [
-          ...e,
-          {
-            kind: "message",
-            role: "kos",
-            text: err instanceof Error ? err.message : String(err),
-          },
-        ]),
-      )
+      .catch(async (err: unknown) => {
+        const why = err instanceof Error ? err.message : String(err);
+        setBoxLine(why, target);
+        // Refused, nothing was cut; failed on the way, it was: the chat is drawn as KOS has it, or as it was.
+        const got = await readChat(target).catch(() => undefined);
+        const now = got && ownerLines(got.events, got.ownerAbove ?? 0);
+        const landed = !anew && now && !lineIn(now, line) && now.some((l) => l.line.index === line.index && l.text === text);
+        const lost = said && !landed ? said : undefined;
+        // In the box as it was, the edit under its line again; with something typed there since, its words over that.
+        if (lost) {
+          if (edits.again(target, { ...lost, of: { ...lost.of, files: chatFiles.get(target) ?? [] } })) attachments.put([], target);
+          else loosen(target, lost);
+        }
+        if (target !== activeIdRef.current) {
+          const title = chatsRef.current.find((c) => c.id === target)?.title;
+          return onNotice(lost && title !== undefined ? keptInChat(title, why) : saidOfChat(title, why));
+        }
+        if (got) {
+          showPending(target, got.pending);
+          showChat(target, got);
+        } else if (here) setEvents(was);
+      })
       .finally(() => {
+        if (!here) return;
         setRewinding(false);
         setSendingIn((id) => (id === target ? null : id));
       });
   };
 
+  /** A blob's own face, in its chat; none for everything KOS answers itself. */
+  const blobFace = (active?.kind !== "orchestrator" && active?.role) || undefined;
   // What a typed block in KOS's words may do here: name a tool this KOS has, and say so to KOS in this chat.
-  const ask = useStable((text: string) => void send(text));
+  const ask = useStable((text: string) => void send({ text }));
+  /** The things to ask are KOS's own to answer: in its thread and the owner's chats, not a blob's, a project's, a schedule's or a messaging surface's, nor while a turn is at work there. */
+  const asksHere =
+    active !== undefined && (active.kind === "orchestrator" || active.kind === "chat") && !blobFace && !active.projectSlug && active.activity !== "working" && active.activity !== "needs-you";
+  /** One pressed goes as it is, and the cursor to the box, for what comes next; not on a phone, where it would raise the keyboard. */
+  const askFrom = (words: string): void => {
+    ask(words);
+    if (!narrow) inputRef.current?.focus({ preventScroll: true });
+  };
   const blockActions: BlockActions = useMemo(() => ({ tools: toolNames, ask }), [toolNames, ask]);
   // A new identity when the rooms it links to are known, so a message drawn before the channels loaded gains its link.
   const linkFor = useCallback(roomLink, [discordBase, channels]); // the room link reads nothing else
-  /** What the owner does to one of their turns: one handler for every message, so a message redraws only when it changes. */
-  const onTurn = useStable((what: TurnAction, turn: number) => {
-    if (what === "edit") setEditingIndex(turn);
-    else rewind(turn, what === "fork" ? { forkTitle: "" } : {});
-  });
-
   /** Opens a turn's undo sheet, with where the chat can go back to before it. */
   const openUndo = useStable((turn: string) => {
     const at = [...undoAt.values()].find((u) => u.turn === turn);
@@ -1550,26 +2072,85 @@ export function ChatsPage({
     shownRef.current += CHAT_WINDOW;
     const got = await readChat(id);
     if (id !== activeIdRef.current) return 0;
-    showChat(got);
+    showChat(id, got);
     return Math.max(0, got.events.length - had);
   };
   const away = useAwayFromLatest(boxRef);
   const threadWho = active ? (active.kind === "orchestrator" ? "KOS" : active.title) : "KOS";
 
-  const renderEvent = (e: ChatEvent, i: number, turn: number, lastAt?: number): ReactElement => {
-    if (e.kind === "tool") {
-      return (
-        <ToolCall
-          key={i}
-          event={e}
-          waiting={e.pendingId !== undefined && pendingApprovals.has(e.pendingId)}
-          ask={approvals.find((a) => String(a.id) === e.pendingId)}
-          onDecide={onDecide}
-          deciding={deciding}
-        />
-      );
-    }
-    if (e.kind === "reasoning") return <Thinking key={i} text={e.text} />;
+  /** A message that did not reach KOS, out of its thread to be sent or changed: it is in one place only. */
+  const takeUnsent = (e: Bubble): Unsent["given"] | undefined => {
+    const was = chatUnsent.get(activeId ?? "")?.get(e.mid ?? "")?.given;
+    holdUnsent(activeId ?? "", e.mid ?? "", undefined);
+    // Not among what KOS has: only drawn anew.
+    setEvents((all) => [...all]);
+    return was;
+  };
+
+  /** Nothing said here can be changed or asked again while a turn, a decision or a message waits on what was said. */
+  const settledHere = !running && active?.activity !== "working" && active?.activity !== "needs-you" && !(activeId && waitingOn.has(activeId)) && pending.length === 0;
+
+  /** A message that did not go, sent again from its bubble, which the send draws anew; the box is left as it is. */
+  const sendAgain = (e: Bubble): void => {
+    const was = takeUnsent(e);
+    if (was) void send(was);
+  };
+  /** The same, back in the box to change, among what else was given back there: sent from there it is another message. */
+  const changeUnsent = (e: Bubble): void => {
+    const was = takeUnsent(e);
+    if (!was) return;
+    const chat = activeId ?? "";
+    stopEdit(chat);
+    if (was.text.trim()) chatGivenBack.put(box, chat, was.again.n, { words: was.text, ...(was.quote ? { quote: was.quote } : {}), ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
+    chatKept.message(was.again.id, undefined);
+    lapse(e.mid ?? "", { chat, n: was.again.n, files: was.files ?? [] });
+    attachments.restore(was.files ?? []);
+    inputRef.current?.focus();
+  };
+
+  /** What a message's menu knows it by: its id, or its place in the chat and when it was said. */
+  const idOf = (e: Bubble, i: number): string => (e.role === "you" && e.mid !== undefined ? e.mid : `${e.role}:${cut.earlier - seeded.length + i}:${e.at ?? ""}`);
+  /** What its menu holds. */
+  const standsAs = (e: Bubble, i: number): Pick<MenuMessage, "state" | "own" | "changed" | "replaced"> => {
+    const replaced = replacedFrom !== undefined && i >= replacedFrom;
+    if (e.role === "kos") return { state: "kos", own: false, changed: undoAt.has(i), replaced };
+    const line = lineAt.get(i);
+    const state = e.unsent === "unsent" ? "unsent" : e.unsent ? "working" : ownLineState({ later: line !== lines.at(-1), busy: !settledHere || rewinding });
+    return { state, own: line !== undefined && ownWords(e.origin?.from), changed: false, replaced };
+  };
+  const messageOf = (id: string): MenuMessage | undefined => {
+    const waits = pending.find((p) => `queued:${p.id}` === id);
+    if (waits) return { state: "queued", own: waits.own === true, changed: false, drops: !waits.kos, wordless: !waits.text, words: waits.text, of: turnWords("you", undefined, waits.text, waits.attachments).of, down: reach.down };
+    const aside = asides.find((a) => a.mid === id);
+    const words = aside?.text ?? (id === LIVE_SAID ? liveSaid : undefined);
+    if (words !== undefined) return { state: "working", own: false, changed: false, replaced: id === LIVE_SAID && replacedFrom !== undefined, wordless: !words, words, of: turnWords("you", undefined, words, aside?.attachments).of };
+    const i = visible.findIndex((e, at) => e.kind === "message" && idOf(e, at) === id);
+    const e = visible[i];
+    return e?.kind === "message" ? { ...standsAs(e, i), wordless: !e.text, words: e.text, of: turnWords(e.role, e.at, e.text, e.attachments).of, ...(e.at ? { at: e.at } : {}), down: reach.down } : undefined;
+  };
+  const act = (id: string, entry: Exclude<MessageMenuEntry, "copy" | "select">): void => {
+    const waits = pending.find((p) => `queued:${p.id}` === id);
+    if (waits) return void (entry === "drop" ? dropQueued(waits.id) : takeQueued(waits.id));
+    const i = visible.findIndex((e, at) => e.kind === "message" && idOf(e, at) === id);
+    const e = visible[i];
+    if (!activeId || e?.kind !== "message") return;
+    if (e.unsent) return entry === "retry" ? sendAgain(e) : changeUnsent(e);
+    const undoable = undoAt.get(i);
+    if (entry === "undo") return undoable && openUndo(undoable.turn);
+    const line = lineAt.get(i)?.line;
+    if (!line) return;
+    if (entry === "retry") return rewind(line);
+    startEdit(activeId, { line, anew: entry === "editNew", carried: e.attachments ?? [] }, { ...EMPTY_DRAFT, text: e.text }, []);
+  };
+  const menus = useMessageMenu({
+    of: messageOf,
+    act,
+    copied: (done) => (done ? toast(MESSAGE_MENU_WORDS.copied) : toast.error(MESSAGE_MENU_WORDS.uncopied)),
+  });
+  const menuIsOpen = menus.held !== null || menus.opened !== null;
+  useEffect(() => setMenuOpen(menuIsOpen), [menuIsOpen]);
+
+  const renderEvent = (e: Exclude<ChatEvent, { kind: "tool" | "reasoning" }>, i: number, lastAt?: number, found = false): ReactElement => {
     // Where the chat was cleared or compacted: a line, so what is above reads
     // as kept for the owner and not as what KOS still has in mind.
     if (e.kind === "divider") {
@@ -1580,45 +2161,163 @@ export function ChatsPage({
       );
     }
 
-    if (editingIndex === turn && turn >= 0) {
-      return (
-        <MessageEditor
-          key={i}
-          initial={e.text}
-          onCancel={() => setEditingIndex(null)}
-          onSubmit={(text) => rewind(turn, { text })}
-        />
-      );
-    }
-
-    const undoable = undoAt.get(i);
-    const said = <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={i === foundAt} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} />;
-    if (e.kind !== "message" || e.unsent === undefined) return said;
+    const word = e.kind === "message" && e.unsent === "unsent" ? <MessageWord state="unsent" down={reach.down} onRetry={() => sendAgain(e)} onEdit={() => changeUnsent(e)} /> : undefined;
+    const id = idOf(e, i);
     return (
-      <Fragment key={i}>
-        {said}
-        <UnsentNote
-          reason={e.unsent}
-          down={reach.down}
-          onRetry={() => {
-            // Sent again from the bubble, which the send draws anew; the composer is left as it is.
-            const files = unsentFiles.current.get(e) ?? [];
-            unsentFiles.current.delete(e);
-            setEvents((all) => all.filter((x) => x !== e));
-            void send(undefined, { text: e.text, files });
-          }}
-          onEdit={() => {
-            // Back in the composer to change, and gone from the thread, so it is in one place only.
-            const files = unsentFiles.current.get(e) ?? [];
-            unsentFiles.current.delete(e);
-            setEvents((all) => all.filter((x) => x !== e));
-            setDraft((d) => backInComposer(d, e.text));
-            attachments.restore(files);
-            inputRef.current?.focus();
-          }}
-        />
-      </Fragment>
+      <MessageTurn
+        key={i}
+        event={e}
+        id={id}
+        {...standsAs(e, i)}
+        held={menus.held === id}
+        opened={menus.opened === id}
+        ways={menus.ways}
+        actions={blockActions}
+        linkFor={linkFor}
+        found={found}
+        {...(lastAt !== undefined ? { lateAfter: lastAt } : {})}
+        {...(word ? { word } : {})}
+      />
     );
+  };
+
+  /** A message that waits, as its turn will read, with what stands under it. */
+  const waitingTurn = (id: string, files: StripItem[], under: ReactNode): ReactElement | null => {
+    const message = messageOf(id);
+    if (!message) return null;
+    return (
+      <Timed className="turn turn--you" label={turnWords("you").label}>
+        <div className="turn-said">
+          {message.words ? (
+            <div className="bubble bubble--you msg-waits" {...holdWords(id, "owner", menus.held === id)}>
+              {message.words}
+            </div>
+          ) : (
+            <div className="turn-files msg-waits" {...holdWords(id, "owner", menus.held === id, true)}>
+              <AttachmentStrip items={files} />
+            </div>
+          )}
+          <div className="turn-side">
+            <MessageMark id={id} message={message} opened={menus.opened === id} ways={menus.ways} />
+          </div>
+        </div>
+        {under}
+      </Timed>
+    );
+  };
+
+  /** A chat carried on elsewhere, from its row and from its head. */
+  const passingOn = (c: Conversation): MenuItem[] => [
+              {
+                label: "Duplicate",
+                act: () =>
+                  void api
+                    .rewind(c.id, { index: 0 }, { forkTitle: `${c.title} copy` })
+                    .then((r) => {
+                      onChanged();
+                      onOpen(r.conversationId);
+                    })
+                    .catch(() => undefined),
+              },
+              { label: "Hand off…", act: () => setHandingOff({ id: c.id, title: c.title }) },
+            ];
+  /** What can be done with a chat from its row: its ⋯ and a finger's long press hold the same. */
+  const chatItems = (c: Conversation): MenuItem[] => [
+              // Renaming was only reachable by typing /rename, which is a strange thing to have to know for the one bit of a chat the owner is most likely to change.
+              { label: "Rename", act: () => setRenaming({ id: c.id, title: c.title }) },
+              ...passingOn(c),
+              {
+                label: showArchived ? "Unarchive" : "Archive",
+                // Said, with Undo, as Archive in the chat's head is: the row going was all there was to see.
+                act: () =>
+                  void api.archiveConversation(c.id, !showArchived).then(() => {
+                    onChanged();
+                    if (!showArchived) sayArchived({ id: c.id, title: c.title });
+                    else toast.success(`Unarchived “${c.title}”`);
+                  }),
+              },
+            ];
+  const chatDelete = (c: Conversation): ReactElement => (
+            <ConfirmButton
+              role="menuitem"
+              className="kos-menu-row is-danger is-divided"
+              label="Delete"
+              text={`Delete “\u2068${c.title}\u2069”?`}
+              onConfirm={() => {
+                setMenuFor(null);
+                heldChat.close();
+                heldHead.close();
+                void api.deleteConversation(c.id).then(() => {
+                  onChanged();
+                  if (c.id === activeId) window.location.hash = "#/";
+                });
+              }}
+            />
+  );
+  const heldChat = useHeldMenu((id) => {
+    const c = conversations.find((each) => each.id === id);
+    if (!c) return undefined;
+    return { label: c.title, items: heldItems([{ label: "Open", act: () => onOpen(c.id) }, ...chatItems(c)]), rows: chatDelete(c) };
+  });
+
+  const endBrowsing = (c: Conversation): Promise<unknown> => api.endBrowsing(c.id).then(() => onChanged());
+  /** What a chat is, in the foot of its head's menu: its place, what it lacks, and its times. */
+  const factsOf = (c: Conversation): { label: string; value: ReactNode }[] => {
+    const facts: { label: string; value: ReactNode }[] = [];
+    if (c.kind === "project") facts.push({ label: "Role", value: "Orchestrator" });
+    if (c.kind === "agent" || c.blob) facts.push({ label: "Role", value: "Blob" });
+    if (c.blob && c.projectSlug) facts.push({ label: "Asked by", value: projectName(c.projectSlug) });
+    // Inside the project the rail lists the agents, so the count would say what is already in view.
+    if (c.kind === "project" && !project) facts.push({ label: "Holds", value: projectSummary(tree.byProject.get(c.projectSlug ?? "") ?? []) });
+    // Only the tool scope is said, and only when it is not the default, because that is a capability the chat lacks.
+    if (c.toolAllow !== null) facts.push({ label: "Tools", value: c.toolAllow.length === 0 ? "None" : c.toolAllow.join(", ") });
+    if (c.projectSlug && c.kind !== "project" && !c.blob) facts.push({ label: "Project", value: projectName(c.projectSlug) });
+    facts.push({ label: "Started", value: <When at={c.createdAt} /> }, { label: "Last active", value: <When at={c.updatedAt} /> });
+    return facts;
+  };
+  /** The open chat's verbs, then its facts: the ⋯ of a desk's bar, a long press on the name in a phone's header. Rename is each one's own. */
+  const headMenuOf = (c: Conversation): { verbs: OverflowItem[]; rows: ReactElement; canRename: boolean } => {
+    // KOS's own thread, Maintenance and each surface's stream are KOS's: none is archived or renamed, as in the rail.
+    const kosOwn = c.kind === "orchestrator" || c.kind === "surface" || (c.kind === "project" && projects.find((p) => p.slug === c.projectSlug)?.type === "system");
+    // On a blob's page the blob is what is run, edited and deleted.
+    const blob = agent && blobBar;
+    const archive = (): void =>
+      void api.archiveConversation(c.id).then(() => {
+        onChanged();
+        sayArchived({ id: c.id, title: c.title, reopen: true });
+        window.location.hash = "#/";
+      });
+    return {
+      canRename: !kosOwn && c.renamable !== false,
+      verbs: [
+        ...(blob && blob.run ? [{ label: "Run now", act: blob.run, narrow: true, disabled: blob.running }] : []),
+        ...(blob ? [{ label: `Edit ${blob.title}`, act: blob.edit }] : []),
+        { label: "Configure…", act: () => setEditing({ id: c.id, open: true }) },
+        ...(kosOwn || agent ? [] : passingOn(c)),
+        ...(kosOwn ? [] : [{ label: "Archive", act: archive }]),
+      ],
+      rows: (
+        <>
+          {blob ? (
+            <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blob.title}`} confirmLabel="Delete for good" text={`Delete ${blob.title}? Its thread stays as a chat.`} disabled={blob.running} onConfirm={blob.remove} />
+          ) : (
+            !kosOwn && !agent && chatDelete(c)
+          )}
+          <MenuFacts about={(c.kind !== "orchestrator" && chatLine(c, projects)) || undefined} facts={factsOf(c)} />
+        </>
+      ),
+    };
+  };
+  const heldHead = useHeldMenu((id) => {
+    const c = conversations.find((each) => each.id === id);
+    if (!c) return undefined;
+    const { verbs, rows, canRename } = headMenuOf(c);
+    const browsing = c.browsing && { label: "End browsing", act: () => void endBrowsing(c).catch((err: unknown) => toast.error(err)) };
+    return { label: c.title, items: heldItems([canRename && { label: "Rename", act: () => setRenaming({ id: c.id, title: c.title }) }, ...verbs, browsing]), rows };
+  });
+  const newChat = (): void => {
+    setListOpen(false);
+    window.location.hash = hrefFor({ name: "chats", compose: true });
   };
 
   /** One chat in the list, at the root or under its project. */
@@ -1627,7 +2326,7 @@ export function ChatsPage({
       <li key={c.id}>
         {/* Hover reveals what can be done with a chat, so the list is
             a list until you need it to be more. */}
-        <div className="chats-row">
+        <div className="chats-row" data-hold-id={c.id}>
           <IconButton
             className="chats-more"
             label={`Actions for ${c.title}`}
@@ -1646,50 +2345,16 @@ export function ChatsPage({
             onClose={closeMenu}
             anchor={menuAnchor}
             label={`Actions for ${c.title}`}
-            items={[
-              // Renaming was only reachable by typing /rename, which is a strange thing to have to know for the one bit of a chat the owner is most likely to change.
-              { label: "Rename", act: () => setRenaming({ id: c.id, title: c.title }) },
-              {
-                label: "Duplicate",
-                act: () =>
-                  void api
-                    .rewind(c.id, 0, { forkTitle: `${c.title} copy` })
-                    .then((r) => {
-                      onChanged();
-                      onOpen(r.conversationId);
-                    })
-                    .catch(() => undefined),
-              },
-              { label: "Hand off…", act: () => setHandingOff({ id: c.id, title: c.title }) },
-              {
-                label: showArchived ? "Unarchive" : "Archive",
-                // Said, with Undo, as Archive in the chat's head is: the row going was all there was to see.
-                act: () =>
-                  void api.archiveConversation(c.id, !showArchived).then(() => {
-                    onChanged();
-                    if (!showArchived) sayArchived({ id: c.id, title: c.title });
-                    else toast.success(`Unarchived “${c.title}”`);
-                  }),
-              },
-            ]}
+            items={chatItems(c)}
           >
             {/* Asked once, beside the item: delete is the one thing here that cannot be undone, and a menu item that does it on one click is a trap beside Archive. */}
-            <ConfirmButton
-              role="menuitem"
-              className="kos-menu-row is-danger"
-              label="Delete"
-              text={`Delete “${c.title}”?`}
-              onConfirm={() => {
-                setMenuFor(null);
-                void api.deleteConversation(c.id).then(onChanged);
-              }}
-            />
+            {chatDelete(c)}
           </Menu>
           <a
           className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
           href={hrefOf(c)}
           aria-current={c.id === activeId ? "page" : undefined}
-          aria-label={chatRowWords(label ?? c.title, c, { waiting: waitingOn.has(c.id), working: Boolean(progress[c.id] && !progress[c.id]!.ended), ...(c.queued ? { queued: c.queued } : {}) })}
+          aria-label={rowWords(c, label)}
           onClick={(e) => {
             e.preventDefault();
             onOpen(c.id);
@@ -1709,27 +2374,30 @@ export function ChatsPage({
             {c.role && <Face seed={c.role} size={16} mood={moodOf(c.activity)} />}
             <span className="chats-item-title">{label ?? c.title}</span>
             <QueuedMark n={c.queued} />
-            <span className="chats-item-when"><When at={c.updatedAt} /></span>
+            <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
           </span>
           {/* Title and state only. The brief and the tool list made every
               row a paragraph; a chat's details are one click away. */}
           </a>
+          {/* A phone's row draws no ⋯: its menu's door for a keyboard and a screen reader. */}
+          {phoneRows && <HoldMore id={c.id} name={c.title} menu={heldChat} />}
         </div>
       </li>
   );
 
   /**
    * The rail: a project's (its orchestrator, agents and schedule) or the root's. Drawn in its column, and on a
-   * phone once more in the drawer over an open chat, so the list under the chat never moves.
+   * phone once more in the sheet over an open chat, so the list under the chat never moves.
    */
-  const rail = (scroll: (el: HTMLDivElement | null) => (() => void) | undefined, inDrawer: boolean): ReactElement => {
-    /** The copy the owner is using: the drawer's while it is open over a chat, else the column's. Its menus open in that one only. */
-    const live = inDrawer === drawerOpen;
+  const rail = (scroll: (el: HTMLDivElement | null) => (() => void) | undefined, inSheet: boolean): ReactElement => {
+    /** The copy the owner is using: the sheet's while it is open over a chat, else the column's. Its menus open in that one only. */
+    const live = inSheet === sheetOpen;
     return project ? (
       /* The project's own rail: its orchestrator above, its agents below,
          and nothing from outside it. Back is the way out. */
-      <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys}>
-        <div className="chats-list-head">
+      <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys} {...heldChat.area}>
+        {live && heldChat.menu}
+        <div className="chats-list-head" data-heads="">
           <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
         </div>
         <div className="chats-pinned">
@@ -1770,7 +2438,7 @@ export function ChatsPage({
           <button
             type="button"
             className="chats-group-add"
-            aria-label="New chat"
+            aria-label={CHAT_HEAD_WORDS.newChat}
             disabled={creating}
             onClick={() => void startAgent()}
           >
@@ -1784,17 +2452,18 @@ export function ChatsPage({
               {q ? (
                 <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} />
               ) : (
-                <EmptyState variant="inline" loading={loading} className="chats-empty">None yet</EmptyState>
+                <EmptyState variant="inline" loading={loading} className="chats-empty">{CHAT_HEAD_WORDS.noChats}</EmptyState>
               )}
             </li>
           )}
         </ul>
       </aside>
     ) : (
-      <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
-        {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the drawer's copy has neither. */}
-        {narrow && !inDrawer && <PageBar className="chats-rail-bar" title="Chats" />}
-        <div className="chats-list-head chats-list-head--root">
+      <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys} {...heldChat.area}>
+        {live && heldChat.menu}
+        {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the sheet's copy has neither. */}
+        {narrow && !inSheet && <PageBar className="chats-rail-bar" title="Chats" />}
+        <div className="chats-list-head chats-list-head--root" data-heads="">
           <SearchField className="chats-find" noun={showArchived ? "archived chats" : "chats"} value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
           {/* New chat opens the landing, where you choose a chat, a project,
               or hand it to KOS, rather than dropping into an empty thread.
@@ -1802,12 +2471,9 @@ export function ChatsPage({
               took the rail's whole first row to say two words. */}
           <IconButton
             className="chats-compose"
-            label="New chat"
-            title="New chat"
-            onClick={() => {
-              if (narrow) setListOpen(false);
-              window.location.hash = hrefFor({ name: "chats", compose: true });
-            }}
+            label={CHAT_HEAD_WORDS.newChat}
+            title={CHAT_HEAD_WORDS.newChat}
+            onClick={newChat}
           >
             <ComposeIcon />
           </IconButton>
@@ -1871,6 +2537,8 @@ export function ChatsPage({
                         className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
                         href={hrefFor({ name: "chats", id: c.id })}
                         title={`Everything said on ${surfaceName(c.channel ?? c.title)} arrives here`}
+                        aria-current={c.id === activeId ? "page" : undefined}
+                        aria-label={rowWords(c, surfaceName(c.channel ?? c.title))}
                         onClick={(e) => {
                           e.preventDefault();
                           onOpen(c.id);
@@ -1883,7 +2551,7 @@ export function ChatsPage({
                           </span>
                           <span className="chats-item-title">{surfaceName(c.channel ?? c.title)}</span>
                           {stirring(c) && <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />}
-                          <span className="chats-item-when"><When at={c.updatedAt} /></span>
+                          <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
                         </span>
                       </a>
                     </li>
@@ -1904,7 +2572,7 @@ export function ChatsPage({
                         label="New project"
                         title="Make an empty project: a chat of its own, and nothing else until something is put there"
                         onClick={() => {
-                          // From the drawer over a chat: the drawer goes, so the dialog is not under it.
+                          // From the sheet over a chat: the sheet goes, so the dialog is not under it.
                           setListOpen(false);
                           setMakingProject(true);
                         }}
@@ -1915,7 +2583,7 @@ export function ChatsPage({
                   }
                 >
                   {ownProjects === 0 ? (
-                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet. Make one with +, or ask KOS and it stands one up when the work needs its own space.</EmptyState>
+                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet</EmptyState>
                   ) : (
                     /* A row is the project. It opens as its own page, with
                        its orchestrator and agents; nothing unfolds here. */
@@ -1924,6 +2592,8 @@ export function ChatsPage({
                         // Keyed apart from the chats' menus: a project's own
                         // thread is a conversation with an id of its own.
                         const menuKey = `proj:${p.slug}`;
+                        // One with no thread yet is never the open chat, not even where none is open.
+                        const here = p.thread !== undefined && p.thread.id === activeId;
                         return (
                           <li key={p.slug}>
                             <div className="chats-row">
@@ -1956,7 +2626,7 @@ export function ChatsPage({
                                 />
                               </Menu>
                               <a
-                                className={`chats-item ${p.thread?.id === activeId ? "is-active" : ""}`}
+                                className={`chats-item ${here ? "is-active" : ""}`}
                                 href={hrefFor({ name: "project", slug: p.slug })}
                                 title={p.type}
                                 aria-label={p.name}
@@ -1965,7 +2635,7 @@ export function ChatsPage({
                                   onOpenProject(p.slug);
                                 }}
                               >
-                                {p.thread?.id === activeId && (
+                                {here && (
                                   <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />
                                 )}
                                 <span className="chats-item-top">
@@ -2002,6 +2672,8 @@ export function ChatsPage({
                       <li key={c.id}>
                         <a
                           className={`chats-item chats-item--job ${c.id === activeId ? "is-active" : ""}`}
+                          aria-current={c.id === activeId ? "page" : undefined}
+                          aria-label={rowWords(c)}
                           href={hrefFor({ name: "chats", id: c.id })}
                           onClick={(e) => {
                             e.preventDefault();
@@ -2015,7 +2687,7 @@ export function ChatsPage({
                             </span>
                             <span className="chats-item-title">{c.title}</span>
                             <QueuedMark n={c.queued} />
-                            <span className="chats-item-when"><When at={c.updatedAt} /></span>
+                            <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
                           </span>
                         </a>
                       </li>
@@ -2035,7 +2707,7 @@ export function ChatsPage({
                     {filtered.slice(0, chatRows.shown).map((c) => renderChat(c, undefined, live))}
                     {chatRows.more && <GrowMore onMore={chatRows.more} />}
                     {filtered.length === 0 && (
-                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats. Type on the landing, or let KOS route work to a project.</EmptyState></li>
+                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">{CHAT_HEAD_WORDS.noChats}</EmptyState></li>
                     )}
                   </ul>
                 </RailGroup>
@@ -2083,21 +2755,30 @@ export function ChatsPage({
   };
 
   /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
-  const projectBack = project && narrow ? { label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
-  /** The list's show/hide, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
+  const projectBack = project && narrow ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
+  const deskHead = `chats-view-head${reach.down ? " is-away" : ""}`;
+  /** The list's show/hide at a desk, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
-    <IconButton
-      className={`chats-toggle ${collapsed && !narrow ? "" : "is-on"}`}
-      label={narrow ? "Show chats" : collapsed ? "Show the chat list" : "Hide the chat list"}
-      aria-pressed={!(collapsed && !narrow)}
-      title={narrow ? "Show chats" : collapsed ? "Show the chat list" : "Hide the chat list"}
-      onClick={() => (narrow ? setListOpen(true) : setCollapsed((v) => !v))}
-    >
-      <PanelIcon side="left" on={!(collapsed && !narrow)} />
+    <IconButton className={`chats-toggle ${collapsed ? "" : "is-on"}`} label={collapsed ? "Show the chat list" : "Hide the chat list"} aria-pressed={!collapsed} onClick={() => setCollapsed((v) => !v)}>
+      <PanelIcon side="left" on={!collapsed} />
     </IconButton>
   );
-  /** A bar's leading control: in a narrow project the back to its page, where there is no list to show; else the list's toggle. */
-  const headLead = (): { back: { label: string; onBack: () => void } } | { lead: ReactElement | undefined } => (projectBack ? { back: projectBack } : { lead: listToggle });
+  /** The chats, from the name in a phone's header: a sheet from the foot. A project's are on its own page, a blob's in its panel. */
+  const headChats = project || agent ? undefined : { open: sheetOpen, toggle: () => setListOpen((v) => !v) };
+  const newChatButton = (
+    <ChatHeadButton label={CHAT_HEAD_WORDS.newChat} disabled={reach.down} onClick={newChat}>
+      <ComposeIcon title="" />
+    </ChatHeadButton>
+  );
+  /** The head over a view that shows no chat: its title, and the way to the chats. */
+  const viewHead = (title: string, crumbs: Crumb[] = []): ReactElement =>
+    narrow ? (
+      <PhoneChatHead name={title} face={{ look: faceLookOf(kos) }} back={projectBack} {...(headChats ? { chats: headChats } : {})}>
+        {headChats && newChatButton}
+      </PhoneChatHead>
+    ) : (
+      <PageBar className={deskHead} lead={listToggle} title={title} crumbs={crumbs} {...(reach.down ? { status: AWAY } : {})} />
+    );
 
   return (
     <ArtifactOpen.Provider value={artifactOpeners}>
@@ -2117,24 +2798,25 @@ export function ChatsPage({
           createPortal(
             <AnimatePresence>
               {listOpen && hasView && (
-                <m.div key="shade" className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
+                <m.div key="shade" ref={sheetDim} className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
               )}
               {listOpen && hasView && (
                 <m.div
-                  key="drawer"
-                  ref={drawerBox}
+                  key="sheet"
+                  ref={sheetBox}
                   tabIndex={-1}
-                  className="chats-drawer"
+                  className="chats-sheet kos-sheet"
                   role="dialog"
                   aria-modal="true"
                   aria-label="Chats"
-                  initial={{ x: "-100%" }}
-                  animate={{ x: 0 }}
-                  exit={{ x: "-100%" }}
-                  transition={ease}
+                  variants={fromFoot}
+                  initial="hidden"
+                  animate="show"
+                  exit="hidden"
+                  transition={spring}
                 >
                   {/* Its own active bar, not one flown in from the list under the chat. */}
-                  <LayoutGroup id="chats-drawer">{rail(drawerScroll, true)}</LayoutGroup>
+                  <LayoutGroup id="chats-sheet">{rail(sheetScroll, true)}</LayoutGroup>
                 </m.div>
               )}
             </AnimatePresence>,
@@ -2214,21 +2896,21 @@ export function ChatsPage({
           </Modal>
           {!active && loading && (activeId || project || agent) ? (
             <>
-              <PageBar className="chats-view-head" {...headLead()} title="Chats" />
+              {viewHead("Chats")}
               <div className="chats-placeholder">
                 <EmptyState loading className="chats-loading" />
               </div>
             </>
           ) : !active && stray === "gone" ? (
             <>
-              <PageBar className="chats-view-head" {...headLead()} title="Not found" crumbs={[{ label: "Chats", href: hrefFor({ name: "chats" }) }]} />
+              {viewHead("Not found", [{ label: "Chats", href: hrefFor({ name: "chats" }) }])}
               <NotFound what="chat" name={activeId!} back={{ label: "Back to Chats", href: hrefFor({ name: "chats" }) }} />
             </>
           ) : !active && (project || agent) ? (
             /* Inside a project or a blob there is no landing: its address names a
                thread, which is being read, being stood up, or not there. */
             <>
-              <PageBar className="chats-view-head" {...headLead()} title={agent ? agent.name : (projectRecord?.name ?? project!.slug)} />
+              {viewHead(agent ? agent.name : (projectRecord?.name ?? project!.slug))}
               <div className="chats-placeholder">
                 <p className="ops-muted">
                   {agent
@@ -2245,7 +2927,7 @@ export function ChatsPage({
             <>
             {/* The toggle is here too: with the list folded and no chat open
                 there was no button to bring it back. */}
-            <PageBar className="chats-view-head" {...headLead()} title="Chats" />
+            {viewHead(CHAT_HEAD_WORDS.newChat)}
             <div className="chats-placeholder">
               {/* Opening KOS lands here. It used to say "pick a chat"; a front
                   door should offer the way in. */}
@@ -2255,13 +2937,8 @@ export function ChatsPage({
                 initial="hidden"
                 animate="show"
               >
-                <m.span className="chats-welcome-glyph" variants={card}>
-                  <Face seed={KOS_SEED} look={faceLookOf(kos)} size={56} mood={moodOf(orchestrator?.activity)} label="KOS" />
-                </m.span>
-                <m.div className="chats-welcome-head" variants={card}>
-                  <h2 className="chats-welcome-title" tabIndex={-1}>{LANDING_WORDS[mode].title}</h2>
-                  <p className="chats-welcome-sub">{LANDING_WORDS[mode].sub}</p>
-                </m.div>
+                {/* A project is described, not asked for: its words are its owner's own. */}
+                <EmptyChat link={reach.down ? "away" : "on"} said asks={mode === "project" ? [] : CHAT_ASKS.dashboard} onAsk={(words) => void startFromLanding(words)} face={{ look: faceLookOf(kos) }} mood={moodOf(orchestrator?.activity)} />
                 {/* The question has to be answerable here. A button that leads
                     to an empty chat is a detour; typing is the way in. */}
                 <m.form
@@ -2272,12 +2949,13 @@ export function ChatsPage({
                     void startFromLanding();
                   }}
                 >
-                  <SecretOffer draft={opening} onDraft={setOpening} />
+                  <SecretOffer gate={landingSecrets} draft={opening} onDraft={setOpening} />
                   <div className="chats-welcome-field">
                     <textarea
                       className="hl-area chats-welcome-input"
                       rows={2}
                       autoFocus
+                      aria-describedby={reach.down ? AWAY_ID : undefined}
                       value={opening}
                       placeholder={
                         mode === "project"
@@ -2300,7 +2978,7 @@ export function ChatsPage({
                         selected={mode}
                         options={[
                           ["kos", "Ask KOS", "KOS answers, and starts a chat or a project if it needs one"],
-                          ["chat", "New chat", "Opens a chat of its own with these words"],
+                          ["chat", CHAT_HEAD_WORDS.newChat, "Opens a chat of its own with these words"],
                           ["project", "New project", "Makes a project, and its chat, from this description"],
                         ]}
                         onChoose={setMode}
@@ -2308,7 +2986,7 @@ export function ChatsPage({
                       <button
                         type="submit"
                         className="btn btn--primary btn--capsule"
-                        disabled={creating || !opening.trim()}
+                        disabled={creating || reach.down || !opening.trim()}
                       >
                         {creating
                           ? "Opening…"
@@ -2341,11 +3019,11 @@ export function ChatsPage({
           ) : (
             <>
               {(() => {
-                /* The page bar: where the chat sits (KOS, its project or its
-                   blob) as crumbs ending in its title, one chip while it works
-                   or waits on you, then the workspace panel and Configure,
-                   Archive in the ⋯. What it is for (its brief, who asked, its
-                   role, its tools) is in the title's details. */
+                /* A desk's page bar: where the chat sits (KOS, its project or its
+                   blob) as crumbs ending in its title, one chip where it waits on
+                   you or read outside text, then the workspace panel and the ⋯. A
+                   phone's is the header every surface has (kit ChatHead), its ⋯ a
+                   long press on the name. */
                 const crumbs: Crumb[] = [];
                 const blob = active.blob;
                 // A project's chats, its orchestrator's among them, sit under the project's own page; KOS's own project under KOS.
@@ -2357,50 +3035,61 @@ export function ChatsPage({
                 if (blob) crumbs.push({ label: conversations.find((c) => c.id === `agent:${blob}`)?.title ?? blob, onClick: () => onOpen(`agent:${blob}`) });
                 else if (within !== undefined) crumbs.push({ label: projectName(within), href: hrefFor({ name: "project", slug: within }) });
                 const line = chatLine(active, projects);
-                const facts: { label: string; value: ReactNode }[] = [];
-                if (active.kind === "project") facts.push({ label: "Role", value: "Orchestrator" });
-                if (active.kind === "agent" || active.blob) facts.push({ label: "Role", value: "Blob" });
-                if (active.blob && active.projectSlug)
-                  facts.push({
-                    label: "Asked by",
-                    value: (
-                      <button type="button" className="link" onClick={() => onOpen(`project:${active.projectSlug}`)}>
-                        {projectName(active.projectSlug)}
-                      </button>
-                    ),
-                  });
-                // Inside the project the rail lists the agents, so the count would say what is already in view.
-                if (active.kind === "project" && !project) facts.push({ label: "Holds", value: projectSummary(tree.byProject.get(active.projectSlug ?? "") ?? []) });
-                // Only the tool scope is said, and only when it is not the default, because that is a capability the chat lacks.
-                if (active.toolAllow !== null) facts.push({ label: "Tools", value: active.toolAllow.length === 0 ? "None" : active.toolAllow.join(", ") });
-                // Every chat says where it sits and when it began and was last used, so the card is never its title alone.
-                if (active.projectSlug && active.kind !== "project" && !active.blob) facts.push({ label: "Project", value: projectName(active.projectSlug) });
-                facts.push({ label: "Started", value: <When at={active.createdAt} /> }, { label: "Last active", value: <When at={active.updatedAt} /> });
                 const waiting = waitingOn.has(active.id) || active.activity === "needs-you";
-                // One chip, by what matters most: it waits on you, it works, it failed, it read text you did not write (its trust is in the card), it browses.
+                // What wants the owner: it waits on you, or it failed. That it works is said at the thread's foot.
                 // A blob's own thread says the blob's state, as its list row and panel do.
                 const blobStatus = agent && active.id === agentThread?.id && blobBar?.chip ? blobBar.chip : undefined;
-                const status = blobStatus
-                  ? blobStatus
-                  : waiting
-                  ? ({ tone: "needs" } as const)
-                  : active.activity === "working" || turnRunningHere
-                    ? ({ tone: "working" } as const)
-                    : active.activity === "error"
-                      ? ({ tone: "failed" } as const)
-                      : active.tainted
-                        ? ({ tone: "warn", word: "Read outside text", opensDetails: true } as const)
-                        : active.browsing
-                          ? ({ tone: "live", word: "Browsing" } as const)
-                          : undefined;
-                // KOS's own thread, Maintenance and each surface's stream are KOS's: none is archived or renamed, as in the rail.
-                const kosOwn = active.kind === "orchestrator" || active.kind === "surface" || (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type === "system");
+                const wants: PageStatus | undefined = blobStatus ?? (waiting ? { tone: "needs" } : active.activity === "error" ? { tone: "failed" } : undefined);
+                // Beside it, never lost to it: it read text you did not write, or it browses, each with its action in the card.
+                const reads: PageStatus | undefined = active.tainted
+                  ? { tone: "warn", word: CHAT_HEAD_WORDS.outside, opensDetails: true }
+                  : active.browsing
+                    ? { tone: "live", word: "Browsing", opensDetails: true }
+                    : undefined;
+                // Out of reach it says that alone: what waited or was read may not be so any more.
+                const status = reach.down ? AWAY : [wants, reads].filter((s) => s !== undefined);
+                const { verbs, rows, canRename } = headMenuOf(active);
+                const trust = (): Promise<unknown> => api.trustChat(active.id).then(() => onChanged());
+                const title = active.kind === "project" ? "Orchestrator" : active.title;
+                const panelButton = (project || agent) && (
+                  <IconButton
+                    className={`chats-panel-toggle ${narrow ? "chat-head-btn" : ""} ${panelShown ? "is-on" : ""}`}
+                    aria-pressed={panelShown}
+                    label={panelShown ? "Hide the workspace panel" : "Show the workspace panel"}
+                    title={panelShown ? "Hide files, pages and tables" : "Show files, pages and tables"}
+                    onClick={togglePanel}
+                  >
+                    <PanelIcon on={panelShown} />
+                  </IconButton>
+                );
+                if (narrow)
+                  return (
+                    <PhoneChatHead
+                      // KOS's own thread is no chat with a name: KOS is on the line above, and under it the way to the rest.
+                      name={active.kind === "orchestrator" ? "Chats" : title}
+                      state={{
+                        working: active.activity === "working" || turnRunningHere,
+                        waiting: Math.max(approvals.filter((a) => a.conversationId === active.id).length, waiting ? 1 : 0),
+                        outside: active.tainted !== undefined,
+                      }}
+                      seed={active.role ?? undefined}
+                      {...(active.role ? {} : { face: { look: faceLookOf(kos) } })}
+                      back={projectBack}
+                      {...(headChats ? { chats: headChats } : {})}
+                      onWaiting={() => showWaiting(boxRef.current)}
+                      onTrust={() => void trust().then(() => toast.success(TRUSTED_AGAIN), (err: unknown) => toast.error(err))}
+                      held={{ id: active.id, menu: heldHead }}
+                    >
+                      {panelButton || newChatButton}
+                    </PhoneChatHead>
+                  );
                 return (
                   <PageBar
-                    className="chats-view-head"
-                    {...headLead()}
+                    className={deskHead}
+                    lead={listToggle}
                     crumbs={crumbs}
-                    title={active.kind === "project" ? "Orchestrator" : active.title}
+                    title={title}
+                    titleStill
                     mark={
                       active.kind === "orchestrator" ? (
                         <Face seed={KOS_SEED} look={faceLookOf(kos)} size={18} mood={moodOf(active.activity)} label="" />
@@ -2408,47 +3097,13 @@ export function ChatsPage({
                         <Face seed={active.role} size={18} mood={moodOf(active.activity)} label="" />
                       ) : undefined
                     }
-                    {...(status ? { status } : {})}
+                    status={status}
                     {...(line ? { hint: line } : {})}
-                    details={{
-                      ...(line ? { about: line } : {}),
-                      facts,
-                      children: (
-                        /* Its history holds text you did not write, and a browsing grant that covers it: flags with their meaning, and their actions. */
-                        <ChatFlags
-                          key={active.id}
-                          tainted={active.tainted}
-                          browsing={active.browsing}
-                          onTrust={() => api.trustChat(active.id).then(() => onChanged())}
-                          onEndBrowsing={() => api.endBrowsing(active.id).then(() => onChanged())}
-                        />
-                      ),
-                    }}
-                    {...(kosOwn || active.renamable === false ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
-                    {...(agent && blobBar
-                      ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blobBar.title}`} confirmLabel="Delete for good" text={`Delete ${blobBar.title}? Its thread stays as a chat.`} disabled={blobBar.running} onConfirm={blobBar.remove} /> }
-                      : {})}
-                    menu={[
-                      ...(agent && blobBar?.run ? [{ label: "Run now", act: blobBar.run, narrow: true, disabled: blobBar.running }] : []),
-                      ...(agent && blobBar ? [{ label: `Edit ${blobBar.title}`, act: blobBar.edit }] : []),
-                      { label: "Configure…", act: () => setEditing({ id: active.id, open: true }) },
-                      ...(kosOwn
-                        ? []
-                        : [
-                            {
-                              divided: true,
-                              label: "Archive",
-                              act: () => {
-                                const was = { id: active.id, title: active.title, reopen: true };
-                                void api.archiveConversation(active.id).then(() => {
-                                  onChanged();
-                                  sayArchived(was);
-                                  window.location.hash = "#/";
-                                });
-                              },
-                            },
-                          ]),
-                    ]}
+                    // Its history holds text you did not write, and a browsing grant that covers it: flags with their meaning, and their actions.
+                    details={{ children: <ChatFlags key={active.id} tainted={active.tainted} browsing={active.browsing} onTrust={trust} onEndBrowsing={() => endBrowsing(active)} /> }}
+                    {...(canRename ? { onRename: (next: string) => void api.renameConversation(active.id, next).then(() => onChanged()).catch((err: unknown) => toast.error(err)) } : {})}
+                    menu={verbs}
+                    menuRows={rows}
                     actions={
                       <>
                         {/* Wide enough, in the row; narrow, in the ⋯ (the menu's narrow item). */}
@@ -2457,17 +3112,7 @@ export function ChatsPage({
                             {blobBar.running ? "Running…" : "Run now"}
                           </button>
                         )}
-                        {(project || agent) && (
-                          <IconButton
-                            className={`chats-panel-toggle ${panelShown ? "is-on" : ""}`}
-                            aria-pressed={panelShown}
-                            label={panelShown ? "Hide the workspace panel" : "Show the workspace panel"}
-                            title={panelShown ? "Hide files, pages and tables" : "Show files, pages and tables"}
-                            onClick={togglePanel}
-                          >
-                            <PanelIcon on={panelShown} />
-                          </IconButton>
-                        )}
+                        {panelButton}
                       </>
                     }
                   />
@@ -2478,12 +3123,12 @@ export function ChatsPage({
               <UndoSheet
                 turn={undoing?.turn ?? null}
                 conversationId={active.id}
-                {...(undoing?.rewind !== undefined ? { rewindIndex: undoing.rewind } : {})}
+                {...(undoing?.rewind !== undefined ? { rewindTo: undoing.rewind } : {})}
                 onClose={() => setUndoing(null)}
                 onDone={() => {
                   refreshUndo();
                   const id = active.id;
-                  void readChat(id).then((got) => activeIdRef.current === id && showChat(got));
+                  void readChat(id).then((got) => activeIdRef.current === id && showChat(id, got));
                 }}
               />
 
@@ -2511,7 +3156,8 @@ export function ChatsPage({
               <MentionNames resolve={nameFor} hrefOf={channelHref}>
               {/* Its step pictures open in the Lightbox, the turn's others a step away. */}
               <PictureGallery>
-              <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`}>
+              <KosLink.Provider value={reach.down ? "away" : "on"}>
+              <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`} {...menus.area}>
                 {cut.earlier > 0 && <EarlierButton count={cut.earlier} scroller={boxRef} onShow={showEarlier} />}
                 {/* Being read: where its messages will be, never a blank pane and never "empty" before the first answer. */}
                 {visible.length === 0 && active && loadedFor?.id !== active.id && !live && (
@@ -2519,45 +3165,48 @@ export function ChatsPage({
                     <TranscriptLoading />
                   </Waiting>
                 )}
-                {/* Once read and empty: as New chat's landing, a face and a title, no more. */}
-                {visible.length === 0 && active && loadedFor?.id === active.id && (() => {
-                  // A blob's own face; KOS's for everything KOS answers itself.
-                  const own = active.kind !== "orchestrator" ? active.role : undefined;
-                  return (
-                    <m.div className="chats-welcome chats-welcome--thread" variants={stagger} initial="hidden" animate="show">
-                      <m.span className="chats-welcome-glyph" variants={card}>
-                        <Face seed={own || KOS_SEED} {...(own ? {} : { look: faceLookOf(kos) })} size={56} mood={moodOf(active.activity)} label="" />
-                      </m.span>
-                      <m.h2 className="chats-welcome-title" variants={card}>
-                        {active.kind === "orchestrator" ? LANDING_WORDS.kos.title : active.title}
-                      </m.h2>
-                    </m.div>
-                  );
-                })()}
+                {/* Once read and empty, with no turn begun in it from anywhere: the empty chat every surface has. */}
+                <AnimatePresence mode="popLayout">
+                  {visible.length === 0 && !live && loadedFor?.id === active.id && (
+                    <EmptyChat
+                      key={active.id}
+                      link={reach.down ? "away" : "on"}
+                      said
+                      asks={asksHere ? CHAT_ASKS.dashboard : []}
+                      onAsk={askFrom}
+                      seed={blobFace}
+                      {...(blobFace ? {} : { face: { look: faceLookOf(kos) } })}
+                      mood={moodOf(active.activity)}
+                    />
+                  )}
+                </AnimatePresence>
                 {(() => {
-                  // Owner turns are numbered in order, because rewind addresses
-                  // them by position rather than by any id a transcript keeps;
-                  // counted as KOS holds them, from the last line the chat was
-                  // set aside under. Those above it are kept for the owner to
-                  // read, not to change.
-                  let lastLine = -1;
-                  visible.forEach((e, i) => {
-                    if (e.kind === "divider") lastLine = i;
-                  });
-                  let owner = lastLine >= 0 ? -1 : cut.ownerAbove - 1;
                   // The latest time said so far, to tell a message sent before the ones above it.
                   let lastAt: number | undefined;
+                  let place = cut.earlier - seeded.length;
                   return visible.map((e, i) => {
-                    const turn = e.kind === "message" && e.role === "you" && i > lastLine ? ++owner : -1;
+                    const stretch = stretches.at.get(i);
+                    // Drawn with the first of its run.
+                    if (!stretch && isTurnItem(e)) {
+                      place += 1;
+                      return null;
+                    }
+                    const at = place;
+                    if (reached(e)) place += 1;
                     const mark = marks[i];
                     const before = lastAt;
                     if (e.kind === "message" && e.at) lastAt = Math.max(lastAt ?? 0, e.at);
                     return (
                       <Fragment key={i}>
                         {/* Where this message starts, by its place in the transcript: what Back to the thread finds it again by (scrollmemory.ts). */}
-                        <span className="thread-anchor" data-anchor={i < seeded.length ? `seed:${i}` : String(cut.earlier + i - seeded.length)} aria-hidden="true" />
+                        <span className={`thread-anchor${replacedFrom === i ? " edit-from" : ""}`} data-anchor={i < seeded.length ? `seed:${i}` : `${at}${reached(e) ? "" : "+"}`} aria-hidden="true" />
                         {mark && <TimeLine mark={mark} />}
-                        {renderEvent(e, i, turn, before)}
+                        {stretch ? (
+                          // Read before the live view has the turn's steps, the newest of them are at work.
+                          <TurnSteps items={stretch.items} place={stretch.place} runs={running && !liveHasSteps && i + stretch.items.length === visible.length} />
+                        ) : (
+                          !isTurnItem(e) && renderEvent(e, i, before, reached(e) && at - cut.earlier === foundAt)
+                        )}
                       </Fragment>
                     );
                   });
@@ -2571,12 +3220,18 @@ export function ChatsPage({
                     {liveMark && <TimeLine mark={liveMark} />}
                     <Timed className={`turn turn--${liveRole}`}>
                       <div className="turn-said">
-                        {/* A turn found running when the page loaded began at a time this page never saw. */}
-                        {live.resumed || liveRole === "system" ? null : <MessageTime at={live.since} />}
-                        <div className={`bubble bubble--${liveRole}`}>
+                        <div className={`bubble bubble--${liveRole}`} {...(liveRole === "you" ? holdWords(LIVE_SAID, "owner", menus.held === LIVE_SAID) : {})}>
                           <Markdown text={liveSaid} />
                         </div>
-                        {liveRole === "system" && !live.resumed ? <MessageTime at={live.since} /> : null}
+                        {/* A turn found running when the page loaded began at a time this page never saw. */}
+                        {liveRole === "you" ? (
+                          <div className="turn-side">
+                            {live.resumed ? null : <MessageTime at={live.since} />}
+                            <MessageMark id={LIVE_SAID} message={messageOf(LIVE_SAID)!} opened={false} ways={menus.ways} />
+                          </div>
+                        ) : (
+                          !live.resumed && <MessageTime at={live.since} />
+                        )}
                       </div>
                       {live.origin ? <OriginLine origin={live.origin} linkFor={roomLink} /> : live.from && live.from !== "dashboard" && <span className="turn-via">via {live.from}</span>}
                       {live.files && live.files.length > 0 && <AttachmentStrip items={live.files} />}
@@ -2585,25 +3240,7 @@ export function ChatsPage({
                 )}
                 {/* No BlockActions round a running turn: its steps carry the owner's own words too, and
                     KOS's blocks offer Send once the reply is in the thread. */}
-                {live ? (
-                  <LiveTurn
-                    live={live}
-                    waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")}
-                    {...(stopping ? { stopping } : {})}
-                  />
-                ) : (
-                  sendingIn === activeId && (
-                    // The same markup a running turn uses, not a lookalike:
-                    // built separately it picked up the bubble's font size and
-                    // colour and read as a different kind of thing.
-                    <div className="bubble bubble--kos live">
-                      <div className="live-head">
-                        {!stopping && <WorkingDots />}
-                        <span className="live-what">{stopping ? stoppingWords(stopping) : "Sending"}</span>
-                      </div>
-                    </div>
-                  )
-                )}
+                {live && <LiveTurn live={live} placeOf={(said) => stretches.next(said + (liveSaid && liveRole === "you" ? 1 : 0))} />}
 
                 {/* A build this conversation started. It runs somewhere else and
                     for minutes, so the chat says it exists and links to it
@@ -2624,28 +3261,6 @@ export function ChatsPage({
                     <span className="chat-agent-go">Open log →</span>
                   </button>
                 ))}
-
-                {/* Waiting on a decision, and not attached to any tool call in
-                    this transcript. A build's requests arrive this way: the
-                    chat showed "I'll continue once the result comes through"
-                    and then nothing, because the thing waiting on the owner was
-                    invisible from here. */}
-                <AnimatePresence initial={false}>
-                {loose.map((a) => (
-                  <m.div
-                    className="loose-approval"
-                    key={a.id}
-                    layout="position"
-                    variants={rise}
-                    initial="hidden"
-                    animate="show"
-                    exit="exit"
-                    transition={ease}
-                  >
-                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))} />
-                  </m.div>
-                ))}
-                </AnimatePresence>
 
                 {notes.map((n) => (
                   <m.div
@@ -2691,9 +3306,6 @@ export function ChatsPage({
                     the running turn, not on any one of them. */}
                 {pending.length > 0 && running && (
                   <div className="queued-head">
-                    <span>
-                      {pending.length} waiting on the turn in progress
-                    </span>
                     <button
                       type="button"
                       className="btn btn--sm"
@@ -2720,79 +3332,17 @@ export function ChatsPage({
                     exit="exit"
                     transition={ease}
                   >
-                    {editingQueued?.id === p.id ? (
-                      <div className="queued-edit">
-                        <textarea
-                          className="kos-input"
-                          rows={3}
-                          value={editingQueued.text}
-                          autoFocus
-                          onChange={(e) =>
-                            setEditingQueued({ id: p.id, text: e.target.value })
-                          }
-                        />
-                        <div className="queued-actions">
-                          <button
-                            type="button"
-                            className="btn btn--primary"
-                            onClick={() => void saveQueued(p.id)}
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => setEditingQueued(null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
+                    {waitingTurn(
+                      `queued:${p.id}`,
+                      p.attachments,
                       <>
-                        <div className="bubble bubble--you is-queued">
-                          {p.text}
-                          <span className="label queued-mark">queued</span>
-                        </div>
                         {/* Where it came from, as it will read once sent: a
                             message waiting from Discord is one here too. */}
                         {p.origin && <OriginLine origin={p.origin} linkFor={roomLink} />}
                         {/* What came with it, by name: the files are kept when the turn runs. */}
-                        {p.attachments.length > 0 && <AttachmentStrip items={p.attachments} />}
-                        <div className="queued-actions">
-                          <IconButton
-
-                            label="Edit before it runs"
-                            onClick={() => setEditingQueued({ id: p.id, text: p.text })}
-                          >
-                            <EditIcon />
-                          </IconButton>
-                          <IconButton
-
-                            label="Copy"
-                            onClick={() => void navigator.clipboard.writeText(p.text)}
-                          >
-                            <CopyIcon />
-                          </IconButton>
-                          <IconButton
-
-                            label="Ask this in a copy of the chat instead"
-                            onClick={() => void forkQueued(p.id)}
-                          >
-                            <ForkIcon />
-                          </IconButton>
-                          <IconButton tone="danger"
-
-                            label="Drop it before it runs"
-                            onClick={() => void dropQueued(p.id)}
-                          >
-                            {/* Drawn like the others. A text cross sat on a
-                                different baseline and at a different weight
-                                from the icons beside it. */}
-                            <CloseIcon size={15} title="" />
-                          </IconButton>
-                        </div>
-                      </>
+                        {p.text && p.attachments.length > 0 && <AttachmentStrip items={p.attachments} />}
+                        <MessageWord state="queued" />
+                      </>,
                     )}
                   </m.div>
                 ))}
@@ -2800,12 +3350,15 @@ export function ChatsPage({
                     turn, waiting, until the turn takes it in. */}
                 {activeId !== undefined &&
                   waitingAsides(asides, activeId, live).map((a) => (
-                    <m.div className="queued" key={`aside-${a.key}`} layout variants={listItem} initial="hidden" animate="show" exit="exit" transition={ease}>
-                      <div className="bubble bubble--you is-queued">
-                        {a.text}
-                        <span className="label queued-mark">queued</span>
-                      </div>
-                      {a.attachments.length > 0 && <AttachmentStrip items={a.attachments} />}
+                    <m.div className="queued" key={a.mid} layout variants={listItem} initial="hidden" animate="show" exit="exit" transition={ease}>
+                      {waitingTurn(
+                        a.mid,
+                        a.attachments,
+                        <>
+                          {a.text && a.attachments.length > 0 && <AttachmentStrip items={a.attachments} />}
+                          <MessageWord state={a.asking ? "going" : "queued"} />
+                        </>,
+                      )}
                     </m.div>
                   ))}
                 </AnimatePresence>
@@ -2815,9 +3368,37 @@ export function ChatsPage({
                     {null}
                   </Unconfirmed>
                 )}
+                {/* The working line keeps this place as the thread grows. A turn that has ended holds its steps
+                    until the transcript with them arrives, and no longer says it works. */}
+                {running && (
+                  <LiveFoot live={working ? live : undefined} waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")} card={waitCards.length > 0} stopping={stopping} />
+                )}
+
+                {/* What waits on a decision, a call's of this chat and a build's alike. */}
+                <AnimatePresence initial={false}>
+                {waitCards.map((a) => (
+                  <m.div
+                    className="loose-approval"
+                    key={a.id}
+                    layout="position"
+                    variants={rise}
+                    initial="hidden"
+                    animate="show"
+                    exit="exit"
+                    transition={ease}
+                  >
+                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))}>
+                      {/* The page a browser action is aimed at, when there is one. */}
+                      {a.picture && <Signed url={`/api/approvals/${a.id}/picture`}>{(src) => <StepPicture src={src} alt="The page this would act on" caption={a.title ?? a.summary ?? a.tool} />}</Signed>}
+                    </PendingAsk>
+                  </m.div>
+                ))}
+                </AnimatePresence>
               </div>
+              </KosLink.Provider>
               </PictureGallery>
               </MentionNames>
+              {menus.menu}
               {/* Outside the log, so showing it is not read as a new message. */}
               {away && <JumpToLatest scroller={boxRef} onJumped={() => inputRef.current?.focus({ preventScroll: true })} />}
 
@@ -2825,142 +3406,124 @@ export function ChatsPage({
                 className={`chats-composer composer ${drop.over ? "is-over" : ""}`}
                 {...drop.handlers}
               >
-                <div className="composer-box">
-                <AttachmentStrip
-                  items={attachments.files.map((f) => ({
-                    name: f.name,
-                    ...(f.mediaType.startsWith("image/")
-                      ? { src: `data:${f.mediaType};base64,${f.data}` }
-                      : {}),
-                  }))}
-                  onRemove={attachments.remove}
-                />
-                <SecretOffer draft={draft} onDraft={setDraft} />
-                <div className="composer-input">
-                  <AutocompleteMenu
-                    suggestions={suggestions}
-                    cursor={acCursor}
-                    onPick={choose}
-                  />
-                  <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>
-                  <textarea
-                    className="hl-area"
-                    ref={inputRef}
-                    // Where the focus goes after the last ask here is decided from the keyboard.
-                    data-after-ask=""
-                    aria-label={`Message ${active.title}`}
-                    rows={1}
-                    value={draft}
-                    // On a narrow window the hints ran out of the box: who it goes to is the part to keep.
-                    placeholder={
-                      reach.down
-                        ? "KOS is not answering, retrying"
-                        : narrow
-                          ? `Message ${clipped(active.title, 20)}`
-                          : `Message ${clipped(active.title, 32)}, / for commands, @ to name things`
-                    }
-                    onChange={(e) => {
-                      setDraft(e.target.value);
-                      syncTrigger();
-                    }}
-                    onClick={syncTrigger}
-                    onBlur={() => setTrigger(null)}
-                    onKeyUp={(e) => {
-                      // Arrows move the caret, so the trigger is re-read after
-                      // them too, but not while the menu owns them.
-                      if (suggestions.length === 0) syncTrigger();
-                      else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                {boxLine?.chat === active.id && <BoxLine>{boxLine.text}</BoxLine>}
+                <MessageBox
+                  list={<AutocompleteMenu suggestions={mic.covers ? [] : suggestions} cursor={acCursor} onPick={choose} />}
+                  over={
+                    <>
+                      {edits.now && <EditingLine anew={anew} onStop={() => (stopEdit(active.id), inputRef.current?.focus())} />}
+                      {rewording && <AttachmentStrip items={rewording.carried} />}
+                      {waited?.quote ? (
+                        <QuoteLine text={waited.quote.text} from={waited.quote.from} lines={2} />
+                      ) : (
+                        !edits.now && box.draft.quote && <QuoteLine text={box.draft.quote.text} from={box.draft.quote.from} lines={2} onRemove={() => box.put(unquoted(box.now()))} />
+                      )}
+                      <AttachmentStrip
+                        items={attachments.files.map((f) => ({ name: f.name, ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}) }))}
+                        onRemove={attachments.remove}
+                      />
+                      {modelNow?.problem && (
+                        <a className="composer-problem" href={MODELS_HREF}>
+                          {modelNow.problem}
+                        </a>
+                      )}
+                      <SecretOffer key={activeId} gate={secrets} draft={draft} onDraft={setDraft} />
+                      <VoiceNote view={mic.view} onAllow={mic.allow} />
+                    </>
+                  }
+                  words={wordsIn(box.draft, attachments.files.length > 0)}
+                  sendable={!reach.down && (draft.trim() !== "" || attachments.files.length > 0)}
+                  oneLine={phoneRows}
+                  usable={!reach.down}
+                  working={running}
+                  stopOff={reach.down}
+                  stopDown={stopping === "pressed"}
+                  onStop={stopAll}
+                  onSend={() => void send()}
+                  mode={chatMode}
+                  onMode={setChatMode}
+                  model={modelNow?.model}
+                  plus={[
+                    ...(rewording ? [] : [{ label: "Attach files", act: picker.pick }]),
+                    { label: "Commands", keys: "/", disabled: draft.trim() !== "", act: () => typeIn("/") },
+                    { label: "Mention", keys: "@", act: () => typeIn("@") },
+                    ...memory.items,
+                  ]}
+                  plusNote={memory.note}
+                  plusRef={plusRef}
+                  voice={mic.voice}
+                  hints={[mic.hint ?? "Message KOS", ...(mic.hint ? [] : ["Message"])]}
+                >
+                  {(hint) => (
+                    <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>
+                    <textarea
+                      className="hl-area"
+                      ref={inputRef}
+                      // Where the focus goes after the last ask here is decided from the keyboard.
+                      data-after-ask=""
+                      aria-label={`Message ${active.title}`}
+                      aria-describedby={[reach.down && AWAY_ID, box.draft.mark && HEARD_MARK_ID].filter(Boolean).join(" ") || undefined}
+                      rows={1}
+                      value={draft}
+                      placeholder={hint}
+                      onChange={(e) => {
+                        mic.machine?.clearNote();
+                        setBoxLine(undefined);
+                        setDraft(e.target.value);
                         syncTrigger();
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      // An input method's keys (a candidate picked with Enter, its list walked with the arrows) are its own.
-                      if (suggestions.length > 0 && !e.nativeEvent.isComposing) {
-                        if (e.key === "ArrowDown") {
-                          e.preventDefault();
-                          setAcCursor((c) => (c + 1) % suggestions.length);
-                          return;
+                      }}
+                      onClick={syncTrigger}
+                      onBlur={() => setTrigger(null)}
+                      onKeyUp={(e) => {
+                        // Arrows move the caret, so the trigger is re-read after
+                        // them too, but not while the menu owns them.
+                        if (suggestions.length === 0) syncTrigger();
+                        else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                          syncTrigger();
                         }
-                        if (e.key === "ArrowUp") {
-                          e.preventDefault();
-                          setAcCursor(
-                            (c) => (c - 1 + suggestions.length) % suggestions.length,
-                          );
-                          return;
-                        }
-                        if (e.key === "Enter" || e.key === "Tab") {
-                          const picked = suggestions[acCursor];
-                          if (picked) {
+                      }}
+                      onKeyDown={(e) => {
+                        // An input method's keys (a candidate picked with Enter, its list walked with the arrows) are its own.
+                        if (suggestions.length > 0 && !e.nativeEvent.isComposing) {
+                          if (e.key === "ArrowDown") {
                             e.preventDefault();
-                            choose(picked);
+                            setAcCursor((c) => (c + 1) % suggestions.length);
+                            return;
+                          }
+                          if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setAcCursor(
+                              (c) => (c - 1 + suggestions.length) % suggestions.length,
+                            );
+                            return;
+                          }
+                          if (e.key === "Enter" || e.key === "Tab") {
+                            const picked = suggestions[acCursor];
+                            if (picked) {
+                              e.preventDefault();
+                              choose(picked);
+                              return;
+                            }
+                          }
+                          if (e.key === "Escape") {
+                            e.preventDefault();
+                            shutAt.current = draft;
+                            setTrigger(null);
                             return;
                           }
                         }
-                        if (e.key === "Escape") {
+                        if (e.key === "Escape" && edits.now && !e.nativeEvent.isComposing) {
                           e.preventDefault();
-                          setTrigger(null);
-                          return;
+                          return stopEdit(active.id);
                         }
-                      }
-                      // Cmd or Ctrl with Enter stops the turn. Enter alone
-                      // sends, so the interrupt needs a modifier or every
-                      // message would be a stop.
-                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                        e.preventDefault();
-                        if (running) stop();
-                        return;
-                      }
-                      composerKeyDown(e, () => void send());
-                    }}
-                  />
-                  </HighlightedInput>
-                </div>
-                <div className="sheet-composer-bar">
-                  <AttachButton onAdd={(l) => void attachments.add(l)} />
-                  <VoiceInput
-                    onText={(said) =>
-                      // Appended rather than replacing: dictation is usually one
-                      // sentence at a time, and typing around it should work.
-                      setDraft((d) => (d ? `${d.replace(/\s+$/, "")} ${said}` : said))
-                    }
-                  />
-                  <ModelPicker chat={active} onChanged={onChanged} />
-                  <ModeChip mode={chatMode} onChange={setChatMode} running={running} />
-                  {/* The hint took the widest slot in the row to say something
-                      every chat surface already does. The space is the model's. */}
-                  {/* Beside Send rather than under the title: how full the chat
-                      is matters when you are about to add to it, which is here.
-                      Keyed off sendingIn so it re-reads once a turn lands. */}
-                  <ContextMeter
-                    conversationId={active.id}
-                    refreshKey={sendingIn === null ? 1 : 0}
-                  />
-                  <span className="composer-spacer" />
-                  {running ? (
-                    <button
-                      type="button"
-                      className="send send--stop"
-                      aria-label={stopping === "pressed" ? "Stopping" : "Stop"}
-                      title="Stop (Cmd+Enter)"
-                      disabled={stopping === "pressed"}
-                      onClick={stop}
-                    >
-                      <StopIcon />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="send"
-                      aria-label="Send"
-                      title="Send (Enter)"
-                      onClick={() => void send()}
-                      disabled={reach.down || (draft.trim() === "" && attachments.files.length === 0)}
-                    >
-                      <SendIcon />
-                    </button>
+                        composerKeyDown(e, () => void send());
+                      }}
+                    />
+                    </HighlightedInput>
                   )}
-                </div>
-                </div>
+                </MessageBox>
+                {picker.field}
+                {memory.panel}
               </div>
             </>
           )}

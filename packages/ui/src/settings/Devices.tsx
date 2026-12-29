@@ -6,7 +6,7 @@ import { DevicesPanel } from "../DevicesPanel.js";
 import { useOpenTab } from "../opentab.js";
 import { PhoneApp } from "../PhoneApp.js";
 import { useScope, useSettings } from "./data.js";
-import { Row, TextRow } from "./rows.js";
+import { FieldLine, Row, TextRow } from "./rows.js";
 import { onMacHost } from "./scope.js";
 
 type Draft = Pick<BrowserSettings, "headed" | "chrome" | "extensions" | "search">;
@@ -16,9 +16,9 @@ const draftOf = (b: BrowserSettings): Draft => ({ headed: b.headed, chrome: b.ch
 export function DevicesTab(): ReactElement {
   const { host, showHidden } = useScope();
   // What Settings read for its rail is drawn at once: the tab waits only when the page has not read it yet.
-  const { devices } = useSettings();
+  const { devices, reloadVault } = useSettings();
   // KOS's own Chrome is a Mac host's: on a VM it has no rows, unless the owner asked to see what is left out.
-  return <DevicesPanel seed={devices} {...(onMacHost(host) || showHidden ? { browser: <KosBrowserRows /> } : {})} phone={<PhoneApp />} />;
+  return <DevicesPanel seed={devices} onVault={reloadVault} {...(onMacHost(host) || showHidden ? { browser: <KosBrowserRows /> } : {})} phone={<PhoneApp />} />;
 }
 
 /**
@@ -58,16 +58,16 @@ function KosBrowserRows(): ReactElement {
   };
   return (
     <>
-      <Row label="Show the window on this machine" scope="mac-host" onVm="hide" pills={<Pill tone="warn">Applies after restart</Pill>} description="Off, KOS's Chrome runs unseen and the Browser window is the only view." more="On, Chrome's own windows open here too: how you install extensions from the Web Store, and where Chrome's own dialogs appear.">
+      <Row label="Show the window on this machine" scope="mac-host" onVm="hide" pills={<Pill tone="warn">Applies after restart</Pill>} about="Off, KOS's Chrome runs unseen and the Browser window is the only view. On, Chrome's own windows open here too: how you install from the Web Store, and where Chrome's dialogs appear.">
         <Switch label="Show the window on this machine" on={headed.value} disabled={!read} onChange={headed.set} />
       </Row>
-      <TextRow label="Chrome to run" scope="mac-host" onVm="hide" mono description={read?.found ? `Blank runs the first found: ${read.found}.` : "Blank runs the first Chrome found; none is found here."} placeholder="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" control={read ? chrome : null} />
+      <TextRow label="Chrome to run" scope="mac-host" onVm="hide" mono {...(read && !read.found ? { description: "No Chrome found here: give its path." } : {})} placeholder={read?.found ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"} control={read ? chrome : null} />
       <Row
         label="Unpacked extension folders"
         wide
         scope="mac-host"
         onVm="hide"
-        description="Loaded each time KOS's Chrome starts. Extensions installed through its window load too."
+
         below={
           <div className="settings-tag-edit">
             {extensions.value.length > 0 && (
@@ -79,20 +79,20 @@ function KosBrowserRows(): ReactElement {
                 ))}
               </div>
             )}
-            <form
-              className="setting-add"
-              onSubmit={(e) => {
-                e.preventDefault();
+            <FieldLine
+              onSubmit={() => {
                 const f = folder.trim();
                 setFolder("");
                 if (f && !extensions.value.includes(f)) extensions.set([...extensions.value, f]);
               }}
+              acts={
+                <button type="submit" className="btn btn--sm" disabled={!folder.trim()}>
+                  Add
+                </button>
+              }
             >
               <input className="kos-input" aria-label="An unpacked extension's folder" placeholder="/Users/you/extensions/example" spellCheck={false} value={folder} disabled={!read} onChange={(e) => setFolder(e.target.value)} />
-              <button type="submit" className="btn btn--sm" disabled={!folder.trim()}>
-                Add
-              </button>
-            </form>
+            </FieldLine>
           </div>
         }
       >
@@ -102,8 +102,8 @@ function KosBrowserRows(): ReactElement {
           </button>
         )}
       </Row>
-      <TextRow label="Where the address bar searches" scope="mac-host" onVm="hide" mono description="Words that are not an address go here, %s standing for them." placeholder="https://duckduckgo.com/?q=%s" control={read ? search : null} />
-      <Row label="Restart the browser" scope="mac-host" onVm="hide" description="Close KOS's Chrome and start it again with these settings; sign-ins stay.">
+      <TextRow label="Where the address bar searches" scope="mac-host" onVm="hide" mono description="%s stands for the words typed." placeholder="https://duckduckgo.com/?q=%s" control={read ? search : null} />
+      <Row label="Restart the browser" scope="mac-host" onVm="hide" description="Sign-ins stay.">
         <button type="button" className="btn btn--sm" disabled={!read} onClick={restart}>
           Restart
         </button>

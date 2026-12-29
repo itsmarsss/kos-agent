@@ -291,6 +291,16 @@ describe("answering a press", () => {
     expect(spy.sent[0]?.text).toContain("too old");
   });
 
+  it("says so on a button whose chat was deleted, once Discord shows KOS at work", async () => {
+    kernel = await boot(scripted([text("hi")]));
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Chores" }).id;
+    const token = kernel.presses.register({ conversationId: chat, buttonId: "go", label: "Go" });
+    kernel.conversations.remove(chat);
+    const spy = responderSpy();
+    await createPressHandler({ kernel, channel: "discord" })({ buttonId: "", label: "Go", token, pressedBy: "u1" }, spy.responder);
+    expect(spy.sent.map((m) => m.text)).toEqual(["That chat is not here any more. Your words were not sent."]);
+  });
+
   it("runs a guest's press only in their room's own chat, and as the guest", async () => {
     const asked: string[] = [];
     kernel = await boot({

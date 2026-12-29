@@ -50,7 +50,7 @@ export function NewFolderDialog({ suggested, onMake, onClose }: { suggested: str
           if (valid) onMake(clean);
         }}
       >
-        <Field label="Name" hint="In the workspace itself, where it cannot be renamed later.">
+        <Field label="Name" hint="Can't be renamed later.">
           <input
             className="kos-input"
             value={name}

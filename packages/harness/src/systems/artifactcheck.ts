@@ -2,13 +2,11 @@ import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from 
 import { rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CdpClient, ChromeHost, probeArtifact, sweepProfiles, type CdpEvent, type CdpSocket, type ProbeResult } from "@kos/browser";
-import { WebSocket } from "ws";
+import { CdpClient, ChromeHost, probeArtifact, sweepProfiles, type CdpEvent, type ProbeResult } from "@kos/browser";
 
 import { artifactAssets, colourOf, fontById, fontFaceCss, fontStackVars, pageDocument, sameGround, wrapperDocument, type HtmlPage } from "@kos/shared";
 
@@ -216,6 +214,8 @@ export interface CheckerOptions {
   exists?: (path: string) => boolean;
   /** The longest one job may hold the Chrome; JOB_MS unless a test says less. */
   jobMs?: number;
+  /** How long a render is watched; WAITS unless a test, whose page has nothing left to do once it has loaded, says less. */
+  waits?: Waits;
   /** Where its throwaway profiles go, and left-behind ones are swept from: the system's temp folder unless a test names its own. */
   tmp?: string;
 }
@@ -233,10 +233,17 @@ export interface CheckBrowser {
 
 /** How long a render may take to settle: its runtime drawn and its queries answered. */
 const SETTLE_MS = 6000;
-/** Quiet time after the last bridge call before measuring. */
-const QUIET_MS = 700;
-/** How long a page has to lay out again at the thumbnail's width: a resize, then its charts' redraw a frame later. */
-const THUMB_SETTLE_MS = 350;
+
+/** A render's fixed waits. */
+export interface Waits {
+  /** Quiet time after the last bridge call. */
+  quietMs: number;
+  /** Fonts and a frame of layout after the last answer, before measuring. */
+  layoutMs: number;
+  /** How long a page has to lay out again at the thumbnail's width: a resize, then its charts' redraw a frame later. */
+  thumbMs: number;
+}
+const WAITS: Waits = { quietMs: 700, layoutMs: 250, thumbMs: 350 };
 /** The longest one job (a check's four renders, an export) may hold the Chrome before it is stopped. */
 export const JOB_MS = 120_000;
 /** The Chrome goes once nothing has been checked for this long. */
@@ -246,16 +253,6 @@ const PROFILE_PREFIX = "kos-check-";
 const CLOSED = "the check's Chrome was closed as it started";
 /** A throwaway profile deleted, retried while Chrome's last writes settle; never an error. */
 const removeProfile = (profile: string): Promise<void> => rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined);
-
-const freePort = (): Promise<number> =>
-  new Promise((ok, fail) => {
-    const s = createServer();
-    s.once("error", fail);
-    s.listen(0, "127.0.0.1", () => {
-      const port = (s.address() as { port: number }).port;
-      s.close(() => ok(port));
-    });
-  });
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -382,21 +379,18 @@ export class ArtifactChecker {
     try {
       // Sealed: it draws what KOS did not write, so it reaches nothing but the port KOS serves its documents on.
       const loopback = await this.servePort();
-      const port = await freePort();
       if (closed()) throw new Error(CLOSED);
       chrome = this.chrome = new ChromeHost({
-        port,
         profileDir: profile,
         ...(this.options.exists ? { exists: this.options.exists } : {}),
         launch: () => ({ ...(binary ? { binary } : {}), windowSize: { width: 1280, height: 800 }, sealed: { loopback: [loopback] } }),
       });
-      const url = await chrome.ensure();
+      const line = await chrome.ensure();
       if (closed()) throw new Error(CLOSED);
-      const client = (cdp = new CdpClient((u) => new WebSocket(u) as unknown as CdpSocket));
-      await client.dial(url, () => {
+      const client = (cdp = new CdpClient());
+      client.attach(line, () => {
         if (this.cdp === client) this.cdp = undefined;
       });
-      if (closed()) throw new Error(CLOSED);
       this.cdp = client;
     } catch (err) {
       if (closed()) {
@@ -473,6 +467,9 @@ export class ArtifactChecker {
     const errors: string[] = [];
     const bridge: string[] = [];
     let left = false;
+    const waits = this.options.waits ?? WAITS;
+    /** The documents of this tab that have loaded, their frames with them, by loader. */
+    const loaded = new Set<unknown>();
     let inFlight = 0;
     let lastCall = Date.now();
     const answer = (args: Record<string, unknown>): Promise<unknown> =>
@@ -487,6 +484,8 @@ export class ArtifactChecker {
         void cdp.send("Runtime.runIfWaitingForDebugger", {}, child).catch(() => undefined);
       } else if (e.method === "Runtime.executionContextCreated") {
         contexts.push({ sessionId: e.sessionId, id: (p.context as { id: number }).id });
+      } else if (e.method === "Page.lifecycleEvent" && p.name === "load") {
+        loaded.add(p.loaderId);
       } else if (e.method === "Runtime.exceptionThrown") {
         const d = p.exceptionDetails as { text?: string; exception?: { description?: string } };
         errors.push((d.exception?.description ?? d.text ?? "an exception").split("\n")[0]!);
@@ -522,17 +521,18 @@ export class ArtifactChecker {
       const size = WIDTHS[width];
       await cdp.send("Runtime.enable", {}, sessionId);
       await cdp.send("Page.enable", {}, sessionId);
+      await cdp.send("Page.setLifecycleEventsEnabled", { enabled: true }, sessionId);
       await cdp.send("Runtime.addBinding", { name: "kosRelay" }, sessionId);
       await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId);
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile }, sessionId);
       // The OS says the other theme: an artifact must follow KOS's toggle, not the machine's setting.
       await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme === "light" ? "dark" : "light" }] }, sessionId);
-      await cdp.send("Page.navigate", { url: await this.serve(host) }, sessionId);
+      const { loaderId } = (await cdp.send("Page.navigate", { url: await this.serve(host) }, sessionId)) as { loaderId?: string };
       const start = Date.now();
-      await sleep(400);
-      while (Date.now() - start < SETTLE_MS && (inFlight > 0 || Date.now() - lastCall < QUIET_MS)) await sleep(100);
-      // Fonts and a frame of layout after the last answer.
-      await sleep(250);
+      // Quiet from here, not from when its tab was made ready: on a busy host that alone can take longer than the wait.
+      lastCall = start;
+      while (Date.now() - start < SETTLE_MS && (!loaded.has(loaderId) || inFlight > 0 || Date.now() - lastCall < waits.quietMs)) await sleep(Math.min(100, waits.quietMs));
+      await sleep(waits.layoutMs);
       // A page that sent its frame away has no document left to measure; leaving is the finding.
       const measured = await this.measure(cdp, contexts).catch((err: unknown) => {
         if (left) return { ...GONE, viewport: { width: size.width, height: size.height } };
@@ -540,7 +540,7 @@ export class ArtifactChecker {
       });
       const shot = (await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 72 }, sessionId)) as { data: string };
       const small = (await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 60, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 0.5 } }, sessionId)) as { data: string };
-      const thumb = width === "desktop" ? await this.thumb(cdp, sessionId) : undefined;
+      const thumb = width === "desktop" ? await this.thumb(cdp, sessionId, waits.thumbMs) : undefined;
       return {
         width,
         theme,
@@ -559,10 +559,10 @@ export class ArtifactChecker {
   }
 
   /** The render drawn again at the thumbnail's width, after the page has laid out and redrawn its charts for it. */
-  private async thumb(cdp: CdpClient, sessionId: string): Promise<Buffer | undefined> {
+  private async thumb(cdp: CdpClient, sessionId: string, settleMs: number): Promise<Buffer | undefined> {
     try {
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: THUMB.width, height: THUMB.height, deviceScaleFactor: 1, mobile: false }, sessionId);
-      await sleep(THUMB_SETTLE_MS);
+      await sleep(settleMs);
       const shot = (await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 70, clip: { x: 0, y: 0, width: THUMB.width, height: THUMB.height, scale: THUMB.scale } }, sessionId)) as { data: string };
       return Buffer.from(shot.data, "base64");
     } catch {

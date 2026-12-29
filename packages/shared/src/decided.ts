@@ -15,12 +15,13 @@ import { momentWords } from "./chattime.js";
  *   "grant" (a yes its own tool kept)
  * - nobody decided: "timeout", "stopped", "kill-switch", "chat-deleted",
  *   "restart" and "shutdown" (KOS stopped under the turn that waited),
- *   "turn-gone" (approved once the turn that waited had gone)
+ *   "turn-gone" (approved once the turn that waited had gone), "off" (its
+ *   tool was turned off while it waited)
  */
 export type DecidedVia = LapseVia | "auto" | "rule" | "grant" | `typed:${string}` | (string & Record<never, never>);
 
 /** How an ask settles with nobody deciding. */
-export type LapseVia = "timeout" | "stopped" | "kill-switch" | "chat-deleted" | "restart" | "shutdown" | "turn-gone";
+export type LapseVia = "timeout" | "stopped" | "kill-switch" | "chat-deleted" | "restart" | "shutdown" | "turn-gone" | "changed" | "off";
 
 /** The surfaces by the names the owner knows them by; any other is said as it is stored. */
 const SURFACE_NAMES: Readonly<Record<string, string>> = {
@@ -42,6 +43,8 @@ const LAPSE_WORDS: Readonly<Record<Exclude<LapseVia, "timeout">, string>> = {
   restart: "its chat stopped before you decided, when KOS restarted",
   shutdown: "its chat stopped before you decided, when KOS shut down",
   "turn-gone": "its chat stopped before you decided",
+  changed: "what it asked about changed first",
+  off: "you turned its tool off",
 };
 
 /** The typed form of a decision taken on a surface. */
@@ -71,6 +74,8 @@ export interface DecidedFacts {
   decidedVia: string | null;
   decidedAt: number | null;
   requestedAt: number;
+  /** Said yes to, and refused before its call ran. */
+  unrun?: boolean;
 }
 
 /**
@@ -88,6 +93,7 @@ export function decidedWords(a: DecidedFacts, now = Date.now()): string {
     if (via && via in LAPSE_WORDS) return `Lapsed: ${LAPSE_WORDS[via as keyof typeof LAPSE_WORDS]}`;
     return `Lapsed${at}; why is unknown`;
   }
-  if (!a.decidedVia) return `${word}${at}; where is unknown`;
-  return `${word} ${placeWords(a.decidedVia)}${at}`;
+  const unrun = a.status === "approved" && a.unrun ? "; it did not run" : "";
+  if (!a.decidedVia) return `${word}${at}; where is unknown${unrun}`;
+  return `${word} ${placeWords(a.decidedVia)}${at}${unrun}`;
 }

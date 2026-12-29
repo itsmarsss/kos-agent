@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import { resultText } from "../heard.js";
-import type { Effort, ModelSpec, Provider } from "../provider.js";
+import { answeredWhole, type Effort, type ModelSpec, type Provider } from "../provider.js";
 import type {
   ContentBlock,
   GenerateRequest,
@@ -268,11 +268,32 @@ export class AnthropicProvider implements Provider {
     spec: ModelSpec,
     apiKey: string,
   ): Promise<ModelResponse> {
-    const client = new Anthropic({ apiKey });
-    const message = await client.messages.create(
-      buildAnthropicParams(req, spec),
-      ...(req.signal ? [{ signal: req.signal }] : []),
-    );
-    return fromAnthropicResponse(message);
+    // What a gateway that cannot stream answered instead: read as it is, not asked for twice.
+    let whole: Response | undefined;
+    const client = new Anthropic({
+      apiKey,
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        whole = response.ok && answeredWhole(response) ? response.clone() : undefined;
+        return response;
+      },
+    });
+    const params = buildAnthropicParams(req, spec);
+    const options = req.signal ? [{ signal: req.signal }] : [];
+    const { onDelta } = req;
+    if (!onDelta) return fromAnthropicResponse(await client.messages.create(params, ...options));
+    // A watched turn: its words and its thinking as they arrive, then the message they add up to.
+    const stream = client.messages.stream(params, ...options);
+    try {
+      for await (const event of stream) {
+        if (event.type !== "content_block_delta") continue;
+        if (event.delta.type === "text_delta") onDelta({ kind: "text", text: event.delta.text });
+        else if (event.delta.type === "thinking_delta") onDelta({ kind: "reasoning", text: event.delta.thinking });
+      }
+      return fromAnthropicResponse(await stream.finalMessage());
+    } catch (err) {
+      if (req.signal?.aborted || !whole) throw err;
+      return fromAnthropicResponse((await whole.json()) as Anthropic.Message);
+    }
   }
 }

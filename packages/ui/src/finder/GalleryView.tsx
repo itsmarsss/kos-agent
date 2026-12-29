@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useRef, type ReactElement, type ReactNode } from "react";
 
 import { Skeleton, useLongPress } from "@kos/kit";
 
@@ -40,9 +40,20 @@ function Card({ entry, h }: { entry: DirEntry; h: RowHandlers }): ReactElement {
   const open = !h.choosing && h.lead === entry.path;
   const editing = h.editing === entry.path;
   const name = `${entry.name}, ${metaBits(entry).join(", ")}`;
-  const { by: pressedBy, ...longPress } = useLongPress(h.choosing ? undefined : () => h.choose(entry.path, false));
+  // A finger's long press opens the card's menu, as a row's does; Select is in it.
+  const downAt = useRef({ x: 0, y: 0 });
+  const { by: pressedBy, onPointerDown: pressDown, ...longPress } = useLongPress(h.choosing ? undefined : () => h.hold(entry.path, downAt.current));
   return (
-    <li className={`finder-card${picked ? " is-chosen" : open ? " is-open" : ""} ${stateClass(entry, h)}`} data-row-id={entry.path} draggable={!entry.reserved && !editing} {...longPress}>
+    <li
+      className={`finder-card${picked ? " is-chosen" : open ? " is-open" : ""} ${stateClass(entry, h)}`}
+      data-row-id={entry.path}
+      draggable={!entry.reserved && !editing}
+      onPointerDown={(e) => {
+        downAt.current = { x: e.clientX, y: e.clientY };
+        pressDown(e);
+      }}
+      {...longPress}
+    >
       <button
         type="button"
         className="finder-card-main"

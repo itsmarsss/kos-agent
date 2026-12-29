@@ -1,4 +1,5 @@
 import {
+  BindingGoneError,
   OWNER_ONLY,
   type ButtonPress,
   type ButtonPressHandler,
@@ -92,6 +93,8 @@ export function createPressHandler(deps: PressHandlerDeps): ButtonPressHandler {
       if (!filled) return;
     }
 
+    // The owner's press is the owner in that chat.
+    if (!press.guest) deps.kernel.takeUpQuick(conversationId);
     await respond.working({ ...(route.ephemeral ? { ephemeral: true } : {}) });
 
     /*
@@ -123,6 +126,11 @@ export function createPressHandler(deps: PressHandlerDeps): ButtonPressHandler {
           channel: deps.channel,
         },
       );
+    } catch (err) {
+      // KOS is shown at work by now, so a chat deleted since is said rather than left at that.
+      if (!(err instanceof BindingGoneError)) throw err;
+      await respond.send({ text: err.message });
+      return;
     } finally {
       // An interaction is good for minutes; a card sent into a stale one is a
       // card nobody sees.

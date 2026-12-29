@@ -169,7 +169,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
           rows={2}
           value={draft}
           aria-label="New comment"
-          placeholder="Add a comment. Write @KOS to send it to KOS."
+          placeholder="Comment, or @KOS to send it to KOS"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -190,7 +190,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
         </p>
       )}
       {notes && !notes.length && (
-        <p className="empty-line artifact-notes-empty">{picked ? "No comments yet." : "No comments yet. Select a part to pin one to it."}</p>
+        <p className="empty-line artifact-notes-empty">No comments yet.</p>
       )}
       <ol className="artifact-notes-list">
         {shown.map((note) => {

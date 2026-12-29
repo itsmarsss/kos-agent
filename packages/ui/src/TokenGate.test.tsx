@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "./api.js";
+import { chatKept } from "./chatkept.js";
 import { clearBoot, DashboardAccess, TokenGate, rememberable, rememberedWords } from "./TokenGate.js";
 
 /** A KOS started with KOS_DASHBOARD_TOKEN=s3cret: every route is 401 without it. */
@@ -87,6 +88,45 @@ describe("a KOS that asks for its token", () => {
       await api.tools().catch(() => undefined);
     });
     await waitFor(() => expect(screen.getByText("KOS asks for its token")).toBeTruthy());
+  });
+});
+
+describe("the words kept in a browser", () => {
+  const UNSENT = "kos.unsent";
+  afterEach(() => localStorage.clear());
+
+  it("go with a token that was held and is refused as the page opens, not with a tab that held none", async () => {
+    for (const held of [undefined, "old"]) {
+      if (held) sessionStorage.setItem("kos.dashboardToken", held);
+      localStorage.setItem(UNSENT, "{}");
+      const { unmount } = render(<TokenGate><p>the app</p></TokenGate>);
+      await screen.findByText("KOS asks for its token");
+      expect(localStorage.getItem(UNSENT)).toBe(held ? null : "{}");
+      unmount();
+    }
+  });
+
+  it("stay while the sign-in does", async () => {
+    sessionStorage.setItem("kos.dashboardToken", "s3cret");
+    localStorage.setItem(UNSENT, "{}");
+    render(<TokenGate><p>the app</p></TokenGate>);
+    await screen.findByText("the app");
+    expect(localStorage.getItem(UNSENT)).toBe("{}");
+  });
+
+  it("go as the owner signs this browser out", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, protocol: "https:", hostname: "kos.example", reload });
+    vi.spyOn(api, "browserSessions").mockResolvedValue({ on: true, current: "b1", sessions: [{ id: "b1", label: "Safari", createdAt: 1, lastUsedAt: 1, expiresAt: 2 }] } as never);
+    vi.spyOn(api, "signOutBrowser").mockResolvedValue({ ok: true } as never);
+    const cleared = vi.spyOn(chatKept, "clear");
+    render(<DashboardAccess />);
+    fireEvent.click(await screen.findByRole("button", { name: "More for Safari" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out this browser…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(cleared).toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });
 

@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DeviceStore } from "@kos/computer";
-import { AuditLog, Workspace } from "@kos/harness";
+import { AuditLog, isKernelTable, Workspace } from "@kos/harness";
 
 import { runHost, type RunningHost } from "./host.js";
 import { portFree } from "./porttaken.js";
@@ -61,6 +62,16 @@ describe("a host booting after a restart cut a Mac install short", () => {
     await expect(runHost({ rootDir: join(home, "lan"), allowedHosts: [], host: "0.0.0.0", port, discord: false, sitesPort: 0 })).rejects.toThrow(/KOS_DASHBOARD_TOKEN/);
   });
 
+  it.each(["//", "///", "//api/health", "/%zz", "/api/projects/%zz/x", "/api/proof?nonce=%zz", "/?%zz"])("answers a request for %s, which is no address or a broken one", async (path) => {
+    // As written: fetch would put the path in order first.
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port, path, agent: false, timeout: 3_000 }, (res) => resolve(res.resume().statusCode!));
+      req.on("timeout", () => req.destroy(new Error("no answer")));
+      req.on("error", reject).end();
+    });
+    expect(status).toBeGreaterThanOrEqual(200);
+  });
+
   it("comes up with computer use on, and the cut-off install failed and written down", async () => {
     const res = await fetch(`http://127.0.0.1:${port}/api/devices`);
     expect(res.status).toBe(200);
@@ -72,6 +83,10 @@ describe("a host booting after a restart cut a Mac install short", () => {
     try {
       expect(new DeviceStore(ws.db).attempt(device, "b2")).toMatchObject({ outcome: "failed", detail: "KOS restarted during the install" });
       expect(new AuditLog(ws.db).recent().some((r) => r.result === "failed: KOS restarted during the install")).toBe(true);
+      // Every module's tables are made by now: one the sql fence does not name would be some project's.
+      const tables = (ws.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+      expect(tables).toContain("device_updates");
+      expect(tables.filter((t) => !isKernelTable(t))).toEqual([]);
     } finally {
       ws.close();
     }

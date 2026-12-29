@@ -2,14 +2,12 @@ import Carbon
 import DeviceCore
 
 /// One key combination that works whichever app is in front: the chat
-/// window's, ⌥⌘K, and the one held to talk. Carbon's hot key, which macOS
+/// window's, the microphone's mute, ⌃⌥⌘M, the owner's stop key and the
+/// one held to talk. Carbon's hot key, which macOS
 /// gives without a permission, where watching every key would need Input
 /// Monitoring; it says when the key comes up too, which is what holding one needs.
 @MainActor
 final class HotKey {
-  /// ⌥⌘K, the key DeviceCore's OwnKeys refuses KOS's own presses of.
-  static let chat = (code: UInt32(OwnKeys.chat.code), modifiers: UInt32(cmdKey | optionKey))
-
   /// Each key's own number: every handler hears every hot key of the app, and answers its own.
   private static var made: UInt32 = 0
 
@@ -51,7 +49,7 @@ final class HotKey {
   }
 
   /// The combination as DeviceCore names one.
-  convenience init?(_ combo: KeyCombo, pressed: @escaping () -> Void, released: @escaping () -> Void) {
+  convenience init?(_ combo: KeyCombo, pressed: @escaping () -> Void, released: @escaping () -> Void = {}) {
     self.init(code: UInt32(combo.code), modifiers: Self.carbon(combo.modifiers), pressed: pressed, released: released)
   }
 

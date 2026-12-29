@@ -1,14 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from "react";
-import { useOverlayScroll } from "@kos/kit";
+import { useOverlayScroll, itemClass } from "@kos/kit";
+import { clockOf, DAY_MINUTES, dayWords, foldCount, hourWords, instantOf, isFold, wallOf, type CalendarItem, type Day } from "@kos/shared/calendar";
 
-import type { CalendarItem } from "../api.js";
-import { itemClass, ItemTitle } from "./bits.js";
+import { ItemTitle } from "./bits.js";
 import { itemLabel, whenWords } from "./items.js";
 import { allDayLane, timedPieces, type Piece } from "./layout.js";
 import { ItemHover } from "./facts.js";
-import { foldCount, isFold } from "./runs.js";
 import { canDrag, canResize, clickRange, SNAP, sweepRange } from "./drag.js";
-import { clockOf, DAY_MINUTES, dayWords, hourWords, instantOf, wallOf, type Day } from "./time.js";
 
 /**
  * A day or a week as hours: the all-day lane over the columns, each timed
@@ -264,7 +262,7 @@ export function TimeGrid({
   const hours = Array.from({ length: 24 }, (_, h) => h);
   return (
     <div className="cal-grid" style={{ "--cal-days": days.length } as CSSProperties}>
-      <div className="cal-grid-head" aria-hidden={false}>
+      <div className="cal-grid-head" data-heads="" aria-hidden={false}>
         <span className="cal-gutter" />
         {days.map((day) => (
           <button key={day} type="button" className={`cal-dayhead${day === today.day ? " is-today" : ""}`} onClick={() => onDay(day)} aria-label={`${dayWords(day, "long")}${day === today.day ? ", today" : ""}`}>

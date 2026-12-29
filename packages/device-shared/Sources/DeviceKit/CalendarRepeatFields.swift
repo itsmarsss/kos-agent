@@ -13,6 +13,7 @@ struct CalendarRepeatFields: View {
   let start: String
   let clock: CalendarClock
   let series: Bool
+  @State private var choosing = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -43,18 +44,12 @@ struct CalendarRepeatFields: View {
   private var presets: [CalendarRepeatRule.Preset] { CalendarRepeatRule.presets(for: start) }
 
   private var presetMenu: some View {
-    Menu {
-      ForEach(presets) { preset in
-        Button(preset.label) { value.key = preset.key }
-      }
-      Divider()
-      Button("Custom…") {
-        value.custom = CalendarRepeatRule.custom(from: value.key == "none" ? nil : value.rule(start: start), start: start)
-        value.key = "custom"
-      }
-    } label: {
+    let options = presets.map { MenuOption($0.key, $0.label) } + [MenuOption("custom", "Custom…")]
+    let key = CalendarRepeatRule.offeredKey(value.key, start: start)
+    let said = presets.first { $0.key == key }?.label ?? "Custom"
+    return Button { choosing.toggle() } label: {
       HStack(spacing: 6) {
-        Text(presets.first { $0.key == CalendarRepeatRule.offeredKey(value.key, start: start) }?.label ?? "Custom").lineLimit(1)
+        Text(said).lineLimit(1)
         Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
       }
       .font(.kos(.dense, .medium))
@@ -63,11 +58,17 @@ struct CalendarRepeatFields: View {
       .frame(height: 30)
       .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
     }
-    .menuStyle(.button)
     .buttonStyle(.plain)
-    .menuIndicator(.hidden)
+    .pointingHand()
     .fixedSize()
     .accessibilityLabel("Repeats")
+    .accessibilityValue(said)
+    .menu("Repeats", isOpen: $choosing, options: options, selected: presets.contains { $0.key == key } ? key : "custom") { picked in
+      if picked == "custom", value.key != "custom" {
+        value.custom = CalendarRepeatRule.custom(from: value.key == "none" ? nil : value.rule(start: start), start: start)
+      }
+      value.key = picked
+    }
   }
 
   @ViewBuilder

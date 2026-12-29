@@ -35,7 +35,18 @@ KOS keeps its hash and its manifest, runs it with the floors you saw, and
 shows it off again if anything in the folder changes, until you switch it
 on again. Its server cannot read or write KOS's database, state or
 settings, or write its own folder except `data/`, which is its own to keep
-things in and is left out of the hash, as `.git` is. A link in the folder
+things in and is left out of the hash, as `.git` is. In the container `data/`
+is also its home and its temp folder, and a module that ends for want of
+something shows what it says it was refused on its row. It writes neither
+`skills/`, another module nor the top's `node_modules`. What it keeps in
+`data/`, a sign-in among it, is in the workspace's snapshots, but for
+`data/.cache` and `data/.npm`, and other modules, daemons and commands can
+read it: name a secret in `env`, not a file, where you can. A name in
+`env` is letters, digits and `_`, and does not start with a digit: with any
+other (`foo.bar`, npm's `//registry.example/:_authToken`) the module does not
+start, and its row says so. Such a setting goes in the program's own
+settings file instead. On a Mac, a name its shell keeps for itself
+(`OPTIND`) stops it too, if the value is not one the shell takes. A link in the folder
 (pnpm's `node_modules` are links) is pinned by the target it names.
 
 **A blueprint.** A project template: the schema (as the migrator's own list
@@ -124,7 +135,16 @@ kos module list
 ```
 
 The same from Settings, Extensions, Modules. Installed is off; the manifest is checked
-and a folder that is not a module is removed again.
+and a folder that is not a module is not kept.
+
+KOS keeps in its own home where each came from. Update fetches it anew from
+there and replaces the folder; the module's `data/` stays. It asks first when
+the folder was changed since, names another address, or KOS has no record of
+it (installed before Dec 27, or a workspace copied here); from the command
+line, `--yes <word>` with the word it gives. Git's own settings are not used,
+so a private repository is reached by ssh or `~/.netrc`, and files kept in
+git LFS do not come. No redirect is followed: one that moved needs its address
+now, and GitLab's want the `.git` at the end. A `node_modules` made in the folder counts as a change.
 
 ## Events
 
@@ -137,8 +157,8 @@ when it is switched off. The heartbeat is a module built this way.
 
 `mcp.json` at the workspace root declares servers the way Claude Code does.
 A browser, mail, anything with an MCP server. Same floors, same jail, same
-`{{secret:NAME}}` injection, for secrets bound to the server with
-`KOS_SECRET_NAME_MCP`. The agent cannot write `mcp.json`. A browser runs its own profile inside the
+`{{secret:NAME}}` injection, for secrets bound to the server (A server's
+token). The agent cannot write `mcp.json`. A browser runs its own profile inside the
 workspace, never your logged-in one, and KOS never enters a password or a
 payment detail.
 
@@ -146,7 +166,7 @@ Three ways to add one, all of which write that file:
 
 ```bash
 kos mcp add browser --command "npx @playwright/mcp@latest"
-kos mcp add mail --url https://mail.example/mcp --risk safe
+kos mcp add mail --url https://mail.example/mcp --token
 kos mcp add --json '{"mcpServers":{"browser":{"command":"npx","args":["@playwright/mcp@latest"]}}}'
 kos mcp list | enable <name> | disable <name> | remove <name>
 ```
@@ -154,8 +174,228 @@ kos mcp list | enable <name> | disable <name> | remove <name>
 The same from Settings, Extensions, MCP servers: a name and a command line or URL, or
 a block pasted from a README in Claude Code's `mcpServers` shape. A server
 added while the host runs is brought up at once and the page says whether
-it answered. Tools are risky until floored safe by name or glob in the
-file's `tools` map; the Settings page shows the floors it has.
+it answered, and in a few words why not: `vault locked`, `no token`, `401,
+token refused`, `not reachable`.
+
+### A server's token
+
+The form takes a token for a server at a URL: sent as `Authorization:
+Bearer`, or alone in a header you name. It goes into the vault as an API key
+bound to that server (`use.mcp.servers`), and `mcp.json` holds only
+`Bearer {{secret:<handle>}}`. A key-like header written out in a pasted
+block or a registry listing (`Authorization`, `X-API-Key`) goes the same way, and so do both
+from `kos mcp add`, whose `--token` asks for one. With the vault locked or
+not made yet nothing is written: the page asks for the passphrase there and
+then sends the same again. An `env` value of a command's is written as given;
+put a reference there for a secret kept in the vault.
+
+The token goes to the scheme, host, port and path the server had when it was
+bound. A URL changed in the file does not get it, even once the entry is
+approved: set the token again from the server's row. Being bound is your yes
+to that server's start with nobody there; "Use it when you're not there"
+stays about turns. `KOS_SECRET_NAME_MCP` in the env file still binds by name.
+
+What a server at a URL says is outside text (`untrusted`) from the start: it
+is somebody else's program, so each result is fenced as words from outside.
+A command's is not, as you run it. Any server's result taints the turn alike. Set either in the form or
+the sheet; a pasted entry's own `"untrusted": false` stands.
+
+Once added, a server's sheet opens on its tools. From the row's menu, Token
+and tools changes the token, whether what the server says is outside text
+(`untrusted`), and each tool: Off, Asks or Safe (`tools`). All ask until you
+say so. Safe holds for a tool as it was then: described otherwise, or taking
+other inputs, when KOS next lists the tools, it asks again and reads
+Changed. The chips beside Tools set every tool at once and leave those that
+are off as they are, unless all are; Asks there covers tools the server adds
+later. A token changed or
+deleted on the Secrets page restarts or stops the server at once. Remove
+offers to delete the token too, when no other server or place has it. Plain
+http is allowed, and the form says "Sent unencrypted" for any host but this
+one.
+
+### A tool that is off
+
+KOS is not told of a tool that is off, in any chat, schedule or sub-agent on
+either engine, and a call by its name is refused from the next one on, a
+running turn's too. No Always, Auto or Safe runs it. An ask that waits for it
+lapses when you say yes. The server's row says how many are off.
+
+Off goes by the tool's name as KOS has it, so `Send-Mail` is off where
+`send_mail` is. It stays when the server describes the tool otherwise, drops
+it (the sheet then reads "Not listed now", and offers Off and Asks, as nobody
+can say yes to what it is) or lists it again. A server cannot
+say that it renamed one: the new name is a new tool. So while any tool of a
+server is off, by name or glob, one that is new, or is not as it was when the
+first was turned off, or as the sheet you turned it off in showed it, asks
+until you set it, on a server that is safe whole too, and reads New. It stays New when the last Off goes, however that is: from
+the sheet, by adding the server again, or by an edit you approve. On a server
+that asks anyway it shows no New tag; added again as safe, that server runs the
+tools it listed before and asks for the new ones. A server KOS sees for the
+first time with nothing off has its first list taken as known. When the first
+Off comes in an entry, pasted, by `kos mcp add` or by an edit you approve, no
+sheet has shown you the tools, so each asks but those the entry names. KOS
+keeps 500 tools of a server; past that, each it does not know asks and reads
+New until you set it. The sheet then says so, and Start over there takes what is
+listed as known; it ends that if the server lists 500 or fewer now. Those that
+ask go on asking, and a safe one that changes still asks. Removing the server
+ends it too. A tool with a `*` in its own name is never safe: it would be a glob. A tool with a name over 256 letters asks until
+you set it too. All ask, a safe server and a safe glob leave an off tool off; only its own Asks or Safe turns it on. Turning a tool
+off drops its Always, so set to Asks again it asks, and an ask of it is not
+asked again from Runs while it is off.
+
+A server added again under its name, from the page or by `kos mcp add`, keeps
+its off tools off, unless the new entry has those tools in its own `tools`.
+Remove it first and it starts clean.
+
+In mcp.json the off tools are listed in `off`, by name or glob, and stand in
+`tools` as `risky`, since a KOS from before Off reads `tools` alone. Such a
+KOS finds the entry changed and waits for your yes, and then asks for those
+tools. If it writes the file, Off is lost: those tools ask from then on, in a
+newer KOS too, until you turn them off again. It does not know which tools are
+New either, so each save of a server writes its New tools in `tools` as `risky`
+too. KOS takes those it wrote out again, at a later save, once the server lists
+them no more; one you set stays. Not written are those that came after the last
+save, and any of a server past the 500: from your yes on an older KOS runs them
+unasked on a server that is safe whole, and a newer one then takes them as
+known. So save such a server's sheet, or set each New tool, before you go back
+to an older KOS. KOS changes only the entries it must in mcp.json: the file's
+shape, what KOS cannot read there and fields it does not know stay. An
+edit to `off` by hand waits for your yes like any other.
+
+Off is for the servers in mcp.json. A connected account's tools, a workspace
+module's and KOS's own have none: switch the account, the module or the
+built-in part off.
+
+### A server that goes and comes back
+
+Servers come up side by side, behind KOS's start, each with 60 s to connect
+and list its tools. One that is not there is tried again by itself: after
+5 s, then twice as long each time, up to 5 min. Its row says when. It is not
+tried while only you can help: its token is refused, the vault is locked, its
+program is not installed, or it is off.
+
+A server that restarted and lost KOS's session refuses the next call. If it
+refuses a ping too, KOS connects again, checks the tools as at any start, and
+sends that call once more. No other failed call is sent again, as it may have
+been done; its error says so.
+
+### Asked at the root
+
+KOS at the root and a project's orchestrator hold no server's tools; the
+chats they start do. Each turn they are told which servers those chats reach:
+by name, with its tools' names (only their number for an `untrusted` one), or
+that it is down or waits for the vault (`kernel/reach.ts`). One that is off is
+not named, those waiting for your yes are only counted, and a project is told
+only of its own. A question goes to a chat and its answer comes back in the
+same turn (`quick`, on `chats.create` and `chats.dispatch`), for a minute of
+that turn at most. Stop in that minute stops the chat's work too. After it, or
+when you say more or are asked something, the answer lands in the chat you
+asked in, as any handed-over work does.
+
+A chat KOS made with `quick` is archived a day after its last answer, with
+everything in it (`kernel/quickchats.ts`). KOS still finds it, and asking it
+more brings it back. It stays in the list once you write in it, hand it work,
+rename it, change its settings, answer its ask, open it on a surface or take
+it out of the archive; once KOS gives it work that is not `quick`; while it
+works, has work waiting or asks you something; and when it did anything not
+known to leave nothing behind: a file, a download, an artifact, a schedule, a
+reminder, a blob, a message to anyone but you, or a call of a server's tool,
+unless you marked that tool Safe and its server says it only reads.
+
+### A server that says to wait
+
+A request to any HTTP server answered with 429 is sent once more after its
+`Retry-After` (seconds or a date), when that is 30 s or less and inside the
+call's own time; Stop ends the wait. Otherwise the error tells the model how
+long to wait.
+
+A server starts only as the owner approved it. Adding one in any of these
+ways approves it; one that comes into the file or changes there by other
+means (an editor, a command, a copied workspace) does not start. It waits
+in the Inbox with all it would run, open to approve as it is as good as
+full access, and Settings says so on its row. What looks like a key is
+hidden there and named as hidden; the value is in the file. For a changed
+entry the ask says what changed. A no leaves it off; turn it off and on
+there to be asked again. Only the switch and `kos mcp enable` turn a
+server on: `enabled` changed in the file asks too.
+
+KOS keeps a record of what was approved in `~/.kos/servers.json`, as
+hashes. Without one nothing starts: at the first start after the upgrade
+that brought this, in a workspace moved or copied here, or once the file
+is lost, each server that is on asks once ("Server in mcp.json").
+
+A command runs in the sandbox, on a Mac and in the container. It may use
+the network, the workspace but for KOS's own files, `.env`, and (to write)
+`skills`, `modules` and `node_modules`, and whatever its entry names by a
+whole path: a folder to read and write, a file too, a program with its
+package to read, a script in no package alone. A named folder may hold the
+workspace: KOS's own files in it stay shut. An entry that names your home, a
+folder that holds it, `~/.claude` or `~/.kos` does not start. Its home is
+`~/.kos/server-folders/<server>-home`, its own, with what `npx` and `uvx`
+fetch and any sign-in; no other server reads it. When its command or
+arguments change, a version among them, it starts with an empty one, and what
+was there is kept in `<server>-was`, the last such copy alone; its row says
+so. Put back as it was, it has that again, and the other is the copy. `env`
+alone changed keeps the home it has. A server gone from `mcp.json` by hand
+leaves the same copy at KOS's next start, removed a week or more after. Removing it in Settings or with
+`kos mcp remove` removes all at once. Data worth keeping belongs in a folder
+the entry names. KOS's own program is read-only to every server.
+
+KOS keeps where each path an entry names led when you approved it. One that
+leads elsewhere later, or that was not there and appears as a link, asks
+before the server starts again, with the new place on the card. A path
+through a link that an update moves asks too: name the place itself.
+
+When a server will not start, its sheet has the last lines it printed.
+
+In the container two things differ. It reaches KOS's own ports, as Landlock
+knows no address. And it writes in the folders that were at the workspace's
+top when it started, not at the top itself: turn it off and on for a new one.
+A server by address is held by no sandbox: it runs elsewhere, and gets what
+its tools are given.
+
+One that needs more, an app on a Mac, Docker, a file beside the one it
+names, fails with the system's own words, and KOS says the sandbox may be why. Its sheet has "Run outside the sandbox"; `kos mcp add ... --outside`
+does the same. A headless Playwright server runs inside. Outside, one can read KOS's keys and your files. That is part
+of what you approve: `"outside": true` put in the file by anything else
+asks first, and one in a block you paste is left out. Where there is no
+sandbox to be had (Linux without bubblewrap, outside the container) a
+command starts only outside.
+
+A server starts in a folder of KOS's own, not in the workspace, where
+a planted `package.json` could stand in for the program `npx` is asked for.
+What it writes there stays, a login in a folder such as `.auth` too, but for
+what a start could read: code, `*.config.*`, names such as `package.json`, and
+the dot-names a runner takes (`.npmrc`, `.env`, `.venv`, `.git`; the list is in
+`tools/mcpfolder.ts`). Those are moved at each start to
+`~/.kos/server-folders/<server>-aside`, which replaces none and which KOS never
+empties, and the server's row says so. A `cwd` of its own keeps them in place.
+Give it whole paths, or name
+the folder it starts in with `cwd`, from the workspace's top:
+
+```bash
+kos mcp add --json '{"mcpServers":{"mine":{"command":"node","args":["tools/s.mjs"],"cwd":"."}}}'
+```
+
+An entry that names such a path with no `cwd` does not start, and its row in
+Settings says what to write. Add it again under the same name to change it.
+
+`mcp-server-git` gets a git of KOS's own (`sandbox/gitrun.ts`), whoever wrote
+its entry. It runs no program a repository names, so a commit is not signed, no
+hook checks it, and attributes are not read: in a repository with git LFS,
+`git_add` stores the whole file in place of its pointer, and line endings are
+kept as they are. Commit there through `shell.run`, which has the hooks but the
+same limit on LFS, or in a terminal. Versions before 2026.11.11 run the commit
+hooks themselves. Where that git cannot be made, with git older than 2.31 say,
+the server does not start and its row says why. A server `uvx` fetches from a
+git address (`--from git+https://...`) cannot be fetched with it. To have an older entry take a newer one:
+
+```bash
+kos mcp add --json '{"mcpServers":{"git":{"command":"uvx","args":["mcp-server-git>=2026.11.11"],"cwd":"."}}}'
+```
+
+Tools are risky until floored safe by name or glob in the
+file's `tools` map, or tool by tool in Settings.
 
 ### The browser
 
@@ -173,7 +413,7 @@ acting asks until the site is trusted, and a script asks every time. Only
 http and https pages open for an agent. What the page says is handed to
 the model between markers that say so.
 
-Chrome runs headless on DevTools port 9225, with its profile in
+Chrome runs headless, spoken to over a pipe, with its profile in
 `.kos/browser-profile` under the workspace, one tab per conversation in a
 window of its own. Settings > Devices > Browser has its window (shown or not), the
 binary, unpacked extension folders (loaded at each start, Google Chrome
@@ -225,24 +465,51 @@ kos skill list
 
 The same from Settings, Extensions, Skills. Installed is off: a script from outside and
 instructions from outside both wait for you to switch them on. A folder that
-is not a skill is removed again, and the reason is said.
+is not a skill is not kept, and the reason is said. Update works as a
+module's does (Distribution, above).
 
 A script skill, once promoted, runs without asking: `skills.promote`
 asks you every time (no Auto and no remembered yes covers it), and on your
 yes tests it in the sandbox and commits it; from then on `skills.run` of it
 is free while every file in its folder is as you approved it. A change to
-any of them, or a link among them, and it asks again. Tested or for real,
+any of them, or a link among them, and it asks again. It loads Node's own
+modules and files in its folder, nothing else: a package or a file from
+elsewhere in the workspace is refused, as it runs and before it is
+promoted, by name, and its row says so. Put packages in the skill's own
+folder, without links: `npm install --no-bin-links`. Tested or for real,
 a script only runs in the jail (the container, or the macOS sandbox: no
 owner's home, no KOS settings or keys; under test no network and writes
-only to a scratch copy), and where there is none it is refused.
+only to a scratch copy), and where there is none it is refused. In the
+container a script cannot make a new file or folder at the workspace's top,
+as a command cannot: only inside the folders there.
 Settings, Extensions, Skills shows every skill, or one project's own, by kind or by
 state, says which scripts are promoted, and opens each one's file; a
 project's drawer lists its own. The Schedule page's Run a script template
 schedules a promoted one as a fixed-calls job, no model turn.
 That is how a job that needs no judgment is kept off the model: KOS writes
 the script, you let it through once, and a schedule runs it as an actions
-job calling `skills.run`, with no turn and no ask. A script reaches the
-workspace database through `KOS_DB` and leaves what it found in a table;
+job calling `skills.run`, with no turn and no ask. `KOS_DB` is a script's
+own copy of the project tables, made for the run and removed after it, and
+a script leaves what it found in a table there. When it exits 0, the rows
+it changed go into KOS's database, all of them or none, before the run is
+over; ended any other way, none do. If something else changed one of those
+rows meanwhile, the run fails and names it. So it is where another row took a
+new row's id: the script may have kept that id somewhere, where it would now
+mean the other row. A table with no `INTEGER PRIMARY KEY` has no such id, so a
+log is best made so.
+Putting the rows in may hold KOS's database for 2 seconds, enough for some
+200,000 rows; a change that needs longer is taken back and the run says so.
+A run that fails so has still done the rest of its work, such as a message
+sent or a file written: write that part so that a repeat does no harm. Two
+scripts that name the same table take turns, for 10 minutes at most, and the
+one that gives up names the one it waited for. A script gets every project table its code names, its own
+projects' (`projects` in `skill.json`) and those of no project, or every
+project's if it names no project. A table over 32 MB is copied only if the
+code names it. It may make, change and drop plain tables and indexes, but
+not triggers, views or virtual tables, nor a table named `kos_...`. KOS's own tables (`crons`,
+`chat_sessions`, `runs_log` and the like) are not there: a script that names
+one does not run, and its row says which. Its 30 seconds do not count the
+copy, or the wait for another script. Scheduled,
 the job's query reads that row, fresh before each action, and `{column}`
 in a later action's arguments carries it, so one job can run the script
 and then post what it produced. Switching the skill off in Settings stops

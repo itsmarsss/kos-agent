@@ -24,6 +24,7 @@ import { createDefaultRouter } from "../models/router.js";
 import { parseRates, RATES_KEY, SpendStore } from "../ops/spend.js";
 import { BuildRegistry } from "../builds/registry.js";
 import { PendingMessages } from "./pending.js";
+import { SentMessages } from "./sent.js";
 import { applyModelSettings, MODEL_SETTINGS_KEY, type ModelSettings, CUSTOM_ENDPOINT_KEY, parseCustomEndpoint } from "../models/settings.js";
 import { SettingsStore } from "../store/settings.js";
 import {
@@ -49,20 +50,23 @@ import { PageStore } from "../systems/pages.js";
 import { ArtifactNotes } from "../systems/artifactnotes.js";
 import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
-import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
+import { createMcpModule, readMcpConfig, TOOL_OFF } from "../tools/mcp.js";
+import { removeSharedCache } from "../tools/mcpfolder.js";
+import { clearStrayServers, McpGate, tellServersWalled } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
 import { Connections, serverName } from "../connections/manager.js";
 import { createMicrosoftProvider } from "../connections/microsoft.js";
 import { createConnectionsModule } from "../connections/module.js";
 import { createCalendar, ReminderNotSent } from "../calendar/index.js";
-import { ownBrowserHere, retireBrowserEngine } from "../ops/browsersettings.js";
+import { ownBrowserHere } from "../ops/browsersettings.js";
 import { adoptFixes } from "./caretaker.js";
 import { createModulesModule } from "../tools/modules.js";
 import { createSecretsModule } from "../tools/secrets.js";
 import { EventBus } from "../modules/events.js";
+import { recoverCode } from "../modules/source.js";
 import { MODULES_KEY, adoptUnpinned, enabledServers, parseModuleSettings, runnableModules } from "../modules/workspace.js";
 import { BUILTIN_FEATURES } from "../modules/builtins.js";
-import { isContained } from "../sandbox/jail.js";
+import { lookAgain, readyJail } from "../sandbox/jail.js";
 import { PermissionStore } from "../ops/permissions.js";
 import { createDaemonsModule } from "../tools/daemons.js";
 import { createSearchModule } from "../tools/search.js";
@@ -241,6 +245,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const crons = new CronStore(workspace.db);
   const audit = new AuditLog(workspace.db, secrets);
   const runs = new RunsLog(workspace.db);
+  // Before the tools say what holds a command here.
+  await readyJail();
   const health = new HealthMonitor(workspace.db);
   const approvals = new ApprovalQueue(workspace.db, secrets);
   // Where a button press goes. A row, because the message it is on outlives
@@ -252,12 +258,10 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   presses.prune(PRESS_ROUTE_TTL_MS);
 
   const daemons = new DaemonStore(workspace.db);
-  const permissions = new PermissionStore(workspace.db);
+  const permissions = new PermissionStore(workspace.db, Date.now, (tool) => registry.whatIs(tool));
   // Rules an older build kept that no call can match: cleared or respelled, on the record.
   permissions.migrateScopes(audit);
   const settings = new SettingsStore(workspace.db);
-  const retired = retireBrowserEngine(workspace.root, settings, workspace.db);
-  if (retired) console.log(`browser: KOS drives Chrome itself now; the ${retired} server is out of mcp.json, its settings and trusted sites kept`);
   /*
    * The owner's connected accounts (connections/), each with a server of its
    * own once its provider's app registration is in the open vault and it is
@@ -275,21 +279,40 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
    * jail. A module or an account sharing a name with an mcp.json server
    * loses: the owner's file wins.
    */
+  const gate = new McpGate({
+    workspaceRoot: workspace.root,
+    approvals,
+    secrets,
+    ownerId: profile.ownerId,
+    reload: () => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)),
+    report: (message) => console.warn(`[mcp] ${message}`),
+  });
+  const cacheGone = removeSharedCache().then(
+    () => true,
+    (err: unknown) => console.warn(`[mcp] the servers' old caches are not all removed: ${err instanceof Error ? err.message : String(err)}`),
+  );
+  clearStrayServers(workspace.root);
+  const modulesAgain = lookAgain(() => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)));
   const mcp = createMcpModule({
     workspaceRoot: workspace.root,
     secrets,
+    gate,
+    // An Always for a tool goes as the owner turns it off: turned to Asks later, it asks.
+    turnedOff: (tools) => permissions.forgetTools(tools),
     config: () => {
-      const servers = { ...readMcpConfig(workspace.root).servers };
-      for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = server;
+      // Only as the owner approved each: a command may write the file, and what it names starts with KOS.
+      const servers = gate.sift(readMcpConfig(workspace.root).servers);
+      for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = { ...server, module: true };
       const instancesOf = (module: string): string[] => manifest.listByModule(module).map((p) => p.slug);
       // A module changed since the owner switched it on waits for them to switch it on again.
       const changed = (name: string): void => console.warn(`modules: ${name} changed since it was switched on; it stays off until the owner switches it on again`);
-      for (const [name, server] of Object.entries(enabledServers(workspace, parseModuleSettings(settings.get(MODULES_KEY)), !isContained(), instancesOf, changed))) {
-        if (!(name in servers)) servers[name] = server;
+      for (const [name, server] of Object.entries(enabledServers(workspace, parseModuleSettings(settings.get(MODULES_KEY)), { instancesOf, onChanged: changed, onUnsure: modulesAgain }))) {
+        if (!(name in servers)) servers[name] = { ...server, module: true };
       }
       return { servers };
     },
   });
+  registry.offBy((name) => (mcp.off(name) ? TOOL_OFF : undefined));
   // A sign-in, a switch or a removal brings the live set in line, as an edit of mcp.json does.
   connections.onChange(() => mcp.reload().catch((err: unknown) => console.error(`[connections] ${err instanceof Error ? err.message : String(err)}`)));
   const supervisor = new DaemonSupervisor({
@@ -303,6 +326,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const adopted = adoptPinsOnce(workspace, settings, daemons, audit);
   const spend = new SpendStore(workspace.db);
   const pending = new PendingMessages(workspace.db);
+  const sent = new SentMessages(workspace.db, { scrub: (text) => secrets.scrub(text), ...(options.messageKeyPath ? { keyPath: options.messageKeyPath } : {}) });
   const builds = new BuildRegistry(
     () => (kernelRef?.behaviour().stallMinutes ?? 3) * 60_000,
     (text) => secrets.scrub(text),
@@ -310,11 +334,15 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const killSwitch = new PersistentKillSwitch(workspace.db);
   const queue = new WorkQueue();
   const backup = new WorkspaceBackup(workspace.root, undefined, workspace.db);
-  // Before any program runs: an older KOS kept the backup repo at the root, where a chat's shell could read it.
   try {
-    backup.moveLegacyRepo();
+    await backup.ensureRepo();
   } catch (err) {
-    console.warn(`[backup] could not move the backup repo into .kos: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`[backup] could not make the backup repo: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    recoverCode(workspace);
+  } catch (err) {
+    console.warn(`modules: what an update left half done stays: ${err instanceof Error ? err.message : String(err)}`);
   }
   const promoter = new SkillPromoter({
     workspaceRoot: workspace.root,
@@ -330,6 +358,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const roles = new RoleStore(workspace);
   for (const name of roles.reconcile()) console.log(`[blobs] ${name}: its file went while KOS was away, so its id is retired; a blob made under the name is a new one`);
   const suggestions = new SuggestionStore(workspace.db);
+  // Told once the old caches are gone, with where the data in them went; else at a later start.
+  void cacheGone.then((gone) => gone && tellServersWalled(workspace.root, settings, suggestions)).catch((err: unknown) => console.warn(`[mcp] what changed for the servers was not told: ${err instanceof Error ? err.message : String(err)}`));
   const observations = new ObservationStore(workspace.db);
   const callers = new CallerStore(workspace.db);
   const secretUses = new SecretUses(workspace.db);
@@ -723,7 +753,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         sessions,
         conversations,
         observations,
-        busy: () => kernelRef?.busyConversations() ?? [],
+        busy: () => kernelRef?.chatsAtWork() ?? [],
       },
       // One watermark for both readers: the fixed extractor and the memory job.
       watermark: {
@@ -741,7 +771,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       ownerId: profile.ownerId,
       standing: () => kernelRef!.standing,
       // Bound late: the kernel does not exist yet while modules are built.
-      dispatch: (id, text) => kernelRef!.dispatchTo(id, text),
+      dispatch: (id, text, wait) => kernelRef!.dispatchTo(id, text, undefined, undefined, wait),
       currentConversationId: () => kernelRef?.callerConversationId,
       // Which project the caller belongs to, so a project orchestrator sees
       // its own project and nothing else.
@@ -751,7 +781,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       },
       // Handed over only while the owner waits on the caller; the answer lands in the chat that asked (Kernel.handOver).
       ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
-      handOver: (to, text, asker) => kernelRef!.handOver(to, text, asker),
+      heard: (then) => kernelRef!.onOwnerWords(then),
+      handOver: (to, text, asker, running) => kernelRef!.handOver(to, text, asker, running ? { dispatch: () => running } : {}),
       followUp: (to, ended, asker) => kernelRef!.followUp(to, ended, asker),
       // The roster of a fan-out, shown in the chat that asked while it waits.
       onCongregation: (from, members) => {
@@ -786,7 +817,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       timezone: () => kernelRef!.profile.timezone,
       jobOf: (name) => kernelRef!.agentJob(name),
       setJobEnabled: (name, enabled) => kernelRef!.setAgentJobEnabled(name, enabled),
-      dispatch: (id, text) => kernelRef!.dispatchTo(id, text),
+      dispatch: (id, text, wait) => kernelRef!.dispatchTo(id, text, undefined, undefined, wait),
       ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
       // The blob's answer lands as its card in the chat that asked, as every handed-over answer lands.
       handOver: (to, text, asker, task) => kernelRef!.handOver(to, text, asker, { card: (outcome) => answerCard(to.title, to.id, task, outcome) }),
@@ -987,6 +1018,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     crons,
     spend,
     pending,
+    sent,
     builds,
     audit,
     runs,
@@ -1037,8 +1069,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   kernel.conversations.onRemoved((id) => {
     // A chat's kept results go with it, and so do its asks: approved later, one would run as nobody's, at the root's reach.
     shelf.forget(id);
+    kernel.chatDeleted(id);
     for (const ask of kernel.approvals.pending()) if (ask.conversationId === id) kernel.approvals.lapse(ask.id, "chat-deleted");
-    kernel.rememberGone(id);
     kernel.bus.emit({ kind: "chat:deleted", conversationId: id });
   });
   return kernelRef;

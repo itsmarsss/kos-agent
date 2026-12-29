@@ -66,6 +66,21 @@ POST /api/conversations/live { "id": "<chat>", "live": true }
 POST /api/message           { "sessionId": "<chat>", "text": "...", "live": true }
 ```
 
+- `sessionId` names a chat that is there: one made up or deleted is
+  refused with a 400. Leave it out for the Main chat.
+- `mid` is an id of the sender's own making for the message, 8 to 80
+  letters, digits, `-` or `_`, a new random one for each, never a counter: a
+  sender that starts counting afresh would name its old messages. KOS runs an
+  id once: sent again, it answers `repeat { standing, chat, why? }` and runs nothing.
+  `standing` is `waiting`, `running`, `heard` (taken in by the turn running),
+  `answered`, `failed` (with `why`), `dropped` or `notrun` (a Stop came first,
+  it waited too long, or KOS was halted). One that is `notrun` runs only with
+  `"again": true`, which a program sends for the owner's own press and never by
+  itself. Other words, files or another chat by an id KOS has is a 409. After a line that was cut,
+  `GET /api/message/standing?mid=<id>&mid=<id>` answers `{ standings }` by
+  id; one left out never reached KOS and may be sent again. One from another surface
+  is asked about by its whole `mid`, as its chat gives it. Ids are kept 30 days.
+
 - The route needs a provider and a model both, and the provider must be
   one that can hold a live session (`GET /api/settings/live` lists them).
   None ships yet: an adapter is one file against `LiveProvider`
@@ -242,7 +257,8 @@ Where a secret may go is the owner's to say, in the same file:
   `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are bound to their own APIs.
 - `KOS_SECRET_NAME_MCP` (comma separated): the servers in `mcp.json` that may
   be given it. A stdio server has no host, so it cannot take a host-bound
-  secret.
+  secret. A token added in Settings, Extensions needs none of this: the vault
+  keeps its binding (docs/modules.md).
 
 Every call that sends a secret asks the owner, naming the secret and the
 host; no remembered yes and no Auto covers it. A redirect to another site is

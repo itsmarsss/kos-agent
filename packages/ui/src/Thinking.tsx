@@ -2,6 +2,22 @@ import { useState, type ReactElement } from "react";
 
 import { ChevronDown, ChevronRight } from "@kos/kit";
 
+const linesOf = (text: string): string[] => text.trim().split("\n").filter((l) => l.trim() !== "").map((l) => l.replace(/\*\*/g, ""));
+
+/** A thought's first line, for the row it is opened from. */
+export const thoughtPeek = (text: string): string => linesOf(text)[0]?.trim() ?? "";
+
+/** The whole of a thought. */
+export function ThoughtLines({ text }: { text: string }): ReactElement {
+  return (
+    <div className="thinking-body">
+      {linesOf(text).map((line, i) => (
+        <p key={i}>{line}</p>
+      ))}
+    </div>
+  );
+}
+
 /**
  * What the model worked out before answering, kept in the transcript.
  *
@@ -12,8 +28,6 @@ import { ChevronDown, ChevronRight } from "@kos/kit";
  */
 export function Thinking({ text }: { text: string }): ReactElement {
   const [open, setOpen] = useState(false);
-  const lines = text.trim().split("\n").filter((l) => l.trim() !== "");
-  const first = lines[0]?.replace(/\*\*/g, "").trim() ?? "";
 
   return (
     <div className={`thinking ${open ? "is-open" : ""}`}>
@@ -25,15 +39,9 @@ export function Thinking({ text }: { text: string }): ReactElement {
       >
         <span className="thinking-caret">{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
         <span className="thinking-label">Thought</span>
-        {!open && <span className="thinking-peek">{first}</span>}
+        {!open && <span className="thinking-peek">{thoughtPeek(text)}</span>}
       </button>
-      {open && (
-        <div className="thinking-body">
-          {lines.map((line, i) => (
-            <p key={i}>{line.replace(/\*\*/g, "")}</p>
-          ))}
-        </div>
-      )}
+      {open && <ThoughtLines text={text} />}
     </div>
   );
 }

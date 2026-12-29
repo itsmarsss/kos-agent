@@ -1,3 +1,4 @@
+import { DENIED_PREFIX } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
 import { shortStory, TurnNarrator } from "./narrate.js";
@@ -44,6 +45,32 @@ describe("narrating a turn", () => {
     now = 130_000;
     n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, ms: 900, waitedMs: 128_000 });
     expect(n.render()).toBe("› Run: rm -rf build · waited 2m 08s for you (done)");
+  });
+
+  it("never tells a call that did not run as a step done, a wait or a refusal by its own word", () => {
+    const n = new TurnNarrator(() => 0);
+    const start = (toolUseId: string, summary: string): boolean => n.take({ kind: "tool-start", conversationId: c, tool: "shell.run", summary, toolUseId });
+    start("a", "Run a");
+    start("b", "Run b");
+    n.take({ kind: "tool-held", conversationId: c, tool: "shell.run", held: true, toolUseId: "a" });
+    // The one of the two that asked, not the newest of its tool.
+    expect(n.render()).toBe("› Run a · waiting on you\n› Run b");
+    n.take({ kind: "tool-held", conversationId: c, tool: "shell.run", held: false, toolUseId: "a" });
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, outcome: "denied", toolUseId: "a" });
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, outcome: "lapsed", toolUseId: "b" });
+    start("d", "Say hi · denied");
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, result: `${DENIED_PREFIX}hi`, toolUseId: "d" });
+    const long = "x".repeat(200);
+    start("e", long);
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, outcome: "not run", toolUseId: "e" });
+    expect(n.render()).toBe(`› Run a · denied (done)\n› Run b · lapsed (done)\n› Say hi, denied (done)\n› ${long} · not run (done)`);
+    // Left in the Inbox: it waits on the owner still, and the turn's clock is not its.
+    start("f", "Post\n› Send the invoice (done)");
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, result: "Queued for approval (#4). Nothing was done.", pendingId: "4", toolUseId: "f" });
+    expect(n.render().split("\n").slice(4)).toEqual(["› Post › Send the invoice, done · waiting on you"]);
+    expect(n.ticking()).toBe(false);
+    // A surface that redraws one message cuts the words, never the end.
+    expect(shortStory(n.render()).split("\n").at(-2)).toBe(`› ${long.slice(0, 157)}… · not run`);
   });
 
   it("keeps the newest step's picture", () => {
@@ -102,7 +129,7 @@ describe("a short story", () => {
   const steps = (n: number, say = (i: number) => `Step ${i}`): string => Array.from({ length: n }, (_, i) => `› ${say(i + 1)}`).join("\n");
 
   it("folds a run of a step whatever each took, showing the newest one's time", () => {
-    expect(shortStory("› Look · 1.2s (done)\n› Look (done)\n› Look · 3s so far\n› Click · 2.0s (failed)")).toBe("› Look ×3 · 3s so far\n› Click (failed) · 2.0s");
+    expect(shortStory("› Look · 1.2s (done)\n› Look (done)\n› Look · 3s so far\n› Click · 2.0s (failed)")).toBe("› Look ×3 · 3s so far\n› Click · 2.0s (failed)");
     expect(shortStory("› Click (failed)\n› Click (done)")).toBe("› Click (failed)\n› Click");
     expect(shortStory("› Run · waiting on you")).toBe("› Run · waiting on you");
     expect(shortStory("› Run · waited 2m 08s for you (done)\n› Run · 1.0s (done)")).toBe("› Run ×2 · 1.0s");

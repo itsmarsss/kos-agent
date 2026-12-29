@@ -1,3 +1,4 @@
+import DeviceCore
 import SwiftUI
 
 #if os(macOS)
@@ -119,8 +120,8 @@ public struct RowText: View {
   private let setting: Bool
 
   /// `size` is the title's; `cut` is where a title too long for the row is cut (the middle, for an address).
-  /// `setting` sets a setting's words as the popup's `.setting .line-text--wrap`: the title at the control size,
-  /// both lines on the body's 1.4 leading rather than the system's tighter one.
+  /// `setting` sets a setting's words as the web kit's SettingRow: the title at the control size, regular, as macOS
+  /// thickens its strokes to the web's medium; both lines on the body's 1.4 leading rather than the system's tighter one.
   public init(_ title: String, _ detail: String? = nil, size: KOSType = .dense, titleLines: Int? = nil, detailLines: Int? = nil, cut: Text.TruncationMode = .tail, setting: Bool = false) {
     self.title = title
     self.detail = detail
@@ -133,7 +134,7 @@ public struct RowText: View {
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(title).font(.kos(size, .semibold)).foregroundStyle(Theme.text).lineLimit(titleLines).truncationMode(cut)
+      Text(title).font(.kos(size, setting ? .regular : .semibold)).foregroundStyle(Theme.text).lineLimit(titleLines).truncationMode(cut)
         .modifier(Leading(size: size.rawValue, on: setting))
       if let detail {
         Text(detail).font(.kos(.small)).foregroundStyle(Theme.muted).lineLimit(detailLines)
@@ -155,14 +156,14 @@ public struct RowText: View {
   }
 }
 
-/// A setting that is on or off: what it is, what it does now, and its switch.
+/// A setting that is on or off: what it is, what it does now where the name does not say, and its switch.
 public struct SwitchRow: View {
   private let title: String
-  private let detail: String
+  private let detail: String?
   private let isOn: Bool
   private let set: (Bool) -> Void
 
-  public init(_ title: String, _ detail: String, isOn: Bool, set: @escaping (Bool) -> Void) {
+  public init(_ title: String, _ detail: String? = nil, isOn: Bool, set: @escaping (Bool) -> Void) {
     self.title = title
     self.detail = detail
     self.isOn = isOn
@@ -170,10 +171,10 @@ public struct SwitchRow: View {
   }
 
   public var body: some View {
-    HStack(alignment: .top, spacing: 12) {
+    HStack(spacing: 12) {
       RowText(title, detail, setting: true)
       Spacer(minLength: 8)
-      KOSSwitch(isOn: isOn, set: set)
+      KOSSwitch(isOn: isOn, set: set).accessibilityLabel(title)
     }
   }
 }
@@ -295,7 +296,8 @@ public struct Hairline: View {
 
 /// A round button holding one symbol: the gear, the way back, close and minimise, a new chat.
 /// `bare` is the small one inside a tag or a row (the kit's .icon-btn--bare): no ring, its tint's wash under the pointer.
-/// `lit` is one whose thing is on (the microphone, listening): the accent on its tint, pointer or no.
+/// `lit` is one whose thing is on (the microphone, listening): the accent on its tint, or `tint` on its own, pointer or no.
+/// `help` is what the pointer is told when it is more than the label, as a shortcut's keys.
 public struct IconButton: View {
   private let symbol: String
   private let label: String
@@ -303,20 +305,25 @@ public struct IconButton: View {
   private let tint: Color?
   private let bare: Bool
   private let lit: Bool
+  private let help: String
   private let action: () -> Void
+  @Environment(\.isEnabled) private var enabled
   @State private var hovering = false
 
-  public init(symbol: String, label: String, tint: Color? = nil, bare: Bool = false, lit: Bool = false, action: @escaping () -> Void) {
+  public init(
+    symbol: String, label: String, help: String? = nil, tint: Color? = nil, bare: Bool = false, lit: Bool = false, action: @escaping () -> Void
+  ) {
     self.symbol = symbol
     self.label = label
-    self.tint = lit ? Theme.accent : tint
+    self.help = help ?? label
+    self.tint = tint ?? (lit ? Theme.accent : nil)
     self.bare = bare
     self.lit = lit
     self.action = action
   }
 
   public var body: some View {
-    let on = hovering || lit
+    let hovering = hovering && enabled, on = hovering || lit
     Button(action: action) {
       Image(systemName: symbol)
         .font(bare ? .system(size: 8.5, weight: .bold) : .kos(.control, .semibold))
@@ -326,34 +333,79 @@ public struct IconButton: View {
         .overlay(Circle().strokeBorder(hovering && !bare ? (tint?.opacity(Theme.edge) ?? Theme.line) : .clear))
     }
     .buttonStyle(.plain)
-    .onHover { hovering = $0 }
-    .pointingHand()
+    .onHover { self.hovering = $0 }
+    .pointingHand(enabled)
     .animation(Theme.hover, value: hovering)
     .accessibilityLabel(label)
-    .help(label)
+    .help(help)
+  }
+}
+
+/// How large a chip is drawn: for a pointer, 24 high, or 28 in the message box and its menu; or for a thumb, 34, its
+/// words growing with the owner's text size as far as a row of them holds.
+public enum ChipSize: Sendable {
+  /// `finger` is the desk's under one, among words rather than in a box's row.
+  case desk, box, thumb, finger
+
+  /// How much larger than set the owner's text is.
+  private static var grown: CGFloat { KOSType.dense.scaled / KOSType.dense.rawValue }
+  /// How much larger than set a thumb's row draws its words and symbols.
+  public static var growth: CGFloat { min(grown, 1.5) }
+
+  var words: Font {
+    switch self {
+    case .desk, .box: .kos(.detail)
+    case .thumb: .system(size: KOSType.dense.rawValue * Self.growth)
+    case .finger: .kos(.dense)
+    }
+  }
+  var symbol: CGFloat {
+    switch self {
+    case .desk, .box: 10
+    case .thumb: 13 * Self.growth
+    case .finger: 11 * Self.grown
+    }
+  }
+  var chevron: CGFloat {
+    switch self {
+    case .desk: 8
+    case .box: 9
+    case .finger: 9 * Self.grown
+    case .thumb: 11 * Self.growth
+    }
+  }
+  var ends: CGFloat { self == .thumb || self == .finger ? 12 : 10 }
+  public var height: CGFloat {
+    switch self {
+    case .desk: 24
+    case .box: 28
+    case .finger: 28 * max(1, Self.grown)
+    case .thumb: max(34, (26 * Self.growth).rounded())
+    }
   }
 }
 
 extension View {
   /// The dashboard's chip: 12 in the muted grey on a capsule of panel-2 with no edge, 24 high; the accent's tint
   /// when lit. One that can be pressed lightens under the pointer, as the panel's do.
-  public func chip(lit: Bool = false, pressable: Bool = true) -> some View {
-    modifier(ChipLook(lit: lit, pressable: pressable))
+  public func chip(lit: Bool = false, pressable: Bool = true, size: ChipSize = .desk) -> some View {
+    modifier(ChipLook(lit: lit, pressable: pressable, size: size))
   }
 }
 
 private struct ChipLook: ViewModifier {
   let lit: Bool
   let pressable: Bool
+  let size: ChipSize
   @State private var hovering = false
 
   func body(content: Content) -> some View {
     let lifted = hovering && pressable
     content
-      .font(.kos(.detail))
+      .font(size.words)
       .foregroundStyle(lit ? Theme.accent : lifted ? Theme.text : Theme.muted)
-      .padding(.horizontal, 10)
-      .frame(minHeight: 24)
+      .padding(.horizontal, size.ends)
+      .frame(minHeight: size.height)
       .background(Capsule().fill(lit ? Theme.accent.opacity(Theme.tint).blended(over: Theme.panel) : lifted ? Theme.line : Theme.panel2))
       .contentShape(Capsule())
       .onHover { hovering = $0 }
@@ -362,32 +414,53 @@ private struct ChipLook: ViewModifier {
   }
 }
 
-/// A chip of a symbol and a word or two, cut at its end when there is no room.
+/// A chip of a symbol and a word or two, cut at its end (`cut`) when there is no room.
 /// `opens` adds the chevron of one that opens something: nil for none, true turned while it is open.
 public struct Chip: View {
   private let symbol: String?
-  private let text: String
+  private let words: Text?
   private let lit: Bool
+  private let dim: Bool
   private let pressable: Bool
   private let opens: Bool?
+  private let size: ChipSize
+  private let cut: Text.TruncationMode
 
-  public init(_ text: String, symbol: String? = nil, lit: Bool = false, pressable: Bool = true, opens: Bool? = nil) {
-    self.text = text
+  public init(
+    _ text: String, symbol: String? = nil, lit: Bool = false, dim: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
+    cut: Text.TruncationMode = .tail
+  ) {
+    self.init(text.isEmpty ? nil : Text(text), symbol: symbol, lit: lit, dim: dim, pressable: pressable, opens: opens, size: size, cut: cut)
+  }
+
+  /// `words` may have colours of their own; the rest of them take the chip's.
+  public init(
+    _ words: Text?, symbol: String? = nil, lit: Bool = false, dim: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
+    cut: Text.TruncationMode = .tail
+  ) {
+    self.words = words
     self.symbol = symbol
     self.lit = lit
+    self.dim = dim
     self.pressable = pressable
     self.opens = opens
+    self.size = size
+    self.cut = cut
   }
 
   public var body: some View {
     HStack(spacing: 4) {
-      if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)) }
-      Text(text).lineLimit(1).truncationMode(.tail)
-      if let opens {
-        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(opens ? 180 : 0))
+      if let symbol { Image(systemName: symbol).font(.system(size: size.symbol, weight: .semibold)) }
+      // Dimmed, its symbol is not: Auto is never on without a sign in plain sight.
+      Group {
+        if let words { words.lineLimit(1).truncationMode(cut) }
+        if let opens {
+          Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: size == .desk ? .bold : .semibold)).rotationEffect(.degrees(opens ? 180 : 0))
+        }
       }
+      .opacity(dim ? 0.45 : 1)
     }
-    .chip(lit: lit, pressable: pressable)
+    .chip(lit: lit, pressable: pressable, size: size)
   }
 }
 
@@ -629,14 +702,16 @@ public struct MenuRow<Content: View>: View {
   private let on: Bool
   private let lit: Color
   private let height: CGFloat
+  private let inset: CGFloat
   private let action: () -> Void
   private let content: (Bool) -> Content
   @State private var hovering = false
 
-  public init(on: Bool = false, lit: Color = Theme.panel2, height: CGFloat = 30, action: @escaping () -> Void, @ViewBuilder content: @escaping (_ hovering: Bool) -> Content) {
+  public init(on: Bool = false, lit: Color = Theme.panel2, height: CGFloat = 30, inset: CGFloat = 8, action: @escaping () -> Void, @ViewBuilder content: @escaping (_ hovering: Bool) -> Content) {
     self.on = on
     self.lit = lit
     self.height = height
+    self.inset = inset
     self.action = action
     self.content = content
   }
@@ -644,7 +719,7 @@ public struct MenuRow<Content: View>: View {
   public var body: some View {
     Button(action: action) {
       content(hovering)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, inset)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
         .foregroundStyle(on ? Theme.accent : Theme.text)
         .background(on ? Theme.accent.opacity(Theme.tint) : hovering ? lit : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
@@ -659,7 +734,19 @@ public struct MenuRow<Content: View>: View {
 
 /// A state in a word, coloured by what it means.
 public struct Pill: View {
-  public enum Tone { case ok, warn, danger, accent, muted }
+  public enum Tone: String, Sendable {
+    case ok, warn, danger, accent, muted
+
+    public var colour: Color {
+      switch self {
+      case .ok: Theme.ok
+      case .warn: Theme.warn
+      case .danger: Theme.danger
+      case .accent: Theme.accent
+      case .muted: Theme.muted
+      }
+    }
+  }
 
   private let text: String
   private let tone: Tone
@@ -671,25 +758,15 @@ public struct Pill: View {
     self.dot = dot
   }
 
-  private var colour: Color {
-    switch tone {
-    case .ok: return Theme.ok
-    case .warn: return Theme.warn
-    case .danger: return Theme.danger
-    case .accent: return Theme.accent
-    case .muted: return Theme.muted
-    }
-  }
-
   public var body: some View {
     HStack(spacing: 5) {
-      if dot { Dot(colour) }
+      if dot { Dot(tone.colour) }
       Text(text).font(.kos(.tiny, .medium)).lineLimit(1)
     }
-    .foregroundStyle(colour)
+    .foregroundStyle(tone.colour)
     .padding(.horizontal, 8)
     .padding(.vertical, 3)
-    .background(colour.opacity(Theme.tint), in: Capsule())
+    .background(tone.colour.opacity(Theme.tint), in: Capsule())
     .fixedSize()
   }
 }
@@ -729,6 +806,7 @@ public struct KOSButtonStyle: ButtonStyle {
     let round: CGFloat?
     let configuration: ButtonStyleConfiguration
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.kosLabelsGiveWay) private var givesWay
     @State private var hovering = false
 
     /// A capsule's ends are circular: continuous corners past half the height overshoot, and the fill and its inset
@@ -753,7 +831,7 @@ public struct KOSButtonStyle: ButtonStyle {
           .animation(Theme.hover, value: lit)
           .animation(Theme.press, value: configuration.isPressed)
       } else {
-        configuration.label
+        LabelFit(givesWay: givesWay || large) { configuration.label }
           .font(.kos(small ? .detail : large ? .body : .control, .semibold))
           .foregroundStyle(foreground(lit))
           .padding(.horizontal, small ? 8 : large ? 16 : 12)
@@ -805,10 +883,18 @@ public struct KOSLink: View {
   private let title: String
   private let url: URL
   private let size: CGFloat
+  private let help: String
+  private let quiet: Bool
+  private let reach: CGFloat?
   @Environment(\.openURL) private var open
   @State private var hovering = false
 
-  public init(_ title: String, to url: URL, size: CGFloat = 12) {
+  /// `help`: its tooltip, the address unless the title may be cut. `quiet`: muted until pointed at, with no arrow, as in a menu.
+  /// `reach`: how tall it is pressed.
+  public init(_ title: String, to url: URL, size: CGFloat = 12, help: String? = nil, quiet: Bool = false, reach: CGFloat? = nil) {
+    self.reach = reach
+    self.quiet = quiet
+    self.help = help ?? url.absoluteString
     self.title = title
     self.url = url
     self.size = size
@@ -820,18 +906,22 @@ public struct KOSLink: View {
     } label: {
       HStack(spacing: 3) {
         Text(title).underline(hovering)
-        Image(systemName: "arrow.up.right")
-          .font(.system(size: size * 0.72, weight: .bold))
-          .offset(x: hovering ? 1.5 : 0, y: hovering ? -1.5 : 0)
+        if !quiet {
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: size * 0.72, weight: .bold))
+            .offset(x: hovering ? 1.5 : 0, y: hovering ? -1.5 : 0)
+        }
       }
-      .font(.system(size: size, weight: .medium))
-      .foregroundStyle(hovering ? Theme.accentLit : Theme.accent)
+      .font(.system(size: size, weight: quiet ? .regular : .medium))
+      .foregroundStyle(quiet ? (hovering ? Theme.accent : Theme.muted) : hovering ? Theme.accentLit : Theme.accent)
+      .frame(minHeight: reach)
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .onHover { hovering = $0 }
     .pointingHand()
     .animation(Theme.hover, value: hovering)
-    .help(url.absoluteString)
+    .help(help)
   }
 }
 
@@ -876,50 +966,183 @@ public struct KOSChoices<Value: Hashable>: View {
   private let options: [(value: Value, label: String)]
   private let selected: Value
   private let choose: (Value) -> Void
+  private let paired: Bool
+  private let size: ChipSize
 
-  public init(_ options: [(value: Value, label: String)], selected: Value, choose: @escaping (Value) -> Void) {
+  /// `paired`: short of one row, two and two rather than one left over. `size`: other than `desk`, the message box's
+  /// menu's own, a thumb's answering past what is drawn.
+  public init(_ options: [(value: Value, label: String)], selected: Value, paired: Bool = false, size: ChipSize = .desk, choose: @escaping (Value) -> Void) {
+    self.paired = paired
+    self.size = size
     self.options = options
     self.selected = selected
     self.choose = choose
   }
 
   public var body: some View {
-    // The kit's .chips wrap: a row too long for the card goes on under itself.
-    ChipFlow(spacing: 6) {
-      ForEach(options, id: \.value) { option in
-        Button(option.label) { choose(option.value) }
-          .buttonStyle(ChipStyle(selected: option.value == selected))
+    if paired {
+      ViewThatFits(in: .horizontal) {
+        flow
+        VStack(spacing: rows) {
+          ForEach(Array(stride(from: 0, to: options.count, by: 2)), id: \.self) { i in
+            HStack(spacing: 6) {
+              ForEach(options[i..<min(i + 2, options.count)], id: \.value) { chip($0, wide: true) }
+            }
+          }
+        }
       }
+    } else {
+      flow
+    }
+  }
+
+  /// Between rows: a thumb's chips have it in their reach.
+  private var rows: CGFloat { size == .thumb ? 0 : 6 }
+
+  /// The kit's .chips wrap: a row too long for the card goes on under itself.
+  private var flow: some View {
+    ChipFlow(spacing: 6, rows: rows) { ForEach(options, id: \.value) { chip($0, wide: false) } }
+  }
+
+  private func chip(_ option: (value: Value, label: String), wide: Bool) -> some View {
+    Button { choose(option.value) } label: { Text(option.label).frame(maxWidth: wide ? .infinity : nil) }
+      .buttonStyle(ChipStyle(selected: option.value == selected, size: size))
+  }
+}
+
+private struct LabelsGiveWayKey: EnvironmentKey {
+  #if os(iOS)
+  static let defaultValue = true
+  #else
+  static let defaultValue = false
+  #endif
+}
+
+extension EnvironmentValues {
+  /// A button's or a chip's words may be given less than their own width: on a phone, where the owner's text size can
+  /// outgrow the screen, and for a label that says itself what is cut (`NamedLabel`). Elsewhere never.
+  public var kosLabelsGiveWay: Bool {
+    get { self[LabelsGiveWayKey.self] }
+    set { self[LabelsGiveWayKey.self] = newValue }
+  }
+}
+
+/// A button's label on one line, never narrower than its words, wider when it asks (`maxWidth: .infinity`): a row
+/// with no room for it moves it, never squeezes it. One that `givesWay` is as its row makes it.
+private struct LabelFit<Label: View>: View {
+  let givesWay: Bool
+  @ViewBuilder let label: Label
+
+  var body: some View {
+    if givesWay { label } else { AtLeastItsOwn { label.lineLimit(1) } }
+  }
+
+  private struct AtLeastItsOwn: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+      guard let label = subviews.first else { return .zero }
+      return label.sizeThatFits(offer(proposal.width, label))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+      subviews.first?.place(at: bounds.origin, proposal: offer(bounds.width, subviews[0]))
+    }
+
+    private func offer(_ width: CGFloat?, _ label: LayoutSubview) -> ProposedViewSize {
+      ProposedViewSize(width: width.map { max($0, label.sizeThatFits(.unspecified).width) }, height: nil)
     }
   }
 }
 
+/// A button's words with a name of any length after them: the words always whole, the name cut in its middle when the
+/// row is short of room, all of it in the tooltip and for a screen reader.
+public struct NamedLabel: View {
+  private let words: String
+  private let name: String
+
+  public init(_ words: String, name: String) {
+    self.words = words
+    self.name = CalendarText.line(name)
+  }
+
+  public var body: some View {
+    HStack(spacing: 0) {
+      Text(verbatim: words + " ").fixedSize()
+      Text(verbatim: name).truncationMode(.middle)
+    }
+    .lineLimit(1)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(verbatim: "\(words) \(name)"))
+    .help(Text(verbatim: "\(words) \(name)"))
+  }
+}
+
+/// A question's foot: No at the left, the ways to say yes at the right, and under one another where they do not fit,
+/// so nothing is ever over No.
+public struct AnswerRow: Layout {
+  private let spacing: CGFloat
+
+  public init(spacing: CGFloat = 8) {
+    self.spacing = spacing
+  }
+
+  public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let (no, yes, beside) = measure(proposal.width, subviews)
+    let least = beside ? no.width + spacing + yes.width : max(no.width, yes.width)
+    let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? least
+    return CGSize(width: max(width, least), height: beside ? max(no.height, yes.height) : yes.height + spacing + no.height)
+  }
+
+  public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let (_, yes, _) = measure(bounds.width, subviews)
+    subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: .unspecified)
+    subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing, proposal: ProposedViewSize(yes))
+  }
+
+  private func measure(_ width: CGFloat?, _ subviews: Subviews) -> (no: CGSize, yes: CGSize, beside: Bool) {
+    precondition(subviews.count == 2, "a No and its yeses")
+    let no = subviews[0].sizeThatFits(.unspecified)
+    guard let width, width.isFinite else { return (no, subviews[1].sizeThatFits(.unspecified), true) }
+    let room = max(0, width - no.width - spacing)
+    let yes = subviews[1].sizeThatFits(ProposedViewSize(width: room, height: nil))
+    if yes.width <= room { return (no, yes, true) }
+    return (no, subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)), false)
+  }
+}
+
 /// Chips left to right, on to the next line when the next one does not fit, as flex-wrap lays them.
+/// `trailing` for a dialog's buttons, each line at the right. One wider than a whole line is offered the line, and
+/// the row says how wide it came out, so what is beside it is pushed and never covered.
 public struct ChipFlow: Layout {
   let spacing: CGFloat
+  let between: CGFloat
+  let trailing: Bool
 
-  public init(spacing: CGFloat) {
+  /// `rows`: between one row and the next, `spacing` unless told.
+  public init(spacing: CGFloat, rows: CGFloat? = nil, trailing: Bool = false) {
     self.spacing = spacing
+    between = rows ?? spacing
+    self.trailing = trailing
   }
 
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let rows = self.rows(subviews, width: proposal.width ?? .infinity)
     // As wide as offered, as a block of flex-wrap is; its widest row when offered any width.
-    let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? rows.map(\.width).max() ?? 0
-    let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+    let widest = rows.map(\.width).max() ?? 0
+    let width = max(widest, proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 0)
+    let height = rows.map(\.height).reduce(0, +) + between * CGFloat(max(0, rows.count - 1))
     return CGSize(width: width, height: height)
   }
 
   public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     var y = bounds.minY
     for row in rows(subviews, width: bounds.width) {
-      var x = bounds.minX
+      var x = trailing ? bounds.maxX - row.width : bounds.minX
       for i in row.items {
-        let size = subviews[i].sizeThatFits(.unspecified)
+        let size = size(subviews[i], in: bounds.width)
         subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
         x += size.width + spacing
       }
-      y += row.height + spacing
+      y += row.height + between
     }
   }
 
@@ -929,11 +1152,16 @@ public struct ChipFlow: Layout {
     var height: CGFloat = 0
   }
 
+  private func size(_ view: LayoutSubview, in width: CGFloat) -> CGSize {
+    let own = view.sizeThatFits(.unspecified)
+    return own.width <= width ? own : view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+  }
+
   private func rows(_ subviews: Subviews, width: CGFloat) -> [Row] {
     var rows: [Row] = []
     var row = Row()
     for (i, view) in subviews.enumerated() {
-      let size = view.sizeThatFits(.unspecified)
+      let size = size(view, in: width)
       let next = row.items.isEmpty ? size.width : row.width + spacing + size.width
       if !row.items.isEmpty && next > width {
         rows.append(row)
@@ -951,35 +1179,48 @@ public struct ChipFlow: Layout {
 /// A chip: lit when chosen, lighter under the pointer, a touch smaller pressed.
 public struct ChipStyle: ButtonStyle {
   private let selected: Bool
+  private let size: ChipSize
 
-  public init(selected: Bool) {
+  public init(selected: Bool, size: ChipSize = .desk) {
     self.selected = selected
+    self.size = size
   }
 
   public func makeBody(configuration: Configuration) -> some View {
-    Chip(selected: selected, configuration: configuration)
+    Chip(selected: selected, size: size, configuration: configuration)
   }
 
   private struct Chip: View {
     let selected: Bool
+    let size: ChipSize
     let configuration: ButtonStyleConfiguration
+    @Environment(\.kosLabelsGiveWay) private var givesWay
     @State private var hovering = false
 
     var body: some View {
-      configuration.label
-        .font(.kos(.detail, selected ? .semibold : .medium))
+      LabelFit(givesWay: givesWay) { configuration.label }
+        // The kit's .box-menu-chips weigh their words alike and stand on the panel until chosen or pointed at.
+        .font(size == .desk ? .kos(.detail, selected ? .semibold : .medium) : size.words)
         .foregroundStyle(selected ? Theme.accent : hovering ? Theme.text : Theme.muted)
         // The kit's .chips button: 0.3rem by 0.65rem around a line of 1.4, 28 high.
         .padding(.horizontal, 10.5)
         .padding(.vertical, 6.5)
-        .background(selected ? Theme.accent.opacity(Theme.tint) : hovering ? Theme.line.opacity(0.7) : Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
+        .frame(minHeight: size == .desk ? nil : size.height)
+        .background(ground, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous).strokeBorder(selected ? Theme.accent.opacity(Theme.edge) : hovering ? Theme.lineStrong : Theme.line))
         .scaleEffect(configuration.isPressed ? 0.97 : 1)
+        .frame(minWidth: size == .thumb ? RoundFace.reach : nil, minHeight: size == .thumb ? RoundFace.reach : nil)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .pointingHand()
         .animation(Theme.hover, value: hovering)
         .animation(Theme.hover, value: selected)
+    }
+
+    private var ground: Color {
+      if selected { return Theme.accent.opacity(Theme.tint) }
+      if size == .desk { return hovering ? Theme.line.opacity(0.7) : Theme.panel2 }
+      return hovering ? Theme.panel2 : Theme.panel
     }
   }
 }
@@ -989,6 +1230,12 @@ public func minutesWords(_ minutes: Int) -> String {
   if minutes < 60 { return "\(minutes) min" }
   let hours = minutes / 60, rest = minutes % 60
   return rest == 0 ? "\(hours) h" : "\(hours) h \(rest)"
+}
+
+/// The time a session has left, as KOS for Chrome says it: "12 min left".
+public func minutesLeft(until: Date, now: Date) -> String {
+  let minutes = Int((until.timeIntervalSince(now) / 60).rounded(.up))
+  return minutes <= 1 ? "under a minute left" : "\(minutesWords(minutes)) left"
 }
 
 /// How long KOS has been at it, as the web kit's formatElapsed says it: "45s", "3m 20s", "1h 4m".
@@ -1001,18 +1248,6 @@ public func elapsedWords(_ seconds: TimeInterval) -> String {
 }
 
 /// What is left before an ask answers itself, as the prompt counts it: "42s", "2m 05s".
-/// How long a step took, as `@kos/shared` formatDuration says it: "420ms", "2.4s", "12s", "1m 04s", "1h 04m".
-public func durationWords(_ ms: Double) -> String {
-  let t = max(0, ms)
-  if t < 1_000 { return "\(Int(t.rounded()))ms" }
-  if t < 9_950 { return String(format: "%.1fs", t / 1_000) }
-  let seconds = Int(t / 1_000)
-  if seconds < 60 { return "\(seconds)s" }
-  let minutes = seconds / 60
-  if minutes < 60 { return "\(minutes)m \(String(format: "%02d", seconds % 60))s" }
-  return "\(minutes / 60)h \(String(format: "%02d", minutes % 60))m"
-}
-
 public func secondsLeft(until: Date, now: Date) -> String {
   let left = max(0, Int(until.timeIntervalSince(now).rounded(.up)))
   return left < 60 ? "\(left)s" : "\(left / 60)m \(String(format: "%02d", left % 60))s"
@@ -1027,15 +1262,25 @@ public struct KOSField: View {
   private let mono: Bool
   private let secure: Bool
   private let lines: ClosedRange<Int>?
+  private let keys: FocusState<Bool>.Binding?
+  @FocusState private var own: Bool
+  @Environment(\.isEnabled) private var enabled
 
-  public init(_ label: String?, placeholder: String, text: Binding<String>, mono: Bool = false, secure: Bool = false, lines: ClosedRange<Int>? = nil) {
+  /// `keys`: whether it has the keys, for one that gives them to it. Disabled, its words are there to read.
+  public init(
+    _ label: String?, placeholder: String, text: Binding<String>, mono: Bool = false, secure: Bool = false, lines: ClosedRange<Int>? = nil,
+    keys: FocusState<Bool>.Binding? = nil
+  ) {
     self.label = label
     self.placeholder = placeholder
     _text = text
     self.mono = mono
     self.secure = secure
     self.lines = lines
+    self.keys = keys
   }
+
+  private var font: Font { .kos(.dense, design: mono ? .monospaced : .default) }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 5) {
@@ -1050,15 +1295,17 @@ public struct KOSField: View {
           TextField("", text: $text)
         }
       }
+        .focused(keys ?? $own)
         .textFieldStyle(.plain)
-        .font(.kos(.dense, design: mono ? .monospaced : .default))
-        .foregroundStyle(Theme.text)
+        .font(font)
+        .foregroundStyle(enabled ? Theme.text : Theme.muted)
         .overlay(alignment: lines == nil ? .leading : .topLeading) {
           if text.isEmpty {
-            Text(placeholder).font(.kos(.dense, design: mono ? .monospaced : .default)).foregroundStyle(Theme.faint).allowsHitTesting(false)
+            Text(placeholder).font(font).foregroundStyle(Theme.faint).allowsHitTesting(false)
           }
         }
         .accessibilityLabel(label ?? placeholder)
+        .modifier(OneLine(font: font, on: lines == nil))
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
@@ -1067,13 +1314,31 @@ public struct KOSField: View {
   }
 }
 
+/// A field of one line, as tall as a line of its font. Left to itself, one in a window opened while the Mac was busy was
+/// now and then two points taller, for as long as the window stood, with all below pushed down.
+struct OneLine: ViewModifier {
+  let font: Font
+  let on: Bool
+
+  func body(content: Content) -> some View {
+    if on {
+      Text(verbatim: " ").font(font).hidden().frame(maxWidth: .infinity, alignment: .leading).overlay { content }
+    } else {
+      content
+    }
+  }
+}
+
 /// An on/off switch in KOS's colours.
 public struct KOSSwitch: View {
   private let isOn: Bool
+  private let reach: CGFloat?
   private let set: (Bool) -> Void
 
-  public init(isOn: Bool, set: @escaping (Bool) -> Void) {
+  /// `reach`: how large it is pressed, past what is drawn at its end.
+  public init(isOn: Bool, reach: CGFloat? = nil, set: @escaping (Bool) -> Void) {
     self.isOn = isOn
+    self.reach = reach
     self.set = set
   }
 
@@ -1086,13 +1351,15 @@ public struct KOSSwitch: View {
       set(!isOn)
     } label: {
       Capsule()
-        .fill(isOn ? (hovering ? Theme.accentLit : Theme.accent) : (hovering ? Theme.faint : Theme.lineStrong))
+        .fill(isOn ? (hovering ? Theme.accentLit : Theme.accent) : (hovering ? Theme.faint : Theme.track))
         .frame(width: 34, height: 20)
         .overlay(alignment: isOn ? .trailing : .leading) {
           Circle().fill(isOn ? Theme.onAccent : Self.offKnob).frame(width: 14, height: 14).padding(3)
         }
         .animation(Theme.hover, value: isOn)
         .animation(Theme.hover, value: hovering)
+        .frame(minWidth: reach, minHeight: reach, alignment: .trailing)
+        .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .onHover { hovering = $0 }

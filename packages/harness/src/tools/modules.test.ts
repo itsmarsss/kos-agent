@@ -1,11 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
+import { settled } from "../kernel/mcptestserver.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { enabledServers, pinModule, readWorkspaceModules, withModuleEnabled } from "../modules/workspace.js";
+import { readyJail } from "../sandbox/jail.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { CronStore } from "../cron/store.js";
 import { Workspace } from "../store/workspace.js";
@@ -14,6 +16,10 @@ import { Migrator } from "../systems/migrate.js";
 import { PageStore } from "../systems/pages.js";
 import { createMcpModule } from "./mcp.js";
 import { createModulesModule } from "./modules.js";
+
+// As in the image, which has no bubblewrap, whatever this machine has.
+vi.mock("../sandbox/bwrap.js", async (original) => ({ ...(await original<typeof import("../sandbox/bwrap.js")>()), bubblewrap: () => false }));
+await readyJail({ contained: true });
 
 describe("modules tools", () => {
   let root: string;
@@ -68,12 +74,13 @@ describe("modules tools", () => {
       workspaceRoot: ws.root,
       secrets: new SecretsRegistry(),
       // Switched on by the owner as it is now.
-      config: () => ({ servers: enabledServers(ws, withModuleEnabled({ enabled: [], disabledBuiltins: [] }, "hello", true, pinModule(ws, readWorkspaceModules(ws).modules[0]!)), false) }),
+      config: () => ({ servers: enabledServers(ws, withModuleEnabled({ enabled: [], disabledBuiltins: [] }, "hello", true, pinModule(ws, readWorkspaceModules(ws).modules[0]!)), { contained: true }) }),
       report: () => undefined,
     });
     await mcp.activate(toolRegistryContext(tools));
+    await settled(mcp);
     try {
-      expect(mcp.status()).toEqual({ hello: { connected: true, tools: ["mcp.hello.greet"] } });
+      expect(mcp.status()).toEqual({ hello: { connected: true, tools: ["mcp.hello.greet"], offers: [{ name: "greet", is: expect.any(String), description: expect.any(String) }] } });
       expect(tools.classify("mcp.hello.greet", {}).tier).toBe("safe");
       const res = await tools.execute("mcp.hello.greet", { name: "Ada" });
       expect(res).toMatchObject({ isError: false, content: "Hello, Ada" });

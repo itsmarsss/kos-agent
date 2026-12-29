@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Kernel, RESTARTED, SHUT_DOWN, STOPPED_BEFORE } from "./kernel.js";
 import { handleApiRequest } from "./server.js";
@@ -197,13 +198,6 @@ describe("a message sent while a turn is running", () => {
       }
     };
 
-    it("edits a message before it runs", async () => {
-      const { id, pendingId } = await queueOne();
-      expect(kernel.pending.edit(pendingId, "rewritten")).toBe(true);
-      expect(kernel.pending.forConversation(id)[0]?.text).toBe("rewritten");
-      await finish();
-    });
-
     it("drops a message before it runs", async () => {
       const { id, pendingId } = await queueOne();
       expect(kernel.pending.remove(pendingId)).toBe(true);
@@ -211,25 +205,11 @@ describe("a message sent while a turn is running", () => {
       await finish();
     });
 
-    it("refuses to edit or drop one that has already been taken", async () => {
+    it("refuses to drop one that has already been taken", async () => {
       const { pendingId } = await queueOne();
       await finish();
-      // Its turn ran, so it is no longer waiting and neither call finds it.
-      expect(kernel.pending.edit(pendingId, "too late")).toBe(false);
+      // Its turn ran, so it is no longer waiting.
       expect(kernel.pending.remove(pendingId)).toBe(false);
-    });
-
-    it("forks a waiting message into a chat of its own", async () => {
-      const { id, pendingId } = await queueOne();
-      const waiting = kernel.pending.get(pendingId)!;
-      const forkId = await kernel.forkPending(waiting);
-
-      expect(forkId).not.toBe(id);
-      // Claimed, so it cannot also run in the original.
-      expect(kernel.pending.forConversation(id)).toEqual([]);
-      // The fork starts from a copy of the chat as it stood.
-      expect(kernel.conversations.get(forkId)?.title).toContain("fork");
-      await finish();
     });
   });
 
@@ -252,14 +232,6 @@ describe("a message sent while a turn is running", () => {
     return { id, first, second, row: kernel.pending.forConversation(id)[0]!.id };
   };
 
-  it("runs a waiting message as it was edited, not as it was sent", async () => {
-    const { id, first, second, row } = await waitingBehind();
-    expect(kernel.pending.edit(row, "second, edited")).toBe(true);
-    await drain(first, second);
-    expect(history(id)).toEqual(["first", "second, edited"]);
-    expect(asked).toBe(2);
-  });
-
   it("does not run a waiting message that was dropped, and says it was dropped", async () => {
     const { id, first, second, row } = await waitingBehind();
     expect(kernel.pending.remove(row)).toBe(true);
@@ -269,17 +241,7 @@ describe("a message sent while a turn is running", () => {
     expect(asked).toBe(1);
   });
 
-  it("runs a forked message once, in the fork, and not again where it was waiting", async () => {
-    const { id, first, second, row } = await waitingBehind();
-    const fork = await kernel.forkPending(kernel.pending.get(row)!);
-    await drain(first, second);
-    expect(await second).toMatchObject({ dropped: true });
-    expect(history(id)).toEqual(["first"]);
-    expect(history(fork).filter((t) => t === "second")).toHaveLength(1);
-    expect(asked).toBe(2);
-  });
-
-  it("runs one parked behind another queued turn as edited, and skips it when dropped", async () => {
+  it("runs one parked behind another queued turn, and skips it when dropped", async () => {
     const id = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Queue" }).id;
     // A schedule's turn is never steered: these queue behind the running one.
     const first = kernel.handleMessage("first", { sessionId: id, origin: "system" });
@@ -287,11 +249,10 @@ describe("a message sent while a turn is running", () => {
     const second = kernel.handleMessage("second", { sessionId: id, origin: "system" });
     const third = kernel.handleMessage("third", { sessionId: id, origin: "system" });
     await new Promise((r) => setTimeout(r, 20));
-    const [two, three] = kernel.pending.forConversation(id);
-    kernel.pending.edit(two!.id, "second, edited");
+    const three = kernel.pending.forConversation(id)[1];
     kernel.pending.remove(three!.id);
     await drain(first, second, third);
-    expect(history(id)).toEqual(["first", "second, edited"]);
+    expect(history(id)).toEqual(["first", "second"]);
     expect(await third).toMatchObject({ dropped: true });
     expect(asked).toBe(2);
   });
@@ -320,6 +281,23 @@ describe("a message sent while a turn is running", () => {
     expect(asked).toBe(2);
     const notes = kernel.sessions.get(id).filter((m) => m.role === "assistant").flatMap((m) => m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])));
     expect(notes[0]).toBe("2 queued messages were not run after a restart; resend?\n> a schedule's\n> from before flags");
+  });
+
+  it("runs no more of what a restart left waiting once its chat is deleted", async () => {
+    const id = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Left" }).id;
+    for (const text of ["one", "two", "three"]) kernel.pending.add(id, text, [], undefined, { owner: true });
+    kernel.close();
+    kernel = await Kernel.boot({ rootDir: root, inference: held });
+    kernel.replayQueued();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    kernel.conversations.remove(id);
+    await drain();
+    expect(asked).toBe(1);
+    expect(logged.mock.calls.filter(([line]) => String(line).startsWith(`queued before the restart, not run in ${id}: `))).toHaveLength(2);
+    logged.mockRestore();
+    // The turn that was stopped writes nothing under the chat's id.
+    expect(kernel.workspace.db.prepare("SELECT id FROM chat_sessions WHERE id = ? UNION SELECT id FROM chat_session_earlier WHERE id = ?").all(id, id)).toEqual([]);
   });
 
   it("keeps every flag of what it runs after a restart, and announces what waited too long or a shut room's guest", async () => {
@@ -408,5 +386,27 @@ describe("a message sent while a turn is running", () => {
     expect(kernel.runs.get(runId)).toMatchObject({ status: "interrupted", error: RESTARTED });
     expect(kernel.runs.get(job)).toMatchObject({ status: "interrupted", error: RESTARTED });
     expect(kernel.sessions.get(id).at(-1)).toMatchObject({ content: [{ type: "text", text: `${STOPPED_BEFORE} ${RESTARTED}` }] });
+  });
+
+  it("says on the run and in its chat whether a skill the last process was cut off in had its tables kept", async () => {
+    const id = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Skill" }).id;
+    const chat = kernel.runs.start("chat", id);
+    const job = kernel.runs.start("cron", "7");
+    kernel.close();
+    // What a run leaves when KOS is killed: its folder, its note, and, its changes in, their row.
+    const copies = join(realpathSync(homedir()), ".kos-skills", createHash("sha256").update(realpathSync(root)).digest("hex").slice(0, 16));
+    for (const [name, run] of [["a", chat], ["b", job]] as const) {
+      mkdirSync(join(copies, name), { recursive: true });
+      writeFileSync(join(copies, name, "run.json"), JSON.stringify({ skill: `skill-${name}`, run }));
+    }
+    kernel = await Kernel.boot({ rootDir: root, inference: held });
+    kernel.workspace.db.prepare(`UPDATE runs_log SET status = 'running', error = NULL WHERE id IN (?, ?)`).run(chat, job);
+    kernel.workspace.db.exec(`CREATE TABLE skill_landings (id TEXT PRIMARY KEY, at INTEGER NOT NULL); INSERT INTO skill_landings VALUES ('b', 1)`);
+    kernel.markInterrupted();
+    const lost = "The skill skill-a was cut off: nothing it wrote to its tables was kept.";
+    expect(kernel.runs.get(chat)).toMatchObject({ status: "interrupted", error: `${RESTARTED} ${lost}` });
+    expect(kernel.runs.get(job)).toMatchObject({ status: "interrupted", error: `${RESTARTED} The skill skill-b had ended: all it wrote to its tables was kept.` });
+    expect(kernel.sessions.get(id).at(-1)).toMatchObject({ content: [{ type: "text", text: lost }] });
+    expect(existsSync(copies)).toBe(false);
   });
 });

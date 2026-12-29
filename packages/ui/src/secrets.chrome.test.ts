@@ -10,7 +10,8 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  * own stylesheets and a stand-in KOS behind `fetch`: at a desk the rows are
  * one height, j walks them, Enter opens the 380 px pane, keys typed into its
  * fields stay in the field, Escape gives the focus back to the row; locked,
- * the bar's card is open on load inside the window with the passphrase; at
+ * the page is where it is unlocked, one passphrase that nothing said under it
+ * moves, and the list takes its place whole; at
  * 390 the rows are 60 px inside the window with no column of verbs, and a
  * row opens as the page, where a widening waits for Allow and save. No value is ever in the page. Skipped without Chrome.
  */
@@ -23,7 +24,9 @@ const ENTRY = `
 import { createElement as h, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion } from "motion/react";
-import { ToastHost } from "@kos/kit";
+import { useState } from "react";
+import { MessageBox, ToastHost } from "@kos/kit";
+import { SecretOffer, useSecretGate } from "./SecretOffer.js";
 import { SecretsPage } from "./SecretsPage.js";
 const now = Date.now();
 const use = (origins, hosts = []) => ({ web: { origins, frames: [] }, apps: [], http: { hosts } });
@@ -35,7 +38,7 @@ const secrets = [
   secret("wifi-shop-2b2b", "Wi-Fi at the shop", "note", "1 line", use([])),
   secret("EXAMPLE_KEY", "Example API", "apikey", "••••a1b2", use([], ["api.example.com"]), { source: "env" }),
 ];
-const locked = location.search.includes("locked");
+let locked = location.search.includes("locked");
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 window.sent = [];
 window.fetch = async (path, init) => {
@@ -43,10 +46,28 @@ window.fetch = async (path, init) => {
   if (init && init.method && init.method !== "GET") window.sent.push(url);
   if (url === "/api/secrets/status") return json({ state: locked ? "locked" : "ready", slots: ["passphrase"], scrubbed: 2 });
   if (url === "/api/secrets") return json({ secrets: locked ? secrets.filter((s) => s.source === "env") : secrets });
+  if (url === "/api/secrets/unlock") {
+    await new Promise((r) => setTimeout(r, 300));
+    const { passphrase } = JSON.parse(init.body);
+    const no = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (passphrase === "too many") return no(429, { error: "at most 5 passphrase tries", retryMs: 480000 });
+    if (passphrase !== "right") return no(400, { error: "that is not the vault's passphrase" });
+    locked = false;
+    return json({ state: "ready", slots: ["passphrase"], scrubbed: 0 });
+  }
   if (url.includes("/uses")) return json({ uses: [] });
   return json({});
 };
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, h(SecretsPage, { conversations: [] }), h(ToastHost))));
+const offers = new Map();
+/** A new chat's message box, a form of its own, its draft holding a card. */
+function Landing() {
+  const [draft, onDraft] = useState("buy it with 4242 4242 4242 4242");
+  const box = { words: draft ? "typed" : "none", sendable: true, working: false, usable: true, onStop() {}, onSend() {}, plus: [], hints: ["Message"], mode: { mode: "ask" }, onMode() {} };
+  return h("form", { onSubmit: (e) => { e.preventDefault(); window.sent.push("the draft"); } },
+    h(MessageBox, { ...box, over: h(SecretOffer, { gate: useSecretGate("new", offers), draft, onDraft }) }, (hint) => h("textarea", { "aria-label": "Message", placeholder: hint, value: draft, onChange: (e) => onDraft(e.target.value) })));
+}
+const page = location.search.includes("chat") ? h(Landing) : h(SecretsPage, { conversations: [] });
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, page, h(ToastHost))));
 `;
 
 describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
@@ -81,9 +102,9 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
   };
   const rect = (sel: string): Promise<{ top: number; bottom: number; left: number; right: number; width: number; height: number } | null> =>
     value(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; })()`);
-  const open = async (width: number, height: number, query = ""): Promise<void> => {
+  const open = async (width: number, height: number, query = "", touch = false): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
-    await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
     await raw("Page.navigate", { url: `${base}/?w=${width}${query}` });
     await until(`document.querySelectorAll(".list-row").length === ${query.includes("locked") ? 1 : 5}`, "the rows");
     await pause(200);
@@ -98,7 +119,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "./styles.css", "./touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-phone="" data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -119,6 +140,50 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     host?.close();
   });
 
+  /** A press where a hand would make it, on the middle of what `find` answers. */
+  const press = async (find: string, touch: boolean): Promise<void> => {
+    const at = await value<{ x: number; y: number }>(`(() => { const r = (${find}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    if (touch) {
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    await pause(100);
+  };
+
+  for (const [width, height] of [[1280, 800], [380, 780]] as const)
+    it(`at ${width}, a card in a draft is kept through the lock's sheet, then the secret's in its place: pressed fields take the focus, and nothing is sent`, async () => {
+      const phone = width < 600;
+      await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: phone });
+      await raw("Emulation.setTouchEmulationEnabled", { enabled: phone, maxTouchPoints: 1 });
+      await raw("Page.navigate", { url: `${base}/?w=${width}&locked&chat` });
+      const button = (words: string): string => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)})`;
+      const sheets = (): Promise<string[]> => value(`[...document.querySelectorAll("[role=dialog]")].map((d) => d.querySelector("h2, h3")?.textContent ?? "")`);
+      const focused = (sel: string): Promise<boolean> => value(`document.activeElement === document.querySelector(${JSON.stringify(sel)})`);
+      await until(`!!${button("Save as a secret instead")}`, "the offer");
+      await pause(500);
+      await press(button("Save as a secret instead"), phone);
+      await until(`!!document.querySelector(".vault-unlock [data-secret]")`, "the lock's sheet");
+      await pause(500);
+      expect(await sheets()).toEqual(["Vault locked"]);
+      await value(`document.activeElement.blur()`);
+      await press(`document.querySelector(".vault-unlock [data-secret]")`, phone);
+      expect(await focused(".vault-unlock [data-secret]"), "the pressed passphrase has the focus").toBe(true);
+      await raw("Input.insertText", { text: "right" });
+      await key("Enter");
+      await until(`!!document.querySelector(".secret-form") && document.querySelectorAll("[role=dialog]").length === 1`, "the secret's sheet in its place");
+      await pause(500);
+      expect(await sheets()).toEqual(["New secret"]);
+      expect(await value<string>(`document.querySelector(".secret-form [name=number]").value`)).toBe("4242424242424242");
+      expect(await value<boolean>(`!!document.activeElement.closest("[role=dialog]")`), "the focus went with it").toBe(true);
+      await press(`document.querySelector(".secret-form [name=expiry]")`, phone);
+      expect(await focused(".secret-form [name=expiry]"), "a pressed field of the secret has the focus").toBe(true);
+      expect(await value<string>(`document.querySelector("textarea").value`)).toBe("buy it with");
+      expect(await value<string[]>(`window.sent`)).toEqual(["/api/secrets/unlock"]);
+      await key("Escape");
+      await until(`!document.querySelector("[role=dialog]")`, "Escape shutting it");
+      expect(await value<string>(`document.querySelector(".secret-offer")?.textContent ?? ""`)).toContain("Put it back in the draft");
+    }, 60_000);
+
   it("at a desk, keeps the rows one height, walks them with j, opens the pane with Enter, keeps keys typed into it, and gives the focus back", async () => {
     await open(1280, 800);
     const heights = await value<number[]>(`[...document.querySelectorAll(".list-row")].map((r) => Math.round(r.getBoundingClientRect().height))`);
@@ -127,7 +192,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     await key("j");
     expect(await focusedRow()).toBe("rogers-mill-9xq1");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     expect(Math.round((await rect(".list-pane--beside"))!.width)).toBe(380);
     // Typed into the pane's field, j and x stay there: the list does not move and nothing is chosen.
     await value(`document.querySelector('.list-pane input[aria-label="Add to Sites"]').focus()`);
@@ -152,28 +217,77 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     expect(there, `the press at ${at.x},${at.y} would land on ${there}`).toBe("the row");
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
     const before = await value<number>("scrollY");
-    await until(`!!document.querySelector(".list-pane--beside .secret-pane-where")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside .secret-pane-where") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     await until(`(() => { const b = document.querySelector(".list-pane-body"); const w = document.querySelector(".secret-pane-where").getBoundingClientRect(); return w.top < b.getBoundingClientRect().top + 60; })()`, "the pane scrolled to where it may be used");
     // Inside the pane alone: the list under it stays where it was.
     expect(await value<number>("scrollY")).toBe(before);
   }, 60_000);
 
-  it("locked, opens the bar's card on load inside the window, with the passphrase and the reason", async () => {
-    await open(1280, 800, "&locked");
-    await until(`!!document.querySelector(".details-card")`, "the card");
-    const card = (await rect(".details-card"))!;
-    expect(card.right).toBeLessThanOrEqual(1280);
-    expect(card.bottom).toBeLessThanOrEqual(800);
-    expect(await value<boolean>(`!!document.querySelector('.details-card input[data-secret]')`)).toBe(true);
-    expect(await value<string>(`document.querySelector(".empty-title")?.textContent ?? ""`)).toBe("Vault locked");
-    expect(await value<boolean>(`[...document.querySelectorAll(".page-bar .btn--primary")].find((b) => b.textContent === "New secret").disabled`)).toBe(true);
-  }, 60_000);
+  for (const [width, height] of [[1280, 800], [380, 780]] as const) {
+    it(`locked at ${width}, is unlocked in the page: the button never moves, a wrong and a spent try are said under it, and the list takes its place`, async () => {
+      const phone = width < 600;
+      await open(width, height, "&locked", phone);
+      expect(await value<string>(`document.querySelector(".vault-locked")?.innerText.trim().replace(/\\s+/g, " ") ?? ""`)).toBe("Vault locked Unlock");
+      expect(await value<number>(`document.querySelectorAll(".details-card, .page-bar .btn--primary, .page-bar input").length`)).toBe(0);
+      const box = (await rect(".vault-unlock"))!;
+      const pass = (await rect(".vault-unlock [data-secret]"))!;
+      const eye = (await rect(".secret-masked .icon-btn"))!;
+      const button = (await rect(".vault-unlock button[type=submit]"))!;
+      const page = (await rect(".secret-rows"))!;
+      expect(Math.abs((box.left + box.right) / 2 - (page.left + page.right) / 2), "off the page's middle").toBeLessThanOrEqual(1);
+      expect(Math.abs(button.top - pass.top) + Math.abs(button.bottom - pass.bottom), "the button is not as tall as the field").toBeLessThanOrEqual(1);
+      expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(width);
+      if (phone) {
+        for (const r of [pass, button]) expect(r.height).toBeGreaterThanOrEqual(44);
+        // Drawn as a mark, pressed as a finger's box; and over the keyboard, which leaves about 440 px.
+        expect(await value<boolean>(`[[${eye.left + 1}, ${eye.top + 1}], [${eye.right - 1}, ${eye.bottom - 1}]].every(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".secret-masked .icon-btn"))`)).toBe(true);
+        expect(button.bottom).toBeLessThan(440);
+        expect(await value<number>(`parseFloat(getComputedStyle(document.querySelector(".vault-unlock [data-secret]")).fontSize)`)).toBeGreaterThanOrEqual(16);
+        expect(await value<string>("document.activeElement.tagName"), "the keyboard is raised unasked").not.toBe("INPUT");
+      } else expect(await value<boolean>(`document.activeElement.matches(".vault-unlock [data-secret]")`)).toBe(true);
 
-  it("on a phone, keeps 60 px rows inside the window with no column of verbs, and opens a secret as the page", async () => {
+      await value(`document.activeElement.blur(), document.querySelector(".page-bar .status-chip").click()`);
+      expect(await value<boolean>(`document.activeElement.matches(".vault-unlock [data-secret]") && !document.querySelector(".details-card")`)).toBe(true);
+      const type = async (text: string): Promise<void> => {
+        await raw("Input.insertText", { text });
+        await key("Enter");
+      };
+      const still = async (when: string): Promise<void> => expect(await rect(".vault-unlock button[type=submit]"), when).toEqual(button);
+      const listTop = (await rect(".list-row"))!.top;
+      const said = `document.querySelector(".vault-unlock-line")?.textContent ?? ""`;
+      await type("wrong");
+      expect(await value<boolean>(`document.querySelector(".vault-unlock button[type=submit]").disabled`)).toBe(true);
+      await still("while it is asked");
+      await until(`${said} === "That is not the vault's passphrase."`, "the refusal");
+      await still("with a wrong one said");
+      expect((await rect(".list-row"))!.top, "the line moved what is under it").toBe(listTop);
+      // Selected, so it is typed over; the eye shows it.
+      await value(`document.querySelector(".secret-masked .icon-btn").click()`);
+      await raw("Input.insertText", { text: "right" });
+      expect(await value<string>(`(() => { const e = document.querySelector("[data-secret]"); return e.type + " " + e.value; })()`)).toBe("text right");
+      expect(await value<string>(said), "the last try's refusal is said of this one").toBe("");
+      await value(`window.seen = [], window.watching = setInterval(() => window.seen.push(document.querySelectorAll(".vault-locked").length + "/" + document.querySelectorAll(".list-row").length), 4)`);
+      await key("Enter");
+      await until(`document.querySelectorAll(".list-row").length === 5`, "the list");
+      await pause(300);
+      expect(await value<string[]>(`clearInterval(window.watching), [...new Set(window.seen)]`), "a frame between the lock and the list").toEqual(["1/1", "0/5"]);
+      expect(await value<string>(`document.querySelector(".page-bar .status-chip").textContent`)).toBe(phone ? "Open" : "Vault open");
+      expect((await rect(".list-row"))!.top).toBeLessThan(listTop);
+
+      await open(width, height, "&locked", phone);
+      await value(`document.querySelector(".page-bar .status-chip").click()`);
+      await type("too many");
+      await until(`${said} === "Too many tries. Try again in 8 minutes."`, "the wait");
+      await still("while it waits");
+      expect(await value<boolean>(`document.querySelector(".vault-unlock button[type=submit]").disabled`)).toBe(true);
+    }, 60_000);
+  }
+
+  it("on a phone, keeps 64 px rows inside the window with no column of verbs, and opens a secret as the page", async () => {
     await open(390, 844);
     const rows = await value<{ h: number; right: number; acts: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right, acts: r.querySelectorAll(".list-row-acts").length }))`);
     for (const r of rows) {
-      expect(r.h).toBe(60);
+      expect(r.h).toBe(64);
       expect(r.right).toBeLessThanOrEqual(390);
       expect(r.acts).toBe(0);
     }
@@ -217,7 +331,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     const there = await value<string>(`(() => { const el = document.elementFromPoint(${at.x}, ${at.y}); return el && ${main}.contains(el) ? "the row" : (el ? el.outerHTML.slice(0, 160) : "nothing"); })()`);
     expect(there, `the press would land on ${there}`).toBe("the row");
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     await value(`document.activeElement.blur(), true`);
     await key("Escape");
     await until(`!document.querySelector(".list-pane")`, "the pane shut");

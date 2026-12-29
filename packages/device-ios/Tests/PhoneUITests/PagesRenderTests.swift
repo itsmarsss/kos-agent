@@ -96,10 +96,6 @@ extension RenderTests {
         AskBody(ask: ask.ask, more: 0, from: ask.asker) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
       }
     }
-    phone.board.toasts.say(.init("Couldn't approve email.send. KOS didn't answer in time. Try again.", tone: .warn))
-    try render("inbox-toast", only: ["390"]) {
-      Tabbed(tab: .inbox, badges: [.inbox: 2]) { InboxScreen(inbox: phone.board.inbox).overlay(alignment: .top) { ToastLine(toasts: phone.board.toasts) } }
-    }
   }
 
   @Test func anEmptyInboxAndAPageThatFailed() async throws {
@@ -171,6 +167,9 @@ extension RenderTests {
        "memory":{"claims":48,"unread":0,"extraction":true,"decisions":0,"jobs":[]}}
       """#)
     try renderPage("overview") { Tabbed(tab: .more, badges: [.inbox: 3, .more: 1]) { OverviewScreen(overview: phone.board.overview, glance: phone.glance, calendar: phone.board.calendar) } }
+    let paired = Phone.preview(paired: Self.pairedAt("https://kos.example.ts.net"))
+    try render("address", only: ["390"]) { AddressSheet(phone: paired) {}.background(Theme.panel) }
+    try render("settings-paired", only: ["390"]) { Tabbed(tab: .more) { SettingsScreen(phone: paired, reader: paired.reader) } }
     try render("settings", only: ["390"]) { Tabbed(tab: .more) { SettingsScreen(phone: phone, reader: phone.reader) } }
   }
 

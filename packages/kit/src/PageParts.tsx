@@ -9,12 +9,12 @@ import { Count, IconButton } from "./kit.js";
  * Inbox's Approvals, Memory's Everywhere, Projects' KOS's own, a sheet's
  * "When it runs" are this one head, not four.
  */
-export function GroupHead({ title, count, action, as: Tag = "h2", id }: { title: ReactNode; count?: number; action?: ReactNode; as?: "h2" | "h3"; id?: string }): ReactElement {
+export function GroupHead({ title, count, said = false, action, as: Tag = "h2", id }: { title: ReactNode; count?: number; /** The page already says this same figure beside its title or on the chosen chip (Count's `said`). */ said?: boolean; action?: ReactNode; as?: "h2" | "h3"; id?: string }): ReactElement {
   return (
     <div className="group-head">
       <Tag className="group-title" id={id}>
         {title}
-        {count !== undefined && <Count n={count} />}
+        {count !== undefined && <Count n={count} said={said} />}
       </Tag>
       {action && <span className="group-action">{action}</span>}
     </div>
@@ -99,7 +99,6 @@ export function NotFound({ what, name, back }: { what: string; name: string; bac
   return (
     <div className="not-found" role="status">
       <strong className="empty-title">No {what} called “{name}”</strong>
-      <p className="empty-text">It may have been renamed, moved or deleted.</p>
       {back &&
         (back.href ? (
           <a className="btn btn--sm" href={back.href}>
@@ -122,7 +121,7 @@ export function NotFound({ what, name, back }: { what: string; name: string; bac
  */
 export function PaneHead({ mark, title, sub, pill, tools, desc, onClose, children }: { mark: ReactNode; title: string; sub?: ReactNode; pill?: ReactNode; tools?: ReactNode; desc?: ReactNode; onClose?: () => void; children?: ReactNode }): ReactElement {
   return (
-    <header className="pane-head">
+    <header className="pane-head" data-heads="">
       <div className="pane-head-top">
         <span className="pane-head-mark">{mark}</span>
         <div className="pane-head-titles">
@@ -131,12 +130,16 @@ export function PaneHead({ mark, title, sub, pill, tools, desc, onClose, childre
         </div>
         {pill}
         {/* Small verbs in the head's own row (Edit), so the head is not a tall stack. */}
-        {tools && <span className="pane-head-tools">{tools}</span>}
-        {/* A pane drawn over the chat, as on a phone, shuts here as a sheet does. */}
-        {onClose && (
-          <IconButton className="pane-head-close" label="Close" title="Close" onClick={onClose}>
-            <CloseIcon size={14} title="" />
-          </IconButton>
+        {(tools || onClose) && (
+          <span className="pane-head-tools">
+            {tools}
+            {/* A pane drawn over the chat, as on a phone, shuts here as a sheet does. */}
+            {onClose && (
+              <IconButton className="pane-head-close" label="Close" title="Close" onClick={onClose}>
+                <CloseIcon size={14} title="" />
+              </IconButton>
+            )}
+          </span>
         )}
       </div>
       {desc && <p className="pane-head-desc">{desc}</p>}

@@ -145,7 +145,7 @@ describe("the MCP registry", () => {
       command: "npx", args: ["-y", "@acme/weather-mcp@1.2.0"], env: { WEATHER_KEY: "k1" },
     });
     expect(mcpConfigFor(listing, { remote: 0 }, { Authorization: "Bearer t" })).toEqual({
-      url: "https://weather.example/mcp", headers: { Authorization: "Bearer t" },
+      url: "https://weather.example/mcp", untrusted: true, headers: { Authorization: "Bearer t" },
     });
     // Blank answers are not sent along as empty strings.
     expect(mcpConfigFor(listing, { package: 0 }, { WEATHER_KEY: " " })).toEqual({ command: "npx", args: ["-y", "@acme/weather-mcp@1.2.0"] });

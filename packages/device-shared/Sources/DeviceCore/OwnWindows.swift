@@ -46,17 +46,25 @@ public enum Landing: Equatable, Sendable {
 }
 
 /// Key combinations that reach KOS for Mac's own menu or windows from any app, refused whatever is in front: moving
-/// the keyboard into the menu bar or its status menus, and the chat window's own ⌥⌘K.
+/// the keyboard into the menu bar or its status menus, the chat window's own key, and the microphone's ⌃⌥⌘M.
 public enum OwnKeys {
   /// Control-F2 and Control-F8, macOS's keys into the menu bar and its status menus.
   static let menuBar: UInt16 = 120
   static let statusMenus: UInt16 = 100
-  /// The chat window's own key, ⌥⌘K, which KOS for Mac registers as its hot key.
+  /// The chat window's own key while the owner has not chosen another, ⌥⌘K, which KOS for Mac registers as its hot key.
   public static let chat = KeyCombo(code: 40, modifiers: [.option, .command])
+  /// The owner's key to mute the microphone and unmute it, ⌃⌥⌘M, a hot key too.
+  public static let mute = KeyCombo(code: 46, modifiers: [.control, .option, .command])
+
+  /// Asks for the mute key, and says whether KOS for Mac holds it. One a macOS shortcut has registers and never
+  /// fires (`systemHas`), so it is not asked for: pressed, it is the owner's hand like any other key.
+  public static func bindMute(systemHas: (KeyCombo) -> Bool, register: (KeyCombo) -> Bool) -> KeyCombo? {
+    !systemHas(mute) && register(mute) ? mute : nil
+  }
 
   /// `talk` is the key the owner holds to talk, held by KOS for Mac or not: pressed by KOS it would open the
-  /// microphone, or ask macOS for it, with no hand of the owner's on a key.
-  public static func refusal(_ combo: KeyCombo, talk: KeyCombo? = nil) -> DeviceError? {
+  /// microphone, or ask macOS for it, with no hand of the owner's on a key. `chat` is the chat window's, as chosen.
+  public static func refusal(_ combo: KeyCombo, talk: KeyCombo? = nil, chat: KeyCombo? = OwnKeys.chat) -> DeviceError? {
     let mods = combo.modifiers.subtracting([.function, .numericPad])
     if let talk, mods == talk.modifiers.subtracting([.function, .numericPad]), combo.code == talk.code {
       return DeviceError(.target, "That is the key the owner holds to talk to KOS; KOS never presses it.")
@@ -64,8 +72,11 @@ public enum OwnKeys {
     if mods.contains(.control), combo.code == menuBar || combo.code == statusMenus {
       return DeviceError(.target, "That moves the keyboard into the menu bar, where KOS for Mac's own menu is; KOS never presses it.")
     }
-    if mods == chat.modifiers, combo.code == chat.code {
+    if let chat, mods == chat.modifiers, combo.code == chat.code {
       return DeviceError(.target, "That opens KOS for Mac's own window; KOS never presses it.")
+    }
+    if mods == mute.modifiers, combo.code == mute.code {
+      return DeviceError(.target, "That is the owner's key to mute the microphone; KOS never presses it.")
     }
     // The owner's key to stop KOS, whichever they set or might: never KOS's to press.
     if StopKey.allCases.contains(where: { $0.combo.map { $0.code == combo.code && $0.modifiers == mods } ?? false }) {

@@ -99,6 +99,16 @@ export const NARROW_BAR = 560;
 const HOLD_MS = 500;
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
 
+/** A page's state, as a chip by its title. */
+export interface PageStatus {
+  tone: StatusTone;
+  word?: string;
+  /** The chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
+  opensDetails?: boolean;
+  /** The chip is a button that goes to what the state asks for on the page itself. */
+  onPress?: () => void;
+}
+
 export interface PageBarProps {
   title: string;
   /** A mark before the title: an artifact's kind, a chat's face. */
@@ -113,17 +123,11 @@ export interface PageBarProps {
   back?: { label: string; onBack: () => void };
   /** The page's own control before the crumbs (the chats' list toggle). */
   lead?: ReactNode;
-  /** `opensDetails`: the chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
-  status?: { tone: StatusTone; word?: string; opensDetails?: boolean };
+  /** Two only where neither may hide the other: a chat waits on you, and it read outside text. One of them opens the details. */
+  status?: PageStatus | readonly PageStatus[];
   details?: PageDetails;
-  /**
-   * The details card held open or shut by the page (one that opens it from
-   * its own button, or on load to say why nothing works); left out, the
-   * title and the chip open and shut it on their own.
-   */
-  detailsOpen?: boolean;
-  /** Told each time the card opens or shuts, by the title, the chip, a press away or Escape. */
-  onDetailsOpen?: (open: boolean) => void;
+  /** The title opens nothing: only the chip does, its card hung from it (a chat, whose facts are in its ⋯). */
+  titleStill?: boolean;
   /** Where the page allows it: a double click on the title, or Rename in ⋯, edits it in place. */
   onRename?: (title: string) => void | Promise<void>;
   search?: PageSearch;
@@ -144,16 +148,12 @@ export function PageBar(props: PageBarProps): ReactElement {
   const { title, crumbs = [], back, details, onRename, menu = [] } = props;
   const shell = useContext(PageBarShell);
   const bar = useRef<HTMLElement | null>(null);
+  const chip = useRef<HTMLButtonElement>(null);
+  const states = [props.status ?? []].flat();
   const narrow = useNarrow(bar);
   const stuck = useStuck(bar);
   const [renaming, setRenaming] = useState(false);
-  const [ownCard, setOwnCard] = useState(false);
-  const cardOpen = props.detailsOpen ?? ownCard;
-  const setCardOpen = (next: boolean | ((was: boolean) => boolean)): void => {
-    const open = typeof next === "function" ? next(cardOpen) : next;
-    if (props.detailsOpen === undefined) setOwnCard(open);
-    props.onDetailsOpen?.(open);
-  };
+  const [cardOpen, setCardOpen] = useState(false);
   /** Narrow, the search is a button until pressed, then the field in the title's place. */
   const [searchOpen, setSearchOpen] = useState(false);
   const searching = narrow && props.search !== undefined && (searchOpen || props.search.value !== "");
@@ -174,6 +174,7 @@ export function PageBar(props: PageBarProps): ReactElement {
         if (typeof props.ref === "function") props.ref(el);
         else if (props.ref) (props.ref as { current: HTMLElement | null }).current = el;
       }}
+      data-heads=""
       className={["page-bar", stuck && "is-stuck", searching && "is-searching", props.className].filter(Boolean).join(" ")}
       data-narrow={narrow || undefined}
     >
@@ -186,10 +187,13 @@ export function PageBar(props: PageBarProps): ReactElement {
         {renaming && onRename ? (
           <RenameField title={title} onRename={onRename} onDone={endRename} />
         ) : (
-          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
+          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={props.titleStill ? undefined : details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
         )}
-        {/* The one state that asks for attention, right after what it is about; one that says more in the details opens them. */}
-        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} {...(props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+        {/* The state that asks for attention, right after what it is about; one that says more in the details opens them. */}
+        {states.map((s) => (
+          <StatusChip key={s.word ?? s.tone} ref={s.opensDetails ? chip : undefined} tone={s.tone} word={s.word} {...(s.onPress ? { onOpen: s.onPress, inPage: true } : s.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />
+        ))}
+        {props.titleStill && details && <DetailsCard open={cardOpen} onClose={() => setCardOpen(false)} anchor={chip} title={title} details={details} />}
         {props.beside && <span className="page-bar-beside">{props.beside}</span>}
       </div>
       <div className="page-bar-acts">
@@ -253,7 +257,7 @@ export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; labe
  * same chip, read with its row rather than announced, so a list that polls
  * does not talk over the page.
  */
-export function StatusChip({ tone, word, onOpen, quiet = false, ref }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; quiet?: boolean; ref?: Ref<HTMLButtonElement> }): ReactElement {
+export function StatusChip({ tone, word, onOpen, inPage = false, quiet = false, ref }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; /** `onOpen` goes somewhere on the page, and opens nothing over it. */ inPage?: boolean; quiet?: boolean; ref?: Ref<HTMLButtonElement> }): ReactElement {
   const inner = (
     <>
       <span className={`status-dot status-dot--${TONE_DOTS[tone]}`} aria-hidden="true" />
@@ -262,7 +266,7 @@ export function StatusChip({ tone, word, onOpen, quiet = false, ref }: { tone: S
   );
   return onOpen ? (
     <span role="status" className="status-chip-wrap">
-      <button ref={ref} type="button" className={`status-chip status-chip--${tone} status-chip--opens`} aria-haspopup="dialog" onClick={onOpen}>
+      <button ref={ref} type="button" className={`status-chip status-chip--${tone} status-chip--opens`} {...(inPage ? {} : { "aria-haspopup": "dialog" as const })} onClick={onOpen}>
         {inner}
       </button>
     </span>
@@ -298,7 +302,7 @@ function Title({ title, mark, count, hint, details, open, setOpen, onRename }: {
       <span className="page-bar-title-text">{title}</span>
       {count !== undefined && <Count n={count} />}
       {/* Seen, not read: the card it opens says the whole of it. */}
-      {hint && details && (
+      {hint && (
         <span className="page-bar-hint" aria-hidden="true">
           {hint}
         </span>
@@ -358,7 +362,7 @@ export function DetailsCard({ id, open, onClose, anchor, title, details }: { id?
 function DetailsBox({ id, onClose, anchor, title, details }: { id: string | undefined; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
-  useDismiss(true, onClose, { inside: [box, anchor], escape: false });
+  useDismiss(true, onClose, { inside: [box, anchor], by: anchor, escape: false });
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -475,7 +479,7 @@ function RenameField({ title, onRename, onDone }: { title: string; onRename: (ti
 }
 
 /** Back, and on a long press (or a right click) the page's parents to go to instead. */
-function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
+export function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
   const button = useRef<HTMLButtonElement>(null);
   const [parents, setParents] = useState(false);
   const timer = useRef(0);

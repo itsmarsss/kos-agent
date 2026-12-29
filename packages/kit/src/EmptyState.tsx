@@ -73,7 +73,7 @@ export function EmptyState(props: EmptyStateProps): ReactElement {
     return (
       <div className={cls("empty")}>
         {head && <strong className="empty-title">{head}</strong>}
-        <p className="empty-text">{words?.line ?? children}</p>
+        {(words?.line ?? children) && <p className="empty-text">{words?.line ?? children}</p>}
         {clear}
         {!words && props.action}
       </div>

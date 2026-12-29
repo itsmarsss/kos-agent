@@ -1,10 +1,10 @@
 import AppKit
 import DeviceCore
-import DeviceKit
 import SwiftUI
 import Testing
 import WebKit
 
+@testable import DeviceKit
 @testable import PhoneCore
 @testable import PhoneUI
 
@@ -30,13 +30,15 @@ struct RenderTests {
   }
 
   /// Draws the view once, in one phone and theme.
-  func draw<V: View>(_ name: String, phone: (name: String, size: CGSize), theme: String, landscape: Bool = false, _ view: @escaping () -> V) throws {
-    let host = NSHostingView(rootView: PhoneFrame(size: phone.size, landscape: landscape) { view() })
+  func draw<V: View>(_ name: String, phone: (name: String, size: CGSize), theme: String, landscape: Bool = false, homeBar: Bool = true, settles: Bool = false, _ view: @escaping () -> V) throws {
+    let host = NSHostingView(rootView: PhoneFrame(size: phone.size, landscape: landscape, homeBar: homeBar) { view() })
     host.frame = CGRect(origin: .zero, size: phone.size)
     let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
     window.contentView = host
     host.layoutSubtreeIfNeeded()
+    // What stands by where the page's rows are drawn is placed once they are.
+    if settles { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     if let dir = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"] {
       let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
       host.cacheDisplay(in: host.bounds, to: rep)
@@ -62,7 +64,7 @@ struct RenderTests {
         .steps([.init(summary: "Read the calendar"), .init(summary: "Check the weather")]),
         .kos("Saturday is clear until **4 pm**, then dinner with Sam at Lucia's.\n\n- Sunny, 21° in the afternoon\n- The bike is booked for a service at 10\n\nWant me to move the service so you can ride?"),
         .you("Yes, push it to Sunday morning", files: []),
-        .steps([.init(summary: "Open the bike shop's booking page"), .init(summary: "Choose Sunday 9:00"), .init(summary: "Confirm the booking", failed: true)]),
+        .steps([.init(summary: "Open the bike shop's booking page"), .init(summary: "Choose Sunday 9:00"), .init(summary: "Confirm the booking", end: .failed)]),
         .kos("I couldn't confirm it: the shop's page asks for a card again. I left it at **Sunday 9:00**, ready for you to finish."),
       ])
   }
@@ -91,11 +93,21 @@ struct RenderTests {
     try render("pairing") { PairingScreen(flow: PairingFlow(pairer: NetworkPairer()), problem: nil) }
   }
 
-  @Test func pairingFilledWithAnError() throws {
-    let flow = PairingFlow(pairer: NetworkPairer())
+  /// The tabs over a home bar, and on a phone with a home button, at the screen's very end.
+  @Test func theTabs() throws {
+    let phone = Phone.preview()
+    conversation(phone)
+    try render("tabs", only: ["390"]) { Tabbed(badges: [.inbox: 2]) { ChatScreen(phone: phone) } }
+    for theme in ["dark", "light"] {
+      try draw("tabs-home-button", phone: ("375", CGSize(width: 375, height: 667)), theme: theme, homeBar: false) { Tabbed(badges: [.inbox: 2]) { ChatScreen(phone: phone) } }
+    }
+  }
+
+  @Test func pairingFilledWithAnError() async throws {
+    let flow = PairingFlow(pairer: UnreachedPairer())
     flow.address = "192.168.1.20:4319"
     flow.code = "K7QX-M2PA"
-    flow.note("Could not reach KOS at 192.168.1.20:4319: the request timed out.")
+    await flow.next()
     try render("pairing-error", only: ["390"]) { PairingScreen(flow: flow, problem: nil) }
   }
 
@@ -123,8 +135,11 @@ struct RenderTests {
   @Test func emptyChat() throws {
     let phone = Phone.preview()
     online(phone)
+    phone.chat.chats([.init(id: "phone:owner", title: "iPhone", updated: Date(), place: .kos)])
     phone.chat.show(conversation: "phone:owner", title: "iPhone", lines: [])
     try render("chat-empty") { Tabbed { ChatScreen(phone: phone) } }
+    phone.chat.link = .offline("KOS is not answering.")
+    try render("chat-empty-away", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
   }
 
   @Test func aConversation() throws {
@@ -142,13 +157,13 @@ struct RenderTests {
     try render("phone-ask", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto))
     try render("phone-auto", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
-    phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20))))
+    phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
     phone.chat.say("Book it for Sunday then")
     try render("phone-auto-timed-working", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines)
-    try render("phone-menu-ask", only: ["390"]) { ModeSheet(chat: phone.chat) }
+    try render("phone-menu-ask", only: ["390"]) { MenuSheet(chat: phone.chat) }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto, until: .task, sessions: true))
-    try render("phone-menu-auto", only: ["390"]) { ModeSheet(chat: phone.chat) }
+    try render("phone-menu-auto", only: ["390"]) { MenuSheet(chat: phone.chat) }
   }
 
   /// The chat with when each line was said: the day over yesterday's and today's, the time after a pause; then every
@@ -195,6 +210,18 @@ struct RenderTests {
     for _ in 0..<20 { await Task.yield() }
     speech.heard?("Remind me to call the bike shop at nine", false)
     try render("chat-listening") { Tabbed { ChatScreen(phone: phone) } }
+  }
+
+  @Test func heardWordsInTheBox() throws {
+    let phone = Phone.preview()
+    conversation(phone)
+    for (name, words) in [("one", "Forward the invoice"), ("lines", "Remind me to call the bike shop at nine and move the service to Sunday morning")] {
+      phone.chat.sayHeard(words)
+      phone.chat.giveBack()
+      #expect(phone.chat.draftHeard)
+      try render("chat-heard-draft-\(name)") { Tabbed { ChatScreen(phone: phone) } }
+      phone.chat.draft = ""
+    }
   }
 
   @Test func anAskWaiting() throws {
@@ -251,6 +278,12 @@ struct RenderTests {
     try render("chats") {
       SheetOver(height: 0.7) { Tabbed { ChatScreen(phone: phone) } } sheet: { ChatPicker(chat: phone.chat, shelf: phone.artifacts) { _ in } read: { _ in } all: {} }
     }
+    let none = Phone.preview()
+    conversation(none)
+    none.chat.chats([])
+    try render("chats-none", only: ["390"]) {
+      SheetOver(height: 0.4) { Tabbed { ChatScreen(phone: none) } } sheet: { ChatPicker(chat: none.chat, shelf: none.artifacts) { _ in } read: { _ in } all: {} }
+    }
   }
 
   @Test func offline() throws {
@@ -282,10 +315,30 @@ struct RenderTests {
 @MainActor
 final class RenderSpeech: SpeechRecognizer {
   var heard: ((String, Bool) -> Void)?
+  var level = 0.0
+  private var later = 0.0
+  /// Steady speech `loud` at its loudest, four and a half syllables a second, heard by the box's bars for as long as they
+  /// take to know the speaker; later than any render draws them.
+  func speak(_ loud: Double, to voice: VoiceModel) {
+    later += 60
+    let from = Date().timeIntervalSinceReferenceDate + later
+    let sizes = [1, 0.55, 0.8, 0.35, 0.9, 0.6, 1, 0.45, 0.7]
+    for i in 0..<80 {
+      let at = Double(i) * VoiceBars.step * 4.5
+      level = loud * sizes[Int(at) % sizes.count] * pow(sin(.pi * at.truncatingRemainder(dividingBy: 1)), 1.5)
+      _ = voice.bars(at: from + Double(i) * VoiceBars.step)
+    }
+  }
   func requestAccess() async -> SpeechAccess { .allowed }
   func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws { self.heard = heard }
   func finish() {}
   func cancel() {}
+}
+
+/// A KOS that does not answer.
+struct UnreachedPairer: Pairer {
+  func probe(_ address: KOSAddress) async throws -> String { throw DeviceError.badRequest("Could not reach KOS at \(address.display): the request timed out.") }
+  func pair(_ link: PairingLink, name: String, pin: String?) async throws -> Pairing { throw DeviceError.badRequest("not in a render") }
 }
 
 /// A KOS on the Wi-Fi whose certificate is the test one.
@@ -299,9 +352,12 @@ struct PhoneFrame<Content: View>: View {
   let size: CGSize
   /// On its side: no status bar, the island's side kept clear, the home indicator lower, and iPhone's compact height.
   var landscape = false
+  /// Not on a phone with a home button, which has no island either.
+  var homeBar = true
   @ViewBuilder let content: () -> Content
 
   static var top: CGFloat { 59 }
+  static var plainTop: CGFloat { 20 }
   static var bottom: CGFloat { 34 }
   static var side: CGFloat { 59 }
   static var low: CGFloat { 21 }
@@ -310,37 +366,42 @@ struct PhoneFrame<Content: View>: View {
     content()
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .environment(\.verticalSizeClass, landscape ? .compact : .regular)
-      .padding(.top, landscape ? 0 : Self.top)
-      .padding(.bottom, landscape ? Self.low : Self.bottom)
+      .padding(.top, landscape ? 0 : homeBar ? Self.top : Self.plainTop)
+      // The home bar's room as the system keeps it: a page that stands in it does so by the app's own rule.
+      .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: !homeBar ? 0 : landscape ? Self.low : Self.bottom) }
       .padding(.horizontal, landscape ? Self.side : 0)
-      .overlay(alignment: .top) { if !landscape { StatusBar().frame(height: Self.top) } }
+      .overlay(alignment: .top) { if !landscape { StatusBar(island: homeBar).frame(height: homeBar ? Self.top : Self.plainTop) } }
       .overlay(alignment: .bottom) {
-        Capsule().fill(Theme.text).frame(width: landscape ? 210 : 134, height: 5).padding(.bottom, 8)
+        if homeBar { Capsule().fill(Theme.text).frame(width: landscape ? 210 : 134, height: 5).padding(.bottom, 8) }
       }
       .frame(width: size.width, height: size.height)
       .background(Theme.bg)
       .foregroundStyle(Theme.text)
       .tint(Theme.accent)
+      // As on the phone itself, though these are drawn on a Mac.
+      .environment(\.kosLabelsGiveWay, true)
   }
 
   private struct StatusBar: View {
+    let island: Bool
+
     var body: some View {
       ZStack {
-        Capsule().fill(.black).frame(width: 125, height: 37).offset(y: -1)
+        if island { Capsule().fill(.black).frame(width: 125, height: 37).offset(y: -1) }
         HStack {
-          Text("9:41").font(.system(size: 17, weight: .semibold)).frame(width: 100)
+          Text("9:41").font(.system(size: island ? 17 : 12, weight: .semibold)).frame(width: 100)
           Spacer()
           HStack(spacing: 6) {
             Image(systemName: "cellularbars")
             Image(systemName: "wifi")
             Image(systemName: "battery.100")
           }
-          .font(.system(size: 15, weight: .semibold))
+          .font(.system(size: island ? 15 : 11, weight: .semibold))
           .frame(width: 100)
         }
         .padding(.horizontal, 12)
       }
-      .padding(.top, 6)
+      .padding(.top, island ? 6 : 0)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
@@ -353,10 +414,7 @@ struct Tabbed<Content: View>: View {
   @ViewBuilder let content: () -> Content
 
   var body: some View {
-    VStack(spacing: 0) {
-      content().frame(maxHeight: .infinity)
-      TabBar(selected: tab, badges: badges) { _ in }
-    }
+    OverTabs(bar: TabBar(selected: tab, badges: badges) { _ in }) { content() }
   }
 }
 

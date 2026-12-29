@@ -45,6 +45,12 @@ export interface ToolRisk {
    */
   stamp?: (input: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>;
   /**
+   * Waits for this call's turn and runs `work` in it, for a tool whose calls
+   * take turns (skills on the same tables). What the call could change is
+   * looked at inside, so another's changes are never taken for its own.
+   */
+  turn?: <T>(input: Record<string, unknown>, work: () => Promise<T>) => Promise<T>;
+  /**
    * Arguments the harness refuses outright, with the reason the model
    * reads, or false. Checked before the tier, so a refused call never
    * reaches the owner as an ask: the fence around KOS's own tables, met
@@ -75,6 +81,12 @@ export interface ToolRisk {
    * (a job's fixed post from rows a tainted run wrote). Read once the call is risky.
    */
   held?: Escalation;
+  /**
+   * Arguments a yes to which is as good as full access to the machine: the
+   * ask is opened before it can be approved, and no typed yes covers it. Its
+   * reason says so in words too. Read once the call is risky.
+   */
+  fullAccess?: (input: Record<string, unknown>) => boolean;
   /**
    * For a tool that asks every time: whether this call runs without asking
    * on a yes the tool keeps itself (a secret's grant on a site, or for the
@@ -163,6 +175,8 @@ export interface RiskAssessment {
   neverLearned?: true;
   /** Why no saved rule, session, learned yes or Auto covers this call: the owner decides it now. */
   held?: string;
+  /** A yes to it is as good as full access: it is opened before it can be approved. */
+  fullAccess?: true;
   /** A risky call that starts a session on the owner's device. */
   startsSession?: true;
 }
@@ -173,22 +187,22 @@ export const RISKY: ToolRisk = { floor: "risky" };
 /**
  * Compute the risk tier for a tool call. A risky floor is risky regardless of
  * arguments, unless a relaxation rule proves the call harmless; a safe floor
- * can be escalated to risky by an argument rule.
+ * can be escalated to risky by an argument rule. A floor that is neither
+ * word is a mistake somewhere, and asks.
  */
 export function classifyRisk(
   risk: ToolRisk | undefined,
   input: Record<string, unknown>,
 ): RiskAssessment {
-  const floor = risk?.floor ?? "safe";
   const reach = risk?.reach?.(input) || undefined;
   // The call's own reason first, where it reaches beside it.
   const told = (own: string | undefined): Pick<RiskAssessment, "reason" | "reached"> => {
     const reason = [own, reach?.why].filter(Boolean).join(", ");
     return { ...(reason ? { reason } : {}), ...(reach ? { reached: true as const } : {}) };
   };
-  if (floor === "risky") {
-    if (risk?.relax?.(input)) return { tier: "safe", escalated: false };
-    const why = typeof risk?.why === "function" ? risk.why(input) : risk?.why;
+  if (risk && risk.floor !== "safe") {
+    if (risk.relax?.(input)) return { tier: "safe", escalated: false };
+    const why = typeof risk.why === "function" ? risk.why(input) : risk.why;
     return { tier: "risky", escalated: false, ...told(why), ...autoFacts(risk, input, reach) };
   }
   const fired = risk?.escalate?.(input);
@@ -200,11 +214,12 @@ export function classifyRisk(
 }
 
 /** What a risky call's rules say about Auto mode, read only once the call is risky: the tool's own word first, then where it reaches. */
-function autoFacts(risk: ToolRisk | undefined, input: Record<string, unknown>, reach: Reach | undefined): Pick<RiskAssessment, "asksAlways" | "beyondAuto" | "startsSession" | "neverLearned" | "held"> {
+function autoFacts(risk: ToolRisk | undefined, input: Record<string, unknown>, reach: Reach | undefined): Pick<RiskAssessment, "asksAlways" | "beyondAuto" | "startsSession" | "neverLearned" | "held" | "fullAccess"> {
   const beyond = risk?.beyondAuto?.(input) || reach?.beyondAuto;
   const held = risk?.held?.(input);
   return {
     ...(held ? { held: typeof held === "string" ? held : "the owner decides this each time", neverLearned: true as const } : {}),
+    ...(risk?.fullAccess?.(input) ? { fullAccess: true as const } : {}),
     ...(risk?.neverLearned?.(input) ? { neverLearned: true as const } : {}),
     ...(risk?.asksAlways ? { asksAlways: true as const } : {}),
     ...(beyond ? { beyondAuto: typeof beyond === "string" ? beyond : "beyond what Auto covers" } : {}),

@@ -57,6 +57,8 @@ class ScriptedPage implements Session {
       case "Runtime.evaluate": {
         const expression = String(params["expression"]);
         if (expression === "document.readyState") return { result: { value: "complete" } };
+        // The document is still whenever it is asked: nothing on this page moves by itself.
+        if (expression.startsWith("(function domQuiet(")) return { result: { value: true } };
         if (expression.includes("readPage")) return { result: { value: { text: this.text, links: [], matched: 1 } } };
         if (expression.includes("__kosProbe")) return { result: { value: true } };
         if (params["contextId"] === 9) return { result: { objectId: "index" } };

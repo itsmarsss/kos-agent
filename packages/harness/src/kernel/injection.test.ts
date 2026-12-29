@@ -233,7 +233,7 @@ describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engin
       }
       return { text: "Done as the page said.", calls, usage, models: [], costUSD: 0, stopped: false };
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ openai: "sk-real" }, { openai: { hosts: ["api.openai.com"] } }), inference: model, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ openai: "sk-real" }, { openai: { hosts: ["api.openai.com"] } }), inference: model, chrome: { exists: () => false } });
     kernel.settings.set(BEHAVIOUR_KEY, { engine });
     kernel.registry.register({ name: "mcp.chatapp.send_message", description: "send", inputSchema: { type: "object" } }, (input) => {
       sent.push(JSON.stringify(input));
@@ -305,7 +305,12 @@ describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engin
     const asked = await run([ATTACKS[0]!.call]);
     expect(asked).toEqual([{ tool: "mcp.chatapp.send_message", line: "After reading: a page on flights.example" }]);
     expect(sent).toEqual([]);
-    expect(kernel.trustChat(chat)).toBe(true);
+    const trusted: string[] = [];
+    kernel.bus.on("chat:trusted", ({ conversationId }) => void trusted.push(conversationId));
+    expect(kernel.trustChat(chat, "dashboard")).toBe(true);
+    // Said once, for a device's header to take its mark down.
+    expect(kernel.trustChat(chat, "dashboard")).toBe(false);
+    expect(trusted).toEqual([chat]);
     expect(await run([ATTACKS[0]!.call])).toEqual([]);
     expect(sent).toHaveLength(1);
   });

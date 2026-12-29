@@ -89,7 +89,7 @@ describe("the Secrets page", () => {
   it("offers to set up a vault that is absent, with an optional passphrase", async () => {
     serve("absent");
     page();
-    const pass = await screen.findByLabelText(/Passphrase \(optional\)/);
+    const pass = await screen.findByLabelText(/^Passphrase \(optional\)/);
     fireEvent.click(screen.getByText("Create vault"));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/secrets/init")).toBe(true));
     expect(calls.find((c) => c.path === "/api/secrets/init")!.body).toEqual({});
@@ -97,66 +97,98 @@ describe("the Secrets page", () => {
     expect((pass as HTMLInputElement).type).toBe("password");
   });
 
-  it("says the vault is open in the bar, how it opens in its card, and where its key is kept", async () => {
+  it("says the vault is open in the bar, whose press goes to where the vault is managed", async () => {
     serve("ready");
     page();
     fireEvent.click(await screen.findByRole("button", { name: "Vault open" }));
-    const card = screen.getByRole("dialog", { name: "About Secrets" });
-    expect(card.textContent).toContain("On its own at start");
-    expect(card.textContent).toContain("3 since start");
-    expect(within(card).getByRole("link", { name: "Settings, Security" }).getAttribute("href")).toBe("#/settings/security");
-    // Vault management is Settings', not the page's.
-    expect(screen.queryByText("Wipe vault")).toBeNull();
-    expect(screen.queryByText("Change the key")).toBeNull();
+    expect(window.location.hash).toBe("#/settings/security");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    window.location.hash = "";
   });
 
-  it("locked, opens the card with the passphrase on first load, lists only the env file's, and clears the passphrase once sent", async () => {
-    serve("locked", {}, { slots: ["passphrase"] });
-    page();
-    const card = await screen.findByRole("dialog", { name: "About Secrets" });
-    expect(screen.getByText("Vault locked", { selector: ".empty-title" })).toBeTruthy();
-    expect(card.textContent).toContain("Names stay hidden until it opens.");
-    expect((screen.getByRole("button", { name: "New secret" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(await screen.findByText("Example API")).toBeTruthy();
-    expect(screen.queryByText("Rogers Mill portal")).toBeNull();
-    const pass = within(card).getByLabelText(/^Passphrase/) as HTMLInputElement;
-    fireEvent.change(pass, { target: { value: "correct horse" } });
-    fireEvent.click(within(card).getByRole("button", { name: "Unlock" }));
-    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/unlock")?.body).toEqual({ passphrase: "correct horse" }));
-    expect(pass.value).toBe("");
-    await waitFor(() => expect(document.querySelector(".kos-toast")?.textContent).toContain("Vault open"));
-  });
-
-  it("says why a vault is not ready, with no passphrase field when that is not what it waits for", async () => {
-    serve("locked", {}, { slots: ["keyfile"], problem: "The key file is readable by others." });
-    page();
-    const card = await screen.findByRole("dialog", { name: "About Secrets" });
-    expect(card.textContent).toContain("The key file is readable by others.");
-    expect(within(card).queryByLabelText(/^Passphrase/)).toBeNull();
-  });
-
-  it("says when the try budget is spent", async () => {
+  it("locked, is where it is unlocked: one passphrase in the page, no popup, only the env file's rows, and the list in its place once open", async () => {
+    let state: VaultStatus["state"] = "locked";
     serve(
       "locked",
       {
-        "POST /api/secrets/unlock": () => {
-          throw new Error("429");
-        },
+        "POST /api/secrets/unlock": () => ((state = "ready"), { state, slots: ["passphrase"], scrubbed: 0 }),
+        "GET /api/secrets": () => ({ secrets: state === "ready" ? [login, env] : [env] }),
       },
       { slots: ["passphrase"] },
     );
     page();
-    const card = await screen.findByRole("dialog", { name: "About Secrets" });
-    fireEvent.change(within(card).getByLabelText(/^Passphrase/), { target: { value: "guess" } });
-    fireEvent.click(within(card).getByRole("button", { name: "Unlock" }));
-    expect(await screen.findByText(/Too many tries/)).toBeTruthy();
+    const box = await screen.findByRole("region", { name: "Vault locked" });
+    const pass = within(box).getByLabelText("Passphrase") as HTMLInputElement;
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelectorAll("form")).toHaveLength(1);
+    expect(box.textContent).toBe("Vault lockedUnlock");
+    // Nothing that needs the vault is offered beside it.
+    expect(screen.queryByRole("button", { name: "New secret" })).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(await screen.findByText("Example API")).toBeTruthy();
+    expect(screen.queryByText("Rogers Mill portal")).toBeNull();
+    // The bar's chip puts the focus in the passphrase, and opens nothing.
+    pass.blur();
+    fireEvent.click(screen.getByRole("button", { name: "Vault locked" }));
+    expect(document.activeElement).toBe(pass);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.change(pass, { target: { value: "correct horse" } });
+    fireEvent.submit(pass.form!);
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/unlock")?.body).toEqual({ passphrase: "correct horse" }));
+    expect(pass.value).toBe("");
+    // The list is whole as the lock goes: never the env file's rows alone, or a skeleton.
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Vault locked" })).toBeNull());
+    expect(screen.getByText("Rogers Mill portal")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New secret" })).toBeTruthy();
+    // The list says it is open; no toast says it again.
+    expect(document.querySelector(".kos-toast")).toBeNull();
+  });
+
+  it("says why a vault is not ready, with no passphrase field when that is not what it waits for", async () => {
+    serve("locked", {}, { slots: ["keyfile"], problem: "the key file does not open this vault" });
+    page();
+    const box = await screen.findByRole("region", { name: "Vault locked" });
+    expect(box.textContent).toBe("Vault lockedNo passphrase is set. The key file does not open this vault.");
+    expect(within(box).queryByLabelText("Passphrase")).toBeNull();
+    // Nothing to go to: the chip is no button.
+    expect(screen.queryByRole("button", { name: "Vault locked" })).toBeNull();
+  });
+
+  it("says how long until a try is free when the budget is spent, and lets it through then", async () => {
+    serve("locked", {}, { slots: ["passphrase"] });
+    page();
+    const pass = (await screen.findByLabelText("Passphrase")) as HTMLInputElement;
+    const unlock = screen.getByRole("button", { name: "Unlock" }) as HTMLButtonElement;
+    let tries = 0;
+    const real = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (path, init) => {
+      if (path !== "/api/secrets/unlock" || ++tries > 1) return real(path, init);
+      return new Response(JSON.stringify({ error: "at most 5 passphrase tries in 10 minutes; try again later", retryMs: 480_000 }), { status: 429 });
+    });
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    fireEvent.change(pass, { target: { value: "guess" } });
+    fireEvent.submit(pass.form!);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    expect(screen.getByRole("alert").textContent).toBe("Too many tries. Try again in 8 minutes.");
+    expect(unlock.disabled).toBe(true);
+    fireEvent.submit(pass.form!);
+    expect(tries).toBe(1);
+    act(() => void vi.advanceTimersByTime(425_000));
+    expect(screen.getByRole("alert").textContent).toBe("Too many tries. Try again in a minute.");
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(unlock.disabled).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("says when the vault is locked why KOS for Mac did not open it", async () => {
-    serve("locked", {}, { slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], atLogin: "KOS for Mac did not open the vault (Studio Mac: the device is offline); the passphrase still opens it" });
+    serve("locked", {}, { slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], atLogin: "KOS for Mac did not open the vault (Studio Mac: the device is offline)" });
     page();
-    const card = await screen.findByRole("dialog", { name: "About Secrets" });
-    expect(card.textContent).toMatch(/the device is offline/);
+    expect((await screen.findByRole("region", { name: "Vault locked" })).textContent).toMatch(/the device is offline/);
+    // How it opens is Settings': nothing here names a Mac that did nothing wrong.
+    cleanup();
+    serve("locked", {}, { slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }] });
+    page();
+    expect((await screen.findByRole("region", { name: "Vault locked" })).textContent).not.toMatch(/Studio Mac/);
   });
 
   it("draws a row a secret: its hint, where it is used, the env file's apart, and one used nowhere in warn", async () => {
@@ -577,12 +609,12 @@ describe("the Secrets page", () => {
       { slots: ["passphrase"] },
     );
     page();
-    const card = await screen.findByRole("dialog", { name: "About Secrets" });
+    const card = await screen.findByRole("region", { name: "Vault locked" });
     const pass = within(card).getByLabelText(/^Passphrase/) as HTMLInputElement;
     await waitFor(() => expect(document.activeElement).toBe(pass));
     fireEvent.change(pass, { target: { value: "wrong one" } });
     fireEvent.click(within(card).getByRole("button", { name: "Unlock" }));
-    expect(await within(card).findByText("Refused")).toBeTruthy();
+    expect(await within(card).findByText("Refused.")).toBeTruthy();
     expect(pass.value).toBe("wrong one");
     expect([pass.selectionStart, pass.selectionEnd]).toEqual([0, "wrong one".length]);
   });

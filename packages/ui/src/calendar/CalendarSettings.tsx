@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { SettingRow, SettingsCard, Switch, Tag, toast, useInstantSetting, type InstantControl, type ToastHandle } from "@kos/kit";
+import { SettingRow, SettingsCard, Switch, Tag, toast, useInstantSetting, SourceDot, type InstantControl, type ToastHandle } from "@kos/kit";
 
 import { api, HttpError, type AccountView, type CalendarSettings } from "../api.js";
 import { hrefFor } from "../routes.js";
-import { NumberRow, Row } from "../settings/rows.js";
-import { SourceDot } from "./bits.js";
+import { FieldLine, NumberRow, Row } from "../settings/rows.js";
 import { noteCalendarOn } from "./enabled.js";
 import { PROVIDER_CALENDAR } from "./items.js";
 import { ReminderList } from "./ReminderList.js";
@@ -98,7 +97,7 @@ export function CalendarRows(): ReactElement {
   if (off) {
     return (
       <SettingsCard title="Calendars">
-        <SettingRow label="The calendar is switched off" description="KOS keeps no calendar while it is off.">
+        <SettingRow label="The calendar is switched off">
           <a className="btn btn--sm" href={hrefFor({ name: "settings", section: "extensions", sub: "modules" })}>
             Switch it on
           </a>
@@ -136,13 +135,13 @@ export function CalendarRows(): ReactElement {
         <Row label="Tell KOS your schedule" description="Each message carries the rest of today and what is next on your calendar. Titles someone else wrote are never in it.">
           <Switch label="Tell KOS your schedule" on={note.value} disabled={!ready} onChange={note.set} />
         </Row>
-        <Row label="Reminders for KOS's events" description="When KOS messages you about a timed event made without reminders of its own." wide>
+        <Row label="Reminders for KOS's events" wide>
           <ReminderList value={own.value} onChange={own.set} />
         </Row>
       </SettingsCard>
-      <SettingsCard title="Your accounts' calendars" sub="Read only. The accounts themselves are under Accounts." field="Calendars KOS reads">
+      <SettingsCard title="Your accounts' calendars" sub="Read only." field="Calendars KOS reads">
         {connected.length === 0 && (
-          <SettingRow label="No account connected" description="Add one under Accounts, and its calendar shows here.">
+          <SettingRow label="No account connected">
             <a className="btn btn--sm" href={hrefFor({ name: "settings", section: "connections", sub: "accounts" })}>
               Add one
             </a>
@@ -153,12 +152,12 @@ export function CalendarRows(): ReactElement {
             <AccountCalendars account={a} calendars={lists[a.id] ?? []} onChange={(list) => setCalendars(a, list)} />
           </div>
         ))}
-        <Row label="Reminders for your accounts' events" description="None by default: Google and Outlook remind you themselves. Set some and KOS messages you too." wide>
+        <Row label="Reminders for your accounts' events" description="Set some and KOS messages you too." about="None by default: Google and Outlook remind you themselves." wide>
           <ReminderList value={theirs.value} onChange={theirs.set} />
         </Row>
-        <NumberRow label="Read your accounts every" unit="min" range={LIMITS.refreshMinutes} control={ready ? refresh : null} description="How often KOS reads each account's calendars again. Usually 15." />
-        <NumberRow label="Days back KOS keeps" unit="days" range={LIMITS.pastDays} control={ready ? past : null} description="How far into the past KOS keeps the accounts' events at hand." />
-        <NumberRow label="Days ahead KOS keeps" unit="days" range={LIMITS.futureDays} control={ready ? ahead : null} description="How far ahead it keeps them; a day past these is read when it is opened." />
+        <NumberRow label="Read your accounts every" unit="min" range={LIMITS.refreshMinutes} control={ready ? refresh : null} />
+        <NumberRow label="Days back KOS keeps" unit="days" range={LIMITS.pastDays} control={ready ? past : null} />
+        <NumberRow label="Days ahead KOS keeps" unit="days" range={LIMITS.futureDays} control={ready ? ahead : null} />
       </SettingsCard>
     </>
   );
@@ -178,8 +177,8 @@ export function AccountCalendars({ account: a, calendars, onChange }: { account:
   const hint = !a.capabilities.calendar
     ? "Its calendar is switched off under Connections: KOS reads none of it."
     : a.provider === "google"
-      ? "Your own, and others by id, from that calendar's settings in Google Calendar. Changing these reads it again."
-      : "Your own, and others by id; ask KOS for the account's calendars to see their ids. Changing these reads it again.";
+      ? "Others by id, from the calendar's settings in Google Calendar."
+      : "Others by id: ask KOS for the account's calendars.";
   return (
     <div className={`kos-field set-field cal-settings-account cal-tone--${a.color}`} role="group" aria-label={`${a.label}'s calendars KOS reads`}>
       <span className="kos-field-label">
@@ -194,25 +193,23 @@ export function AccountCalendars({ account: a, calendars, onChange }: { account:
         ))}
       </span>
       {calendars.length < CALENDARS_MAX && (
-        <span className="cal-settings-add">
+        <FieldLine
+          onSubmit={add}
+          acts={
+            <button type="submit" className="btn btn--sm" disabled={!id || addError !== null}>
+              Add
+            </button>
+          }
+        >
           <input
             className="kos-input"
             aria-label={`Another of ${a.label}'s calendars, by id`}
-            placeholder={a.provider === "google" ? "team@group.calendar.google.com" : "A calendar's id"}
+            placeholder={a.provider === "google" ? "team@group.calendar…" : "A calendar's id"}
             value={adding}
             aria-invalid={addError ? true : undefined}
             onChange={(e) => setAdding(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              // Enter adds the calendar here; it does not save the card.
-              e.preventDefault();
-              add();
-            }}
           />
-          <button type="button" className="btn" disabled={!id || addError !== null} onClick={add}>
-            Add
-          </button>
-        </span>
+        </FieldLine>
       )}
       {addError ? (
         <span className="field-error" role="alert">

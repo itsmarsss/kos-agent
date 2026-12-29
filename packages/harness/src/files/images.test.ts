@@ -10,6 +10,7 @@ import { CONVERSIONS_AT_ONCE, IMAGE_MAX_BYTES, IMAGE_MAX_SIDE, base64Length, for
 import { PICTURES } from "./images.fixture.js";
 import { pixels, pixelsConverter } from "./pixels.js";
 import { downscale } from "./pixelsworker.js";
+import { OWN_PROCESSES_ONLY } from "../sandbox/processes.js";
 import { sips, sipsProfile } from "./sips.js";
 
 const MB = 1024 * 1024;
@@ -235,6 +236,7 @@ describe.runIf(process.platform === "darwin")("sips's sandbox", () => {
       expect(() => sandboxed(join(elsewhere, "out.jpg"))).toThrow();
       expect(existsSync(join(elsewhere, "out.jpg"))).toBe(false);
       expect(sipsProfile(dir)).toContain("(deny network*)");
+      expect(sipsProfile(dir)).toContain(OWN_PROCESSES_ONLY.join(""));
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(elsewhere, { recursive: true, force: true });

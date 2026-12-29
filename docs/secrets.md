@@ -59,6 +59,11 @@ Record, sealed whole (metadata included):
 - `use.apps`: Mac bundle ids.
 - `use.http.hosts`: where `http.fetch` may send it, as `KOS_SECRET_<NAME>_HOSTS`
   does for an env key. Bound nowhere, it is sent nowhere.
+- `use.mcp.servers`: the MCP servers in `mcp.json` whose env, headers or url
+  query may carry it, each `{ name, at? }`: `at` is its URL without the
+  query when it was bound, and at any other it is refused; a server
+  started from a command has none. Naming one is the owner's yes to that
+  server's start, so `policy`, which is about turns, is not asked there.
 - `use.harness`: an API key's alone, and one secret's per name: the key KOS
   itself runs on under that harness name (Keys KOS runs on). Lowercase
   letters, digits and `_`.
@@ -107,13 +112,16 @@ opens after boot (KOS for Mac at login, the passphrase) is used at once:
 the router picks its default routes from the keys there are at each call,
 the embedder likewise (vectors are tagged with the embedder that made them,
 so two never mix), and Discord and SMS, held at boot for want of a key,
-start when the vault opens with theirs. MCP servers are reloaded each time
-the vault opens or locks: one whose env needs a vault secret it could not
-have at boot comes up when the vault opens, and so does the Google account.
+start when the vault opens with theirs. MCP servers are looked over at each
+change in the vault: one whose secret it could not have at boot comes up when
+the vault opens, and so does the Google account, and one whose secret is
+changed, unbound or deleted starts over or stops.
 When the vault locks, Google goes, since its client is in the vault; other
 servers already running keep the env they were started with. A provider key from the vault goes
 where the env's would (`api.openai.com`, `api.anthropic.com`) unless its
 entry names hosts; `KOS_SECRET_<NAME>_HOSTS` and `_MCP` still bind by name.
+
+A reference is read in any case: `{{secret:NAME}}` is `{{secret:name}}`.
 
 The dashboard's Settings, Models, saves a key into the vault while it is
 open, and takes it out of `.env` under every name it is read by, so the env
@@ -304,10 +312,26 @@ locked, a locked vault with a device slot asks the Mac (`vault.unwrap`,
 [computer.md](computer.md)); the host's ephemeral key seals the answer, the
 host opens the slot with it, and the vault is open until the host stops. A
 Mac that is away or answers wrong leaves the vault locked: the status's
-`atLogin` says why (the Secrets page's details card shows it above the passphrase box), and
+`atLogin` says why (Settings, Security shows it), and
 the host's log says it as `secrets: ...`. A change another process made
 (the CLI's rotate) seals the slot to a new ephemeral point; the host then
 asks the Mac again.
+
+The host keeps the vault key each paired Mac holds (`devices.vault_key`,
+learnt when the slot is made, whenever the Mac opens the vault, and as a Mac
+that has not told it connects, the vault open or not; unpairing drops it). In
+the status a slot names the paired Mac that holds its key as `device`.
+Without one its `standing` is `unpaired` when every paired Mac's key is known
+and none is the slot's ("not paired"), else `unseen` ("not seen yet"). Neither
+is named as a way in; `atLogin` is left out only when every slot is
+`unpaired`.
+
+**Unpairing a Mac does not take its key to the vault away.** The slot stays,
+the vault's data key sealed to that Mac's own key: a copy of `vault.kosv`
+still opens for it, and pairing it again brings unlock at login back with no
+passphrase. So unpairing one in Settings, Devices then offers to end that too,
+which is **Turn off**; a Mac unpaired elsewhere is turned off in Settings,
+Security.
 
 **Turn off** takes the passphrase (a try against the unlock budget): the
 slot goes, the data key is rotated and `.prev` erased, so that Mac opens no
@@ -346,9 +370,9 @@ every start of the container (a restart from Settings is one); or with
 one is there to unlock it, at the cost of the key sitting in the
 container's environment. No key file is written. KOS's home,
 `/home/kos` (the `kos-home` volume or `KOS_HOST_HOME`), holds the vault
-under `.kos/secrets`. Tools still run as KOS's own user there and could
+under `.kos/secrets`. Skills, daemons and MCP servers still run as KOS's own user there and could
 read an open vault, so the vault refuses to open unless
-`KOS_VAULT_ALLOW_SHARED_UID=1`, until tools get a uid of their own
+`KOS_VAULT_ALLOW_SHARED_UID=1`, until they are held as commands are
 ([security.md](security.md), The container on a VM).
 
 ## The scrubber
@@ -380,7 +404,12 @@ the scrubber runs on:
   in a 61-bit field planted text cannot hit a prefix by chance, and it costs
   a few integer steps a character where an HMAC at every position would
   cost a hash each.
-  It is made again on every change while the vault is open.
+  It is made again on every change while the vault is open, and whenever the
+  vault opens and the index there is not exactly what its values make
+  (missing, damaged, readable by others, under another key, from an older
+  KOS). Until then the status's `masking` says why, and where the owner
+  unlocks it says "Unlock to repair masking."; on an open vault `masking`
+  means the index could not be written.
   The tradeoff: anyone holding both files can test a guess at a value
   offline as fast as HMAC runs, where the vault itself costs a scrypt per
   guess. A long random token gives that search nothing; a short password
@@ -388,16 +417,42 @@ the scrubber runs on:
   prefix, a check digit, a hint's last four), so the search would be cheap.
 - **Shapes** (`shapes.ts`): a Luhn-valid run of 13 to 19 digits, with up to
   three separators between digits (space, tab, dash, dot, `+`, `_`, `/`,
-  no-break space, `%20`, `%C2%A0`), becomes `[secret card ••4242]`; a key starting `sk-`, `sk_live_`, `sk_test_`,
-  `ghp_`, `gho_`, `github_pat_`, `xox?-`, `AKIA`, `AIza` or `glpat-` becomes
-  `[secret key]`. These can mask a number or a word that is no secret.
+  no-break space, `%20`, `%C2%A0`), becomes `[secret card ••4242]`. In a run
+  of numbers every card written as one is masked wherever it stands (4-4-4-4,
+  4-6-5, 4-6-4 or 14 to 16 digits together, begun as an issuer's); one
+  grouped any other way is found only at the run's start or end. A key
+  starting `sk-`, `sk_live_`, `sk_test_`, `ghp_`, `gho_`, `github_pat_`,
+  `xox?-`, `AKIA`, `AIza` or `glpat-` becomes `[secret key]`. These can mask
+  a number or a word that is no secret, a row of four-digit numbers now and
+  then, so with the vault open only what is stored is masked: a card typed
+  there and not stored is left as it is. Shapes are looked for whether or not
+  the vault is locked in what `clipboard.read` brings in, the log lines
+  `host.status` shows, the calendar's cards and the memory backfill.
 
 Shapes never run on what is written to the database: a timestamp or an id
 there must come back as it was, so only the exact scrubber and the index
 run on that path; a pasted card is masked by shape at the door, before it is
-stored. Elsewhere a shape leaves a bare JSON number, an unseparated run of
+stored, and KOS's own words as the turn settles (`wordsMasked`): its reply,
+which memory, a channel and the next turn then get, and what it says before a
+step. Never a provider's signed thinking, a call's input or an older chat. Elsewhere a shape leaves a bare JSON number, an unseparated run of
 13 or of 17 or more digits, and a run inside a longer number or an id alone.
-A stream holds back no more than 256 characters for them.
+
+**A reply as it streams** goes out as it comes, scrubbed, all but an end that
+may be the start of a value (`sight.ts`): the longest end that begins any
+stored value in any form it is looked for, a card's or a code's digits
+however they are spaced, and the word they may be in; while the vault is
+locked, the last five characters, any run whose first six match the index,
+and digits or a word that may be a card or a key by its shape. That is a few
+characters of ordinary words, whatever is stored. Where what stands beside a
+value says whether it is one (a card, a code, a shape) the word at the cut is
+kept whole, so a long encoded address waits for its end. A hold past 512
+characters is looked at again only once it has grown by an eighth. Only one
+form keeps a fixed hold, a run of digits while the vault is locked: the last
+343 characters, the longest a card can be written, or, once the run holds a
+card, all of it until it ends. What is held goes out with the turn's next
+step or its end, and not for what is told beside the words (a chat named, a
+note, a picture). A device's story is scrubbed whole again before it is cut
+into pieces (`computer/src/story.ts`).
 
 When a message is masked while the vault is locked, the turn also tells the
 owner the vault is locked and exact masking is off until it is unlocked.
@@ -624,6 +679,7 @@ instead: `secrets.fill {secret: "code", fields: [{field: "code", target:
 the Mac. Its card (`AskSecret` with `kind: "code"`, `code: true`, no handle,
 the page's origin or the app as any fill's) has a masked box, kit
 `SecretField` on the web, `AskCodeField` on KOS for Mac and KOS for iPhone.
+KOS for Mac's chat, opened while a code is asked for, puts the keys in it.
 Approve is off until what is typed, spaces taken out, is 6 to 32 letters,
 digits or dashes; there is no "always". The code goes with the yes and the
 box is emptied:
@@ -676,7 +732,7 @@ in `packages/shared/src/secrets.ts`.
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `GET /api/secrets/status` | | `VaultStatus`: `state`, `slots` (their kinds), `devices?` (`{id, name}` of each device slot), `mac?` (`{name}` of the KOS for Mac here, or `{reason}` there is none), `problem?`, `atLogin?` (why the Mac did not open it) |
+| `GET /api/secrets/status` | | `VaultStatus`: `state`, `slots` (their kinds), `devices?` (`{id, name, device?, standing?}` of each device slot: the paired Mac that holds its key, or `unpaired` or `unseen`), `mac?` (`{name}` of the KOS for Mac here, or `{reason}` there is none), `problem?` (what keeps it shut), `masking?` (what is wrong with the scrub index; a locked vault still opens, and opening it repairs it), `atLogin?` (why the Mac did not open it) |
 | `POST /api/secrets/init` | `{passphrase?}` | `VaultStatus`: a key-file slot when no passphrase, the passphrase slot alone when one is given |
 | `POST /api/secrets/unlock` | `{passphrase}` | `VaultStatus` |
 | `POST /api/secrets/passphrase` | `{current?, passphrase?}` | `VaultStatus`: added or changed when given, taken off when not (refused while a device slot is there); `current` when there is one |
@@ -699,7 +755,7 @@ Errors are `{error}`: 400 bad input or a failed step-up, 404 no such handle,
 Passphrase tries (`unlock`, `current` on the passphrase route, a reveal's,
 a wipe's or a key change's passphrase) share one budget of 5 in ten minutes, wrong or
 right; a wrong one is 400, past the
-limit 429. Both limits are kept in the workspace database (`secret_tries`,
+limit 429 with `retryMs`, the wait until a try is free. Both limits are kept in the workspace database (`secret_tries`,
 a kernel trust table), so a restart does not reset them, and every unlock,
 refused or not, is audited as `secrets.unlock`.
 
@@ -724,9 +780,14 @@ a value. It is a kernel trust table: no agent SQL reaches it.
 ### The dashboard
 
 The Secrets page (`SecretsPage.tsx`) is a list page: the vault's state is
-the bar's chip (Vault open, Vault locked), and its details card says how
-the vault opens and, while it is locked, takes the passphrase; a locked
-first load opens the card. A row a secret shows its label, its hint, where
+the bar's chip (Vault open, Vault locked). Locked, the page is where it is
+unlocked (`VaultUnlock.tsx`): the passphrase, Unlock, and one line under
+them only for a wrong one, a wait, or how a vault with no passphrase opens;
+the chip puts the focus in the field. Open, the chip goes to Settings,
+Security. The same form is a row wherever Settings needs the vault
+(`VaultRow`: Needs you, provider keys, accounts, Discord, Apple push) and
+comes first in a new secret's sheet (`NewSecret.tsx`: a request's Add it, a
+draft that holds one). A row a secret shows its label, its hint, where
 it may be used and when it was last; a row opens its pane (`secretpane.tsx`):
 each field as its hint, Reveal behind the step-up, where it may be used and
 when KOS asks (one form, saved by Save, which reads Allow and save when the

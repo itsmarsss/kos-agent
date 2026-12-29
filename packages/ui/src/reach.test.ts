@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, changeHeaders } from "./api.js";
-import { missed, reach, reached, resetReach } from "./reach.js";
+import { missed, reach, reached, resetReach, Unreached } from "./reach.js";
 
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const page = (key: string): Response => new Response(`<html><head><meta name="kos-write" content="${key}"></head></html>`, { status: 200 });
@@ -27,6 +27,29 @@ describe("whether KOS is answering", () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
     await expect(api.renameConversation("c1", "x")).rejects.toThrow(/KOS is not answering/);
     expect(reach().down).toBe(true);
+  });
+});
+
+describe("a proxy in front of a KOS that is down, and a KOS that starts", () => {
+  const down = [new Response("<h1>Bad Gateway</h1>", { status: 502 }), json(503, { ok: false, error: "KOS is starting" }), new Response("", { status: 504 }), new Response("error code: 521", { status: 521 }), new Response("<h1>Tunnel not found</h1>", { status: 404 }), json(404, { error: "no such tunnel" }), json(502, { error: "bad gateway" })];
+
+  it.each(down)("answer for no KOS, to a message and to how it stands", async (answer) => {
+    vi.stubGlobal("fetch", vi.fn(async () => answer.clone()));
+    await expect(api.standings(["m1"])).rejects.toThrow(Unreached);
+    expect(reach().down).toBe(false);
+    await expect(api.message("c1", "hi")).rejects.toThrow(Unreached);
+    expect(reach().down).toBe(true);
+  });
+
+  it("are told from KOS's own word that something behind it failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":"the model list could not be read"}', { status: 502, headers: { "x-kos": "1" } })));
+    await expect(api.standings(["m1"])).rejects.toThrow("the model list could not be read");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":"no such chat"}', { status: 404, headers: { "x-kos": "1" } })));
+    await expect(api.standings(["m1"])).rejects.toMatchObject({ status: 404, message: "no such chat" });
+    // One from before the header.
+    vi.stubGlobal("fetch", vi.fn(async () => json(404, { error: "not found" })));
+    await expect(api.standings(["m1"])).rejects.toMatchObject({ status: 404, message: "not found" });
+    expect(reach().down).toBe(false);
   });
 });
 

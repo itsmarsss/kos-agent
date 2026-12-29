@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { fullAccessElsewhere } from "@kos/shared";
+
 import type { ApprovalDecision, InboundMessage } from "./types.js";
 import { chunkSms, SmsAdapter, twilioSignature, verifyTwilioSignature } from "./sms.js";
 
@@ -61,6 +63,24 @@ describe("SMS", () => {
     await a.requestApproval("owner", { id: "8", text: "Approve files.rm?", tool: "files.rm", args: {} });
     await a.receive({ From: "+15559998888", Body: "always 8" });
     expect(decisions.at(-1)).toEqual({ id: "8", approved: true, deciderId: "+15559998888" });
+  });
+
+  it("takes no yes to an ask as good as full access, says where to open it, and takes a no", async () => {
+    const sent: { to: string; body: string }[] = [];
+    const a = adapter(sent);
+    const decisions: ApprovalDecision[] = [];
+    a.onApproval(async (d) => void decisions.push(d));
+    await a.requestApproval("owner", { id: "9", text: "Approve shell.run?", tool: "shell.run", args: { command: "docker ps" }, fullAccess: true });
+    expect(sent[0]!.body).toContain("command: docker ps");
+    expect(sent[0]!.body).toContain(fullAccessElsewhere(9));
+    expect(sent[0]!.body).not.toContain("Reply");
+    for (const answer of ["yes 9", "always 9"]) {
+      await a.receive({ From: "+15559998888", Body: answer });
+      expect(sent.at(-1)!.body).toBe(fullAccessElsewhere(9));
+    }
+    expect(decisions).toEqual([]);
+    await a.receive({ From: "+15559998888", Body: "deny 9" });
+    expect(decisions).toEqual([{ id: "9", approved: false, deciderId: "+15559998888" }]);
   });
 
   it("checks Twilio's signature the way Twilio computes it", () => {

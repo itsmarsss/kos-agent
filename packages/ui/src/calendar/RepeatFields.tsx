@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
+import { isDay, type Day } from "@kos/shared/calendar";
 
 import { Select } from "../Select.js";
 import { customFrom, dayName, nthOf, offeredKey, presetsFor, repeatSummary, shortDay, weekdayCode, WEEKDAYS, type Freq, type Repeat, type RepeatDraft, type RepeatPreset } from "./repeat.js";
-import { isDay, type Day } from "./time.js";
 
 const FREQ_WORDS: { value: Freq; one: string; many: string }[] = [
   { value: "DAILY", one: "day", many: "days" },

@@ -12,7 +12,7 @@ import DeviceUI
 /// chat's is paused while they speak and handed back after, and Stop said
 /// whole is the Mac's own Stop. Hands-free is the owner's switch and stays on
 /// whatever this window does; what says the microphone is open is the menu
-/// bar, its panel and the session's bar (`onListening`), and the Mac locking
+/// bar, its panel and the session's bar (`onMic`), and the Mac locking
 /// or sleeping ends it (`ListeningGuard`). Hands-free during any session on
 /// this Mac takes only Stop.
 ///
@@ -31,10 +31,10 @@ final class ChatController {
   var stopSaid: () -> Void = {}
   /// "Pause KOS on this Mac" is on: nothing heard is sent.
   var pausedHere: () -> Bool = { false }
-  /// The microphone opened or closed, hands-free between words included, or lost its recognizer and is trying it
-  /// again: the menu bar and the session's bar say so.
-  var onListening: ((_ open: Bool, _ reconnecting: Bool) -> Void)?
-  private var listeningWatch: AnyCancellable?
+  /// Where the microphone stands, and that it changed: the menu bar and the session's bar show it.
+  private(set) var mic = MicState.off
+  var onMic: ((MicState) -> Void)?
+  private var micWatch: AnyCancellable?
   /// Ends listening when the Mac leaves the owner's eyes: the display asleep, the screen locked. Kept for the app's life.
   private let unseen: ListeningGuard
   private var hold = VoiceHold()
@@ -77,6 +77,8 @@ final class ChatController {
   private var taking: Timer?
   /// Set while the window waits for a KOS that is on to show the chat.
   private var showing: Timer?
+  /// Set while a KOS is to be asked about what went before its line was back.
+  private var askingAfter: Timer?
   /// The app the owner was in, watched from launch so it is known when the window first opens over KOS for Mac's own.
   private var front = FrontTracker<NSRunningApplication> { $0.processIdentifier == ProcessInfo.processInfo.processIdentifier }
   private var frontWatch: NSObjectProtocol?
@@ -104,22 +106,43 @@ final class ChatController {
     voice = VoiceModel(recognizer: recognizer)
     unseen = ListeningGuard(voice: voice)
     voice.send = { [weak self] words, duringSession, byHand in self?.heard(words, duringSession: duringSession, byHand: byHand) }
+    voice.join = { [weak self] words, duringSession, thenSend in self?.joined(words, duringSession: duringSession, thenSend: thenSend) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
-    voice.dropped = { [weak self] words, why in self?.keep(words, why: VoiceWords.desk.reason(why), inBox: why != .tookOver) }
+    voice.dropped = { [weak self] unsent in
+      guard let self else { return }
+      if unsent.stops(going: self.going()) {
+        self.voice.note = nil
+        return self.stopSaid()
+      }
+      self.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box, byMute: unsent.why == .muted && self.voice.mutesToGoOn)
+    }
     // Counts and reasons only: the model never hands a heard word to its log.
     voice.log = { Log.voice.notice("\($0, privacy: .public)") }
-    listeningWatch = voice.$state.combineLatest(voice.$handsFree, voice.$reconnecting)
-      .map { state, handsFree, reconnecting in [handsFree || state == .asking || state == .listening || state == .finishing, reconnecting] }
+    // Kept as it is told: the voice's own is still the old one while a change is being said.
+    micWatch = voice.$state.combineLatest(voice.$handsFree, voice.$reconnecting, voice.$muted)
+      .map(MicState.of)
       .removeDuplicates()
-      .sink { [weak self] now in self?.onListening?(now[0], now[1]) }
-    model.send = { [weak self] text, quote, said in self?.say(text, quote: quote, said: said) }
+      .sink { [weak self] now in
+        self?.mic = now
+        self?.onMic?(now)
+      }
+    model.send = { [weak self] text, quote, said, id in self?.say(text, quote: quote, said: said, id: id) }
+    model.rewind = { [weak self] again in self?.rewind(again) }
+    model.unqueue = { [weak self] chat, id in self?.tell(.unqueue(chat: chat, mid: id)) }
+    model.askStanding = { [weak self] ids in self?.ask(ids) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
     model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
     model.list = { [weak self] in self?.tell(.list) }
-    model.switchTo = { [weak self] id in self?.tell(.switchTo(conversation: id)) }
+    model.keepWords(in: .file())
+    model.hears(by: voice)
+    model.switchTo = { [weak self] id in
+      if id != self?.model.conversation { self?.model.leaveForAnother() }
+      self?.tell(.switchTo(conversation: id))
+    }
     model.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
-    model.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
+    model.setMode = { [weak self] mode in self?.tell(.mode(mode, for: self?.model.target)) }
+    model.trust = { [weak self] in self?.tell(.trust(self?.model.target)) }
     model.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
     model.close = { [weak self] in self?.close() }
     watchFront()
@@ -139,14 +162,20 @@ final class ChatController {
   }
 
   /// `key` false brings it up without the keyboard: the owner is talking, and the app they are in keeps their keys.
-  func open(key: Bool = true) {
+  /// `ask`: the one they open it to answer.
+  func open(key: Bool = true, to ask: String? = nil) {
     made = true
     // Opened by the owner while it stood aside, it is theirs again.
     _ = aside.take(.opened)
     noteFront()
     // One read for the opening: becoming key, this, and the box taking focus all ask, and only the first reads.
     openRead = true
-    if key { window.present() } else { window.orderFrontRegardless() }
+    if key {
+      window.present()
+      model.summon(to: ask)
+    } else {
+      window.orderFrontRegardless()
+    }
     readSelection()
     refresh(asking: true)
   }
@@ -166,9 +195,21 @@ final class ChatController {
     model.link = now?.link
     if let id = now?.id { model.face = faceOf(id) }
     let cameOn = model.online && (!wasOnline || other)
+    if !model.online, voice.lostKOS() { model.error = VoiceCommand.offlineWords }
     wasOnline = model.online
+    if cameOn, !model.toAsk.isEmpty {
+      askingAfter?.invalidate()
+      askingAfter = Timer.scheduledTimer(withTimeInterval: ChatModel.askAfter / .seconds(1), repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.ask(self.model.toAsk)
+        }
+      }
+    }
     if isOpen, model.online, asking || cameOn {
       tell(.open)
+      // Where the chat lives is in the list: the empty chat goes by it.
+      tell(.list)
       tell(.models)
       waitForShow()
     }
@@ -187,17 +228,20 @@ final class ChatController {
 
   /// A chat call from a KOS. Only the one the window talks to is drawn; every one is answered.
   func handle(_ call: Call, _ method: ChatMethod, from origin: String) -> Data? {
-    guard origin == talkingTo else { return try? Outbound.reply(id: call.id, result: EmptyResult()) }
     do {
+      guard origin == talkingTo else {
+        try ChatCalls.unshown(call, as: method)
+        return try? Outbound.reply(id: call.id, result: EmptyResult())
+      }
       switch try ChatCalls.draw(call, as: method, into: model) {
       case .shown:
         showing?.invalidate()
         showing = nil
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
-        if model.sending.isEmpty { heardBack() }
+        if model.unsettled.isEmpty { heardBack() }
         scope()
       case .status:
-        heardBack()
+        if model.waitOver { heardBack() }
       case .other:
         break
       }
@@ -225,20 +269,39 @@ final class ChatController {
   private(set) var saidAt: [String: Date] = [:]
 
   /// `said` has no default: whoever sends says which it was, so words a microphone heard are never taken for typed.
-  private func say(_ text: String, quote: ChatModel.Quote?, said: Said) {
-    if VoiceCommand.liftsStop(spoken: said.spoken), let kos = talkingTo { saidAt[kos] = Date() }
+  private func say(_ text: String, quote: ChatModel.Quote?, said: Said, id: String?) {
+    if VoiceCommand.liftsStop(spoken: said.spoken, words: text), let kos = talkingTo { saidAt[kos] = Date() }
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
     clipboardPicture = nil
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: Self.pictureName, mediaType: "image/png", bytes: file.png) { tell(.attach(part)) }
     }
-    tell(.send(text: text, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said))
+    tell(.send(text: text, to: model.target, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said, mid: id))
+    waitToBeTaken()
+  }
+
+  /// One of the owner's messages again: their own press, so it lifts a Stop as words they type do, unless they were heard.
+  private func rewind(_ again: ChatRewind) {
+    if VoiceCommand.liftsStop(spoken: again.said.spoken, words: again.text ?? ""), let kos = talkingTo { saidAt[kos] = Date() }
+    tell(.rewind(again, beside: beside()))
+    waitToBeTaken()
+  }
+
+  /// How messages stand is asked, and asked again until KOS says.
+  private func ask(_ ids: [String]) {
+    guard model.online, !ids.isEmpty else { return }
+    tell(.standing(ids))
+    waitToBeTaken()
+  }
+
+  private func waitToBeTaken() {
     // KOS says it has the words at once; nothing back in a while is a KOS that cannot talk here.
     taking?.invalidate()
     taking = Timer.scheduledTimer(withTimeInterval: Self.takeWithin, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.model.giveBack("KOS did not take that. It may be a KOS without the Mac window, or not reachable now; your words are back in the box.")
+        guard let self else { return }
+        self.ask(self.model.giveBack())
       }
     }
   }
@@ -264,37 +327,39 @@ final class ChatController {
   private func heard(_ words: String, duringSession: Bool, byHand: Bool) {
     switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere(), connected: model.usable) {
     case .stop: stopSaid()
-    case .refused(let why): keep(words, why: why, inBox: true)
+    case .refused(let why): keep(words, duringSession: duringSession, why: why, box: .unsent(duringSession: duringSession, byHand: byHand))
     case .send: model.sayHeard(words, duringSession: duringSession, byHand: byHand, ownPause: hold.holding)
     }
   }
 
+  /// What the owner dictated on to the box: Stop said whole still stops, and anything else waits after their words, or
+  /// goes with them when Send ended it, where words heard may go at all.
+  private func joined(_ words: String, duringSession: Bool, thenSend: Bool) {
+    switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere() && !words.isEmpty, connected: model.usable) {
+    case .stop: stopSaid()
+    case .refused(let why):
+      if words.isEmpty { model.error = why } else { keep(words, duringSession: duringSession, why: why, box: .append) }
+    case .send:
+      model.join(words, duringSession: duringSession)
+      if thenSend { model.sendDraft() }
+    }
+  }
+
   /// Words the owner watched being heard that are not sent: never a silent discard. Why is said in the chat, and
-  /// the words wait in the box, unsent, for them to send by hand, unless they have something of their own there.
-  private func keep(_ words: String, why: String, inBox: Bool) {
-    Log.voice.notice("kept chars=\(words.count, privacy: .public) inBox=\(inBox && self.model.draft.isEmpty, privacy: .public)")
-    if inBox, model.draft.isEmpty { model.draft = words }
-    model.error = why
+  /// the words wait in the box, unsent, for them to send by hand (HeardBox).
+  private func keep(_ words: String, duringSession: Bool, why: String, box: HeardBox, byMute: Bool = false) {
+    let before = model.draft
+    model.keep(words, duringSession: duringSession, box: box, why: why, byMute: byMute)
+    Log.voice.notice("kept chars=\(words.count, privacy: .public) inBox=\(before != self.model.draft, privacy: .public)")
     // Said once, in the chat.
     voice.note = nil
   }
-
-  /// The microphone is open: listening, about to, or hands-free between two things said.
-  var listening: Bool { voice.active || voice.handsFree }
 
   /// The owner's own off (the panel's Stop listening), or their pause of KOS on this Mac: the microphone closes,
   /// hands-free with it.
   func stopListening(_ why: String) {
     voice.cancel(why)
   }
-
-  /// The owner's Stop: what was being heard is dropped with whatever else stops. Hands-free, theirs to turn off, stays on.
-  func dropHeard() {
-    voice.drop()
-  }
-
-  /// Hands-free lost the recognizer and is trying it again.
-  var reconnecting: Bool { voice.reconnecting }
 
   /// Speaking pauses this chat's session as the owner's hand would; their words gone, the Mac is handed back.
   private func speaking(_ on: Bool) {
@@ -420,7 +485,7 @@ final class ChatController {
   /// KOS stops the chat's turn, ends its sessions here and withdraws any ask for one.
   func tellStop() {
     model.stopTold()
-    tell(.stop)
+    tell(.stop(chat: model.conversation))
   }
 
   private func heardBack() {
@@ -508,8 +573,10 @@ final class ChatController {
     }
   }
 
-  /// KOS for Mac is quitting: a flag an app would not take back after a read is put back before it goes.
+  /// KOS for Mac is quitting: a flag an app would not take back after a read is put back before it goes, and what is
+  /// typed is kept.
   func quitting() {
+    model.saveWords()
     let reader = selection
     selectionQueue.sync { reader.restore() }
   }

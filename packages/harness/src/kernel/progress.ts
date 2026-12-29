@@ -1,3 +1,5 @@
+import type { CallOutcome } from "@kos/shared";
+
 import type { MessageOrigin } from "../models/types.js";
 import { scrubDeep } from "../secrets/scrub.js";
 
@@ -38,8 +40,17 @@ export type ProgressEvent =
       from?: string;
       /** The waiting row those words were, when they waited behind another turn. */
       pendingId?: number;
+      /** The id they were sent with, under who sent them. */
+      mid?: string;
       /** When it began, epoch ms; stamped by the bus when the sender leaves it out. */
       at?: number;
+    }
+  | {
+      /** The chat went back to one of the owner's messages, or is a copy that does: what stands there now, said again, is in it, and what followed is not. */
+      kind: "rewound";
+      conversationId: string;
+      /** The id it was sent again with, under who sent it. */
+      mid?: string;
     }
   | {
       kind: "tool-start";
@@ -55,6 +66,16 @@ export type ProgressEvent =
       yours?: true;
       /** When it began, epoch ms, so a surface can count how long it runs. */
       at?: number;
+      /** The model's id for the call: which of two of one tool, side by side, an end or a wait is about. */
+      toolUseId?: string;
+    }
+  | {
+      /** A call waits on the owner's yes, or no longer does: until it is decided it is no step of the turn's, and its card says it. */
+      kind: "tool-held";
+      conversationId: string;
+      tool: string;
+      held: boolean;
+      toolUseId?: string;
     }
   | {
       kind: "tool-end";
@@ -67,6 +88,11 @@ export type ProgressEvent =
       ms?: number;
       /** How long it waited on the owner's yes, ms, when it asked. */
       waitedMs?: number;
+      /** How it ended when it never reached its tool, as the guard knows it. */
+      outcome?: CallOutcome;
+      /** The ask it left in the Inbox, undecided as this is told. */
+      pendingId?: string;
+      toolUseId?: string;
     }
   | {
       /** A piece of the answer, or of the model's own account of its thinking. */
@@ -118,6 +144,8 @@ export type ProgressEvent =
       kind: "heard";
       conversationId: string;
       said: string;
+      /** The id they were sent with, under who sent them. */
+      mid?: string;
       /** The waiting row the words were, so a surface showing it queued knows it is taken. */
       pendingId?: number;
       from?: string;
@@ -140,15 +168,26 @@ export type ProgressEvent =
       conversationId: string;
       title: string;
     }
+  | {
+      /** KOS put the chat away (quickchats.ts): the list of chats changed. No part of a turn, and never replayed. */
+      kind: "archived";
+      conversationId: string;
+    }
   | { kind: "turn-end"; conversationId: string };
 
 export type ProgressListener = (event: ProgressEvent) => void;
 
-/** What takes secrets out of a turn's words, and how much of a stream it needs held back to see a value whole. */
+/** What takes secrets out of a turn's words, and how much of a stream so far it can be shown with no value split. */
 export interface ProgressScrubber {
   scrub(text: string): string;
-  holdBack(): number;
+  settled(text: string): number;
 }
+
+/** What ends the words being said: the turn goes on to something else. Anything told beside them (a chat named, a note, a picture) leaves the held ones held. */
+const ENDS_WORDS: ReadonlySet<ProgressEvent["kind"]> = new Set(["turn-start", "turn-end", "tool-start", "fresh", "heard"]);
+
+/** Held words this long are looked at again only once there is an eighth more of them, so a long run on its way costs no more to read than its length. They wait that much longer at most, and nothing goes sooner. */
+const LONG_HOLD = 512;
 
 /**
  * How much of a turn's streamed words are kept so a reader arriving late can
@@ -208,11 +247,11 @@ export class ProgressBus {
   private readonly inFlight = new Map<string, ProgressEvent[]>();
   private readonly textSize = new Map<string, number>();
 
-  /** Streamed words not yet passed on, per conversation: a secret's start, perhaps, its rest still to come. */
-  private readonly held = new Map<string, { of: "reasoning" | "text"; text: string }>();
+  /** Streamed words not yet passed on, as they came, per conversation: a secret's start, perhaps, its rest still to come. And how long they are to be before they are looked at again. */
+  private readonly held = new Map<string, { of: "reasoning" | "text"; text: string; lookAt: number }>();
 
   /** `scrubber` takes secret values out of an event's words before anyone sees or keeps them. */
-  constructor(private readonly scrubber: ProgressScrubber = { scrub: (text) => text, holdBack: () => 0 }) {}
+  constructor(private readonly scrubber: ProgressScrubber = { scrub: (text) => text, settled: (text) => text.length }) {}
 
   subscribe(listener: ProgressListener): () => void {
     this.listeners.add(listener);
@@ -233,7 +272,7 @@ export class ProgressBus {
   }
 
   private remember(event: ProgressEvent): void {
-    if (event.kind === "renamed") return;
+    if (event.kind === "renamed" || event.kind === "archived") return;
     const id = event.conversationId;
     if (event.kind === "turn-start") {
       this.inFlight.set(id, [event]);
@@ -291,28 +330,29 @@ export class ProgressBus {
   emit(given: ProgressEvent): void {
     if (given.kind === "delta") return this.stream(given);
     // Words held for this conversation go first, so they stay ahead of what follows them.
-    this.release(given.conversationId);
+    if (ENDS_WORDS.has(given.kind)) this.release(given.conversationId);
     // When a turn began, so a reader joining it later counts from then, not from when it joined.
     const stamped = given.kind === "turn-start" && given.at === undefined ? { ...given, at: Date.now() } : given;
     this.deliver(scrubbed(stamped, (text) => this.scrubber.scrub(text)));
   }
 
   /**
-   * A piece of streamed words, passed on scrubbed, all but its end: the
-   * scrubber's hold-back is kept until more come, so a secret split across
-   * pieces is whole when it is looked for. What is held goes
-   * out before the turn's next step, or its end.
+   * A piece of streamed words, passed on scrubbed at once, all but an end
+   * that may be the start of a secret: that is kept until more come, so a
+   * secret split across pieces is whole when it is looked for. What is held
+   * goes out before the turn's next step, or its end.
    */
   private stream(event: Extract<ProgressEvent, { kind: "delta" }>): void {
     const id = event.conversationId;
     if (this.held.get(id)?.of !== event.of) this.release(id);
-    const clean = this.scrubber.scrub((this.held.get(id)?.text ?? "") + event.text);
-    let cut = Math.max(0, clean.length - this.scrubber.holdBack());
-    // Never between the halves of a character.
-    if (cut > 0 && cut < clean.length && /[\uD800-\uDBFF]/.test(clean[cut - 1]!)) cut -= 1;
-    if (cut < clean.length) this.held.set(id, { of: event.of, text: clean.slice(cut) });
+    const { text: held, lookAt } = this.held.get(id) ?? { text: "", lookAt: 0 };
+    const text = held + event.text;
+    if (text.length < lookAt) return void this.held.set(id, { of: event.of, text, lookAt });
+    const cut = this.scrubber.settled(text);
+    const rest = text.slice(cut);
+    if (rest) this.held.set(id, { of: event.of, text: rest, lookAt: rest.length > LONG_HOLD ? rest.length * 1.125 : 0 });
     else this.held.delete(id);
-    if (cut > 0) this.deliver({ ...event, text: clean.slice(0, cut) });
+    if (cut > 0) this.deliver({ ...event, text: this.scrubber.scrub(text.slice(0, cut)) });
   }
 
   /** What is held for a conversation, passed on now. */
@@ -320,7 +360,7 @@ export class ProgressBus {
     const held = this.held.get(id);
     if (!held) return;
     this.held.delete(id);
-    this.deliver({ kind: "delta", conversationId: id, of: held.of, text: held.text });
+    this.deliver({ kind: "delta", conversationId: id, of: held.of, text: this.scrubber.scrub(held.text) });
   }
 
   private deliver(event: ProgressEvent): void {

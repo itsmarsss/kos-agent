@@ -399,7 +399,7 @@ struct CalendarTests {
     #expect(move.moved(clock: toronto).date == "2026-12-06" && move.moved(clock: toronto).endDate == "2026-12-07")
     let words = move.words(clock: toronto)
     #expect(words.from.hasPrefix("Fri, Dec 4") && words.to.hasPrefix("Sun, Dec 6"))
-    #expect(CalendarWords.card(run, toronto).hasSuffix("Change the schedule to move this."))
+    #expect(CalendarWords.card(run, toronto).hasSuffix("Moves with its schedule."))
   }
 
   @Test func saysWhoseWorkAnItemIsAndWhyItsWordsAreNotTheOwners() throws {

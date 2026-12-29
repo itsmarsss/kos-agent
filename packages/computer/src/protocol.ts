@@ -7,6 +7,8 @@
  * are kept literal rather than clever.
  */
 
+import type { StepEnd } from "@kos/shared";
+
 import { readBuild, type Build } from "./builds.js";
 
 export const PROTOCOL_VERSION = 1;
@@ -116,6 +118,8 @@ export interface Hello extends DeviceState {
   grants?: number;
   /** The version of `screen.watch` the device streams its screen by; absent from one that is only looked at. */
   watch?: number;
+  /** The version of `chat.status`'s story in pieces (`keep`, `more`) the device takes; absent for one told the whole each time. */
+  story?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -150,6 +154,8 @@ export type ErrorCode =
   | "paused"
   | "busy"
   | "denied"
+  /** The owner has KOS paused on the device: not a no to what was asked. */
+  | "paused_here"
   | "permission"
   | "secure_input"
   | "hidden_app"
@@ -162,7 +168,8 @@ export type ErrorCode =
   | "partial"
   | "stale"
   | "not_here"
-  | "key";
+  | "key"
+  | "away";
 
 export interface Reply {
   t: "reply";
@@ -174,7 +181,7 @@ export interface Reply {
 
 export type EventName = "session.paused" | "session.resumed" | "session.scrolled" | "session.extended" | "session.ended";
 
-export type EndReason = "owner" | "expired" | "idle" | "quit" | "host" | "window" | "detached" | "restarted";
+export type EndReason = "owner" | "expired" | "idle" | "quit" | "host" | "window" | "away" | "detached" | "restarted";
 
 export interface DeviceEvent {
   t: "event";
@@ -217,13 +224,17 @@ export type Method =
  * What KOS says to a Chrome's side panel, outside any session: the chat as it
  * stands, the turn's steps as they happen, an approval to decide there, the
  * chats it may switch to and the models it may answer with, and the page
- * beside the panel, read when the chat asks.
+ * beside the panel, read when the chat asks. `chat.show` carries `running:
+ * true` while a turn runs in the chat it shows, and is without it otherwise,
+ * or from an older KOS: the turn itself is told right after.
  */
 export type PanelMethod =
   | "chat.show"
   | "chat.status"
   | "chat.ask"
   | "chat.settled"
+  | "chat.standing"
+  | "chat.unqueued"
   | "chat.chats"
   | "chat.models"
   | "chat.mentions"
@@ -237,13 +248,19 @@ export type PanelMethod =
 /**
  * One line of the panel's chat: the owner's words, KOS's, a note, or the
  * steps a turn took. `at` is when a line of words was written to the chat,
- * epoch milliseconds, absent for one kept before lines kept their time.
+ * epoch milliseconds, absent for one kept before lines kept their time. A
+ * step's `end` is how it ended when it did not simply run; `failed`
+ * goes beside every `end`, for an app from before it, which would draw the
+ * step as one that ran; an app that knows `end` reads it first. `line` is the
+ * number `chat.rewind` names one of the owner's own messages by, beside its
+ * `at`; absent for one that may not be said again: a guest's, one another
+ * chat passed on, one from before lines kept their time.
  */
 export type PanelMessage =
-  | { role: "you"; text: string; files?: string[]; quote?: { text: string; from: string }; at?: number }
+  | { role: "you"; text: string; line?: number; mid?: string; files?: string[]; quote?: { text: string; from: string }; at?: number }
   | { role: "kos"; text: string; at?: number }
   | { role: "note"; text: string; at?: number }
-  | { role: "steps"; steps: { summary: string; failed?: true; frame?: number; ms?: number }[] };
+  | { role: "steps"; steps: { summary: string; failed?: true; end?: StepEnd; frame?: number; ms?: number }[] };
 
 /** A device whose host may put it to sleep keeps the connection with these. */
 export interface Ping {
@@ -514,7 +531,7 @@ function groupOf(raw: Record<string, unknown>): { dialog?: string; menu?: string
   return { ...(dialog ? { dialog } : {}), ...(menu ? { menu } : {}) };
 }
 
-const END_REASONS: readonly string[] = ["owner", "expired", "idle", "quit", "host", "window", "detached", "restarted"] satisfies EndReason[];
+const END_REASONS: readonly string[] = ["owner", "expired", "idle", "quit", "host", "window", "away", "detached", "restarted"] satisfies EndReason[];
 
 /** Why a device says a session ended; any other word is KOS's own end of it, `host`. */
 export function readEndReason(v: unknown): EndReason {
@@ -569,6 +586,7 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(typeof raw.index === "number" && Number.isInteger(raw.index) && raw.index > 0 ? { index: raw.index } : {}),
         ...(typeof raw.grants === "number" && Number.isInteger(raw.grants) && raw.grants > 0 ? { grants: raw.grants } : {}),
         ...(typeof raw.watch === "number" && Number.isInteger(raw.watch) && raw.watch > 0 ? { watch: raw.watch } : {}),
+        ...(typeof raw.story === "number" && Number.isInteger(raw.story) && raw.story > 0 ? { story: raw.story } : {}),
         consent,
         permissions,
         displays,

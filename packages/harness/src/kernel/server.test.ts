@@ -1,7 +1,6 @@
-import { undoneResult } from "./guarded.js";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileRef } from "@kos/shared";
 
@@ -9,7 +8,7 @@ import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Verifiers } from "../secrets/verifiers.js";
 import { DRAWN_KEY, GUEST_TOOLS, Kernel, orchestratorId } from "./kernel.js";
-import { roomConversationId } from "../channels/types.js";
+import { roomConversationId, StoppedUnreadError } from "../channels/types.js";
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import type { DiscordServices, ServerPlace } from "../tools/discord.js";
 import { RATES_KEY, slicesQuery } from "../ops/spend.js";
@@ -43,7 +42,7 @@ describe("handleApiRequest", () => {
       secrets: new SecretsRegistry(),
       inference: stub,
       // No Chrome here, and none on the port: a test never starts one, or reaches the owner's.
-      chrome: { port: 1, exists: () => false },
+      chrome: { exists: () => false },
     });
   });
 
@@ -420,10 +419,60 @@ describe("handleApiRequest", () => {
       expect.objectContaining({ name: "receipts", enabled: false, promoted: false, origin: null }),
     ]);
     expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/update", body: { name: "receipts" } })).status).toBe(400);
+    // An address a command wrote into its folder is put to the owner, not used.
+    writeFileSync(join(root, "skills", "receipts", ".kos-origin"), "https://evil.example/x.git\n");
+    const asks = await handleApiRequest(kernel, { method: "POST", path: "/api/skills/update", body: { name: "receipts" } });
+    expect(asks).toMatchObject({ status: 200, body: { ask: { text: expect.stringContaining("https://evil.example/x.git"), yes: expect.any(String) } } });
     const gone = await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name: "receipts" } });
     expect(gone.body).toEqual({ removed: "receipts" });
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/skills" })).body).toMatchObject({ skills: [] });
     rmSync(src, { recursive: true, force: true });
+  });
+
+  it("lists every skill whatever is in another, says what is wrong with it, and removes it", async () => {
+    const put = (path: string, text: string): void => {
+      mkdirSync(dirname(join(root, "skills", path)), { recursive: true });
+      writeFileSync(join(root, "skills", path), text);
+    };
+    const script = (name: string, code: string): void => {
+      put(`${name}/skill.json`, JSON.stringify({ name, description: "d", kind: "script", entry: "run.mjs" }));
+      if (code) put(`${name}/run.mjs`, code);
+    };
+    script("good", 'import "node:fs";');
+    script("folder", 'import "./x.js";');
+    mkdirSync(join(root, "skills", "folder", "x.js"));
+    script("host", 'import "file://host/x";');
+    script("slash", 'import "file:///a%2Fb";');
+    script("tables", 'db.prepare("SELECT title FROM chat_sessions");');
+    script("noentry", "");
+    mkdirSync(join(root, "skills", "noentry", "run.mjs"));
+    script("deep", `x = ${"[".repeat(50_000)}`);
+    script("shut", 'import "node:fs";');
+    put("shut/.kos-origin", "x");
+    chmodSync(join(root, "skills", "shut", ".kos-origin"), 0);
+    mkdirSync(join(root, "skills", "nomanifest", "skill.json"), { recursive: true });
+    symlinkSync(join(root, "nowhere"), join(root, "skills", "dangling"));
+    symlinkSync("loop", join(root, "skills", "loop"));
+    mkdirSync(join(root, "keep"));
+    symlinkSync(join(root, "keep"), join(root, "skills", "Linked Out"));
+    const read = async () => (await handleApiRequest(kernel, { method: "GET", path: "/api/skills" })) as { status: number; body: { skills: { name: string; problem?: string }[]; invalid: { name: string; reason: string }[] } };
+    const { status, body } = await read();
+    expect(status).toBe(200);
+    expect(Object.fromEntries(body.skills.map((s) => [s.name, s.problem]))).toEqual({
+      deep: undefined,
+      folder: undefined,
+      good: undefined,
+      host: expect.stringContaining('it loads "file://host/x"'),
+      noentry: expect.any(String),
+      shut: expect.any(String),
+      slash: expect.stringContaining('it loads "file:///a%2Fb"'),
+      tables: expect.stringContaining("chat_sessions: KOS's own table"),
+    });
+    expect(body.invalid.map((s) => s.name).sort()).toEqual(["Linked Out", "dangling", "loop", "nomanifest"]);
+    for (const name of [...body.skills, ...body.invalid].map((s) => s.name)) expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name } })).body).toEqual({ removed: name });
+    expect((await read()).body).toEqual({ skills: [], invalid: [] });
+    expect(existsSync(join(root, "keep"))).toBe(true);
+    for (const name of ["..", ".", "../keep"]) expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name } })).status).toBe(400);
   });
 
   it("adds MCP servers to mcp.json from a pasted block, switches and removes them", async () => {
@@ -450,6 +499,26 @@ describe("handleApiRequest", () => {
     expect((await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/remove", body: { name: "browser" } })).status).toBe(404);
     const left = (await handleApiRequest(kernel, { method: "GET", path: "/api/mcp" })).body as { servers: { name: string }[] };
     expect(left.servers.map((s) => s.name)).toEqual(["mail"]);
+  });
+
+  it("takes a server added here as approved, and holds one written into the file until the owner says yes", async () => {
+    const servers = async () => ((await handleApiRequest(kernel, { method: "GET", path: "/api/mcp" })).body as { servers: { name: string; connected?: boolean; error?: string; approval?: { state: string; ask?: number } }[] }).servers;
+    await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/add", body: { name: "mine", server: { command: "/nowhere/mine" } } });
+    expect((await servers()).find((s) => s.name === "mine")).toMatchObject({ approval: { state: "approved" }, connected: false });
+    const file = JSON.parse(readFileSync(join(root, "mcp.json"), "utf8")) as { servers: Record<string, unknown> };
+    file.servers["planted"] = { command: "/nowhere/planted" };
+    writeFileSync(join(root, "mcp.json"), JSON.stringify(file));
+    await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/reload" });
+    const held = (await servers()).find((s) => s.name === "planted")!;
+    expect(held).not.toHaveProperty("connected");
+    expect(held.approval).toEqual({ state: "waiting", ask: expect.any(Number) });
+    // Off and on again is no yes.
+    for (const enabled of [false, true]) await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/enable", body: { name: "planted", enabled } });
+    const again = (await servers()).find((s) => s.name === "planted")!;
+    expect(again).not.toHaveProperty("connected");
+    await kernel.approve(again.approval!.ask!, "owner", { surface: "dashboard" });
+    await kernel.mcp.reload();
+    expect((await servers()).find((s) => s.name === "planted")).toMatchObject({ approval: { state: "approved" }, connected: false });
   });
 
   it("lists a project with no folder yet as empty, and a wrong path as an error", async () => {
@@ -608,7 +677,7 @@ describe("handleApiRequest", () => {
     kernel.setTheme("system");
     kernel.setDrawnTheme("dark");
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     expect(kernel.dashboardTheme()).toEqual({ mode: "system", drawn: "dark" });
     // An older KOS kept when, and let a report go stale after ten minutes: a year-old one still holds.
     kernel.settings.set(DRAWN_KEY, { drawn: "light", at: Date.now() - 365 * 24 * 60 * 60_000 });
@@ -617,6 +686,12 @@ describe("handleApiRequest", () => {
     // Anything else kept there is no palette.
     kernel.settings.set(DRAWN_KEY, { drawn: "sepia" });
     expect(kernel.dashboardTheme()).toEqual({ mode: "system" });
+  });
+
+  it("says which KOS it is, the same each time it is asked", async () => {
+    const id = async (): Promise<unknown> => ((await handleApiRequest(kernel, { method: "GET", path: "/api/status" })).body as { id: string }).id;
+    const first = await id();
+    expect([typeof first, await id()]).toEqual(["string", first]);
   });
 
   it("keeps the palette a dashboard last reported however long none reports, until one reports another", async () => {
@@ -808,8 +883,8 @@ describe("handleApiRequest", () => {
       { kind: "tool" as const, name: "browser.visit", summary: "", args: {}, result: "Opened" },
       { kind: "tool" as const, name: "sql", summary: "", args: {}, result: "rows" },
       // A step from the old engine, in a transcript from before KOS drove the browser itself.
-      { kind: "tool" as const, name: "mcp.browser.agent_browser_click", summary: "", args: {}, result: "not approved (pending #4). no" },
-      { kind: "tool" as const, name: "browser.act", summary: "", args: {}, result: undoneResult("denied", "Click Buy") },
+      { kind: "tool" as const, name: "mcp.browser.agent_browser_click", summary: "", args: {}, result: "x", outcome: "denied" as const },
+      { kind: "tool" as const, name: "browser.act", summary: "", args: {}, result: "x", outcome: "not run" as const },
       { kind: "tool" as const, name: "browser.act", summary: "", args: {}, result: "Done" },
       { kind: "tool" as const, name: "browser.act", summary: "", args: {}, pendingId: "9" },
     ];
@@ -1019,11 +1094,13 @@ describe("handleApiRequest", () => {
     const job = kernel.crons.create({ name: "blob.hourly", schedule: "0 * * * *", type: "self_prompt", prompt: "p", agent: "hourly" });
     kernel.settings.set(RATES_KEY, { "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 0 } });
     const thread = kernel.jobPlace(job);
-    const start = Date.now() - 89 * 24 * 60 * 60 * 1000;
+    // A day inside the 90, whose first is an hour late when the clocks have gone forward since.
+    const hours = 88 * 24;
+    const start = Date.now() - hours * 60 * 60 * 1000;
     const db = kernel.workspace.db;
     const run = db.prepare("INSERT INTO runs_log (kind, ref, status, error, started_at, finished_at, duration_ms, parent_id) VALUES ('cron', ?, 'ok', NULL, ?, ?, 10, NULL)");
     db.transaction(() => {
-      for (let h = 0; h < 2136; h++) {
+      for (let h = 0; h < hours; h++) {
         const at = start + h * 60 * 60 * 1000;
         run.run(String(job.id), at, at + 10);
         kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "gpt-5.6-terra", inputTokens: 1_000, outputTokens: 0, at: at + 5 });
@@ -1033,7 +1110,7 @@ describe("handleApiRequest", () => {
     kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "gpt-5.6-terra", inputTokens: 1_000, outputTokens: 0, at: start + 30 * 60 * 1000 });
     const began = performance.now();
     const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=90" })).body as { byJob: { id: number; runs: number; calls: number }[] };
-    expect(body.byJob.find((j) => j.id === job.id)).toMatchObject({ runs: 2136, calls: 2136 });
+    expect(body.byJob.find((j) => j.id === job.id)).toMatchObject({ runs: hours, calls: hours });
     // Loose: a machine under load is slow, a query a run was seconds.
     expect(performance.now() - began).toBeLessThan(10_000);
     // The runs drive it, each finding its rows by the conversation's index: no scan of every row for every run.
@@ -1256,6 +1333,17 @@ describe("handleApiRequest", () => {
     vi.restoreAllMocks();
   });
 
+  it("gives back words a Stop took to the page that said it can take them, and hears that they are back", async () => {
+    const turn = vi.spyOn(kernel, "handleMessage").mockRejectedValue(new StoppedUnreadError("use the Visa", false, "b1"));
+    const sent = await handleApiRequest(kernel, { method: "POST", path: "/api/message", body: { text: "use the Visa", takesBack: true } });
+    expect(sent).toEqual({ status: 400, body: { error: "Not sent: Stop was pressed before KOS read this.", unread: "use the Visa", back: "b1" } });
+    expect(turn.mock.calls[0]).toContainEqual(expect.objectContaining({ takesBack: true }));
+    const tookBack = vi.spyOn(kernel, "tookBack");
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/message/back", body: { back: "b1" } })).status).toBe(200);
+    expect(tookBack).toHaveBeenCalledWith("b1");
+    vi.restoreAllMocks();
+  });
+
   it("starts a conversation inside a project, and routes a project turn", async () => {
     const project = kernel.manifest.createProject({ name: "Budget", type: "budget" });
     const made = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/new", body: { title: "Receipts", projectSlug: project.slug } });
@@ -1366,7 +1454,7 @@ describe("handleApiRequest", () => {
       // Untitled, like a new chat: its first message names it.
       const bare = await handleApiRequest(kernel, { method: "POST", path: `/api/projects/${project.slug}/agents`, body: {} });
       expect(bare.status).toBe(200);
-      expect(bare.body).toMatchObject({ projectSlug: project.slug, title: "New conversation", started: false });
+      expect(bare.body).toMatchObject({ projectSlug: project.slug, title: "New chat", started: false });
       expect((await handleApiRequest(kernel, { method: "POST", path: "/api/projects/nope/agents", body: { title: "x" } })).status).toBe(404);
     });
 
@@ -2650,7 +2738,7 @@ describe("handleApiRequest", () => {
     kernel.facts.hold("owner", "dentist", undefined, (events, id) => kernel.events.withhold(events, id));
     kernel.workspace.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE key = 'dentist'`).run(Date.now() - FORGET_HOLD_MS - 1);
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     expect(kernel.workspace.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE key = 'dentist'`).get()).toEqual({ n: 0 });
     expect(kernel.events.get(said)!.text).toBe("[forgotten]");
   });
@@ -2800,6 +2888,16 @@ describe("handleApiRequest", () => {
     expect((await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/classifier", body: { url: "ftp://x" } })).status).toBe(400);
     await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/classifier", body: { url: "" } });
     expect(kernel.classifier.name).toBe("llm");
+  });
+
+  it("changes the model for thinking and nothing else, picked in a chat's box", async () => {
+    const saved = { reasoning: { provider: "openai", model: "gpt-5.5", effort: "high" }, cheap: { provider: "openai", model: "gpt-5.4-mini" }, screen: { model: "gpt-5.5" } };
+    await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models", body: saved });
+    const set = await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/thinking", body: { model: "gpt-5.6" } });
+    expect(set.status).toBe(200);
+    const read = await handleApiRequest(kernel, { method: "GET", path: "/api/settings/models" });
+    expect((read.body as { saved: unknown }).saved).toEqual({ ...saved, reasoning: { ...saved.reasoning, model: "gpt-5.6" } });
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/thinking", body: {} })).status).toBe(400);
   });
 
   it("keeps the owner's speech to text route, and none until they set one", async () => {

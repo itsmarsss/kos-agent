@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   Card,
-  clearSecretValues,
   Count,
   EmptyState,
   FilterBar,
@@ -10,41 +9,42 @@ import {
   ListLayout,
   listState,
   PageBar,
+  pageArrive,
+  ease,
   PlusIcon,
-  readSecretValues,
   Row,
   RowGroup,
   RowsLoading,
-  SecretField,
-  takeSecretValues,
   toast,
   useListKeys,
   usePaneMode,
   When,
   type ChipOption,
-  type PageBarProps,
 } from "@kos/kit";
+import { m } from "motion/react";
 import type { SecretSummary, VaultStatus } from "@kos/shared";
 
 import { useBackCloses } from "./backcloses.js";
 import { useHashParam } from "./hashparams.js";
 import { hrefFor } from "./routes.js";
 import { SecretPane } from "./secretpane.js";
-import { KIND_LOOK, MISMATCH, typedTwice } from "./secretparts.js";
+import { KIND_LOOK } from "./secretparts.js";
 import { refusal, secretsApi, SecretsError } from "./secrets.js";
 import { SecretSheet } from "./SecretSheet.js";
-import { inUse, KIND_FILTERS, kindCounts, opensByPassphrase, scrubbedWords, secretShown, unlocksWords, whereWords, withSecret, type KindFilter } from "./secretstate.js";
+import { SetupForm } from "./VaultGate.js";
+import { VaultLocked } from "./VaultUnlock.js";
+import { inUse, KIND_FILTERS, kindCounts, opensByPassphrase, secretShown, whereWords, withSecret, type KindFilter } from "./secretstate.js";
 
 /**
  * Secrets: the passwords, cards and keys KOS uses without seeing them.
  *
- * The vault's state is the page's: the bar's chip says open or locked, and
- * its details card says how it opens and, while locked, takes the
- * passphrase. Then a row a secret, by its label, its hint and where it may
- * be used; a row opens its pane. Values go in and never come back out, but
- * by a reveal with a step-up. Locked, nothing that needs the vault works:
- * the page says why, with Unlock, and lists only the env file's secrets.
- * Its key, passphrase, unlock at login and Wipe are in Settings, Security.
+ * The vault's state is the page's. Locked, the page is where it is unlocked
+ * (VaultUnlock.tsx), over the env file's secrets, the only ones it can list;
+ * the bar's chip puts the focus in the passphrase. Open, it is a row a
+ * secret, by its label, its hint and where it may be used; a row opens its
+ * pane. Values go in and never come back out, but by a reveal with a
+ * step-up. How the vault opens, its key, passphrase, unlock at login and
+ * Wipe are in Settings, Security, where the open chip goes.
  */
 
 const SECURITY = hrefFor({ name: "settings", section: "security" });
@@ -58,8 +58,10 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const [shown, setShown] = useState<string | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [cardOpen, setCardOpen] = useState(false);
+  /** Opened from this page: the list arrives in the lock's place, rather than being there at once as on a visit. */
+  const [justOpened, setJustOpened] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const lock = useRef<HTMLElement>(null);
   const mode = usePaneMode();
 
   /** The vault and its secrets read again; says whether it could be. */
@@ -78,14 +80,6 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  // Locked when the page is first drawn: the card that unlocks it opens, saying why nothing works.
-  const toldLocked = useRef(false);
-  useEffect(() => {
-    if (status === null || toldLocked.current) return;
-    toldLocked.current = true;
-    if (status.state === "locked") setCardOpen(true);
-  }, [status]);
 
   const all = useMemo(() => secrets ?? [], [secrets]);
   const rows = useMemo(() => all.filter((s) => secretShown(s, filter, query)), [all, filter, query]);
@@ -198,11 +192,16 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
     },
     [ids, mode, focusRow],
   );
-  const unlocked = (opened: VaultStatus): void => {
-    setCardOpen(false);
+  /** The list is read before the lock goes, so it takes the lock's place whole. */
+  const unlocked = async (opened: VaultStatus): Promise<void> => {
+    const now = await secretsApi.list().catch((err: unknown) => {
+      setError(refusal(err));
+      return null;
+    });
+    if (now) setSecrets(now);
+    setJustOpened(true);
     setStatus(opened);
-    toast.success("Vault open", { description: "KOS can fill from it again." });
-    void refresh();
+    focusRow(null);
   };
 
   const counts = kindCounts(all, query);
@@ -211,24 +210,24 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const env = rows.filter((s) => s.source === "env");
   const state = listState(secrets !== null, all.length, rows.length);
 
-  const notReady = status?.state === "locked" ? "New secret: unlock the vault first" : "New secret: set up the vault first";
+  const locked = status?.state === "locked";
+  const toPassphrase = (): void => lock.current?.querySelector<HTMLInputElement>("[data-secret]")?.focus();
   const bar = (
     <PageBar
       title="Secrets"
-      // On a phone the group's head counts them: the title and the vault's state keep the bar's room.
+      // On a phone the chips count them, and a group that is only some of them: the title and the vault's state keep the bar's room.
       {...(ready && secrets && mode !== "page" ? { count: all.length } : {})}
-      {...barState(status, unlocked, mode === "page")}
-      detailsOpen={cardOpen}
-      onDetailsOpen={setCardOpen}
-      search={{ value: query, onChange: setQuery, noun: "secrets", onEscape: () => focusRow(keyAt) }}
+      {...(ready ? { status: { tone: "live", word: mode === "page" ? "Open" : "Vault open", onPress: () => void (window.location.hash = SECURITY) } } : {})}
+      {...(locked ? { status: { tone: "needs", word: mode === "page" ? "Locked" : "Vault locked", ...(opensByPassphrase(status) ? { onPress: toPassphrase } : {}) } } : {})}
+      {...(locked ? {} : { search: { value: query, onChange: setQuery, noun: "secrets", onEscape: () => focusRow(keyAt) } })}
       primary={
         // On a phone a + at the bar's end, so the title and the vault's state keep their room.
-        mode === "page" ? (
-          <IconButton label={ready ? "New secret" : notReady} disabled={!ready} onClick={() => setAdding(true)}>
+        !ready ? undefined : mode === "page" ? (
+          <IconButton label="New secret" onClick={() => setAdding(true)}>
             <PlusIcon size={16} title="" />
           </IconButton>
         ) : (
-          <button type="button" className="btn btn--primary" disabled={!ready} {...(ready ? {} : { title: notReady })} onClick={() => setAdding(true)}>
+          <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
             New secret
           </button>
         )
@@ -263,7 +262,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       <ListLayout
         bar={bar}
         mode={mode}
-        {...(state === "rows" || state === "no-match" ? { filter: <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} {...(mode === "beside" ? { tail: "KOS never sees a value" } : {})} /> } : {})}
+        {...(!locked && (state === "rows" || state === "no-match") ? { filter: <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} /> } : {})}
         pane={
           open &&
           status && (
@@ -283,32 +282,23 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
           )
         }
       >
-        <div ref={list} className="secret-rows" tabIndex={-1}>
+        <m.div key={locked ? "locked" : "list"} ref={list} className="secret-rows" tabIndex={-1} {...(justOpened ? pageArrive : {})} transition={ease}>
           {error && (
             <p className="ops-alert ops-alert--err" role="alert">
               {error}
             </p>
           )}
           {status?.state === "absent" && (
-            <SetupCard
-              onDone={(made) => {
-                setStatus(made);
-                void refresh();
-              }}
-            />
+            <Card title="Set up the vault">
+              <SetupForm
+                onDone={(made) => {
+                  setStatus(made);
+                  void refresh();
+                }}
+              />
+            </Card>
           )}
-          {status?.state === "locked" && (
-            <EmptyState
-              title="Vault locked"
-              action={
-                <button type="button" className="btn btn--primary" onClick={() => setCardOpen(true)}>
-                  {opensByPassphrase(status) ? "Unlock" : "Why it is locked"}
-                </button>
-              }
-            >
-              Nothing fills until it opens.
-            </EmptyState>
-          )}
+          {locked && <VaultLocked status={status} onDone={unlocked} autoFocus={mode !== "page"} boxRef={lock} />}
           {state === "loading" && <RowsLoading label="Secrets" />}
           {state === "empty" && ready && (
             <EmptyState
@@ -318,9 +308,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
                   New secret
                 </button>
               }
-            >
-              Logins, cards and keys KOS fills without seeing.
-            </EmptyState>
+            />
           )}
           {state === "no-match" && (
             <EmptyState
@@ -335,16 +323,16 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
             />
           )}
           {vault.length > 0 && (
-            <RowGroup title="In the vault" count={vault.length}>
+            <RowGroup title="In the vault" count={vault.length} said={vault.length === counts[filter]}>
               {vault.map(row)}
             </RowGroup>
           )}
           {env.length > 0 && (
-            <RowGroup title="From the env file" count={env.length}>
+            <RowGroup title="From the env file" count={env.length} said={env.length === counts[filter]}>
               {env.map(row)}
             </RowGroup>
           )}
-        </div>
+        </m.div>
       </ListLayout>
       <SecretSheet
         open={adding}
@@ -363,118 +351,5 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
         }}
       />
     </div>
-  );
-}
-
-/** The bar's chip and details card for the vault as it stands: open, or locked with the way to open it. On a phone the chip says it in one word, so the title keeps its room. */
-function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => void, short: boolean): Pick<PageBarProps, "status" | "details"> {
-  if (!status || status.state === "absent") return {};
-  const elsewhere = { label: "Its key", value: <a className="link" href={SECURITY}>Settings, Security</a> };
-  if (status.state === "ready") {
-    return {
-      status: { tone: "live", word: short ? "Open" : "Vault open", opensDetails: true },
-      details: {
-        facts: [{ label: "Opens", value: unlocksWords(status) }, { label: "Hidden", value: scrubbedWords(status.scrubbed) }, elsewhere],
-      },
-    };
-  }
-  return {
-    status: { tone: "needs", word: short ? "Locked" : "Vault locked", opensDetails: true },
-    details: {
-      about: "Names stay hidden until it opens.",
-      facts: [{ label: "Opens", value: unlocksWords(status) }, elsewhere],
-      children: <UnlockForm status={status} onDone={onUnlocked} />,
-    },
-  };
-}
-
-/** The passphrase, in the details card: read, and cleared only once it has worked, so a failed try keeps what was typed. */
-function UnlockForm({ status, onDone }: { status: VaultStatus; onDone: (s: VaultStatus) => void }): ReactElement {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const { passphrase } = readSecretValues(form);
-    if (!passphrase) return setError("Type the passphrase.");
-    setBusy(true);
-    try {
-      const opened = await secretsApi.unlock(passphrase);
-      clearSecretValues(form);
-      setError(null);
-      onDone(opened);
-    } catch (err) {
-      setError(refusal(err));
-      // Kept for a retry (KOS restarting, say), and selected, so a mistyped one is typed over rather than added to.
-      form.querySelector<HTMLInputElement>("input[data-secret]")?.select();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="secret-unlock">
-      {status.problem && (
-        <p className="secret-warn" role="alert">
-          {status.problem}
-        </p>
-      )}
-      {status.atLogin && <p className="secret-warn">{status.atLogin}</p>}
-      {opensByPassphrase(status) && (
-        <form aria-label="Unlock the vault" data-autofocus="" onSubmit={(e) => void submit(e)} autoComplete="off">
-          <div className="secret-reveal-row">
-            <SecretField label="Passphrase" name="passphrase" />
-            <button type="submit" className="btn btn--primary" disabled={busy}>
-              Unlock
-            </button>
-          </div>
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          )}
-        </form>
-      )}
-    </div>
-  );
-}
-
-/** No vault yet: made here, with a passphrase or a key file. */
-function SetupCard({ onDone }: { onDone: (s: VaultStatus) => void }): ReactElement {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
-    if (!typedTwice(e.currentTarget, "passphrase", "again")) return setError(MISMATCH);
-    const { passphrase } = takeSecretValues(e.currentTarget);
-    setError(null);
-    setBusy(true);
-    try {
-      const made = await secretsApi.init(passphrase);
-      toast.success("Vault made");
-      onDone(made);
-    } catch (err) {
-      setError(refusal(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card title="Set up the vault">
-      <form className="secret-gate-form" onSubmit={(e) => void submit(e)} autoComplete="off">
-        <p className="hint">With a passphrase it locks after each start; forget it and the secrets are gone.</p>
-        <div className="secret-gate-row">
-          <SecretField label="Passphrase (optional)" name="passphrase" newPassword />
-          <SecretField label="Type it again" name="again" newPassword />
-          <button type="submit" className="btn btn--primary" disabled={busy}>
-            Create vault
-          </button>
-        </div>
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )}
-      </form>
-    </Card>
   );
 }

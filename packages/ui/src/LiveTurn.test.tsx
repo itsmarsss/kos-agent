@@ -1,11 +1,27 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { formatElapsed } from "@kos/kit";
+import { formatElapsed, KosLink } from "@kos/kit";
 
-import { congregationHead, LiveTurn } from "./LiveTurn.js";
+import { TurnSteps } from "./TurnSteps.js";
 import type { CongregationMember, Live } from "./progress.js";
+import { congregationHead, LiveFoot, LiveTurn as Steps } from "./LiveTurn.js";
+
+/** A turn as the chat draws it: its steps and words, and the working line until it ends. */
+function LiveTurn({ live, ...foot }: Parameters<typeof LiveFoot>[0] & { live: Live }) {
+  return (
+    <>
+      <Steps live={live} placeOf={(said) => `t${test}:${said}`} />
+      {!live.ended && <LiveFoot live={live} {...foot} />}
+    </>
+  );
+}
+
+
+/** A place of its own for each test: a chip left open in one is open for as long as the page is. */
+let test = 0;
+beforeEach(() => void (test += 1));
 
 const base: Live = { steps: [], text: "", since: Date.now() };
 
@@ -17,7 +33,30 @@ describe("LiveTurn states", () => {
     expect(screen.getByText("Thinking")).toBeTruthy();
   });
 
-  it("names the tool while one is running, rather than saying thinking", () => {
+  it("stands still out of KOS's reach, and goes on once it answers again", () => {
+    vi.useFakeTimers();
+    try {
+      const live: Live = { ...base, text: "On it", since: Date.now() - 36_000 };
+      const at = (link: "on" | "away") => (
+        <KosLink.Provider value={link}>
+          <LiveTurn live={live} />
+        </KosLink.Provider>
+      );
+      const { container, rerender } = render(at("on"));
+      const now = (): (string | undefined)[] => [container.querySelector(".live-what")?.textContent ?? "", container.querySelector(".live-elapsed")?.textContent ?? "", container.querySelector<HTMLElement>(".live-dots")?.dataset.still];
+      expect(now()).toEqual(["Working", "36s", undefined]);
+      rerender(at("away"));
+      act(() => void vi.advanceTimersByTime(20_000));
+      expect(now()).toEqual(["Working", "36s", "true"]);
+      rerender(at("on"));
+      act(() => void vi.advanceTimersByTime(1_000));
+      expect(now()).toEqual(["Working", "57s", undefined]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names the step at work on its chip, and only that it works at its foot", () => {
     render(
       <LiveTurn
         live={{
@@ -34,8 +73,8 @@ describe("LiveTurn states", () => {
         }}
       />,
     );
-    expect(screen.getByText("Running List pages")).toBeTruthy();
-    expect(screen.queryByText("Thinking")).toBeNull();
+    expect(screen.getByRole("button", { name: "Steps, now: List pages" })).toBeTruthy();
+    expect(screen.getByText("Working")).toBeTruthy();
   });
 
   it("shows the owner's mid-turn words between the steps, where the turn took them in", () => {
@@ -47,7 +86,8 @@ describe("LiveTurn states", () => {
     expect(said?.textContent).toContain("skip the ebooks");
     expect(said?.textContent).toContain("via Discord");
     const text = container.textContent ?? "";
-    expect(text.indexOf("Start in Chrome")).toBeLessThan(text.indexOf("skip the ebooks"));
+    // The chip before them is over, and the one after them is the turn's now.
+    expect(text.indexOf("1 step")).toBeLessThan(text.indexOf("skip the ebooks"));
     expect(text.indexOf("skip the ebooks")).toBeLessThan(text.indexOf("Search"));
   });
 
@@ -94,7 +134,7 @@ describe("LiveTurn states", () => {
         }}
       />,
     );
-    expect(container.lastElementChild?.querySelector(".live-what")?.textContent).toBe("Running page 1");
+    expect(container.lastElementChild?.querySelector(".live-what")?.textContent).toBe("Working");
 
     rerender(<LiveTurn live={{ ...live, ended: true }} />);
     expect(container.querySelector(".live-dots")).toBeNull();
@@ -128,10 +168,12 @@ describe("LiveTurn states", () => {
     expect(foot?.querySelector(".live-what")?.textContent).toBe("Waiting on you");
     expect(foot?.querySelector(".live-dots")).toBeNull();
     expect(foot?.querySelector(".live-elapsed")).toBeNull();
-    expect(container.textContent).not.toContain("Running");
+    // Its card is in the thread, and says it.
+    rerender(<LiveTurn live={live} waiting card />);
+    expect(container.querySelector(".live-what")).toBeNull();
 
     rerender(<LiveTurn live={live} />);
-    expect(container.lastElementChild?.querySelector(".live-what")?.textContent).toBe("Running rm build");
+    expect(container.lastElementChild?.querySelector(".live-what")?.textContent).toBe("Working");
     expect(container.querySelector(".live-dots")).toBeTruthy();
   });
 
@@ -152,7 +194,7 @@ describe("LiveTurn states", () => {
         }}
       />,
     );
-    expect(container.querySelector(".toolcall")?.textContent).toContain("SELECT 1");
+    expect(container.querySelector(".steps")?.textContent).toContain("SELECT 1");
     expect(screen.getByText("Thinking")).toBeTruthy();
   });
 
@@ -179,11 +221,10 @@ describe("LiveTurn states", () => {
         }}
       />,
     );
-    const head = container.querySelector<HTMLElement>(".toolcall-head");
-    expect(head).toBeTruthy();
-    fireEvent.click(head!);
-    expect(container.querySelector(".toolcall")?.textContent).toContain("notes.md");
-    expect(container.querySelector(".toolcall")?.textContent).toContain("hello");
+    fireEvent.click(container.querySelector<HTMLElement>(".steps-chip")!);
+    fireEvent.click(container.querySelector<HTMLElement>(".steps-row")!);
+    expect(container.querySelector(".steps")?.textContent).toContain("notes.md");
+    expect(container.querySelector(".steps")?.textContent).toContain("hello");
   });
 
   it("shows what a finished call returned", () => {
@@ -205,8 +246,9 @@ describe("LiveTurn states", () => {
         }}
       />,
     );
-    fireEvent.click(container.querySelector<HTMLElement>(".toolcall-head")!);
-    expect(container.querySelector(".toolcall")?.textContent).toContain("1 row");
+    fireEvent.click(container.querySelector<HTMLElement>(".steps-chip")!);
+    fireEvent.click(container.querySelector<HTMLElement>(".steps-row")!);
+    expect(container.querySelector(".steps")?.textContent).toContain("1 row");
   });
 
   it("shows a thought as it streams", () => {
@@ -218,6 +260,37 @@ describe("LiveTurn states", () => {
     expect(container.querySelector(".thinking")?.textContent).toContain(
       "Working it out",
     );
+  });
+});
+
+describe("a turn's chip", () => {
+  afterEach(cleanup);
+  const tool = (over: object) => ({ kind: "tool" as const, tool: "shell.run", summary: "Run the checks", done: true, isError: false, ...over });
+
+  it("leaves out a call the owner has not decided, and says one they refused did not run", () => {
+    const at = (over: object): Live => ({ ...base, steps: [tool({ summary: "Read notes" }), tool(over)] });
+    const { rerender } = render(<LiveTurn live={at({ done: false, held: true })} />);
+    expect(screen.getByRole("button", { name: "1 step" })).toBeTruthy();
+    rerender(<LiveTurn live={at({ result: "x", outcome: "denied" })} />);
+    expect(screen.getByRole("button", { name: "2 steps, 1 denied" }).hasAttribute("data-lit")).toBe(false);
+    // Left in the Inbox, it is still only asked for.
+    rerender(<LiveTurn live={at({ result: "x", pendingId: "4" })} />);
+    expect(screen.getByRole("button", { name: "1 step" })).toBeTruthy();
+  });
+
+  it("holds what KOS thought between its steps, stays open as the turn ends, and as its kept copy takes its place", () => {
+    const steps = [{ kind: "reasoning" as const, text: "**Two** files to read" }, tool({ result: "ok" }), { kind: "reasoning" as const, text: "Now the checks" }, tool({ done: false })];
+    const { container, rerender } = render(<LiveTurn live={{ ...base, steps }} />);
+    expect(container.querySelector(".thinking")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Steps, now: Run the checks" }));
+    const rows = (): (string | null)[] => [...container.querySelectorAll(".steps-row")].map((r) => r.textContent);
+    const all = ["ThoughtTwo files to read", "Run the checks", "ThoughtNow the checks", "Run the checks"];
+    expect(rows()).toEqual(all);
+    rerender(<LiveTurn live={{ ...base, steps, ended: true }} />);
+    expect(rows()).toEqual(all);
+    cleanup();
+    const kept = render(<TurnSteps place={`t${test}:0`} items={[{ kind: "tool", name: "shell.run", summary: "Run the checks", args: {}, result: "ok" }]} />);
+    expect(kept.container.querySelector(".steps-chip")?.getAttribute("aria-expanded")).toBe("true");
   });
 });
 
@@ -260,7 +333,7 @@ describe("joining a turn already in progress", () => {
         }}
       />,
     );
-    expect(container.querySelector(".toolcall")?.textContent).toContain("SELECT 1");
+    expect(screen.getByRole("button", { name: "1 step" })).toBeTruthy();
     expect(screen.queryByText("Thinking")).toBeNull();
     expect(container.querySelector(".live-dots")).toBeNull();
   });
@@ -277,7 +350,7 @@ describe("joining a turn already in progress", () => {
         }}
       />,
     );
-    expect(container.querySelector(".toolcall")?.textContent).toContain("SELECT 1");
+    expect(container.querySelector(".steps")?.textContent).toContain("SELECT 1");
   });
 });
 

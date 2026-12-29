@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { SecretsRegistry, Vault, Verifiers } from "@kos/harness";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runSecrets, type SecretsCli } from "./secrets.js";
+import { runSecrets, serverTokens, type SecretsCli } from "./secrets.js";
 
 let root: string;
 let lines: string[];
@@ -57,6 +57,28 @@ describe("kos secrets", () => {
     expect(stripe!.use.http.hosts).toEqual(["api.stripe.com"]);
     expect(visa!.hint).toBe("•••• 4242");
     expect(asked).toEqual([]);
+  });
+
+  it("keeps a server's token in the vault, asked for or in a pasted header, and leaves the entry its reference", async () => {
+    await runSecrets(["init"], { passphrase: true }, cli(["long enough phrase", "long enough phrase"]));
+    asked = [];
+    const url = "https://mail.example.com/mcp";
+    const typed = cli(["mail-canary-token", "long enough phrase"]);
+    const { servers: one } = await serverTokens({ mail: { url } }, {}, "mail", typed);
+    expect(asked).toEqual([{ question: "Token: ", hidden: true }, { question: "Vault passphrase: ", hidden: true }]);
+    const [secret] = typed.vault!.list();
+    expect(one).toEqual({ mail: { url, headers: { Authorization: `Bearer {{secret:${secret!.handle}}}` } } });
+    expect(secret!.use.mcp).toEqual({ servers: [{ name: "mail", at: url }] });
+    const { servers: pasted } = await serverTokens({ notes: { url, headers: { Authorization: "Bearer notes-canary-token" } } }, {}, undefined, typed);
+    expect(JSON.stringify(pasted)).not.toContain("canary");
+    await expect(serverTokens({ mail: { url } }, {}, "mail", { ...typed, stdin: async () => " " })).rejects.toThrow(/no token/);
+  });
+
+  it("keeps a server's off tools off as it is added again, but for those the new entry names", async () => {
+    const url = "https://mail.example.com/mcp";
+    const before = { mail: { url, tools: { send: "off" as const, wipe: "off" as const, read: "safe" as const } } };
+    const { servers } = await serverTokens({ mail: { url, risk: "safe", tools: { wipe: "risky" } }, notes: { url } }, before, undefined, cli());
+    expect(servers).toEqual({ mail: { url, risk: "safe", tools: { wipe: "risky", send: "off" } }, notes: { url } });
   });
 
   it("asks a passphrase vault's passphrase before a change, and rotates, exports, removes and wipes", async () => {

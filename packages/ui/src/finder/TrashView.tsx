@@ -46,7 +46,7 @@ export function TrashView({ onChanged, onDone, onError, onCount, where }: { onCh
 
   return (
     <div className="finder-trash">
-      <div className="finder-trash-bar">
+      <div className="finder-trash-bar" data-heads="">
         <span>{items === null ? "" : items.length === 0 ? "Empty" : `${items.length} item${items.length === 1 ? "" : "s"}`}</span>
         <button type="button" className="btn btn--sm btn--danger" disabled={!items?.length} onClick={() => setAsking("all")}>
           Empty trash
@@ -76,6 +76,7 @@ export function TrashView({ onChanged, onDone, onError, onCount, where }: { onCh
                 const r = [...document.querySelectorAll<HTMLElement>(".finder-trash [data-row-id]")].find((el) => el.dataset.rowId === item.id)?.getBoundingClientRect();
                 setMenu({ item, at: r ? { x: r.left + 24, y: r.bottom } : { x: 0, y: 0 } });
               }}
+              onHold={(_, at) => setMenu({ item, at })}
             />
           ))}
         </RowGroup>

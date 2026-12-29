@@ -49,6 +49,11 @@ export class DeviceError extends Error {
   }
 }
 
+/** A device's refusal as KOS takes it. One from before a pause had its own code (Dec 2026) says it as the owner's `denied`, told by its words. */
+function refusal(code: string, message: string): DeviceError {
+  return new DeviceError(code === "denied" && /^KOS is paused (in this Chrome|on this Mac)\./.test(message) ? "paused_here" : code, message);
+}
+
 export interface LinkDeps {
   hostKey: HostKey;
   /** The paired device with this id, or undefined for one KOS does not know. */
@@ -122,6 +127,8 @@ export class DeviceLink {
   grants = 0;
   /** The version of `screen.watch` it said it streams by; 0 for a device that is only looked at. */
   watch = 0;
+  /** The version of a story in pieces it said it takes; 0 for a device told the whole each time. */
+  story = 0;
   private here = false;
   state: DeviceState | undefined;
   /** The session the device said in its hello it holds, or lost while away and why. */
@@ -208,6 +215,7 @@ export class DeviceLink {
       this.index = frame.index ?? 0;
       this.grants = frame.grants ?? 0;
       this.watch = frame.watch ?? 0;
+      this.story = frame.story ?? 0;
       this.held = frame.session;
       // A Mac is reinstalled from here, so its word alone is not enough: it proves it can read this computer's secret.
       const mac = device.platform === "macos";
@@ -258,7 +266,7 @@ export class DeviceLink {
     this.pending.delete(reply.id);
     clearTimeout(pending.timer);
     if (reply.ok) pending.resolve(reply.result ?? {});
-    else pending.reject(new DeviceError(reply.error?.code ?? "internal", reply.error?.message || "the device refused"));
+    else pending.reject(refusal(reply.error?.code ?? "internal", reply.error?.message || "the device refused"));
   }
 
   private gone(): void {

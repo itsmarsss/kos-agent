@@ -178,7 +178,7 @@ describe("what a call read that the owner did not write", () => {
     expect(readFrom("search.grep", {}, "notes/a.md: ok\nprojects/b/uploads/c.pdf: hit")).toEqual({ kind: "file", where: "a file in uploads or downloads" });
     expect(readFrom("shell.run", { command: "cat uploads/bill.txt" }, "")).toEqual({ kind: "file", where: "a file in uploads or downloads" });
     expect(readFrom("shell.run", { command: "ls" }, "")).toBeUndefined();
-    expect(readFrom("sql", { sql: "SELECT * FROM jobs_leads" }, "", { taintedTables: ["jobs_leads"] })).toEqual({ kind: "stored", where: "jobs_leads" });
+    expect(readFrom("sql", { sql: "SELECT * FROM jobs_leads" }, "", { taintedAmong: (names) => names.find((n) => n === "jobs_leads") })).toEqual({ kind: "stored", where: "jobs_leads" });
     expect(readFrom("artifacts.get", { id: "a1" }, "")).toEqual({ kind: "artifact", where: "a1" });
     expect(readFrom("artifacts.files", { id: "a1", all: true }, "")).toEqual({ kind: "artifact", where: "a1" });
     // A search from a project names hits from its own folder.

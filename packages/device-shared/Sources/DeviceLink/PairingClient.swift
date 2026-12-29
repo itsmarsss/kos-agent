@@ -44,12 +44,7 @@ public enum PairingClient {
     request.httpBody = try JSONEncoder().encode(Request(code: link.code, name: name, platform: platform, publicKey: key.publicKeyBase64))
 
     let (data, status) = try await fetch(request, pin: pin, at: link.address)
-    guard status == 200 else {
-      if status == 403 { throw DeviceError(.denied, "That code is wrong, used or expired. Make a new one in KOS.") }
-      if status == 429 { throw DeviceError(.denied, "Too many tries. Wait a minute, then try again.") }
-      let said = (try? JSONDecoder().decode(Failure.self, from: data))?.error
-      throw DeviceError(.internal, "KOS did not pair: \(said ?? "status \(status)").")
-    }
+    guard status == 200 else { throw refusal(status, data) }
     guard let answer = try? JSONDecoder().decode(Response.self, from: data) else {
       throw DeviceError(.internal, "KOS answered in a way this app does not read. Is the address KOS?")
     }
@@ -60,6 +55,16 @@ public enum PairingClient {
     return Pairing(
       deviceId: answer.device, address: link.address.base.absoluteString, hostKey: hostKey.base64,
       deviceKey: key.rawRepresentation, name: name, pin: pin)
+  }
+
+  /// Why no pairing was made, by the answer's status. What the server says of it is the owner's to read and never the
+  /// log's: whoever answered wrote it.
+  static func refusal(_ status: Int, _ data: Data) -> DeviceError {
+    if status == 403 { return DeviceError(.denied, "That code is wrong, used or expired. Make a new one in KOS.") }
+    if status == 429 { return DeviceError(.denied, "Too many tries. Wait a minute, then try again.") }
+    let said = (try? JSONDecoder().decode(Failure.self, from: data))?.error
+    let logged = "KOS did not pair: status \(status)."
+    return DeviceError(.internal, said.map { "KOS did not pair: \($0)." } ?? logged, logged: logged)
   }
 
   /// The pin of the certificate a KOS on the local network shows, asked before any code is sent: the owner
@@ -110,40 +115,56 @@ public enum PairingClient {
   }
 }
 
+/// A session that follows no redirect, so a pairing code goes to the address the owner gave and nowhere else, and that
+/// takes the certificate it is shown as its kind says.
+private class Unmoved: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  func answer(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+    (.performDefaultHandling, nil)
+  }
+
+  final func urlSession(
+    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    let (disposition, credential) = answer(challenge)
+    completionHandler(disposition, credential)
+  }
+
+  final func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
 /// A session's trust held to a pin, or to the system's checks without one.
-private final class Pinned: NSObject, URLSessionDelegate, @unchecked Sendable {
+private final class Pinned: Unmoved, @unchecked Sendable {
   let box: PinBox
 
   init(box: PinBox) {
     self.box = box
   }
 
-  func urlSession(
-    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-  ) {
-    let (disposition, credential) = box.answer(challenge)
-    completionHandler(disposition, credential)
+  override func answer(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+    box.answer(challenge)
   }
 }
 
 /// A session that takes whatever certificate it is shown, once, to learn its pin. It carries nothing secret:
 /// the probe only asks whether KOS is there.
-private final class SeenPin: NSObject, URLSessionDelegate, @unchecked Sendable {
+private final class SeenPin: Unmoved, @unchecked Sendable {
   private let lock = NSLock()
   private var seen: String?
 
   var pin: String? { lock.withLock { seen } }
 
-  func urlSession(
-    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-  ) {
+  override func answer(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
     guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
           let trust = challenge.protectionSpace.serverTrust, let pin = ServerTrust.pinOf(trust) else {
-      return completionHandler(.performDefaultHandling, nil)
+      return (.performDefaultHandling, nil)
     }
     lock.withLock { seen = pin }
-    completionHandler(.useCredential, URLCredential(trust: trust))
+    return (.useCredential, URLCredential(trust: trust))
   }
 }

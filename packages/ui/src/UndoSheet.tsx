@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 
-import type { UndoItem, UndoSheet as Sheet } from "@kos/shared";
+import type { OwnerLine, UndoItem, UndoSheet as Sheet } from "@kos/shared";
 import { EmptyState, GroupHead, Pill, SheetFoot, Tag, toast } from "@kos/kit";
 
 import { api } from "./api.js";
@@ -74,15 +74,15 @@ function Row({ item, ticked, onTick, busy }: { item: UndoItem; ticked: boolean; 
 export function UndoSheet({
   turn,
   conversationId,
-  rewindIndex,
+  rewindTo,
   onClose,
   onDone,
 }: {
   /** The turn whose sheet is open, or null when it is shut. */
   turn: string | null;
   conversationId: string;
-  /** The owner's message the turn answered, by position, when the chat can go back to before it. */
-  rewindIndex?: number;
+  /** The owner's message the turn answered, when the chat can go back to before it. */
+  rewindTo?: OwnerLine;
   onClose: () => void;
   /** Told after an undo, so the chat and its turns are read again. */
   onDone: () => void;
@@ -117,7 +117,7 @@ export function UndoSheet({
    * The chat goes back only when the turn's changes all can: none that
    * stays, and nothing a program may have written where KOS could not look.
    */
-  const canCut = rewindIndex !== undefined && sheet !== null && !sheet.uncertain && !changes.some((i) => i.state === "kept");
+  const canCut = rewindTo !== undefined && sheet !== null && !sheet.uncertain && !changes.some((i) => i.state === "kept");
   const outside = sheet?.items.filter((i) => i.kind === "outside") ?? [];
   const tick = (id: number, on: boolean): void =>
     setChosen((was) => {
@@ -136,13 +136,18 @@ export function UndoSheet({
       const force = forced.map((i) => i.id);
       // What the owner saw, so a change made since the sheet opened is not overwritten.
       const seen = Object.fromEntries(forced.flatMap((i) => (i.seen ? [[String(i.id), i.seen]] : [])));
-      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force, seen }) : { undone: [], left: [] };
       // The chat goes back only when every change did: words cut from under changes still in place would mislead.
-      const all = changes.every((i) => i.state === "undone" || chosen.has(i.id));
-      const cut = rewind && canCut && all && out.left.length === 0;
-      if (cut) await api.rewind(conversationId, rewindIndex!, { cut: true });
+      const cutting = rewind && canCut && changes.every((i) => i.state === "undone" || chosen.has(i.id));
+      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force, seen, ...(cutting ? { cut: rewindTo! } : {}) }) : { undone: [], left: [] };
+      const cut = cutting && out.left.length === 0;
       const back = `Put back ${out.undone.length} change${out.undone.length === 1 ? "" : "s"}`;
-      if (out.left.length) toast.warning(back, { description: `${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
+      // Refused by now, the changes are back all the same.
+      const kept = cut && (await api.rewind(conversationId, rewindTo!, { cut: true }).then(() => undefined, (err: unknown) => {
+        if (!chosen.size) throw err;
+        return err instanceof Error ? err.message : String(err);
+      }));
+      if (kept) toast.warning(`${back}, but not the chat`, { description: kept });
+      else if (out.left.length) toast.warning(back, { description: `${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
       else toast.success(cut ? `${back} and took the chat back to before the turn` : back);
       onDone();
       onClose();
@@ -191,8 +196,8 @@ export function UndoSheet({
               {sheet.undoneAt
                 ? "This turn was undone. What is left here stayed as it was."
                 : sheet.items.some((i) => i.state === "undone")
-                  ? `${sheet.items.filter((i) => i.state === "undone").length} of these changes were put back already, marked Put back; the rest are as the turn left them or changed since.`
-                  : "Each change is checked against what is there now. One changed since this turn is left as it is unless you tick it."}
+                  ? `${sheet.items.filter((i) => i.state === "undone").length} already put back.`
+                  : "Anything edited since is left alone unless you tick it."}
             </p>
             {changes.length > 0 && (
               <section>
@@ -207,7 +212,7 @@ export function UndoSheet({
             {outside.length > 0 && (
               <section>
                 <GroupHead as="h3" title="Can't undo" count={outside.length} />
-                <p className="undo-intro">Done beyond KOS. Listed so you know; KOS never tries to take these back.</p>
+                <p className="undo-intro">Done beyond KOS: never taken back.</p>
                 <ul className="undo-list">
                   {outside.map((i) => (
                     <Row key={i.id} item={i} ticked={false} busy={busy} onTick={() => undefined} />

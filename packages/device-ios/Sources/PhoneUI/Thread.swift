@@ -4,31 +4,30 @@ import SwiftUI
 
 /// The chat's words, as the Mac's window draws them (DeviceKit's Bubble,
 /// ChatMarkdown and Steps): the owner's on the right, KOS's on the page,
-/// each turn's steps folded to a chip. A running turn ends in its foot, with
-/// Stop beside it, and an ask in a line that opens its sheet.
+/// each turn's steps folded to a chip. A running turn ends in its foot, Stop
+/// being the box's, and an ask in a line that opens its sheet.
 struct Thread: View {
   @ObservedObject var chat: ChatModel
+  /// Moves to the end each time it changes: what waits on the owner has no card here.
+  var toEnd = 0
   let review: () -> Void
   @Environment(\.accessibilityReduceMotion) private var still
   /// The owner is swiping the thread to the left: every line shows its time, as iMessage reveals its times.
   @State private var swiped = false
+  /// Whether the thread follows its end as words arrive.
+  @State private var ending = ThreadEnd()
   /// Every line's time shown from outside the thread too, as a render asks.
   @Environment(\.chatTimesShown) private var shownAbove
 
   var body: some View {
     ScrollViewReader { reader in
       ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-          if chat.lines.isEmpty && chat.sending.isEmpty && chat.notices.isEmpty {
-            EmptyThread(online: chat.usable) { chat.say($0) }
-          }
+        VStack(alignment: .leading, spacing: Self.gap) {
           // Each item from its own values: a step told elsewhere in the turn never redraws the rest of the thread.
           ForEach(chat.items) { item in
-            ItemView(item: item, pictures: chat.pictures(for: item), files: Self.files(of: item, in: chat)).equatable()
+            ThreadItem(item, in: chat, gap: Self.gap, finger: true).equatable()
           }
-          if let foot = chat.foot {
-            Foot(what: foot, since: chat.workingSince ?? Date(), live: chat.footLive, stopDown: chat.stopDown, stop: chat.stop)
-          }
+          Working(in: chat)
           ForEach(chat.asks) { ask in AskLine(ask: ask, review: review) }
           Color.clear.frame(height: 1).id("end")
         }
@@ -38,7 +37,14 @@ struct Thread: View {
         .textSelection(.enabled)
         .environment(\.chatTimesShown, swiped || shownAbove)
         .animation(still ? nil : Theme.hover, value: swiped)
+        .tellsPlace(to: ending)
       }
+      .onChange(of: chat.conversation) { ending.follow() }
+      .onChange(of: toEnd) {
+        ending.follow()
+        end(reader)
+      }
+      .onChange(of: chat.sending.count + chat.asks.count) { was, now in if now > was { ending.follow() } }
       // Sideways only: a drag that is mostly up or down is the thread's scroll.
       .simultaneousGesture(
         DragGesture(minimumDistance: 16)
@@ -50,79 +56,27 @@ struct Thread: View {
       .scrollIndicators(.hidden)
       .scrollDismissesKeyboard(.interactively)
       .defaultScrollAnchor(.bottom)
+      // The box growing under it, or the keyboard, takes nothing off its end.
+      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+        if ending.following { end(reader) }
+      }
       // Once what came in has settled, not on each piece of it: a turn telling its steps a few at a time scrolls once.
       .task(id: [AnyHashable(chat.items.count), AnyHashable(chat.stories.map(\.text)), AnyHashable(chat.asks.count)]) {
         try? await Task.sleep(for: .milliseconds(80))
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, ending.following else { return }
         end(reader)
       }
     }
+    .emptyChat(chat, asks: ChatEmpty.Asks.iphone, finger: true)
   }
 
-  /// The files that go with words on their way, for the item that is those words.
-  private static func files(of item: ChatModel.Item, in chat: ChatModel) -> [String] {
-    if case .sending(_, let text) = item { return chat.sendingFiles[text] ?? [] }
-    return []
-  }
-
+  /// Between two things in the thread.
+  static let gap: CGFloat = 12
   /// How far to the left a swipe goes before the times show.
   static let revealDistance: CGFloat = 32
 
   private func end(_ reader: ScrollViewProxy) {
     withAnimation(still ? nil : Theme.spring) { reader.scrollTo("end", anchor: .bottom) }
-  }
-}
-
-/// One thing in the thread, drawn from its own values alone, so it is redrawn only when they change.
-private struct ItemView: View, Equatable {
-  let item: ChatModel.Item
-  let pictures: [ChatModel.Picture]
-  let files: [String]
-
-  var body: some View {
-    switch item {
-    case .line(_, let line, let time):
-      ChatLine(line, time: time, pictures: pictures)
-    case .mark(_, let mark):
-      TimeMarkLine(mark)
-    case .notice(_, let notice):
-      VStack(alignment: .leading, spacing: 2) {
-        if let from = notice.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
-        ChatMarkdown(notice.text)
-      }
-    case .sending(_, let text):
-      Bubble(text: text, files: files).opacity(0.6).accessibilityLabel("Sending: \(text)")
-    case .story(_, let story):
-      // A turn on the go: its steps so far, live, and what KOS is saying after them, streamed.
-      let told = ChatModel.read(story.text)
-      if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
-      if !told.words.isEmpty { ChatMarkdown(told.words).foregroundStyle(Theme.muted) }
-    }
-  }
-}
-
-/// The foot of a running turn, the kit's Working, with Stop for the thumb: it ends the turn on KOS.
-private struct Foot: View {
-  let what: String
-  let since: Date
-  let live: Bool
-  /// Stop was pressed and KOS may still answer: not pressed again until it has, or is late.
-  let stopDown: Bool
-  let stop: () -> Void
-
-  var body: some View {
-    HStack(spacing: 8) {
-      Working(what: what, since: since, live: live)
-      Spacer(minLength: 8)
-      Button(action: stop) {
-        Label("Stop", systemImage: "stop.fill").labelStyle(.titleAndIcon)
-      }
-      .buttonStyle(KOSButtonStyle(.danger, capsule: true))
-      .frame(minHeight: 44)
-      .disabled(stopDown)
-      .accessibilityLabel(stopDown ? "Stopping KOS" : "Stop KOS")
-      .accessibilityHint("Ends the turn KOS is running")
-    }
   }
 }
 
@@ -145,39 +99,5 @@ private struct AskLine: View {
     .buttonStyle(.plain)
     .accessibilityLabel("\(ask.asker ?? "KOS") asks: \(ask.heading). \(ask.place ?? ask.why ?? ask.reason ?? "")")
     .accessibilityHint("Opens it to approve or deny")
-  }
-}
-
-/// Nothing said yet: KOS's face, what to do, and a few things to ask.
-private struct EmptyThread: View {
-  let online: Bool
-  let ask: (String) -> Void
-
-  static let suggestions = ["What's on today?", "What are you working on?", "Remind me at 5 to call Sam"]
-
-  var body: some View {
-    VStack(spacing: 12) {
-      KOSFace(size: 72, mood: online ? .idle : .asleep)
-        .padding(.top, 40)
-      Text("Ask KOS anything").font(.kos(.title, .semibold))
-      Text("Press the microphone and speak, or type.")
-        .font(.kos(.dense))
-        .foregroundStyle(Theme.muted)
-        .multilineTextAlignment(.center)
-      if online {
-        // Each a thumb's height to press, so the rows need no gap of their own.
-        VStack(spacing: 0) {
-          ForEach(Self.suggestions, id: \.self) { words in
-            Button(words) { ask(words) }
-              .buttonStyle(KOSButtonStyle(.secondary, capsule: true))
-              .frame(minHeight: 44)
-              .contentShape(Rectangle())
-          }
-        }
-        .padding(.top, 6)
-      }
-    }
-    .frame(maxWidth: .infinity)
-    .padding(.horizontal, 24)
   }
 }

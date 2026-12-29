@@ -1,5 +1,5 @@
 import { NavIcon, Tag } from "@kos/kit";
-import { isArtifactKind, type ArtifactKind } from "@kos/shared";
+import { isArtifactKind, stepAsked, stepEnd, type ArtifactKind } from "@kos/shared";
 import { createContext, useContext, useEffect, useState, type ReactElement } from "react";
 
 import type { ChatEvent, PageSummary, Project } from "./api.js";
@@ -60,7 +60,7 @@ function cutField(raw: string, name: string): string | null | undefined {
  * id and title.
  */
 export function writtenArtifact(event: Extract<ChatEvent, { kind: "tool" }>): WrittenArtifact | undefined {
-  if ((event.name !== "artifacts.write" && event.name !== "artifacts.patch") || event.result === undefined || event.isError || event.pendingId !== undefined) return undefined;
+  if ((event.name !== "artifacts.write" && event.name !== "artifacts.patch") || event.result === undefined || stepEnd(event) !== undefined || stepAsked(event)) return undefined;
   // What the store kept is a record; anything else (a refusal in words) is no artifact.
   if (!event.result.trimStart().startsWith("{")) return undefined;
   // A patch's summary is its first line; the check's words follow it.

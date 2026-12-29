@@ -5,7 +5,7 @@ import { askView, SECRET_KINDS, type AskView, type KeyPlatform, type SecretKind 
 import { AskCard, type AskPress } from "@kos/kit";
 
 import type { PendingAction } from "./api.js";
-import { SecretSheet } from "./SecretSheet.js";
+import { NewSecret } from "./NewSecret.js";
 
 /** Whose keyboard this page is read on: keys are said as its caps. */
 export function viewerKeys(): KeyPlatform {
@@ -19,7 +19,7 @@ export function viewerKeys(): KeyPlatform {
  * them, since the host names the ids in them.
  */
 export function pendingView(a: PendingAction): AskView {
-  const view = askView({ tool: a.tool, args: a.args, reason: a.reason, rule: a.rule ?? null, ...(a.yours ? { yours: true } : {}), ...(a.asksAlways ? { asksAlways: true } : {}), ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.secret ? { secret: a.secret } : {}), ...(a.targets ? { targets: a.targets } : {}), ...(a.heldByTaint ? { heldByTaint: true } : {}), platform: viewerKeys() });
+  const view = askView({ tool: a.tool, args: a.args, reason: a.reason, rule: a.rule ?? null, ...(a.yours ? { yours: true } : {}), ...(a.asksAlways ? { asksAlways: true } : {}), ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.fullAccess ? { fullAccess: true } : {}), ...(a.secret ? { secret: a.secret } : {}), ...(a.targets ? { targets: a.targets } : {}), ...(a.heldByTaint ? { heldByTaint: true } : {}), platform: viewerKeys() });
   // The host's words where it sent them: it names the ids in the title and the destination an Always keeps.
   return {
     ...view,
@@ -49,7 +49,7 @@ function askedSecret(args: string): { kind: SecretKind; label?: string } {
  * The dashboard's approval card for one waiting ask, wherever it waits: the
  * Inbox, Needs you on Home, a chat, a build's terminal. A handoff is done
  * or can't be, never kept. A request for a secret opens the new secret's
- * sheet, and is answered once it is saved: the value goes into the vault
+ * sheet (the vault opened first where it is locked), and is answered once it is saved: the value goes into the vault
  * from the sheet, never into the chat.
  */
 export function PendingAsk({
@@ -88,7 +88,7 @@ export function PendingAsk({
     <>
       {request &&
         createPortal(
-          <SecretSheet
+          <NewSecret
             open={adding}
             asked={askedSecret(ask.args)}
             onClose={() => {

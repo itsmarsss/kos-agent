@@ -34,9 +34,9 @@ public enum CalendarWords {
     return day.formatted(style)
   }
 
-  /// A month and its year: "December 2026".
-  public static func month(_ day: Date, _ clock: CalendarClock) -> String {
-    var style = Date.FormatStyle(locale: clock.calendar.locale ?? .current, calendar: clock.calendar).month(.wide).year()
+  /// A month and its year: "December 2026", "Dec 2026" short.
+  public static func month(_ day: Date, _ clock: CalendarClock, short: Bool = false) -> String {
+    var style = Date.FormatStyle(locale: clock.calendar.locale ?? .current, calendar: clock.calendar).month(short ? .abbreviated : .wide).year()
     style.timeZone = clock.zone
     return day.formatted(style)
   }
@@ -126,7 +126,7 @@ public enum CalendarWords {
     if let next = item.nextRun { lines.append("Next at \(time(next, clock))") }
     if let error = item.error, !error.isEmpty { lines.append(CalendarText.line(error)) }
     switch item.source {
-    case .cron: lines.append("Change the schedule to move this.")
+    case .cron: lines.append("Moves with its schedule.")
     case .google, .microsoft:
       lines.append("From \(provider(item.source)), may be someone else's invite.")
       lines.append("Read only here: change it in \(item.source == .google ? "Google Calendar" : "Outlook").")

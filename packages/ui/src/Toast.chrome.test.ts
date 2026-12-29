@@ -50,7 +50,7 @@ function Closing() {
 const SHEETS = {
   none: () => null,
   chat: () => h(Fragment, null,
-    h("header", { className: "phonebar" }, h("span", { className: "brand" }, "KOS")),
+    h("header", { className: "phonebar", "data-heads": "" }, h("span", { className: "brand" }, "KOS")),
     h("div", { className: "composer-box", style: { position: "fixed", left: innerWidth > 860 ? "18rem" : "0.75rem", right: "0.75rem", bottom: "0.75rem", height: "7rem" } },
       h("textarea", { className: "input", "aria-label": "Message" }),
       h("button", { type: "button", className: "btn btn--primary" }, "Send"))),
@@ -208,7 +208,7 @@ describe.skipIf(!CHROME)("the toasts over an open sheet, in a real Chrome", () =
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "styles.css", "touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="dark"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="dark"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     const base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -305,6 +305,19 @@ describe.skipIf(!CHROME)("the toasts over an open sheet, in a real Chrome", () =
         await value("shut()");
         const m = await measured(".drawer");
         expect([m.right, m.top]).toEqual([corner.right, corner.top]);
+      }, 30_000);
+
+      it.skipIf(w.coarse)("stays clear of a drawer on its way out, which keeps its taps", async () => {
+        await shown("closing");
+        const leaving = await value<{ left: boolean; taps: string; still: boolean }>(`(async () => {
+          const edge = () => Math.round(document.querySelector(".kos-toasts").getBoundingClientRect().right);
+          const before = edge();
+          shut();
+          for (let i = 0; i < 30 && !document.querySelector("[data-leaving]"); i++) await new Promise(requestAnimationFrame);
+          const away = document.querySelector(".drawer-backdrop[data-leaving]");
+          return { left: !!away, taps: away && getComputedStyle(away).pointerEvents, still: edge() === before };
+        })()`);
+        expect(leaving).toEqual({ left: true, taps: "auto", still: true });
       }, 30_000);
 
       const SHEETS = [

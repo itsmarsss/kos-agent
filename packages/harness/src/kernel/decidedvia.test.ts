@@ -10,6 +10,7 @@ import { ApprovalQueue, type EnqueueInput, type PendingAction } from "../ops/app
 import { AuditLog } from "../ops/audit.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
+import { turnStop } from "./caller.js";
 import { parseChatCommand } from "./chatcommands.js";
 import { Kernel } from "./kernel.js";
 import { handleApiRequest } from "./server.js";
@@ -50,7 +51,7 @@ describe("where each decision came from, and asks whose turn is gone", () => {
   const orphanOf = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({ ...ORPHAN_DELETE, conversationId: maintenance, ...over });
 
   const boot = async (): Promise<Kernel> => {
-    const k = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: asksOnce, chrome: { port: 1, exists: () => false } });
+    const k = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: asksOnce, chrome: { exists: () => false } });
     k.registry.register({ name: "danger.run", description: "d", inputSchema: { type: "object" } }, () => (ran.push("danger.run"), "cleared"), { floor: "risky" });
     k.registry.register({ name: "notice.post", description: "d", inputSchema: { type: "object" } }, () => (ran.push("notice.post"), "posted"), { floor: "risky", detached: "runs" });
     return k;
@@ -153,6 +154,70 @@ describe("where each decision came from, and asks whose turn is gone", () => {
     const ask = kernel.approvals.enqueue({ tool: "danger.run", args: {}, riskTier: "risky", conversationId: chat });
     kernel.conversations.remove(chat);
     expect(kernel.approvals.get(ask.id)).toMatchObject({ status: "expired", decidedVia: "chat-deleted" });
+  });
+
+  it("runs nothing on a yes for a chat deleted since, stops one that runs, and carries neither on in a turn", async () => {
+    const chat = kernel.conversations.create({ userId: owner(), title: "Chores" }).id;
+    const rule = (tool: string) => ({ tool, scope: null, project: null });
+    const asked = (tool: string) => kernel.approvals.enqueue({ tool, args: {}, riskTier: "risky", conversationId: chat, rule: rule(tool) }).id;
+    let stopped = false;
+    kernel.registry.register({ name: "danger.slow", description: "d", inputSchema: { type: "object" } }, () => new Promise((done) => {
+      ran.push("danger.slow");
+      turnStop.getStore()?.addEventListener("abort", () => done((stopped = true) && "ended early"));
+    }), { floor: "risky" });
+    const [slow, next] = [asked("danger.slow"), asked("danger.run")];
+    const yes = [slow, next].map((id) => kernel.approve(id, undefined, { surface: "dashboard", remember: true }));
+    await vi.waitFor(() => expect(ran).toEqual(["danger.slow"]));
+    kernel.conversations.remove(chat);
+    const [one, two] = await Promise.all(yes);
+    expect([ran, stopped]).toEqual([["danger.slow"], true]);
+    expect(one).toMatchObject({ ok: true, message: "ended early" });
+    expect(two).toMatchObject({ ok: false, lapsed: true });
+    expect(one!.reply).toBeUndefined();
+    // Always is kept for the call that ran, not for the one that lapsed.
+    expect(kernel.permissions.list()).toMatchObject([rule("danger.slow")]);
+    expect(kernel.approvals.get(next!)).toMatchObject({ status: "expired", decidedVia: "chat-deleted" });
+    expect([kernel.sessions.get(chat), kernel.runs.recent(10).filter((r) => r.kind === "chat")]).toEqual([[], []]);
+  });
+
+  it("ends an approved call that waits for its turn on a Stop or a halt, and lets the chat's lane go", async () => {
+    const chat = kernel.conversations.create({ userId: owner(), title: "Chores" }).id;
+    let waiting = 0;
+    kernel.registry.register({ name: "danger.slow", description: "d", inputSchema: { type: "object" } }, () => (ran.push("danger.slow"), "ran"), {
+      floor: "risky",
+      turn: () => new Promise((_, reject) => {
+        waiting += 1;
+        turnStop.getStore()!.addEventListener("abort", () => reject(new Error("stopped as it waited")));
+      }),
+    });
+    for (const [n, end] of [() => expect(kernel.stop(chat)).toBe(true), () => kernel.killSwitch.halt()].entries()) {
+      const ask = kernel.approvals.enqueue({ tool: "danger.slow", args: {}, riskTier: "risky", conversationId: chat }).id;
+      const yes = kernel.approve(ask, undefined, { surface: "dashboard" });
+      await vi.waitFor(() => expect(waiting).toBe(n + 1));
+      end();
+      expect(await yes).toMatchObject({ message: "tool error: stopped as it waited", isError: true });
+    }
+    expect([ran, kernel.stop(chat)]).toEqual([[], false]);
+  });
+
+  it("starts no turn where a chat's row is missing, which would reach as KOS at the root does", async () => {
+    const chat = kernel.conversations.create({ userId: owner(), title: "Scoped", toolAllow: ["files.read"] }).id;
+    kernel.conversations.remove(chat);
+    const gone = { name: "BindingGoneError" };
+    await expect(kernel.handleMessage("clear it", { sessionId: chat, owner: true })).rejects.toMatchObject(gone);
+    await expect(kernel.handleMessage("clear it", { sessionId: "never-made", origin: "system" })).rejects.toMatchObject(gone);
+    await expect(kernel.handleMessage("what of it?", { sessionId: `aside:${chat}`, noSession: true, contextFrom: chat })).rejects.toMatchObject(gone);
+    // Gone as the turn's moment comes, however it was queued.
+    const late = kernel.conversations.create({ userId: owner(), title: "Late" }).id;
+    const sent = kernel.dispatchTo(late, "clear it", undefined, { attended: true, owner: true });
+    kernel.workspace.db.prepare("DELETE FROM conversations WHERE id = ?").run(late);
+    await expect(sent).rejects.toMatchObject(gone);
+    expect([ran, kernel.approvals.pending()]).toEqual([[], []]);
+    // Made anew under its own id, it is there again.
+    const fixed = kernel.ensureOrchestratorConversation().id;
+    kernel.conversations.remove(fixed);
+    kernel.ensureOrchestratorConversation();
+    expect((await kernel.handleMessage("clear it", { sessionId: fixed, owner: true, allow: [] })).halted).toBe(false);
   });
 
   it("lapses asks nobody answered in their hours as the clock's", () => {

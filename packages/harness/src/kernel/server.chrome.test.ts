@@ -39,7 +39,7 @@ describe.skipIf(!findChrome(undefined))("the owner's exports with a Chrome on th
     // The check's Chrome keeps its profile, and sweeps left-behind ones, in a temp folder of the test's own.
     process.env.TMPDIR = root;
     // Its own browser for the web is never started here; the check's Chrome is found as on any host.
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1 } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub });
     kernel.manifest.createProject({ name: "Shelf", type: "tracker" });
     kernel.migrator.migrate("shelf", { op: "create_table", table: "books", columns: [{ name: "id", type: "INTEGER", primaryKey: true }, { name: "title", type: "TEXT" }] });
     kernel.workspace.db.exec("INSERT INTO shelf_books (title) VALUES ('Dune')");

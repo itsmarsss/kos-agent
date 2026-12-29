@@ -17,8 +17,8 @@ public struct CalendarTimeGrid: View {
   private let sweep: ((Date, Date) -> Void)?
   private let move: ((CalendarMove) -> Void)?
 
-  /// The hours' labels' width.
-  public static let gutter: CGFloat = 52
+  /// The hours' labels' width, grown with the text size so "12 PM" is never cut.
+  public static var gutter: CGFloat { 52 * KOSType.tiny.scaled / KOSType.tiny.rawValue }
   /// How many all-day items a day shows before saying how many more.
   static let allDayMost = 3
 
@@ -55,7 +55,7 @@ public struct CalendarTimeGrid: View {
       if allDay.contains(where: { !$0.isEmpty }) { allDayRow }
       Hairline()
       ScrollViewReader { scroller in
-        ScrollView(.vertical) {
+        PlainScroll {
           HStack(alignment: .top, spacing: 0) {
             hours
             ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
@@ -101,7 +101,7 @@ public struct CalendarTimeGrid: View {
 
   private var allDayRow: some View {
     HStack(alignment: .top, spacing: 0) {
-      Text("All day").font(.kos(.tiny)).foregroundStyle(Theme.faint).frame(width: Self.gutter - 8, alignment: .trailing).padding(.trailing, 8).padding(.top, 4)
+      Text("All day").font(.kos(.tiny)).foregroundStyle(Theme.faint).lineLimit(1).frame(width: Self.gutter - 8, alignment: .trailing).padding(.trailing, 8).padding(.top, 4)
       ForEach(days) { day in
         let items = day.items.filter(\.allDay)
         VStack(alignment: .leading, spacing: 2) {
@@ -259,12 +259,13 @@ private struct NowLine: View {
   var body: some View {
     LiveTimeline(.periodic(from: Date(), by: 60)) { now in
       if clock.sameDay(now, day) {
-        let y = CGFloat(clock.minutes(now)) / 60 * hour
+        // On whole points and two of them, as the dashboard's: a line and a half was one faint pixel at some minutes.
+        let y = (CGFloat(clock.minutes(now)) / 60 * hour).rounded()
         ZStack(alignment: .leading) {
-          Rectangle().fill(Theme.danger).frame(height: 1.5)
+          Rectangle().fill(Theme.danger).frame(height: 2)
           Circle().fill(Theme.danger).frame(width: 8, height: 8).offset(x: -4)
         }
-        .offset(y: y - 0.75)
+        .offset(y: y - 4)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
       }
@@ -280,19 +281,19 @@ struct CalendarBlock: View {
   let clock: CalendarClock
   let height: CGFloat
   let picked: Bool
-  /// Too narrow for words: the source's wash and bar alone, named for a screen reader and opened by a press.
+  /// Too narrow for a title cut with an ellipsis: as many of its first letters as fit, else its mark.
   var bare = false
 
-  /// The narrowest lane words are drawn in; under it a block is bare rather than an ellipsis.
+  /// The narrowest lane a title is cut with an ellipsis in; under it, its first letters.
   static let narrowest: CGFloat = 44
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
     VStack(alignment: .leading, spacing: 1) {
-      if !bare { words }
+      if bare { letters } else { words }
     }
     .padding(.leading, 7)
-    .padding(.trailing, 4)
+    .padding(.trailing, bare ? 1 : 4)
     .padding(.vertical, 3)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .background(item.tint.opacity(picked ? 0.3 : 0.16).blended(over: Theme.panel), in: shape)
@@ -302,6 +303,20 @@ struct CalendarBlock: View {
     .help(Text(verbatim: CalendarWords.card(item, clock)))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: "\(CalendarWords.title(item)), \(CalendarWords.when(item, clock)), \(CalendarWords.source(item))"))
+  }
+
+  private var letters: some View {
+    let word = CalendarWords.title(item).prefix { !$0.isWhitespace }
+    return ViewThatFits(in: .horizontal) {
+      ForEach((min(word.count, 2)...max(word.count, 2)).reversed().filter { 1...12 ~= $0 && $0 <= word.count }, id: \.self) { count in
+        Text(verbatim: String(word.prefix(count))).fixedSize()
+      }
+      Image(systemName: item.symbol).foregroundStyle(item.tint)
+    }
+    .font(.kos(.tiny, .semibold))
+    .foregroundStyle(item.gone ? Theme.muted : Theme.text)
+    .strikethrough(item.gone)
+    .lineLimit(1)
   }
 
   @ViewBuilder

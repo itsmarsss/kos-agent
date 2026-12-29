@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { acrossAt, keyboardInset, swipedOpen, swipedShut } from "./touch.js";
+import { acrossAt, keyboardInset, swipedOpen, swipedShut, watchZoom } from "./touch.js";
 
 describe("keyboardInset", () => {
   it("is what the keyboard covers when only the visible viewport shrinks, as on iOS", () => {
@@ -55,6 +55,23 @@ describe("acrossAt", () => {
   it("stops at shut, its own width off the edge, however far the finger goes on to the left", () => {
     expect(acrossAt(-300, 300)).toBe(-300);
     expect(acrossAt(-450, 300)).toBe(-300);
+  });
+});
+
+describe("watchZoom", () => {
+  it("says the page is pinched in while it is, so a finger may pan it across", () => {
+    const vv = Object.assign(new EventTarget(), { scale: 1 });
+    const said = new Set<string>();
+    const root = { toggleAttribute: (name: string, on: boolean) => void (on ? said.add(name) : said.delete(name)) };
+    const stop = watchZoom({ visualViewport: vv, document: { documentElement: root } } as unknown as Window);
+    const at = (scale: number): boolean => {
+      vv.scale = scale;
+      vv.dispatchEvent(new Event("resize"));
+      return said.has("data-zoomed");
+    };
+    expect([at(1), at(2), at(1)]).toEqual([false, true, false]);
+    stop();
+    expect(at(2)).toBe(false);
   });
 });
 

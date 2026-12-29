@@ -25,12 +25,10 @@ import {
   activeOwnChat,
   approvalExpiry,
   connectChannel,
-  MODEL_SETTINGS_KEY,
   conversationEvents,
   conversationKind,
   mentionsOf,
   withFrames,
-  parseModelSettings,
   createDashboardServer,
   BrowserSessions,
   browserSessionOf,
@@ -43,6 +41,7 @@ import {
   SecretsRegistry,
   secretsRoutes,
   Vault,
+  saveHostKey,
   saveWriteKey,
   writeKeyPath,
   createPressHandler,
@@ -82,11 +81,11 @@ import { ThreadMirror } from "./threadmirror.js";
 import { pingsOwner, postInPlace, postRun, postSaid, type JobFacts, type PlaceDeps, type SaidDeps } from "./saidpost.js";
 import { claimHandle, type HandleClaim } from "./imessagelock.js";
 import { clearDaemonState, writeDaemonState } from "./state.js";
-import { PortTakenError, portTakenMessage } from "./porttaken.js";
+import { listenThen } from "./listen.js";
 import { bindRefusal } from "./bind.js";
 import { BootBox, backoffMs, portClaim, restartArgs, restartContained, retryableLogin, startSurface, stopWithin, whenUp } from "./lifecycle.js";
 import { rotateOwnLog } from "./logrotate.js";
-import { logPath } from "./service.js";
+import { logPath, serviceTurnedOff } from "./service.js";
 
 export interface HostOptions {
   rootDir: string;
@@ -208,27 +207,6 @@ export function surfaceUp(surfaces: Map<string, () => ChannelAdapter | undefined
   const send = up(surface);
   if (!send) throw new SurfaceDownError(surface, connected);
   return send;
-}
-
-/**
- * Listen, then do what only the host holding the port may (keep its write
- * key): a port already in use refuses with what to do, and `then` never runs.
- */
-export function listenThen(server: Server, port: number, host: string, then: () => void, token?: string): Promise<void> {
-  return new Promise<void>((resolveListen, reject) => {
-    server.once("error", (err: NodeJS.ErrnoException) => {
-      if (err.code !== "EADDRINUSE") return reject(err);
-      void portTakenMessage(host, port, token).then((message) => reject(new PortTakenError(message)));
-    });
-    server.listen(port, host, () => {
-      try {
-        then();
-        resolveListen();
-      } catch (err) {
-        reject(err);
-      }
-    });
-  });
 }
 
 /**
@@ -449,8 +427,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
    */
   const contained = isContained();
   const writeKey = contained ? undefined : randomBytes(32).toString("base64url");
-  const claim = portClaim(options.token ? { token: options.token } : {});
-  await listenThen(claim.server, options.port, options.host, () => {
+  const hostKey = randomBytes(32).toString("base64url");
+  const claim = portClaim({ ...(options.token ? { token: options.token } : {}), proof: { key: hostKey, port: options.port } });
+  const letGoOfLoopback = await listenThen(claim.server, options.port, options.host, () => {
+    saveHostKey(options.port, hostKey);
     if (!writeKey) return;
     const keyFile = writeKeyPath(options.port);
     saveWriteKey(keyFile, writeKey);
@@ -479,7 +459,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   delete process.env.KOS_VAULT_KEY;
   if (vaultKey) secrets.watch("kos_vault_key", vaultKey.trim());
   const vaultState = vault.status();
-  if (vaultState.problem) console.error(`secrets: ${vaultState.problem}`);
+  const vaultSays = vaultState.problem ?? vaultState.masking;
+  if (vaultSays) console.error(`secrets: ${vaultSays}`);
   // Whatever the host prints, to a terminal or daemon.log, carries no value either.
   scrubOutput((text) => secrets.scrub(text));
   /*
@@ -610,6 +591,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       ...(usesSecret(action.tool, JSON.parse(action.args)) ? { asksAlways: true } : {}),
       ...(action.secret ? { secret: action.secret } : {}),
       ...(action.beyondAuto ? { beyondAuto: true } : {}),
+      ...(action.fullAccess ? { fullAccess: true } : {}),
       ...(detached ? { detached } : {}),
       ...(action.taint ? { taint: action.taint } : {}),
       ...(action.heldByTaint ? { heldByTaint: true } : {}),
@@ -625,8 +607,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     const engine = await kernel.chatModels(chat);
     if (engine) return enginePanelModels(engine);
     const current = kernel.routes()?.["reasoning"]?.model ?? "";
-    const choices = await kernel.availableModels().then((listed) => listed.map((m) => m.id)).catch((): string[] => []);
-    return { current, choices: current && !choices.includes(current) ? [current, ...choices] : choices };
+    const listed = await kernel.availableModels().catch((): Awaited<ReturnType<typeof kernel.availableModels>> => []);
+    const choices = listed.map((m) => m.id);
+    const names = Object.fromEntries(listed.flatMap((m) => (m.name ? [[m.id, m.name]] : [])));
+    return { current, choices: current && !choices.includes(current) ? [current, ...choices] : choices, ...(Object.keys(names).length ? { names } : {}) };
   };
   /** The chat a device panel shows (a Chrome's side panel, a Mac's window): its surface's current one, made only when the owner first speaks there. */
   const surfaceChat = (channel: PanelSurface) => (): { id: string; title: string } | undefined => {
@@ -698,9 +682,13 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       return { id: made.id, title: kernel.titleOf(made.id) };
     },
     // With each step's picture marked, as the dashboard's thread has them.
-    events: (id) => withFrames(conversationEvents(kernel.sessions.get(id)), kernel.frames.listFor(id)),
+    events: (id) => withFrames(kernel.withAsks(id, conversationEvents(kernel.sessions.get(id))), kernel.frames.listFor(id)),
     picture: (frameId) => kernel.frames.shown(frameId),
+    standing: (mid, as) => kernel.sent.get(mid, as),
+    takeBack: (id, mid, files) => kernel.takeBack(id, mid, files),
     waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(a)),
+    outside: (id) => kernel.chatTaint(id).length > 0,
+    trust: (id, by) => kernel.trustChat(id, by),
     // The panel's own chats, as /chats there lists them: the surface's stream and the chats made from it, nothing else of the owner's.
     chats: () =>
       kernel.conversations
@@ -709,9 +697,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 40)
         .map((c) => ({ id: c.id, title: kernel.titleOf(c.id), updatedAt: c.updatedAt, place: placeOf(c) })),
+    titleOf: (id) => (kernel.conversations.get(id) ? kernel.titleOf(id) : undefined),
+    chat: (id) => (kernel.conversations.get(id)?.channel === channel ? { id, title: kernel.titleOf(id) } : undefined),
     switchTo: (id) => {
-      const c = kernel.conversations.get(id);
-      if (c?.channel !== channel) return false;
+      if (kernel.conversations.get(id)?.channel !== channel) return false;
       kernel.conversations.setActive(channel, kernel.profile.ownerId, id);
       return true;
     },
@@ -723,24 +712,21 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         return [];
       }
     },
-    models: () => panelModels(current()?.id),
+    models: (id) => panelModels(id ?? current()?.id),
     mode: (id) => kernel.chatMode(id),
     setMode: (id, mode) => kernel.setChatMode(id, mode),
     // On the chat engine, the chat's own pick ("" its default); else the dashboard's picker, merged rather than replacing: the route's effort and the cheap route stay as they were.
-    setModel: async (model) => {
+    setModel: async (model, id = current()?.id) => {
       if (kernel.behaviour().engine === "sdk") {
         const refused = kernel.modelPickRefusal({ model });
         if (refused) throw new Error(refused);
-        const chat = current()?.id ?? kernel.conversationFor(channel, kernel.profile.ownerId).id;
+        const chat = id ?? kernel.conversationFor(channel, kernel.profile.ownerId).id;
         kernel.setChatModel(chat, { ...kernel.modelPicks.of(chat), model });
         return panelModels(chat);
       }
-      if (!model) return panelModels(current()?.id);
-      const saved = parseModelSettings(kernel.settings.get(MODEL_SETTINGS_KEY));
-      const next = { ...saved, reasoning: { ...saved.reasoning, model } };
-      kernel.settings.set(MODEL_SETTINGS_KEY, next);
-      kernel.applyModelSettings(next);
-      return panelModels(current()?.id);
+      if (!model) return panelModels(id);
+      kernel.setThinkingModel(model);
+      return panelModels(id);
     },
   });
   /** The dashboard's options, made after boot; a phone's ask of the dashboard waits for them as for the kernel. */
@@ -748,6 +734,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   // KOS's own address, however it is reached.
   const ownHosts = (): string[] => ownHostsOf(options.host, options.port);
   const computer = createComputerUse({
+    wordsLost: ({ chat, unread, gone }) => {
+      if (chat !== null && unread !== undefined && !gone) boot.when((k) => k.noteUnread(chat, unread));
+    },
     // No secret is typed on its dashboard.
     ownHosts,
     hostKeyPath: process.env.KOS_DEVICE_KEY_FILE?.trim() || join(homedir(), ".kos", "device-host.key"),
@@ -783,6 +772,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
             ready: () => booted().canTranscribe(),
             hear: (audio: SpeechAudio, signal: AbortSignal, chat?: string) => booted().transcribe(audio, signal, chat),
           },
+          // Its calendar: the dashboard's handler, answered for the feed alone and with no more than is drawn (computer/dashboard.ts).
+          dashboard: (req: Parameters<typeof handleApiRequest>[1]) => handleApiRequest(booted(), req, dashboardBox.get()),
         },
         booted,
       ),
@@ -832,9 +823,6 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     },
   });
 
-  // KOS's Chrome answers on 9225; a second KOS on the machine names another port.
-  const browserPort = Number(process.env.KOS_BROWSER_PORT ?? "");
-
 
   // The dashboard's own notifications, to each browser that turned them on (docs/pwa.md).
   // Browsers the owner asked KOS to remember, bound to this token: a new one opens none of them.
@@ -851,12 +839,12 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   });
 
   const kernel = await Kernel.boot({
+    messageKeyPath: join(homedir(), ".kos", "message-ids.key"),
     rootDir: options.rootDir,
     secrets,
     allowedHosts: options.allowedHosts,
     // KOS's own address, however it is reached: the agent's fetches never come back to its API.
     ownHosts,
-    ...(Number.isInteger(browserPort) && browserPort > 0 && browserPort < 65_536 ? { chrome: { port: browserPort } } : {}),
     extraModules: [computer.module],
     features: [{ name: "computer", description: "Use a paired computer: its screen, pointer and keyboard" }],
     ...(notify ? { notify } : {}),
@@ -1017,6 +1005,14 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   claudeCode();
   setInterval(claudeCode, 5 * 60_000).unref();
 
+  // Whether launchd still starts this KOS at login: any program of the owner's may turn that off. Read now and every five minutes.
+  let turnedOff: string | undefined;
+  const readService = (): void => void serviceTurnedOff(kernel.workspace.root).then((enable) => (turnedOff = enable), () => undefined);
+  if (!contained) {
+    readService();
+    setInterval(readService, 5 * 60_000).unref();
+  }
+
   /** The dashboard as the server answers it, but for the token, which a phone's asks of it go without. */
   const dashboard: DashboardServerOptions = {
     ...(staticDir ? { staticDir } : {}),
@@ -1033,6 +1029,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       return kosVersion ? { ...kosVersion, ...(available ? { available } : {}) } : null;
     },
     claudeCode,
+    serviceTurnedOff: () => turnedOff,
     extensions: [
       computer.routes,
       webPush.routes,
@@ -1072,6 +1069,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.setPaired(() => computer.paired());
   // A yes on a secret's ask is never taken from where KOS's own hand is.
   kernel.setHandsOn((device, conversation) => computer.handsOn(device, conversation));
+  kernel.setHeardOverWork((ago) => computer.heardOverWork(ago));
 
   // The two upgrades the dashboard server takes: the dashboard's own socket, and a paired device's.
   const live = createDashboardSocket(kernel, { ...owner, ...(writeKey ? { writeKey } : {}), hostNames });
@@ -1107,6 +1105,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       clearTimeout(discordRetry);
       clearDaemonState(options.rootDir);
       live.close();
+      // First, so nothing new comes in by them as the rest closes.
+      letGoOfLoopback();
       for (const listening of [claim.server, siteServer]) {
         listening?.close();
         listening?.closeAllConnections();
@@ -1656,6 +1656,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       await runtime.start();
       panelRuntimes.push([panel.name, runtime]);
       kernel.progress.subscribe((event) => panel.watch(event));
+      kernel.bus.on("chat:trusted", ({ conversationId }) => panel.trusted(conversationId));
+      kernel.bus.on("chat:steps", ({ conversationId }) => panel.stepsChanged(conversationId));
     }, surfaceDeps);
   }
 
@@ -1686,10 +1688,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.startCron();
   // A job whose moment passed while nothing was running did not happen and
   // said nothing. At most one run each, however many were missed.
-  const caught = kernel.catchUpCron();
-  if (caught > 0) {
-    console.log(`cron: ran ${caught} job${caught === 1 ? "" : "s"} that fell due while KOS was down`);
-  }
+  void kernel.catchUpCron().then(
+    (caught) => caught > 0 && console.log(`cron: ran ${caught} job${caught === 1 ? "" : "s"} that fell due while KOS was down`),
+    (err: unknown) => console.error(`cron: what fell due while KOS was down did not run: ${err instanceof Error ? err.message : String(err)}`),
+  );
 
   console.log("Attach with: kos   |  stop with: kos stop");
 

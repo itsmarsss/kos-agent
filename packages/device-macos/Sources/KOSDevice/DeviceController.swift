@@ -1,6 +1,16 @@
 import AppKit
 import DeviceCore
+import DeviceLink
 import DeviceUI
+
+/// What a start reads of the Mac before the owner is asked: macOS's own word, or a test's.
+@MainActor
+struct MacReach {
+  var permissions: () -> Permissions = SystemPermissions.current
+  /// The windows open now, but the hidden apps'.
+  var windows: (Settings) async -> [WindowCatalog.Entry] = { await WindowCatalog.windows(hiding: $0) }
+  var away = OwnerAway.system
+}
 
 /// What a call from KOS does on this Mac, and the session around it.
 ///
@@ -26,12 +36,16 @@ final class DeviceController {
   /// A KOS's face, as it last sent it.
   var faceOf: (String) -> FaceLook = { _ in .kos }
   /// The owner stopped the session or the ask, by the KOS and the chat it was for: that chat's turn stops too.
-  var onOwnerStop: ((String, String?) -> Void)?
+  var onOwnerStop: ((String, String?, OwnerStop.Reason) -> Void)?
   /// The owner's own hand took the Mac, or pressed the bar's Pause.
   var onOwnerHand: (() -> Void)?
   /// The key the owner holds to talk, and whether KOS for Mac holds it: held, it is theirs to KOS and never their
   /// hand taking over; held or not, KOS never presses it.
   var talkKey: () -> TalkKey.Binding = { .none }
+  /// The chat window's key as it stands, which KOS never presses.
+  var chatKey: () -> TalkKey.Binding = { .none }
+  /// The key that mutes the microphone, while KOS for Mac holds it: theirs to KOS as the talk key is.
+  var muteKey: () -> KeyCombo? = { nil }
   /// KOS for Mac's own windows beyond the overlay (the chat), stepping aside for KOS's pointer: true while it acts.
   var letThrough: ((Bool) -> Void)?
   /// KOS for Mac's own windows give up the keyboard, so what KOS types lands in the app it works in.
@@ -47,7 +61,8 @@ final class DeviceController {
   /// Every address of a KOS's dashboard known here.
   private var ownHosts: [String] { dashboards() + kosHosts }
 
-  private var sessions = Sessions()
+  private var sessions: Sessions { didSet { displayAwake.follow(sessions.live) } }
+  private let displayAwake = DisplayAwake()
   private var display: CGDirectDisplayID?
   private var maxEdge = Limits.defaultMaxEdge
   private let settings: Settings
@@ -55,7 +70,8 @@ final class DeviceController {
   private let injector = InputInjector()
   private let capturer = ScreenCapturer()
   private let owner = OwnerInputMonitor()
-  private let consent = ConsentPrompt()
+  private let consent: any Consenting
+  private let mac: MacReach
   private let fields = FocusedFields()
   /// The secrets typed this session (keys.secret): the fields they went into, blacked out and guarded.
   private lazy var secrets = SecretDesk(fields)
@@ -64,6 +80,7 @@ final class DeviceController {
   private lazy var indexer = ScreenIndexer(tree)
   private var queue: Task<Void, Never>?
   private var ticker: Timer?
+  private var awayLooks = AwayLooks()
   /// While KOS works in one window: keeps the session's coordinates and the border on it.
   private var follower: Timer?
 
@@ -89,9 +106,12 @@ final class DeviceController {
   /// Pointer calls passing through KOS for Mac's own windows now.
   private var passingThrough = 0
 
-  init(settings: Settings, overlay: OverlayController) {
+  init(settings: Settings, overlay: OverlayController, consent: (any Consenting)? = nil, mac: MacReach? = nil, sessions: Sessions = Sessions()) {
     self.settings = settings
     self.overlay = overlay
+    self.consent = consent ?? ConsentPrompt()
+    self.mac = mac ?? MacReach()
+    self.sessions = sessions
     injector.onPointer = { [weak overlay] point in overlay?.pointer(at: point) }
     injector.onKeys = { [weak overlay] in overlay?.typing() }
     injector.quick = { [weak settings] in settings?.pace == .quick }
@@ -100,7 +120,7 @@ final class DeviceController {
       self?.ownerInput(kind)
     }
     owner.onDoubleEscape = { [weak self] in self?.stop() }
-    owner.talkKey = { [weak self] in self?.talkKey().exempt }
+    owner.voiceKeys = { [weak self] in [self?.talkKey().exempt, self?.muteKey()].compactMap { $0 } }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
     // Keys typed to KOS's own windows are no takeover, and are still the owner typing: KOS waits for them (OwnerTyping).
@@ -123,6 +143,7 @@ final class DeviceController {
     overlay.onResume = { [weak self] in self?.resume() }
     overlay.onStop = { [weak self] in self?.stop() }
     overlay.onExtend = { [weak self] in self?.extend() }
+    self.mac.away.whenAway { [weak self] _ in self?.ownerLeft() }
   }
 
   /// A session asked for on the owner's screen: by which KOS, for which chat, what for, and when it says no by itself.
@@ -141,6 +162,8 @@ final class DeviceController {
   var typedFields: [AXUIElement] { secrets.typedFields }
   /// What the live session works in, in AppKit's screen points: its window, or its whole display.
   var liveTarget: CGRect? { sessions.live.map { Displays.cocoa($0.space.display.cg) } }
+  /// Whether that KOS's session runs here, or an ask of its is open.
+  func inUse(by kos: String) -> Bool { sessions.owns(kos) || asking?.origin == kos }
   /// The KOS the live session is for.
   var liveOrigin: String? { sessions.live == nil ? nil : sessions.origin }
 
@@ -186,7 +209,12 @@ final class DeviceController {
 
   /// "Pause KOS on this Mac" refuses everything KOS asks of this Mac, in a session or out of one.
   private func refuseWhilePaused() throws {
-    if settings.pausedHere { throw DeviceError(.denied, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.") }
+    if settings.pausedHere { throw DeviceError.pausedHere }
+  }
+
+  /// The lock ended what was live (`ownerLeft`); a standing grant does not start it again behind the lock.
+  private func refuseWhileAway() throws {
+    if mac.away.isAwayNow { throw DeviceError(.away, "This Mac is locked, its display is off or its screen saver is up, or another user is in front, so no session started. Tell the owner what you needed it for.") }
   }
 
   /// Refused unless `origin` is the KOS running on this Mac.
@@ -225,13 +253,14 @@ final class DeviceController {
     guard Limits.maxEdgeRange.contains(edge) else {
       throw DeviceError.badRequest("maxEdge must be between \(Int(Limits.maxEdgeRange.lowerBound)) and \(Int(Limits.maxEdgeRange.upperBound)).")
     }
-    let task = params.task.trimmingCharacters(in: .whitespacesAndNewlines)
+    let task = AskText.lines(params.task)
     guard !task.isEmpty else { throw DeviceError.badRequest("Say what the session is for in task.") }
     Log.session.notice("asked by \(params.requester, privacy: .public) for \(params.minutes, privacy: .public) min: \(task, privacy: .private)")
     // Paused on this Mac by the owner: nothing starts, whoever asks and whatever was allowed before.
     try refuseWhilePaused()
+    try refuseWhileAway()
     try sessions.ask(params.session, from: origin)
-    if let missing = SystemPermissions.missing(SystemPermissions.current()) {
+    if let missing = SystemPermissions.missing(mac.permissions()) {
       sessions.deny(params.session)
       throw DeviceError(.permission, missing)
     }
@@ -240,7 +269,7 @@ final class DeviceController {
     var picked: String
     let longest = settings.longestMinutes
     // What KOS may work in: the screen, or one of the windows open now. KOS's suggestion, if it made one, comes first.
-    var windows = await WindowCatalog.windows(hiding: settings)
+    var windows = await mac.windows(settings)
     let hidden: (String) -> Bool = { [settings] in settings.isHidden($0) }
     // What is asked for (AskedScope): the app KOS named, exactly (its name as the Mac shows it, or its bundle id),
     // whether or not it is open; the whole screen only when no app is named. Never the screen for want of a window.
@@ -278,6 +307,8 @@ final class DeviceController {
       throw error
     }
     let startsApp = unopened.map { Apps.running($0) == nil } ?? false
+    // Reading the windows took a while: stopped, disconnected or locked meanwhile, there is nothing left to ask for.
+    try sessions.standing(params.session, paused: settings.pausedHere)
     // After the owner's Stop this KOS's next start asks once, unless they have typed to it in this Mac's chat since.
     let afterStop = stops.asks(origin, ownMessageAt: ownMessageAt(origin))
     let gate = SessionGate.decide(
@@ -339,10 +370,8 @@ final class DeviceController {
           ?? (picked == TargetChoice.screen ? GrantTarget.screen : picked == AskedScope.appChoice ? wanted : nil)
         allowed = target
         if always, let target {
-          var table = settings.grants
           let name = windows.first { String($0.id) == picked }?.app ?? (picked == AskedScope.appChoice ? unopened?.name : nil) ?? ""
-          if table.allow(target, for: origin, name: name, now: Date(), hidden: hidden) {
-            settings.grants = table
+          if settings.allow(target, for: origin, name: name) {
             standing = true
             Log.session.notice("the owner made a standing grant")
           }
@@ -357,7 +386,11 @@ final class DeviceController {
         return SessionNotGrantedResult(reason: .unanswered)
       case .withdrawn:
         Log.session.notice("withdrawn before an answer")
+        // Taken down by the lock, not by KOS: said as that.
+        if sessions.leftBehind(params.session) { try sessions.standing(params.session, paused: settings.pausedHere) }
         sessions.deny(params.session)
+        // Or by the owner's pause: said as that too.
+        try refuseWhilePaused()
         return SessionNotGrantedResult(reason: .withdrawn)
       }
     } else {
@@ -384,11 +417,11 @@ final class DeviceController {
         var found: WindowCatalog.Entry?
         for _ in 0..<Self.windowChecks where found == nil {
           try await Task.sleep(nanoseconds: 250_000_000)
-          guard sessions.phase == .asking(params.session) else { throw DeviceError(.denied, "The owner stopped it on this Mac.") }
-          windows = await WindowCatalog.windows(hiding: settings)
+          try sessions.standing(params.session, paused: settings.pausedHere)
+          windows = await mac.windows(settings)
           found = windows.first { $0.bundle == app.bundle }
         }
-        guard sessions.phase == .asking(params.session) else { throw DeviceError(.denied, "The owner stopped it on this Mac.") }
+        try sessions.standing(params.session, paused: settings.pausedHere)
         guard let found else { throw AskedScope.noWindow }
         picked = String(found.id)
         suggested = found
@@ -423,6 +456,7 @@ final class DeviceController {
     let space = Space(display: Rect(frame), maxEdge: edge)
     sessions.idleLimit = TimeInterval(settings.idleMinutes * 60)
     kosHosts = params.kosHosts ?? []
+    try sessions.standing(params.session, paused: settings.pausedHere)
     let session = try sessions.grant(
       params.session, task: task, requester: params.requester, conversation: params.conversation, minutes: minutes,
       target: target, space: space, now: Date())
@@ -444,7 +478,10 @@ final class DeviceController {
     // The owner allowed it in KOS for Mac's own prompt or asked in its chat: the keyboard goes to what the session
     // works in, once their hands are off the keys; if they keep typing it stays theirs, and the first key step asks again.
     if ownKeyboard.held, !ownKeyboard.alert, (try? await waitForOwnerTyping()) != nil { await handKeys(to: session) }
+    // Raising the window and the owner's typing take a while: a lock or a Stop meanwhile ended it, and it does not begin.
+    try sessions.standing(params.session, paused: settings.pausedHere)
     owner.start(grace: Self.handOverGrace, takeover: settings.takeover)
+    awayLooks = AwayLooks()
     ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.tick() }
     }
@@ -571,9 +608,11 @@ final class DeviceController {
 
   /// Ends the session; tells KOS why unless KOS is who ended it or the line is gone.
   private func end(_ reason: EndReason?) {
-    consent.cancel()
     let origin = sessions.origin
-    guard let id = sessions.end() else { return }
+    let ended = reason == .away ? sessions.ownerLeft() : sessions.end()
+    consent.cancel()
+    guard let id = ended else { return }
+    injector.letGo()
     Log.session.notice("ended: \(reason?.rawValue ?? "by KOS or the line", privacy: .public)")
     if settings.sounds, reason != .quit { NSSound(named: "Pop")?.play() }
     owner.stop()
@@ -593,6 +632,8 @@ final class DeviceController {
   }
 
   private func tick() {
+    // A notice missed ends it, and the listening with it, two seconds late rather than never.
+    if awayLooks.saw(away: mac.away.isAwayNow) { return mac.away.leftUnsaid() }
     if let reason = sessions.due(Date()) { end(reason) }
   }
 
@@ -665,12 +706,12 @@ final class DeviceController {
   }
 
   /// The owner's Stop, from the bar, the menu or the chat: the session or the ask ends here at once.
-  func stop() {
+  func stop(_ reason: OwnerStop.Reason = .pressed) {
     // Remembered for the KOS that was at work or asking: its next start asks, grant or not (Stops).
     if let origin = sessions.origin { stops.stopped(origin, now: Date()) }
     if let origin = sessions.origin {
       let conversation = sessions.live?.conversation ?? asking?.conversation
-      onOwnerStop?(origin, conversation)
+      onOwnerStop?(origin, conversation, reason)
     }
     end(.owner)
   }
@@ -679,23 +720,19 @@ final class DeviceController {
 
   /// A standing grant removed in Settings: gone at once, and a live session started on it ends with it.
   func removeGrant(_ target: GrantTarget, for kos: String) {
-    var table = settings.grants
-    guard table.remove(target, for: kos) else { return }
-    settings.grants = table
-    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: target, from: kos) { stop() }
+    settings.editGrants { $0.remove(target, for: kos) }
+    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: target, from: kos) { stop(.grantRemoved) }
   }
 
   func removeAllGrants() {
-    var table = settings.grants
-    table.removeAll()
-    settings.grants = table
-    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: nil) { stop() }
+    settings.editGrants { $0.removeAll() }
+    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: nil) { stop(.grantRemoved) }
   }
 
   /// A KOS unpaired: its grants are gone with it (Settings.forget), and a session of its that started on one ends.
   func forgot(kos: String) {
     stops.forget(kos: kos)
-    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: kos) { stop() }
+    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: kos) { stop(.grantRemoved) }
   }
 
   /// "Pause KOS on this Mac": on, whatever is live or being asked ends now, and nothing starts until it is off.
@@ -715,10 +752,21 @@ final class DeviceController {
     onChange?()
   }
 
+  /// The lines this answers on: a KOS disconnected, unpaired or replaced loses its session or its ask first.
+  func lines() -> OwnLines<Connection> {
+    OwnLines { [unowned self] id in lineDropped(from: id) }
+  }
+
   /// The line to a KOS dropped: its session does not outlive it. Another KOS's goes on.
   func lineDropped(from origin: String) {
     guard sessions.owns(origin) else { return }
     end(nil)
+  }
+
+  /// The Mac locked, slept, showed its screen saver or changed user: what is live or being asked for ends, and only a
+  /// new start begins another. Not a Stop: the owner's standing grants and their next start are as they were.
+  private func ownerLeft() {
+    end(.away)
   }
 
   func quitting() {
@@ -821,7 +869,7 @@ final class DeviceController {
       guard (1...Limits.pressRepeats).contains(times) else {
         throw DeviceError.badRequest("repeat must be from 1 to \(Limits.pressRepeats).")
       }
-      if let refusal = OwnKeys.refusal(combo, talk: talkKey().combo) { throw refusal }
+      if let refusal = OwnKeys.refusal(combo, talk: talkKey().combo, chat: chatKey().combo) { throw refusal }
       await yieldKeys?()
       // In a field KOS typed a secret into, only moving on from it goes through, a password field or not.
       let movesOn = try secrets.allowsPress(combo, pid: Targets.frontmost()?.processIdentifier)
@@ -1244,6 +1292,7 @@ final class DeviceController {
       throw DeviceError(.noSession, "The session is over.")
     }
     let session = try sessions.authorize(id, from: origin, now: Date())
+    if let away = mac.away.stepRefusal { throw away }
     guard SystemPermissions.isGranted(permission) else {
       throw DeviceError(.permission, "\(permission.title) is not granted on this Mac.")
     }
@@ -1254,7 +1303,8 @@ final class DeviceController {
 
   private func interruption(for id: String) -> DeviceError? {
     guard let session = sessions.live, session.id == id else { return DeviceError(.noSession, "The session ended.") }
-    return session.paused ? DeviceError(.paused, "The owner took over. Wait for them to hand it back on this Mac.") : nil
+    if session.paused { return DeviceError(.paused, "The owner took over. Wait for them to hand it back on this Mac.") }
+    return mac.away.stepRefusal
   }
 
   private func globalPoint(_ x: Double, _ y: Double, in session: LiveSession) throws -> CGPoint {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { caller, turn } from "../kernel/caller.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { BY_HOUR_SQL, AuditLog, ensureAuditSchema } from "./audit.js";
+import { APPROVED_RUN_SQL, BY_HOUR_SQL, CALLS_SINCE_SQL, AuditLog, ensureAuditSchema } from "./audit.js";
 
 describe("AuditLog", () => {
   let root: string;
@@ -152,6 +152,18 @@ describe("AuditLog", () => {
     // Made once: opening again changes nothing.
     ensureAuditSchema(ws.db);
     expect((ws.db.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND name = 'audit_log_at'`).get() as { n: number }).n).toBe(1);
+  });
+
+  it("reads one chat's calls by time, never the whole log", () => {
+    const audit = new AuditLog(ws.db);
+    for (const conversationId of ["a", "b", "a"]) audit.record({ tool: "sql", args: {}, result: "ok", isError: false, conversationId });
+    expect(audit.callsSince("a", 0).map((c) => c.conversationId)).toEqual(["a", "a"]);
+    expect(audit.callsSince("a", Date.now() + 60_000)).toEqual([]);
+    const run = (ws.db.prepare(`EXPLAIN QUERY PLAN ${APPROVED_RUN_SQL}`).all(1) as { detail: string }[]).map((r) => r.detail).join("; ");
+    expect(run).toContain("audit_log_approval");
+    const plan = (ws.db.prepare(`EXPLAIN QUERY PLAN ${CALLS_SINCE_SQL}`).all(0, "a") as { detail: string }[]).map((r) => r.detail).join("; ");
+    expect(plan).toContain("audit_log_at");
+    expect(plan).not.toContain("SCAN");
   });
 });
 

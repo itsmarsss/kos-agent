@@ -1,16 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { EmptyState, Row, RowGroup, StatusPill } from "@kos/kit";
+import { EmptyState, Row, RowGroup, StatusPill, itemClass, SourceDot } from "@kos/kit";
 import type { State } from "@kos/shared";
+import { agendaEntries, clockOf, daysOf, dayWords, foldWords, isFold, itemsByDay, type AgendaEntry, type CalendarItem, type Day } from "@kos/shared/calendar";
 
-import type { CalendarItem } from "../api.js";
-import { agendaEntries, type AgendaEntry } from "./agenda.js";
-import { itemClass, ItemTitle, SourceDot } from "./bits.js";
+import { ItemTitle } from "./bits.js";
 import { itemLabel, kindWords, runState, sourceWords, whenWords } from "./items.js";
-import { daysOf, itemsByDay } from "./layout.js";
 import { ItemHover } from "./facts.js";
 import { repeatSummary } from "./repeat.js";
-import { foldWords, isFold } from "./runs.js";
-import { clockOf, dayWords, type Day } from "./time.js";
 
 /**
  * The days as a list, each day that has something under its name: the
@@ -20,7 +16,7 @@ import { clockOf, dayWords, type Day } from "./time.js";
  * where, all of it plain text; a run's outcome at the trail.
  *
  * Light with many schedules: a schedule's runs on a day are one row, a
- * day's runs past the first few fold into one (agenda.ts), and the days
+ * day's runs past the first few fold into one (shared/src/calendar/agenda.ts), and the days
  * come a few at a time as the list nears its end, so a month of seventy
  * schedules is a few hundred nodes, not tens of thousands. A row is drawn
  * again only when what it shows changed.

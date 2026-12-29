@@ -1,12 +1,12 @@
-import { registrableDomain, SECRET_FIELDS, type SecretFieldName } from "@kos/shared";
+import { registrableDomain, SECRET_FIELDS, type SecretFieldName, type SecretServer } from "@kos/shared";
 
 import { OneTimeCodes } from "./codes.js";
-import { MIN_SCANNED, Scrubber, STREAM_REACH, type Watched } from "./scrub.js";
-import { SHAPE_REACH, scrubShapes } from "./shapes.js";
+import { MIN_SCANNED, Scrubber, type Watched } from "./scrub.js";
+import { scrubShapes, sightShapes } from "./shapes.js";
+import { settled } from "./sight.js";
 import type { SecretCaller } from "./inject.js";
 import type { SecretMeta, Vault } from "./vault.js";
 
-type VaultState = ReturnType<Vault["status"]>["state"];
 
 /**
  * Secrets registry. The model never sees a secret value: the agent references
@@ -29,7 +29,8 @@ type VaultState = ReturnType<Vault["status"]>["state"];
  * With a vault attached (vault.ts), its entries resolve too:
  * `{{secret:<handle>}}` is the kind's main field (a login's password, a
  * key's token), `{{secret:<handle>.<field>}}` any field, and an entry's
- * `use.http.hosts` binds it as `_HOSTS` does. Every vault value is
+ * `use.http.hosts` binds it as `_HOSTS` does, its `use.mcp.servers` to MCP
+ * servers, each at the address it had when bound. Every vault value is
  * scrubbed. An env name wins over a handle; a handle always ends in four
  * random characters after a dash, so the two rarely meet.
  *
@@ -110,14 +111,16 @@ export class SecretsRegistry {
   private readonly kept = new Map<string, string>();
   /** Built on first use after any change, so it always looks for today's values. */
   private scrubber: Scrubber | undefined;
+  /** The vault's values as the scrubber last had them, and those since changed or deleted: an old key can still work where it was used, so it is looked for until the vault locks. */
+  private vaulted: Watched[] = [];
+  private former: Watched[] = [];
   /** The scrubber's values as the browser masks them, made with the scrubber from the same values: every one, and the vault's by the sites each may be filled on. */
   private masked: { all: BrowserValue[]; bySite: Map<string, BrowserValue[]> } = { all: [], bySite: new Map() };
   /** The registrable domains the vault's secrets may be filled on, as last seen. */
   private listed = new Set<string>();
   private readonly siteListeners = new Set<(domains: string[]) => void>();
   /** The vault's state as last seen, and who is told when it moves. */
-  private vaultState: VaultState | undefined;
-  private readonly stateListeners = new Set<(state: VaultState | undefined) => void>();
+  private readonly vaultListeners = new Set<() => void>();
   private hits = 0;
   private vault: Vault | undefined;
   private unwatchVault: (() => void) | undefined;
@@ -170,35 +173,32 @@ export class SecretsRegistry {
     this.vault = vault;
     this.unwatchVault = vault.onChange(() => {
       this.scrubber = undefined;
+      if (vault.status().state !== "ready") this.vaulted = this.former = [];
       this.noteSites();
-      this.noteState();
+      this.noteVault();
     });
     this.scrubber = undefined;
     this.noteSites();
-    this.vaultState = vault.status().state;
   }
 
   /**
-   * Told each time the vault opens, locks, or comes or goes, not on every
-   * edit: a secret missing at boot (a server's env, Google's client) can be
-   * read now, or no longer can. A server already started keeps the env it
-   * was given; what reads the vault for each use stops at once.
+   * Told each time anything in the vault changes, its opening and locking
+   * among them: a secret missing at boot (a server's env, Google's client)
+   * can be read now, or one in use is another or gone. What reads the vault
+   * for each use needs no telling.
    */
-  onVaultState(listener: (state: VaultState | undefined) => void): () => void {
-    this.stateListeners.add(listener);
-    return () => this.stateListeners.delete(listener);
+  onVaultChange(listener: () => void): () => void {
+    this.vaultListeners.add(listener);
+    return () => this.vaultListeners.delete(listener);
   }
 
-  private noteState(): void {
-    const state = this.vault?.status().state;
-    if (state === this.vaultState) return;
-    this.vaultState = state;
-    for (const listener of this.stateListeners) {
+  private noteVault(): void {
+    for (const listener of this.vaultListeners) {
       // One listener failing must not keep the rest, or the vault's own, from hearing it.
       try {
-        listener(state);
+        listener();
       } catch (err) {
-        console.error(`[secrets] vault state listener: ${err instanceof Error ? err.message : String(err)}`);
+        console.error(`[secrets] vault listener: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
@@ -309,7 +309,12 @@ export class SecretsRegistry {
     return bound?.length ? bound : undefined;
   }
 
-  /** The MCP servers a secret may be given to; undefined when it is bound to none. */
+  /** The MCP servers a vault secret names as its own (`use.mcp`), each at the address it had then. */
+  boundServers(name: string): SecretServer[] {
+    return this.vaultMeta(name)?.use.mcp?.servers ?? [];
+  }
+
+  /** The MCP servers the env file lets a secret be given to; undefined when it names none. */
   serversOf(name: string): string[] | undefined {
     const bound = this.bindings.get(name)?.servers;
     return bound?.length ? bound : undefined;
@@ -422,6 +427,9 @@ export class SecretsRegistry {
     if (!this.scrubber) {
       // One read of the vault's values, for the scrubber and the browser both: no second copy is decrypted.
       const vaulted = this.vault?.scanned() ?? [];
+      const now = new Set(vaulted.map(([, value]) => value));
+      this.former = [...this.former, ...this.vaulted].filter(([, value], i, all) => !now.has(value) && all.findIndex(([, v]) => v === value) === i);
+      this.vaulted = vaulted;
       // A code held for a page is shown to that page's site alone, to mask its pictures, as a vault value is.
       const codeSites = new Map<Watched, string>();
       const codes = this.codes.watched().map(({ handle, value, origin }) => {
@@ -431,7 +439,7 @@ export class SecretsRegistry {
       });
       // Every value the scrubber looks for, by name: secrets first, so a shared value keeps its secret's name.
       const scanned: Watched[] = [...this.map, ...vaulted, ...codes, ...this.watched, ...this.kept];
-      this.scrubber = new Scrubber(scanned, (name, count) => this.counted(name, count));
+      this.scrubber = new Scrubber([...scanned, ...this.former], (name, count) => this.counted(name, count));
       this.masked = this.maskedOf(scanned, new Set(vaulted), codeSites);
     }
     return this.scrubber;
@@ -490,12 +498,11 @@ export class SecretsRegistry {
     return { text: out, found: [...hits.keys()], shut };
   }
 
-  /** How much of a stream to hold back so no value is split across its pieces; see Scrubber.holdBack. */
-  holdBack(): number {
-    const exact = this.scrubberNow().holdBack;
+  /** How much of `text`, the end of a stream so far, can be scrubbed and passed on with no value split; see sight.ts. */
+  settled(text: string): number {
+    const scrubber = this.scrubberNow();
     const shut = this.vault?.shut();
-    // A stream holds back no more than an exact value's encoded forms would ask: a longer hold makes a live answer stutter.
-    return shut ? Math.max(exact, Math.min(Math.max((shut.index?.reach ?? 0) - 1, SHAPE_REACH - 1), STREAM_REACH)) : exact;
+    return settled(text, [(t) => scrubber.sight(t), ...(shut?.index ? [(t: string) => shut.index!.sight(t)] : []), ...(shut ? [sightShapes] : [])]);
   }
 
   /** How many values the scrubber has taken out since the host started: the Secrets page's leak counter. */

@@ -37,7 +37,7 @@ describe("a chat's mode, through the kernel", () => {
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-auto-"));
     model = oneRiskyCall();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { exists: () => false } });
     kernel.registry.register({ name: "danger.run", description: "d", inputSchema: { type: "object" } }, () => "cleared", { floor: "risky" });
   });
 
@@ -91,6 +91,7 @@ describe("a chat's mode, through the kernel", () => {
     await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1));
     await kernel.deny(kernel.approvals.pending()[0]!.id, undefined, { surface: "dashboard" });
     await sent;
+    await vi.waitFor(() => expect(kernel.isWorking(chat.id)).toBe(false));
     const again = kernel.rewind(chat.id, 0, { owner: true });
     await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1));
     await kernel.deny(kernel.approvals.pending()[0]!.id, undefined, { surface: "dashboard" });
@@ -136,13 +137,13 @@ describe("a chat's mode, through the kernel", () => {
     const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Shopping" });
     kernel.settings.set("browser.actsAlone", [chat.id]);
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { exists: () => false } });
     expect(kernel.chatMode(chat.id)).toEqual({ mode: "ask" });
     const notes = kernel.suggestions.pending().filter((n) => n.title === "Auto is now per chat, and off");
     expect(notes).toHaveLength(1);
     expect(notes[0]!.detail).toContain("Shopping");
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { exists: () => false } });
     expect(kernel.suggestions.pending().filter((n) => n.title === "Auto is now per chat, and off")).toHaveLength(1);
   });
 

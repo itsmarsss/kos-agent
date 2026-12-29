@@ -5,9 +5,10 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { isContained, Kernel, SecretsRegistry, Vault } from "@kos/harness";
+import { containerWall, isContained, Kernel, nodeTooOld, readyJail, SecretsRegistry, Vault, type CommandWall } from "@kos/harness";
 
 import { credentialsDir, envFilePath } from "./env.js";
+import { serviceTurnedOff } from "./service.js";
 import { credentialModes, leftoverTranscripts, syncedFolder } from "./hygiene.js";
 
 const exec = promisify(execFile);
@@ -15,6 +16,8 @@ const exec = promisify(execFile);
 export interface DoctorOptions {
   workspace: string;
   envPath?: string;
+  /** How the running host holds commands: its own answer, where one is up. */
+  hostWall?: () => Promise<CommandWall | undefined>;
 }
 
 /** Resolve an executable on PATH without a shell, so aliases cannot fake a hit. */
@@ -34,6 +37,11 @@ function resolveOnPath(bin: string): string | undefined {
     }
   }
   return undefined;
+}
+
+/** Whether this Node runs script skills, which takes a later one than the rest of KOS. */
+export function scriptSkills(old: string | undefined = nodeTooOld()): { ok: boolean; detail: string } {
+  return { ok: old === undefined, detail: old ?? "node >= 22.15" };
 }
 
 /**
@@ -57,6 +65,9 @@ export async function runDoctor(options: DoctorOptions): Promise<string> {
   // 22.5 for node:sqlite, which KOS tells the agent's own scripts to use.
   const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);
   check(major > 22 || (major === 22 && minor >= 5), "node >= 22.5", process.versions.node);
+  const { ok, detail } = scriptSkills();
+  if (ok) check(true, "script skills", detail);
+  else warn("script skills", detail);
 
   // search.grep shells out to ripgrep; without it exact search is dead.
   const rgPath = resolveOnPath("rg");
@@ -138,6 +149,14 @@ export async function runDoctor(options: DoctorOptions): Promise<string> {
   );
 
   const ws = options.workspace || join(homedir(), "kos-workspace");
+  const enable = await serviceTurnedOff(ws);
+  if (enable) warn("launchd", `KOS is turned off there and will not start at login; turn it on with: ${enable}`);
+  const asked = isContained() ? await options.hostWall?.().catch(() => undefined) : undefined;
+  if (!asked) await readyJail();
+  const wall = asked ?? containerWall();
+  if (wall?.detail) warn("commands in the container", wall.detail);
+  else if (wall) check(true, "commands in the container", "walled off from KOS's keys and home");
+  for (const { name, why } of wall?.refused ?? []) warn(`daemon ${name}`, why);
   const transcripts = leftoverTranscripts(ws);
   if (transcripts.length) {
     warn("Claude Code transcripts", `${transcripts.length} kept from before KOS turned them off, holding unscrubbed tool results; delete them once read: ${[...new Set(transcripts.map((p) => dirname(p)))].join(", ")}`);

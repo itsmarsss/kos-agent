@@ -129,7 +129,7 @@ export function FaceEditor({ seed, value, onChange, label, preview = true }: Fac
           </div>
         </Field>
         <div className="face-editor-foot">
-          <span className="hint">{custom ? "Set by hand; the rest comes from the name." : "All of it comes from the name."}</span>
+          <span className="hint">{custom ? "Set by hand" : "From the name"}</span>
           {custom && (
             <button type="button" className="btn btn--sm btn--ghost" onClick={() => onChange({})} title="Let the name decide again">
               From the name

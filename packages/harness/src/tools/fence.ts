@@ -1,6 +1,7 @@
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import type { GuestOrigin } from "../kernel/caller.js";
 import type { Db } from "../store/db.js";
+import { OWN_WRITE_FUNCTION } from "../store/ownwrites.js";
 
 /**
  * Which tables the sql tool may touch.
@@ -30,8 +31,8 @@ import type { Db } from "../store/db.js";
  * words it is spelled with: a book tracker's `pages` column is not KOS's
  * `pages` table, and `'crons'` in quotes is still the crons table.
  *
- * The list of KOS's tables is by name, and a test boots a fresh kernel to
- * check nothing has been added without being named here.
+ * The list of KOS's tables is by name, and tests boot a fresh kernel and a
+ * whole host to check nothing has been added without being named here.
  */
 
 export const KERNEL_TABLES = new Set([
@@ -52,11 +53,15 @@ export const KERNEL_TABLES = new Set([
   "chat_sessions",
   "chat_session_earlier",
   "chat_taint",
+  "outside_cells",
   "conversation_active",
   "conversations",
   "crons",
   "daemons",
+  "device_owed",
+  "device_push",
   "device_settings",
+  "device_updates",
   "devices",
   "health_pings",
   "health_state",
@@ -68,12 +73,14 @@ export const KERNEL_TABLES = new Set([
   "pages",
   "pending_actions",
   "pending_messages",
+  "sent_messages",
   "permission_rules",
   "runs_log",
   "schema_migrations",
   "secret_tries",
   "secret_uses",
   "settings",
+  "skill_landings",
   "token_usage",
   "token_usage_fixes",
 ]);
@@ -89,7 +96,7 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
  * its own history; `secret_uses` is the record of every secret used;
  * `browse_grants` what a chat may browse unasked.
  */
-export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
+export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "sent_messages", "chat_taint", "outside_cells", "browse_grants", "permission_rules", "kill_switch", "devices", "device_owed", "device_push", "device_settings", "device_updates", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses", "skill_landings"]);
 
 /** The one project that reaches everything, by its slug, for the tools that judge reach. */
 export const MAINTENANCE_SLUG = MAINTENANCE.slug;
@@ -350,6 +357,8 @@ export function fence(db: Db, sql: string, reach: Reach, params: readonly unknow
     return refuse(reach.guest && !reachable(reach).length ? GUEST_ELSEWHERE : "the schema is Maintenance's to read, not yours: your project's tables and their columns are listed in your prompt.");
   }
   const code = codeOf(sql);
+  // KOS's own word on which rows it wrote (store/ownwrites.ts): nobody's to say, Maintenance's neither.
+  if (code.toLowerCase().includes(OWN_WRITE_FUNCTION)) return refuse(`${OWN_WRITE_FUNCTION} is KOS's own function, never called through sql.`);
   if (/^\s*explain\b/i.test(code)) {
     if (!maintains(reach)) return refuse("EXPLAIN is Maintenance's: send the statement itself.");
     // An EXPLAIN compiles what it explains, so a PRAGMA under one takes effect all the same: only a statement a plan is read for is explained.

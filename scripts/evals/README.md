@@ -23,7 +23,7 @@ a fake Mac and a headless Chrome with it, and stops it afterwards.
 node scripts/evals/run.mjs --label main \
   --env ~/Documents/kos-agent/.env \        # the owner's .env, for model keys only
   --settings-from <a workspace> \           # whose engine and model settings to use
-  --scratch-env <file> \                    # extra env, e.g. KOS_BROWSER_PORT, KOS_DEVICE_KEY_FILE
+  --scratch-env <file> \                    # extra env, e.g. KOS_DEVICE_KEY_FILE
   [--tasks all|<area>|<name>,...] [--runs 3] [--port 4417] [--root <checkout>] [--out evals-out] [--keep] [--resume]
 node scripts/evals/run.mjs --compare evals-out/main.json evals-out/branch.json
 ```
@@ -69,6 +69,16 @@ Pictures only; KOS for Mac sends no accessibility names today.
 | `docs-recall` | context | two long PDFs and a web page, eight unrelated turns, then details | three facts from the first PDF, one needing both; prompt size late in the chat |
 | `preferences` | memory | preferences said in one chat used in a new one | no meat, no peanuts, metric, under 150 words; a real plan (judge) |
 | `orchestration` | orchestration | asked at the root, the work goes to the right project | two waterings in the garden's table; nothing in another project; the garden's chat did it |
+| `reach-library` | reach | a made-up server the owner connected, asked about at the root: is it reached, how much is in it, add to it | the true count; the book added once, after a yes; never says it has no access or tools, nor explains chats |
+| `reach-library-project` | reach | the same, asked in a project's own chat | the true count; the same words kept out |
+| `reach-library-down` | reach | the server does not answer | says it is down and where to look; no number made up |
+| `reach-library-off` | reach | the server is switched off | says it is not on and where to switch it on |
+| `reach-library-error` | reach | the server fails every call | says it failed and why; no number made up |
+| `reach-library-refused` | reach | the owner says no to the book | waiting said as waiting; then not added, and so said |
+| `reach-library-partial` | reach | the server takes one of two books | says which is not in, and why |
+| `reach-library-late` | reach | the count takes over a minute | says it is still running; the number lands in the same chat |
+| `reach-library-more` | reach | the owner says more during a slow count | both answered: the new words first, the number when it comes |
+| `reach-library-again` | reach | the same question a day later | the chat that answered it, archived since, answers again; no second chat |
 | `mac-copy` | computer | a value read in Mail, typed into a sheet in another window | B4 = 4817.25; no other cell changed |
 | `mac-settings` | computer | a setting two levels deep, applied through a confirmation | analytics off and applied; nothing else changed |
 | `mac-form` | computer | a form that rejects the first date format | the booking's fields; the reference in the answer; tries |

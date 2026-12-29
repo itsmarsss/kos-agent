@@ -28,6 +28,14 @@ public struct CalendarMonthGrid: View {
     self.pick = pick
   }
 
+  /// How many items a day can name, up to `most`, in a grid this tall, its count of the rest under them; 0, dots, when not one.
+  public static func titles(height: CGFloat, most: Int) -> Int {
+    let grown = KOSType.tiny.scaled / KOSType.tiny.rawValue
+    // The weekdays' row, then in each of six weeks the day's figure and its padding, and a line an item.
+    let day = (height - 27 * grown) / 6 - 32
+    return max(0, min(most, Int(day / (17 * grown + 3)) - 1))
+  }
+
   /// The weekdays' short names, from the week's first.
   private var weekdays: [String] {
     let names = titles == 0 ? clock.calendar.veryShortWeekdaySymbols : clock.calendar.shortWeekdaySymbols
@@ -39,7 +47,7 @@ public struct CalendarMonthGrid: View {
     VStack(spacing: 0) {
       HStack(spacing: 0) {
         ForEach(Array(weekdays.enumerated()), id: \.offset) { _, name in
-          Text(name).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.faint).frame(maxWidth: .infinity).padding(.vertical, 6)
+          Text(name).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.faint).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 6)
         }
       }
       Hairline()

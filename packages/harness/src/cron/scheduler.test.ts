@@ -133,13 +133,14 @@ describe("CronScheduler", () => {
 
   it("says when a held job fires next, and nothing for one it does not hold", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.parse("2026-11-25T14:20:00Z"));
+    // By the local clock, as the schedule is: not every zone is whole hours from UTC.
+    vi.setSystemTime(new Date(2026, 10, 25, 14, 20));
     const hourly = store.create({ name: "hourly", schedule: "0 * * * *", type: "actions" });
     const sched = new CronScheduler(store, async () => undefined);
     sched.start();
     const runs = sched.nextRuns(hourly.id, 2);
     expect(runs).toHaveLength(2);
-    expect(runs[0]!).toBe(Date.parse("2026-11-25T15:00:00Z"));
+    expect(runs[0]!).toBe(new Date(2026, 10, 25, 15).getTime());
     expect(runs[1]! - runs[0]!).toBe(3_600_000);
     expect(sched.nextRuns(hourly.id + 99, 2)).toEqual([]);
     sched.stop();

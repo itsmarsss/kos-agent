@@ -1,4 +1,4 @@
-import { Face, Field, NavIcon, PlacePicker, SheetFoot, toast, type Place } from "@kos/kit";
+import { Face, Field, NavIcon, type Place, PlacePicker, SheetFoot, toast } from "@kos/kit";
 import { checkName, EXPORT_WORDS, KIND_EXPORTS, RENAME_DESCRIPTION_MAX, RENAME_TITLE_MAX, WORKSPACE_SCOPE, sheetDataOf, type ExportFormat, type HtmlPage, slugWords, timeWords } from "@kos/shared";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 
@@ -290,7 +290,7 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
               <input className="kos-input" value={dialog.title} autoFocus={!isCoarse()} aria-invalid={titleError !== null} onFocus={(e) => e.target.select()} onChange={(e) => setDialog({ kind: "rename", record: dialog.record, description: dialog.description, title: e.target.value })} />
             </Field>
             {dialog.record.kind === "html" && (
-              <Field label="Description" hint="One sentence: what it is for.">
+              <Field label="Description">
                 <textarea className="kos-input artifact-dialog-about" rows={3} maxLength={RENAME_DESCRIPTION_MAX} value={dialog.description} onChange={(e) => setDialog({ ...dialog, description: e.target.value })} />
               </Field>
             )}
@@ -328,7 +328,6 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
               void run(() => did("move", api.moveArtifact(record.id, place.to)));
             }}
           >
-            <p className="hint">It keeps its id and its versions, so mentions and links still find it. Its new owner is where it lives and who KOS asks about it.</p>
             <PlacePicker places={places} current={placeKey(dialog.record)} value={dialog.choice ?? null} onChoose={(choice) => setDialog({ kind: "move", record: dialog.record, ...(choice ? { choice } : {}) })} />
           </form>
         )}
@@ -352,7 +351,7 @@ export function TrashNotice({ record, ops }: { record: PageSummary; ops: Pick<Ar
   return (
     <div className="ops-alert artifact-trashed" role="status">
       <span>
-        This artifact is in the trash{record.trashedAt ? ` (moved there ${timeWords(record.trashedAt)})` : ""}. It stays as it is until you restore it or delete it for good.
+        In the trash{record.trashedAt ? `, moved ${timeWords(record.trashedAt)}` : ""}
       </span>
       <span className="artifact-preview-acts">
         <ConfirmButton className="btn btn--sm btn--danger" label="Delete forever" text={deleteWords(record.title)} disabled={ops.busy} onConfirm={() => ops.remove(record)} />

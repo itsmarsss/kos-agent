@@ -47,7 +47,7 @@ struct CalendarScreen: View {
         bar
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
-            CalendarStatusLine(model: calendar).padding(.top, 10)
+            if calendar.standing != nil { CalendarStatusLine(model: calendar).headsPage().padding(.top, 10) }
             if let error = calendar.error, calendar.feed != nil {
               StaleNote(error: error)
             }
@@ -113,6 +113,7 @@ struct CalendarScreen: View {
     .padding(.trailing, 4)
     .frame(height: 52)
     .overlay(alignment: .bottom) { Hairline() }
+    .headsPage()
   }
 
   /// The month's grid, and the picked day's items under it.
@@ -141,6 +142,7 @@ struct CalendarSheet<Content: View>: View {
     ScrollView {
       content().padding(20)
     }
+    .menuCardHost()
     .background(Theme.panel)
     .presentationBackground(Theme.panel)
     .presentationDetents([.medium, .large])

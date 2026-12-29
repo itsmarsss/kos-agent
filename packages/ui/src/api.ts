@@ -1,6 +1,9 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { HeardMark } from "@kos/kit";
+import { KOS_HEADER } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, OwnerLine, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AccountColor, AccountProvider, CalendarAccountStatus, CalendarFeed, CalendarItem, CalendarRunState, CalendarSource } from "@kos/shared/calendar";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 import { changed, dropAll, SHARE_MS } from "./resource.js";
@@ -64,9 +67,13 @@ export interface HostFacts {
   platform: string;
   finder: boolean;
   imessage: boolean;
+  /** How far a command is held in the container; absent outside it and from an older host. */
+  commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string; refused?: { name: string; why: string }[] };
 }
 
 export interface Status {
+  /** Which KOS this is, whatever address it is at; absent from an older host. */
+  id?: string;
   halted: boolean;
   /** Where KOS runs; absent from an older host. */
   host?: HostFacts;
@@ -76,6 +83,8 @@ export interface Status {
   theme?: Theme;
   /** The palette a dashboard last reported drawing the theme in; absent before one has. */
   drawn?: DrawnTheme;
+  /** KOS works a device of the owner's, or did a moment ago. */
+  overWork?: true;
   queueDepth: number;
   crons: number;
   pendingApprovals: number;
@@ -101,6 +110,8 @@ export interface Status {
   engine?: string;
   /** Which Claude Code the chat engine and builds run, its version, and why not when it cannot run; absent from an older host. */
   claudeCode?: ClaudeCodeStatus;
+  /** launchd no longer starts KOS at login; the command that turns it back on. */
+  serviceTurnedOff?: string;
   /** The commit KOS runs, and a newer one whose checks passed when the VM's updater saw one; absent when unknown. */
   version?: KosVersion & { available?: { sha: string; count: number | null; held: string[] } };
   /** Which model answers each task class, when the router can say. */
@@ -158,6 +169,8 @@ export interface PendingAction {
   asksAlways?: boolean;
   /** It asks even in a chat set to act on its own. */
   beyondAuto?: boolean;
+  /** A yes is as good as full access: its card warns. */
+  fullAccess?: boolean;
   /** The remembered yes in the host's words, its destination named, and exactly what it keeps. */
   always?: string;
   alwaysTip?: string;
@@ -207,6 +220,8 @@ export interface SkillInfo {
   enabled: boolean;
   /** A script the owner let through: it runs without asking, so a schedule can run it. */
   promoted?: boolean;
+  /** Why a script cannot run or be promoted as it is, and what to do. */
+  problem?: string;
   /** The repository it was installed from, when it was. */
   origin?: string | null;
 }
@@ -279,12 +294,7 @@ export interface BrowserSettings {
   search: string;
 }
 
-/** A connected account's provider (docs/connections.md). */
-export type AccountProvider = "google" | "microsoft";
 
-/** The owner's colours for an account, by name: its events are drawn in it. */
-export const ACCOUNT_COLORS = ["blue", "green", "orange", "purple", "red", "teal", "yellow", "gray"] as const;
-export type AccountColor = (typeof ACCOUNT_COLORS)[number];
 
 /** What KOS reads of an account, each switched on and off by the owner. */
 export type AccountCapability = "mail" | "calendar" | "files";
@@ -344,85 +354,46 @@ export interface AccountPatch {
   on?: boolean;
 }
 
+/** What the owner lets a server's tool do. */
+export type ToolFloor = "off" | "risky" | "safe";
+
 /** A server in mcp.json as the owner sees it in Settings, with whether it is up. */
 export interface McpServerInfo {
   name: string;
   transport: "stdio" | "http";
   /** The command line, or the URL. */
   command: string;
+  /** A URL without its query, which a secret is bound to it by. */
+  at?: string;
   enabled: boolean;
   risk: "safe" | "risky";
+  /** A tool it adds later could run unasked: the whole server is safe, or a glob is. */
+  safeAhead?: boolean;
   /** Floors the owner set per tool, by name or glob. */
-  floors: Record<string, "safe" | "risky">;
+  floors: Record<string, ToolFloor>;
   projects: string[];
+  /** What its tools return is outside text. */
+  untrusted?: boolean;
+  /** A command that runs outside KOS's sandbox. */
+  outside?: boolean;
+  /** The header its token goes in and the secret it is, by handle; `own` when no other server or place has that secret. */
+  token?: { header: string; secret: string; own: boolean };
+  /** Its tools by its own names, `about` as the server describes each, which KOS is not told of (off), asks about (risky) or runs unasked (safe); `changed`, a safe one that asks as it is not what was marked; `fresh`, one new since a tool was turned off; `unlisted`, an off one the server does not list now. */
+  offers?: { name: string; /** What the tool is, as listed: sent back as it is marked Safe. */ is?: string; about?: string; floor: ToolFloor; changed?: boolean; fresh?: boolean; unlisted?: boolean }[];
+  /** It named more tools than KOS keeps track of, so each it does not know asks. */
+  full?: boolean;
+  /** The owner's word on the entry: one KOS did not write waits on an ask before it starts. Absent from an older host. */
+  approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number };
   /** Set once the server was asked to come up. */
   connected?: boolean;
   tools?: string[];
   error?: string;
-}
-
-/** Where a calendar item comes from (docs/calendar.md, Sources). */
-export type CalendarSource = "local" | "google" | "microsoft" | "cron" | "task";
-
-/** A run's outcome, or "scheduled" for one still to come. */
-export type CalendarRunState = "scheduled" | "running" | "ok" | "partial" | "error" | "skipped" | "interrupted";
-
-/**
- * One dated thing on the calendar, in the one shape every source gives
- * (`CalendarItem`, docs/calendar.md, The item). Its `title`, `location`,
- * `notes` and `meeting` are drawn as plain text only: with `trust` external
- * they are someone else's words.
- */
-export interface CalendarItem {
-  id: string;
-  source: CalendarSource;
-  kind: "event" | "deadline" | "reminder" | "run" | "task";
-  title: string;
-  /** RFC 3339, UTC. */
-  start: string;
-  /** Null for a moment. */
-  end: string | null;
-  allDay: boolean;
-  /** All-day: the first day and the day after the last, "YYYY-MM-DD". */
-  date?: string;
-  endDate?: string;
-  trust: "owner" | "external";
-  editable: boolean;
-  location?: string;
-  notes?: string;
-  reminders?: number[];
-  recurrence?: string;
-  eventId?: string;
-  occurrence?: string;
-  /** A connected account's event: the account's id, the owner's label and colour for it, and the calendar within it. */
-  account?: string;
-  accountLabel?: string;
-  color?: string;
-  calendarId?: string;
-  link?: string;
-  meeting?: string;
-  cancelled?: boolean;
-  jobId?: number;
-  runId?: number;
-  state?: CalendarRunState;
-  error?: string;
-  /** Cron, one schedule's busy day as one all-day item: its runs counted, and the first still to come. */
-  tally?: CalendarRunTally;
-  nextRun?: string;
-  list?: string;
-  taskId?: number;
-  done?: boolean;
-  /** Whose work it is, by id: a schedule's blob and project, or the blob, project or chat whose thread last wrote a KOS event. */
-  blob?: string;
-  project?: string;
-  chat?: string;
-}
-
-/** A schedule's runs on one day, counted by outcome; `more` when there were more than KOS counted. */
-export interface CalendarRunTally {
-  total: number;
-  states: Partial<Record<CalendarRunState, number>>;
-  more?: true;
+  /** When KOS tries it again by itself, in milliseconds. */
+  retryAt?: number;
+  /** What its last start set aside. */
+  note?: string;
+  /** The last lines one that is not connected printed, plain text of its own. */
+  printed?: string;
 }
 
 /** What an item's sheet and hover card add to it (`GET /api/calendar/items/<id>`). */
@@ -443,38 +414,6 @@ export interface CalendarItemDetail {
   };
   run?: { runId: number; state: CalendarRunState; start: string; end: string | null; durationMs: number | null; error?: string };
   task?: { list: string; listName: string; due: string; done: boolean; createdAt: string | null };
-}
-
-/** How one source answered a range. */
-export interface CalendarSourceStatus {
-  ok: boolean;
-  stale?: boolean;
-  fetchedAt?: string | null;
-  error?: string;
-  /** An account: its server answered that its sign-in lapsed. */
-  signIn?: boolean;
-  withheld?: boolean;
-  truncated?: number[];
-  /** Cron: more past runs than a read lists one by one; every run is still counted. */
-  pastTruncated?: boolean;
-}
-
-export interface CalendarFeed {
-  from: string;
-  to: string;
-  /** The owner's zone, which every day and "midnight" is read in. */
-  timezone: string;
-  items: CalendarItem[];
-  sources: Partial<Record<CalendarSource, CalendarSourceStatus>>;
-  /** Each connected account with its calendar on: how it answered, and its provider, label and colour. */
-  accounts?: Record<string, CalendarAccountStatus>;
-}
-
-/** One account's calendar as the feed says it stands. */
-export interface CalendarAccountStatus extends CalendarSourceStatus {
-  provider: AccountProvider;
-  label: string;
-  color: string;
 }
 
 /** A KOS event as kept: wall times on its own zone's clock. */
@@ -538,6 +477,8 @@ export interface ModuleInfo {
   connected?: boolean;
   tools?: string[];
   error?: string;
+  /** What the owner may have to do for it since KOS changed. */
+  note?: string;
   /** The repository it was installed from, when it was. */
   origin?: string | null;
   /** Absent for a server; present for a project template. */
@@ -1179,8 +1120,10 @@ export type ChatEvent =
       quote?: { text: string; from: string };
       /** When it was written to the chat, epoch milliseconds; absent for one kept before messages kept their time. */
       at?: number;
-      /** This tab's own: the owner's message did not reach KOS, and why. Never from the server. */
-      unsent?: string;
+      /** This tab's own: the owner's message did not reach KOS, or, `asking`, nobody knows until KOS answers again. Never from the server. */
+      unsent?: "asking" | "unsent";
+      /** The id it was sent with, under who sent it. */
+      mid?: string;
     }
   | {
       kind: "tool";
@@ -1189,9 +1132,9 @@ export type ChatEvent =
       args: Record<string, unknown>;
       result?: string;
       isError?: boolean;
-      /** Set when the call is waiting on approval rather than having run. */
+      /** Set when the call was left as an ask rather than having run. */
       pendingId?: string;
-      /** How a held call ended (denied, lapsed, approved), from its result or the decision that followed; absent while undecided. */
+      /** How a call that asked or never ran ended, as KOS knows it; absent while it is not known to have run. */
       outcome?: CallOutcome;
       /** A picture of what this step saw (a browser tab, a computer's screen), at /api/frames/:id. */
       frameId?: number;
@@ -1378,6 +1321,15 @@ export interface PendingMessage {
   attachments: { name: string }[];
   /** Where it came from, when not typed here: shown under the bubble as it will be once sent. */
   origin?: MessageOrigin;
+  /** It can be taken back to the box (`takePending`). */
+  own?: true;
+  /** KOS carrying on after a decision, and no message: it cannot be dropped. */
+  kos?: true;
+  /** The id it was sent with, under who sent it. */
+  mid?: string;
+  /** Of an `own` one: a microphone heard it, and what it was said about. */
+  heard?: { duringSession?: boolean };
+  quote?: { text: string; from: string };
 }
 
 /** How KOS behaves when nobody is telling it what to do. */
@@ -1500,7 +1452,8 @@ export interface InboxData {
 /** Something KOS suggested making reusable, waiting on the owner. */
 export interface Suggestion {
   id: number;
-  kind: "skill" | "blueprint" | "other";
+  /** `news`: told once, with nothing to say yes to. */
+  kind: "skill" | "blueprint" | "other" | "news";
   title: string;
   detail: string;
   action: string | null;
@@ -1732,30 +1685,43 @@ export class FieldError extends Error {
   }
 }
 
+/** A change that had a secret to keep, refused as the vault is not open: nothing was written. */
+export class VaultShutError extends Error {}
+
 /** The field a refusal is about, when it is about one; a form puts the words there. */
 export function fieldErrorOf(err: unknown, field: string): string | null {
   return err instanceof FieldError && err.field === field ? err.message : null;
 }
 
-/** Words a Stop took before KOS read them: `words` are the message as it stood, edited while it waited or not. */
+/** What a send says of words a microphone heard. */
+const heardAs = (heard: HeardMark | undefined): object => (heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), heardAgo: heard.at.map((at) => Math.max(0, Date.now() - at)) } : {});
+
+/** Words a Stop took before KOS read them: `words` are the message as it stood, edited while it waited or not; `back`, what KOS is told once they are in a box again. */
 export class UnreadError extends Error {
   constructor(
     message: string,
     readonly words: string,
+    readonly back?: string,
+    /** Its chat is gone, rather than its turn stopped. */
+    readonly gone = false,
   ) {
     super(message);
     this.name = "UnreadError";
   }
 }
 
-export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string }> {
+export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string; back?: string; gone?: boolean; retryMs?: number; vault?: string }> {
   const text = await res.text();
   try {
-    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown };
+    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown; back?: unknown; gone?: unknown; retryMs?: unknown; vault?: unknown };
     if (typeof body.error === "string" && body.error.trim()) {
       return {
         message: body.error,
         ...(typeof body.unread === "string" ? { unread: body.unread } : {}),
+        ...(typeof body.back === "string" ? { back: body.back } : {}),
+        ...(body.gone === true ? { gone: true } : {}),
+        ...(typeof body.retryMs === "number" ? { retryMs: body.retryMs } : {}),
+        ...(typeof body.vault === "string" ? { vault: body.vault } : {}),
         ...(typeof body.field === "string" ? { field: body.field } : {}),
         ...(typeof body.problem === "string" ? { problem: body.problem as NameProblem } : {}),
       };
@@ -1820,8 +1786,8 @@ export function onUnauthorized(listener: () => void): () => void {
 /**
  * Every request the dashboard makes: with the token this tab holds, and a
  * 401 told to the token prompt. Each one tells `reach` whether KOS answered,
- * and one that never arrived throws `Unreached` rather than the browser's
- * "Failed to fetch". A change refused for an old write key (KOS restarted
+ * and one that never arrived, a proxy answering in KOS's place included,
+ * throws `Unreached` rather than the browser's "Failed to fetch". A change refused for an old write key (KOS restarted
  * under this tab), or for none at all (a page that came without KOS's meta),
  * fetches the key from the page KOS serves now and goes again, once; past
  * that the page is stale and says so.
@@ -1831,6 +1797,7 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   const send = async (headers: Record<string, string> | undefined): Promise<Response> => {
     try {
       const res = await fetch(path, { ...init, headers: { ...tokenHeaders(), ...headers } });
+      if (await answeredFor(res, path)) throw new Error("not KOS's answer");
       reached();
       return res;
     } catch (err) {
@@ -1868,6 +1835,24 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
     if (res.ok) changed();
   }
   return res;
+}
+
+/**
+ * Whether a proxy answered for a KOS that did not, or KOS as it starts. KOS's
+ * own 502 and 503 say what failed, under its header; 520 to 530 are
+ * Cloudflare's. A gateway with nothing behind it answers 404: taken for KOS's
+ * about a message, one that waits in there would run beside its copy. A KOS
+ * from before the header is known by its exact words.
+ */
+async function answeredFor(res: Response, path: string): Promise<boolean> {
+  const { status } = res;
+  if (!(status >= 502 && status <= 504) && !(status >= 520 && status <= 530) && !(status === 404 && path.startsWith("/api/message"))) return false;
+  try {
+    const said = await res.clone().text();
+    return res.headers.has(KOS_HEADER) ? (JSON.parse(said) as { ok?: unknown }).ok === false : status !== 404 || said !== '{"error":"not found"}';
+  } catch {
+    return true;
+  }
 }
 
 const WRITE_HEADER = "x-kos-write";
@@ -2056,6 +2041,12 @@ export function tokenHeaders(): Record<string, string> {
   return token ? { "x-kos-token": token } : {};
 }
 
+/** A skill or module updated, or what the owner is asked first and the word that says yes to it. */
+export interface UpdateReply {
+  updated?: string;
+  ask?: { text: string; yes: string };
+}
+
 async function post<T>(path: string, body: unknown = {}): Promise<T> {
   const res = await kosFetch(path, {
     method: "POST",
@@ -2067,7 +2058,8 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
     // body meant a chat showed `/api/message: 400 {"error":"..."}` instead.
     const refused = await readRefusal(res, path);
     if (refused.field && refused.problem) throw new FieldError(refused.message, refused.field, refused.problem);
-    if (refused.unread !== undefined) throw new UnreadError(refused.message, refused.unread);
+    if (refused.unread !== undefined) throw new UnreadError(refused.message, refused.unread, refused.back, refused.gone);
+    if (refused.vault !== undefined) throw new VaultShutError(refused.message);
     throw new Error(refused.message);
   }
   return (await res.json()) as T;
@@ -2081,7 +2073,7 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
 export interface MessageOrigin {
   via: string;
   room?: { kind: "channel" | "thread" | "dm"; id?: string; name?: string };
-  from?: { kind: "guest" | "chat" | "schedule" | "kos"; name: string; id?: string };
+  from?: { kind: "guest" | "chat" | "schedule" | "kos"; name: string; id?: string; /** Passed on by the owner's own hand: theirs. */ owner?: true };
 }
 
 /** An approval that was decided, or lapsed, kept so a reference to it still shows what it was. */
@@ -2097,6 +2089,8 @@ export interface DecidedAction extends Omit<PendingAction, "args" | "summary"> {
   decidedVia?: string | null;
   /** The paired device it was pressed on, by id. */
   decidedDevice?: string | null;
+  /** Said yes to, and refused before its call ran. */
+  unrun?: true;
   asker?: string;
 }
 
@@ -2181,6 +2175,9 @@ export const api = {
   setChatModel: (id: string, pick: ModelPick) => post<{ id: string; pick: ModelPick | null }>("/api/conversations/model", { id, ...pick }),
   /** The owner's default model on the chat engine, under any chat's own. */
   saveEngineModel: (pick: ModelPick) => post<{ engine: ModelPick }>("/api/settings/models/engine", pick),
+  /** The model for thinking on the API loop, every other setting left as it is. */
+  setThinkingModel: (model: string) => post<{ routes: unknown }>("/api/settings/models/thinking", { model }),
+  /** Every model setting, in place of those saved. */
   saveModelSettings: (settings: ModelSettings) =>
     post<{ saved: ModelSettings }>("/api/settings/models", settings),
   saveClassifierEndpoint: (url: string) =>
@@ -2208,7 +2205,7 @@ export const api = {
       source,
       ...(name ? { name } : {}),
     }),
-  updateSkill: (name: string) => post<{ updated: string; origin: string | null }>("/api/skills/update", { name }),
+  updateSkill: (name: string, yes?: string) => post<UpdateReply>("/api/skills/update", { name, ...(yes ? { yes } : {}) }),
   removeSkill: (name: string) => post<{ removed: string }>("/api/skills/remove", { name }),
   mcpServers: () => get<{ servers: McpServerInfo[] }>("/api/mcp"),
   connections: () => get<ConnectionsView>("/api/connections"),
@@ -2237,9 +2234,12 @@ export const api = {
   addMcpFromCatalog: (input: { listing: CatalogMcpListing; name?: string; choice: { package?: number; remote?: number }; values: Record<string, string>; risk?: "safe" | "risky" }) =>
     post<{ added: string[] }>("/api/mcp/catalog", input),
   /** One server by name, or a pasted config in KOS's or Claude Code's shape. */
-  addMcpServer: (input: { name?: string; server?: Record<string, unknown>; json?: string }) =>
+  /** `token` goes to the vault, in Authorization as a bearer's or alone in `header`; a VaultShutError when it cannot. */
+  addMcpServer: (input: { name?: string; server?: Record<string, unknown>; json?: string; token?: string; header?: string }) =>
     post<{ added: string[]; status: Record<string, { connected: boolean; tools: string[]; error?: string }> }>("/api/mcp/add", input),
-  removeMcpServer: (name: string) => post<{ removed: string }>("/api/mcp/remove", { name }),
+  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; outside?: boolean; allAsk?: boolean; over?: boolean; tools?: Record<string, ToolFloor>; saw?: Record<string, string> }) =>
+    post<{ name: string; connected?: boolean; error?: string }>("/api/mcp/change", input),
+  removeMcpServer: (name: string, secret = false) => post<{ removed: string }>("/api/mcp/remove", { name, ...(secret ? { secret } : {}) }),
   setMcpServerEnabled: (name: string, enabled: boolean) =>
     post<{ name: string; enabled: boolean; connected?: boolean; tools?: string[]; error?: string }>("/api/mcp/enable", { name, enabled }),
   setSkillEnabled: (name: string, enabled: boolean) =>
@@ -2252,7 +2252,7 @@ export const api = {
     post<{ slug: string; tablesDropped: string[]; pagesRemoved: number; trashKept?: number; conversationsArchived: number; jobsDisabled: number }>("/api/projects/delete", { slug }),
   installModule: (source: string, name?: string) =>
     post<{ installed: string; dir: string; origin: string | null }>("/api/modules/install", { source, ...(name ? { name } : {}) }),
-  updateModule: (name: string) => post<{ updated: string }>("/api/modules/update", { name }),
+  updateModule: (name: string, yes?: string) => post<UpdateReply>("/api/modules/update", { name, ...(yes ? { yes } : {}) }),
   removeModule: (name: string) => post<{ removed: string }>("/api/modules/remove", { name }),
   instantiateModule: (module: string, name: string) =>
     post<{ project: Project }>("/api/modules/instantiate", { module, name }),
@@ -2435,11 +2435,6 @@ export const api = {
       ...(contextId ? { contextId } : {}),
       ...(prior?.length ? { prior } : {}),
     }),
-  orchestrator: (text: string, attachments?: Attachment[]) =>
-    post<{ reply: string; conversationId: string }>("/api/orchestrator", {
-      text,
-      ...(attachments?.length ? { attachments } : {}),
-    }),
   /** A chat's transcript; with `last`, only its newest that many events, cut at a turn's start. */
   conversation: (id: string, last?: number) =>
     get<{
@@ -2538,19 +2533,11 @@ export const api = {
     post<{ rates: Record<string, ModelRate> }>("/api/spend/rates", { rates }),
   context: (conversationId: string) =>
     get<ContextUse>(`/api/context?conversationId=${encodeURIComponent(conversationId)}`),
-  editPending: (id: number, text: string, conversationId: string) =>
-    post<{ pending: PendingMessage[] }>("/api/pending/edit", {
-      id,
-      text,
-      conversationId,
-    }),
-  deletePending: (id: number, conversationId: string) =>
-    post<{ pending: PendingMessage[] }>("/api/pending/delete", {
-      id,
-      conversationId,
-    }),
-  forkPending: (id: number) =>
-    post<{ conversationId: string }>("/api/pending/fork", { id }),
+  /** A message that waits, back out of its queue, as it was sent: refused once its turn has begun. */
+  takePending: (id: number, conversationId: string) =>
+    post<{ text: string; attachments: Attachment[]; /** A microphone heard it. */ heard?: { duringSession?: boolean }; quote?: { text: string; from: string }; pending: PendingMessage[] }>("/api/pending/take", { id, conversationId }),
+  /** One that waits and is not the owner's to edit, dropped: refused once its turn has begun. */
+  dropPending: (id: number, conversationId: string) => post<{ pending: PendingMessage[] }>("/api/pending/drop", { id, conversationId }),
   home: () => get<HomeData>("/api/home"),
   inbox: () => get<InboxData>("/api/inbox"),
   resolveImprovement: (id: number, action: "accept" | "dismiss") =>
@@ -2663,16 +2650,17 @@ export const api = {
     ),
   stopConversation: (sessionId: string) =>
     post<{ stopping: boolean }>("/api/conversations/stop", { sessionId }),
-  /** Retry, edit and fork: rewind to an owner message and run from there; `cut` drops it and what followed, asking nothing again. */
+  /** A message of the owner's asked again from where it is, as `text` where that is given; with `forkTitle` in a copy of the chat, answered once that holds it. `cut` drops it and what followed, asking nothing again. */
   rewind: (
     sessionId: string,
-    index: number,
-    opts: { text?: string; forkTitle?: string; cut?: true } = {},
+    line: OwnerLine,
+    { heard, ...opts }: { text?: string; forkTitle?: string; cut?: true; heard?: HeardMark | undefined } = {},
   ) =>
     post<{ reply: string; conversationId: string }>("/api/conversations/rewind", {
       sessionId,
-      index,
+      ...line,
       ...opts,
+      ...heardAs(heard),
     }),
   /** A chat's turns with something to undo. */
   undoTurns: (conversationId: string) => get<{ turns: UndoTurn[] }>(`/api/undo/turns?conversationId=${encodeURIComponent(conversationId)}`),
@@ -2758,7 +2746,7 @@ export const api = {
   restoreMemory: (hold: number) => post<{ hold: number; restored: number; kept: string[]; moved: { scope: string; to: string }[]; newerHeld?: string[] }>("/api/memory/restore", { hold }),
   /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card; `keyed` when a key gave the yes, which the host judges again. */
   approve: (id: number, remember = false, code?: string, keyed = false) =>
-    post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string }>("/api/approve", {
+    post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/approve", {
       id,
       ...(remember ? { remember: true } : {}),
       ...(code !== undefined ? { code } : {}),
@@ -2788,11 +2776,14 @@ export const api = {
   permissions: () => get<{ rules: PermissionRule[] }>("/api/permissions"),
   revokePermission: (id: number) => post<{ id: number; revoked: boolean }>("/api/permissions/revoke", { id }),
   deny: (id: number) =>
-    post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string }>("/api/deny", { id }),
+    post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/deny", { id }),
   setKill: (halted: boolean) => post<Status>("/api/kill", { halted }),
-  message: (text: string, sessionId?: string, attachments?: Attachment[]) =>
+  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more; `quote`, what it was said about. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
+  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean; quote?: { text: string; from: string } }) =>
     post<{
       reply: string;
+      /** KOS is halted, and ran nothing. */
+      halted?: boolean;
       isCommand?: boolean;
       switchedTo?: string;
       opens?: "tools";
@@ -2800,11 +2791,20 @@ export const api = {
       steered?: boolean;
       /** Dropped while it waited: it does not run. */
       dropped?: boolean;
+      /** KOS had it already, by its id: how it stands, and nothing ran again. */
+      repeat?: HadMessage;
     }>("/api/message", {
       text,
+      takesBack: true,
+      ...sent,
       ...(sessionId ? { sessionId } : {}),
       ...(attachments?.length ? { attachments } : {}),
+      ...heardAs(heard),
     }),
+  /** How messages sent from the dashboard stand, by their ids; one left out never reached KOS. */
+  standings: (mids: string[]) => get<{ standings: Record<string, HadMessage> }>(`/api/message/standing?${mids.map((mid) => `mid=${encodeURIComponent(mid)}`).join("&")}`),
+  /** Words a Stop took are in the box again: the chat needs no note of them. */
+  tookBack: (back: string) => post<{ ok: true }>("/api/message/back", { back }),
   snapshot: (message?: string) =>
     post<{ sha: string | null; excluded: string[] }>(
       "/api/snapshot",

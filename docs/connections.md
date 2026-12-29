@@ -43,7 +43,9 @@ grants one is revoked (where the provider can) and deleted.
 Each server runs in KOS's jail (docs/security.md, Connected accounts): the
 network open but KOS's own ports, writes only inside its own folder, every
 other account's folder, the record, the vault and the rest of `~/.kos`
-unreadable. On a Mac a server that cannot be jailed does not start. A
+unreadable. In the container Landlock does this, all but the ports; a kernel
+without it leaves the server to the container, and the card says so. On a Mac
+and in the container a server that cannot be jailed does not start. A
 server not installed in its account's folder (Google's uv environment,
 Microsoft's npm install) is not started: it is installed first, and an
 install that fails (the network down at a first start) is tried again on

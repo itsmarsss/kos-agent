@@ -34,9 +34,12 @@ document.documentElement.dataset.theme = "light";
 const answers = window.ANSWERS;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
-window.fetch = async (input) => {
+window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   const key = url.pathname + url.search;
+  // A read of a path the fixture does not hold is answered as the host answers one it does not serve: 404, which each reader handles; never an empty 200 a page would take for its data.
+  const known = key in answers || url.pathname in byPath;
+  if (!known && (init?.method ?? "GET") === "GET" && !(input instanceof Request && input.method !== "GET")) return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
@@ -95,7 +98,7 @@ describe.skipIf(!CHROME)("what is over the page under a finger at 390 px, in a r
     const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${answers};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${answers};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -179,13 +182,16 @@ describe.skipIf(!CHROME)("what is over the page under a finger at 390 px, in a r
 
   it("holds the thread still under a sheet from the foot", async () => {
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats/primary%3Aowner` });
-    await until(`!!document.querySelector(".recall-chip")`);
+    await until(`!!document.querySelector(".composer-plus")`);
     // The thread made long enough to scroll, and scrolled into it.
     await value(`(() => { const t = document.querySelector(".chats-scroll"); const room = document.createElement("div"); room.style.height = "2400px"; t.prepend(room); t.scrollTop = 500; return true; })()`);
-    // The scroll's own event is past before the chip is pressed: a scroll of the page shuts a panel that is not a sheet.
+    // The scroll's own event is past before the panel is opened: a scroll of the page shuts a panel that is not a sheet.
     await pause(400);
     const before = await value<number>(`document.querySelector(".chats-scroll").scrollTop`);
-    await value(`(document.querySelector(".recall-chip").click(), true)`);
+    const row = `[...document.querySelectorAll(".kos-menu-row")].find((r) => r.textContent.startsWith("What KOS remembered"))`;
+    await value(`(document.querySelector(".composer-plus").click(), true)`);
+    await until(`!!${row}`);
+    await value(`(${row}.click(), true)`);
     await until(`!!document.querySelector(".recall-pop.kos-sheet")`);
     await pause(400);
     const head = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".recall-head").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);

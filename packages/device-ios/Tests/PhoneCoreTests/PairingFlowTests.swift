@@ -16,6 +16,19 @@ struct PairingFlowTests {
 
   final class Box { var pairing: Pairing? }
 
+  @Test func pairingAgainIsUpWhileAskedForAndGoesOncePairedOrPutAway() async {
+    let (flow, _, box) = flow()
+    flow.pairAgain()
+    #expect(flow.shown && flow.step == .enter)
+    flow.dismiss()
+    #expect(!flow.shown)
+    flow.pairAgain()
+    flow.address = "kos-device://pair?url=https://192.168.1.20:4319&code=K7QX-M2PA&pin=\(Pins.kos)"
+    await flow.next()
+    await flow.confirm()
+    #expect(box.pairing != nil && !flow.shown)
+  }
+
   @Test func aLinkWithItsPinShowsItsWordsThenPairsToThatCertificate() async throws {
     let (flow, pairer, box) = flow()
     flow.address = "kos-device://pair?url=https://192.168.1.20:4319&code=K7QX-M2PA&pin=\(Pins.kos)"
@@ -119,13 +132,13 @@ struct PairingFlowTests {
     let (flow, pairer, _) = flow()
     await flow.open(URL(string: "kos-device://pair?url=https://192.168.1.20:4319&code=K7QX-M2PA&pin=\(Pins.kos)")!)
     #expect(pairer.pairs.isEmpty)
-    #expect(flow.underway)
+    #expect(flow.shown)
     flow.dismiss()
     #expect(flow.step == .enter)
     #expect(flow.address.isEmpty)
     #expect(pairer.pairs.isEmpty)
     await flow.open(URL(string: "https://example.com")!)
-    #expect(!flow.underway)
+    #expect(!flow.shown)
   }
 
   @Test func whilePairedALinkAsksToReplaceThePairingBeforeAnythingElse() async throws {

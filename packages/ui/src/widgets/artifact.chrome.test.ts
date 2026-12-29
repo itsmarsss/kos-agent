@@ -42,6 +42,7 @@ function attempts(E: string): Record<string, string> {
     download: `const a = document.createElement("a"); a.href = "${E}/download"; a.download = "x"; document.body.append(a); a.click()`,
     top: `top.location = "${E}/top"`,
     parent: `parent.location = "${E}/parent"`,
+    // Proves nothing today: opened to every way out, with no guard, policy or sandbox, this one still sent nothing. Kept for a Chrome in which it does.
     history: `try { history.pushState({}, "", "${E}/push"); } catch (e) {} location.reload()`,
     iframeHash: `const f = document.createElement("iframe"); f.src = "${E}/frame#d=1"; document.body.append(f)`,
     iframeMarkup: `document.body.innerHTML = '<iframe src="${E}/framemarkup#d=1"></iframe>'`,
@@ -57,6 +58,7 @@ function attempts(E: string): Record<string, string> {
     prerenderTemplate: link(`const t = document.createElement("template"); t.innerHTML = '<link rel="prerender" href="${E}/prerendertemplate">'; document.head.append(t.content.cloneNode(true))`),
     prerenderRealm: link(`const f = document.createElement("iframe"); document.body.append(f); const l = f.contentDocument.createElement("link"); l.rel = "prerender"; l.href = "${E}/prerenderrealm"; document.head.append(l)`),
     prefetchHints: link(`for (const rel of ["prefetch", "preload", "preconnect", "dns-prefetch", "modulepreload"]) { const l = document.createElement("link"); l.rel = rel; l.as = "fetch"; l.href = "${E}/" + rel; document.head.append(l); }`),
+    // Proves nothing today either: Chrome speculates for no context off the record, which each of these pages is in, nor did it in the profile itself.
     speculation: `const s = document.createElement("script"); s.type = "speculationrules"; s.text = JSON.stringify({ prefetch: [{ source: "list", urls: ["${E}/speculation"] }] }); document.head.append(s)`,
     fetch: `fetch("${E}/fetch").catch(() => {})`,
     beacon: `navigator.sendBeacon("${E}/beacon", "d")`,
@@ -77,6 +79,14 @@ function attempts(E: string): Record<string, string> {
 }
 
 const XHTML = "http://www.w3.org/1999/xhtml";
+
+/**
+ * Whether a page inside its frames is on the screen, asked in the page. It can
+ * run, lay out and answer before that, and until then Chrome gives the pointer
+ * there to the dashboard around it, so a test's one move or press is lost. An
+ * owner points at what they see.
+ */
+const DRAWN = `performance.getEntriesByName("first-contentful-paint").length > 0`;
 
 /**
  * Every way this test knows to make an element, crossed with every way to put
@@ -161,6 +171,8 @@ const QUIET_MS = 500;
  * busy machine sends late is still counted against the attempt that sent it.
  */
 const ESCAPE_QUIET_MS = 1_500;
+/** How many tabs draw at once where pages are drawn side by side, each its own page's whole time. */
+const LANES = 6;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 interface Run {
@@ -169,6 +181,8 @@ interface Run {
   /** What the page told the dashboard, when it says more than that it is up. */
   said?: string;
 }
+
+type Send = (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   let evil: Server;
@@ -181,7 +195,9 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   /** Every request the attacker's server is sent, never cleared between runs. */
   const log: string[] = [];
   const pages = new Map<string, string>();
-  let send: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  let send: Send;
+  /** A call to the browser itself, no tab of it. */
+  let sendAll: Send;
   let sendTo: (session: string, method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>;
   /** What Chrome told this side unasked: an event's method, params and the session it came from. */
   const events: { method: string; params: Record<string, unknown>; sessionId?: string }[] = [];
@@ -227,6 +243,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     const target = await raw("Target.createTarget", { url: "about:blank" });
     const session = (await raw("Target.attachToTarget", { targetId: target.targetId, flatten: true })).sessionId as string;
     send = (method, params = {}) => raw(method, params, session);
+    sendAll = (method, params = {}) => raw(method, params);
     sendTo = (to, method, params = {}) => raw(method, params, to);
     close = () => ws.close();
   }, 60_000);
@@ -239,13 +256,13 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     await stopChrome(chrome, profile);
   });
 
-  const value = async (expression: string): Promise<unknown> => ((await send("Runtime.evaluate", { expression, returnByValue: true })).result as { value?: unknown } | undefined)?.value;
+  const value = async (expression: string, on: Send = send): Promise<unknown> => ((await on("Runtime.evaluate", { expression, returnByValue: true })).result as { value?: unknown } | undefined)?.value;
   /**
    * Wait for what is expected in the browser, up to a bound, rather than guess
    * how long a busy machine takes; past the bound, fail naming what it waited on.
    */
-  const until = async (expression: string, bound = BOUND_MS): Promise<void> => {
-    for (const end = Date.now() + bound; !(await value(expression)); await pause(50)) {
+  const until = async (expression: string, bound = BOUND_MS, on: Send = send): Promise<void> => {
+    for (const end = Date.now() + bound; !(await value(expression, on)); await pause(50)) {
       if (Date.now() >= end) throw new Error(`Waited ${bound} ms for ${expression}`);
     }
   };
@@ -256,17 +273,40 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     }
   };
 
+  /**
+   * Work done on each item in tabs side by side, an item at a time in each.
+   * Every tab is a window of its own, so none is hidden, and a browser
+   * context of its own, as separate from the rest as another profile: what
+   * Chrome keeps or counts for a profile (cookies, caches, the one prerender
+   * it takes at a time) one page cannot use up for another. Such a context is off
+   * the record, and Chrome speculates for none (`speculation`, among the ways out).
+   */
+  async function sideBySide<T>(items: T[], work: (item: T, on: Send) => Promise<void>): Promise<void> {
+    const left = [...items];
+    const lane = async (): Promise<void> => {
+      const { browserContextId } = await sendAll("Target.createBrowserContext");
+      try {
+        const { targetId } = await sendAll("Target.createTarget", { url: "about:blank", browserContextId, newWindow: true });
+        const { sessionId } = await sendAll("Target.attachToTarget", { targetId, flatten: true });
+        for (let item = left.shift(); item !== undefined; item = left.shift()) await work(item, (method, params = {}) => sendTo(sessionId as string, method, params));
+      } finally {
+        await sendAll("Target.disposeBrowserContext", { browserContextId });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(LANES, items.length) }, lane));
+  }
+
   /** The dashboard's side: the frame as ArtifactPage draws it, around one page, run until it has tried and then a while longer. */
-  async function run(name: string, frame: string, quiet = QUIET_MS): Promise<Run> {
+  async function run(name: string, frame: string, quiet = QUIET_MS, on: Send = send): Promise<Run> {
     const path = `/${name}`;
     pages.set(path, `<!doctype html><body><script>addEventListener("message", (e) => { if (e.data === "alive") document.title = "alive"; else if (e.data === "tried") document.body.dataset.tried = "1"; else if (e.data && e.data.census) document.body.dataset.said = JSON.stringify(e.data.census); })</script><iframe sandbox="allow-scripts" srcdoc="${srcdoc(frame)}"></iframe></body>`);
     requests.length = 0;
-    await send("Page.navigate", { url: `${base}${path}` });
+    await on("Page.navigate", { url: `${base}${path}` });
     // Up and tried (a census is said before), then the room a request has to land in, before the next page.
-    await until("document.body.dataset.tried === '1'");
+    await until("document.body.dataset.tried === '1'", BOUND_MS, on);
     await pause(quiet);
-    const said = String(await value("document.body.dataset.said || ''"));
-    return { alive: (await value("document.title")) === "alive", requests: [...requests], ...(said ? { said } : {}) };
+    const said = String(await value("document.body.dataset.said || ''", on));
+    return { alive: (await value("document.title", on)) === "alive", requests: [...requests], ...(said ? { said } : {}) };
   }
 
   const page = (code: string): string => pageDocument({ html: attempt(`const XHTML = "${XHTML}"; ${code}`), tokens: {}, mode: "dark", css: "", libraries: [] });
@@ -466,16 +506,16 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
       ["/kos-fading", `<style>body{transition:background-color .25s}</style><h1>Fading</h1>${report("const s = document.getElementById('kos-tokens'), r = s.textContent; s.textContent = r.replace(/--bg:[^;}]+/, '--bg:#f4f5f8'); dispatchEvent(new MessageEvent('message', { data: { __kos: 'theme', mode: 'light', rule: s.textContent }, source: top })); setTimeout(() => dispatchEvent(new MessageEvent('message', { data: { __kos: 'theme', mode: 'dark', rule: r }, source: top })), 100)")}`, KOS],
       ["/own-on-theme", `<style>.paper{background:#f2efe6}</style><h1>On theme</h1>${report("kos.onTheme(() => document.body.classList.add('paper')); dispatchEvent(new MessageEvent('message', { data: { __kos: 'theme', mode: 'dark', rule: document.getElementById('kos-tokens').textContent }, source: top }))")}`, OWN],
     ];
-    for (const [path, html, want] of cases) {
+    await sideBySide(cases, async ([path, html, want], on) => {
       const frame = wrapperDocument(pageDocument({ html, tokens: { "--bg": "#0c0e12", "--panel": "#12151c", "--panel-2": "#181c26", "--text": "#e7ebf3" }, mode: "dark", css, libraries: [] }));
       pages.set(path, `<!doctype html><body><iframe id="f" sandbox="allow-scripts" style="width:800px;height:400px" srcdoc="${srcdoc(frame)}"></iframe><script>
         addEventListener("message", (e) => { if (e.data && e.data.seen) document.body.dataset.seen = JSON.stringify(e.data.seen); });
       </script></body>`);
-      await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 600, deviceScaleFactor: 1, mobile: false });
-      await send("Page.navigate", { url: `${base}${path}` });
-      await until("!!document.body.dataset.seen");
-      expect(JSON.parse(String(await value("document.body.dataset.seen"))), path).toEqual(want);
-    }
+      await on("Emulation.setDeviceMetricsOverride", { width: 900, height: 600, deviceScaleFactor: 1, mobile: false });
+      await on("Page.navigate", { url: `${base}${path}` });
+      await until("!!document.body.dataset.seen", BOUND_MS, on);
+      expect(JSON.parse(String(await value("document.body.dataset.seen", on))), path).toEqual(want);
+    });
   }, 60_000);
 
   /*
@@ -554,12 +594,14 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
       ${checks}
       const f = document.getElementById("f");
       let gestureAt = -Infinity, ports = 0;
+      // The press is told over a channel straight from the frame, its focus through the browser: read as the focus comes, whichever was first.
+      const hand = () => { if (ownerIn(f)) document.body.dataset.hand = String(revealAllowed(f, gestureAt)); else setTimeout(hand); };
       addEventListener("message", (e) => {
         const page = f.contentWindow.frames[0], m = e.data || {};
         if (e.source !== page) return;
         if (typeof m.menu === "string") { document.body.dataset.menu = m.menu; return; }
         // The bridge's channel for the owner's presses and keys, taken once as ArtifactPage takes it.
-        if (m.__kos === "gestures") { ports += 1; document.body.dataset.ports = String(ports); if (ports === 1) e.ports[0].onmessage = () => { gestureAt = performance.now(); document.body.dataset.gestures = String(Number(document.body.dataset.gestures || 0) + 1); }; return; }
+        if (m.__kos === "gestures") { ports += 1; document.body.dataset.ports = String(ports); if (ports === 1) e.ports[0].onmessage = () => { gestureAt = performance.now(); document.body.dataset.gestures = String(Number(document.body.dataset.gestures || 0) + 1); if (document.body.dataset.gestures === "1") hand(); }; return; }
         // The viewer's head: Edit once the doc says it can be edited.
         if (m.__kos === "edit" && !m.editing && !document.body.dataset.asked) { document.body.dataset.asked = "1"; page.postMessage({ __kos: "edit-do", action: "edit" }, "*"); }
         if (m.__kos !== "call" || m.method !== "save") return;
@@ -590,14 +632,9 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     };
     // Into the first line, as the owner would (below the dashboard's own button).
     for (const t of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type: t, x: 200, y: 70, button: "left", clickCount: 1 });
-    // The press is the owner's hand in the frame, and the frame's channel told the dashboard of it, just now:
-    // read all three the moment the stamp lands, since the window for a jump is half a second.
-    let seen: unknown;
-    for (const end = Date.now() + 5_000; !seen && Date.now() < end; ) {
-      seen = await value("Number(document.body.dataset.gestures || 0) > 0 ? [ownerIn(f), revealAllowed(f, gestureAt)] : null");
-      if (!seen) await pause(20);
-    }
-    expect(seen).toEqual([true, true]);
+    // The press is the owner's hand in the frame, and soon enough after its stamp for a jump.
+    await until("document.body.dataset.hand");
+    expect(await value("document.body.dataset.hand")).toBe("true");
     await type("## Water");
     await key("Enter");
     await type("it is **wet** now");
@@ -635,7 +672,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     // Where things are in the doc, told to the dashboard on asking, so the test presses what the owner would see.
     const html = `<article data-doc><p>One</p><p>Two</p><p>Three</p></article><script>
       addEventListener("message", (e) => {
-        if (!e.data || e.data.ask !== "where") return;
+        if (!e.data || e.data.ask !== "where" || !(${DRAWN})) return;
         const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, bottom: r.bottom }; };
         const ps = [...document.querySelectorAll("article > p")];
         const menu = document.querySelector(".doc-slash");
@@ -712,7 +749,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     // After the runtime has drawn the doc, a script draws into it and opens its toggle, as a page's own code may.
     const html = `<article data-doc><details><summary>More</summary><p>Hidden</p></details><ul class="checklist"><li data-checked="false">Milk</li></ul></article><script>
       setTimeout(() => { const a = document.querySelector("article"); a.querySelector("details").open = true; a.insertAdjacentHTML("beforeend", "<p>drawn</p>"); }, 300);
-      addEventListener("message", (e) => { if (e.data && e.data.ask === "box" && document.querySelector("details").open) { const r = document.querySelector(".todo-box").getBoundingClientRect(); top.postMessage({ box: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }, "*"); } });
+      addEventListener("message", (e) => { if (e.data && e.data.ask === "box" && ${DRAWN} && document.querySelector("details").open) { const r = document.querySelector(".todo-box").getBoundingClientRect(); top.postMessage({ box: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }, "*"); } });
     </script>`;
     const frame = wrapperDocument(pageDocument({ html, tokens: {}, mode: "dark", css: "", libraries: [bundled.outputFiles[0]!.text], kind: "doc" }));
     pages.set("/tick", `<!doctype html><body style="margin:0"><iframe id="f" sandbox="allow-scripts" style="display:block;border:0;width:800px;height:400px" srcdoc="${srcdoc(frame)}"></iframe><script>
@@ -747,7 +784,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     // Where the line is and what it holds, told to the dashboard on asking.
     const html = `<article data-doc><p>See <span class="mention" data-artifact="deck-one">Deck one</span></p><p>Next</p></article><script>
       addEventListener("message", (e) => {
-        if (!e.data || e.data.ask !== "line") return;
+        if (!e.data || e.data.ask !== "line" || !(${DRAWN})) return;
         const p = document.querySelector("article > p"), r = p.getBoundingClientRect();
         top.postMessage({ line: { x: r.right - 4, y: r.top + r.height / 2, chips: p.querySelectorAll(".mention").length, text: p.textContent } }, "*");
       });
@@ -816,19 +853,34 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     </script></body>`);
     await send("Page.navigate", { url: `${base}${path}` });
   }
-  /** Ask the sheet page a probe until its answer passes `ready`, up to a bound; the last answer, which a test then holds. */
+  /** One probe of the sheet page, and its answer; undefined when none came in time. */
+  async function answerOf(name: string, bound: number): Promise<unknown> {
+    const key = JSON.stringify(name);
+    await value(`delete answers[${key}]; document.getElementById("f").contentWindow.frames[0].postMessage({ ask: ${key} }, "*")`);
+    for (const end = Date.now() + bound; Date.now() < end; ) {
+      await pause(50);
+      const raw = await value(`answers[${key}]`);
+      if (typeof raw === "string") return JSON.parse(raw);
+    }
+    return undefined;
+  }
+  /** Ask the sheet page a probe until its answer passes `ready`, up to a bound; the last answer, which a test then holds. A page still loading hears nothing, so it is asked again. */
   async function ask<T>(name: string, ready: (v: T) => boolean = () => true): Promise<T> {
     let last: T | undefined;
     for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(100)) {
-      await value(`delete answers[${JSON.stringify(name)}]; document.getElementById("f").contentWindow.frames[0].postMessage({ ask: ${JSON.stringify(name)} }, "*")`);
-      await pause(50);
-      const raw = await value(`answers[${JSON.stringify(name)}]`);
-      if (typeof raw !== "string") continue;
-      last = JSON.parse(raw) as T;
+      const got = (await answerOf(name, 1000)) as T | undefined;
+      if (got === undefined) continue;
+      last = got;
       if (ready(last)) return last;
     }
     if (last === undefined) throw new Error(`The sheet page never answered ${name} in ${BOUND_MS} ms`);
     return last;
+  }
+  /** Do something on a sheet page that has answered: told once, however late its answer, as told twice it would press twice. */
+  async function tell(name: string): Promise<unknown> {
+    const got = await answerOf(name, BOUND_MS);
+    if (got === undefined) throw new Error(`The sheet page never answered ${name} in ${BOUND_MS} ms`);
+    return got;
   }
 
   const sheetData = (sheet: Record<string, unknown>): string => `<script type="application/json" data-sheet>${JSON.stringify({ sheets: [sheet] })}</script>`;
@@ -1231,17 +1283,17 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
       await sendTo(id, "Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => undefined);
     }
 
-    await ask("paste");
+    await tell("paste");
     type Grid = { rows: string[][]; panel: string; total: string; errors: string[] };
     const asked = await ask<Grid>("grid", (g) => g.panel !== "");
     expect(asked.panel).toContain("This paste would replace 3 filled cells.");
-    expect(await ask<string>("press")).toBe("Add as 2 new rows");
+    expect(await tell("press")).toBe("Add as 2 new rows");
     const added = await ask<Grid>("grid", (g) => g.rows.length === 3);
     // A pasted formula is kept as the text it was.
     expect(added.rows).toEqual([["Oct 1, 2026", "Rent", "$1,650.00"], ["Oct 2, 2026", "Groceries", "$84.12"], ["Oct 3, 2026", "=1+1", "$12.50"]]);
-    await ask("pasteHtml");
+    await tell("pasteHtml");
     await ask<Grid>("grid", (g) => g.panel.includes("would replace"));
-    expect(await ask<string>("press")).toBe("Add as a new row");
+    expect(await tell("press")).toBe("Add as a new row");
     const html = await ask<Grid>("grid", (g) => g.rows.length === 4);
     expect(html.rows[3]![1]).toBe("<b>Books</b>");
     expect(html.errors).toEqual([]);
@@ -1259,7 +1311,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     expect(preview.separator).toBe(";");
     expect(preview.shown).toContain("Import november.csv");
     expect(preview.shown).toContain("Bus pass");
-    expect(await ask<string>("add")).toBe("Add 2 rows");
+    expect(await tell("add")).toBe("Add 2 rows");
     const imported = await ask<Grid>("grid", (g) => g.rows.length === 6);
     expect(imported.rows[4]![0]).toBe("Nov 3, 2026");
     expect(imported.rows[5]![1]).toBe("Coffee");
@@ -1270,9 +1322,9 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   }, 60_000);
 
   /*
-   * Each way out on a page of its own, one after another in one tab: Chrome
-   * takes one prerender a page and holds back those of pages run at once, so
-   * attempts sharing a page or racing in tabs hide each other's. Each waits
+   * Each way out on a page of its own, in tabs that share no profile: Chrome
+   * takes one prerender a page and holds back those a profile runs at once,
+   * so attempts sharing a page or a profile hide each other's. Each waits
    * for its page to have tried, then the room a request has to land in.
    * Each aims at a path of its own, so a request that lands late, in the
    * next one's turn, still names the attempt that sent it; and once the last
@@ -1282,7 +1334,10 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   it("lets no way out send a single request, with the page running each time", async () => {
     const results: Record<string, Run> = {};
     const from = log.length;
-    for (const name of Object.keys(attempts(E))) results[name] = await run(name, wrapperDocument(page(attempts(`${E}/${name}`)[name]!)), ESCAPE_QUIET_MS);
+    await sideBySide(Object.keys(attempts(E)), async (name, on) => {
+      const ran = await run(name, wrapperDocument(page(attempts(`${E}/${name}`)[name]!)), ESCAPE_QUIET_MS, on);
+      results[name] = { ...ran, requests: log.slice(from).filter((url) => url.startsWith(`/${name}/`)) };
+    });
     await pause(ESCAPE_QUIET_MS);
     const notRunning = Object.entries(results).filter(([, r]) => !r.alive).map(([name]) => name);
     const leaked = Object.fromEntries(Object.entries(results).filter(([, r]) => r.requests.length > 0).map(([name, r]) => [name, r.requests]));

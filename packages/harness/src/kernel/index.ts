@@ -20,6 +20,7 @@ export { detachedAs } from "./decisions.js";
 export { conversationEvents, type ChatEvent } from "./transcript.js";
 export { SOCKET_PATH, createDashboardSocket, type DashboardSocket, type DashboardSocketOptions } from "./socket.js";
 export { readWriteKey, saveWriteKey, writeKeyPath } from "./writekey.js";
+export { answerProof, hostKeyPath, provenAt, unprovenAt, saveHostKey } from "./hostproof.js";
 export { BrowserSessions, browserSessionsPath, type BrowserSession } from "./browsersessions.js";
 export {
   createDashboardServer,
@@ -61,3 +62,4 @@ export {
   type CommandResult,
 } from "./chatcommands.js";
 export { createPressHandler, pressMessage, type PressHandlerDeps } from "./press.js";
+export { quoteOf } from "./origin.js";

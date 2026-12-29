@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { JailError } from "../jail/resolvePath.js";
+import { readyJail, WallUnsure } from "../sandbox/jail.js";
 import { CODE_CHANGED, DaemonSupervisor, daemonCodeHash } from "./supervisor.js";
 import type { Daemon } from "./types.js";
 
@@ -15,6 +16,7 @@ import type { Daemon } from "./types.js";
 
 /** Where these tests run in the jail: on macOS its own, elsewhere as the container would, until Linux has one. */
 const contained = process.platform !== "darwin";
+await readyJail({ contained });
 
 let root: string;
 
@@ -100,6 +102,59 @@ describe("DaemonSupervisor", () => {
       expect(env.HOME).toContain("projects");
     } finally {
       delete process.env.KOS_TEST_SECRET;
+    }
+  });
+
+  it("keeps a Node daemon's debugger shut in the container, where a tool may signal it", async () => {
+    writeFileSync(join(root, "projects", "app", "server.js"), "console.log(`options:${process.env.NODE_OPTIONS ?? 'none'}`); setInterval(() => {}, 1000);");
+    for (const [inside, said] of [[true, "options:--disable-sigusr1"], [false, "options:none"]] as const) {
+      const made = new DaemonSupervisor({ workspaceRoot: root, contained: inside });
+      try {
+        made.start(daemonFor());
+        await until(() => made.logs(1).some((l) => l.startsWith("options:")));
+        expect(made.logs(1)).toContain(said);
+      } catch (err) {
+        // Not contained and with no jail of its own (Linux without bubblewrap), nothing starts.
+        if (inside || !/needs a jail/.test(String(err))) throw err;
+      } finally {
+        await made.stopAll();
+      }
+    }
+  });
+
+  it("starts a Node daemon in the container on a Node too old to know that flag", async () => {
+    writeFileSync(join(root, "projects", "app", "server.js"), "console.log(`options:${process.env.NODE_OPTIONS ?? 'none'}`); setInterval(() => {}, 1000);");
+    const known = vi.spyOn(process, "allowedNodeEnvironmentFlags", "get").mockReturnValue(new Set(["--max-old-space-size"]));
+    const made = new DaemonSupervisor({ workspaceRoot: root, contained: true });
+    try {
+      made.start(daemonFor());
+      await until(() => made.logs(1).some((l) => l.startsWith("options:")));
+      expect(made.logs(1)).toContain("options:none");
+    } finally {
+      known.mockRestore();
+      await made.stopAll();
+    }
+  });
+
+  it("waits, and says so, while KOS cannot tell what holds it, then starts", async () => {
+    writeFileSync(join(root, "projects", "app", "server.js"), "console.log('up'); setInterval(() => {}, 1000);");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let tries = 0;
+    const made = new DaemonSupervisor({
+      workspaceRoot: root,
+      jail: (file, args) => {
+        if (tries++ === 0) throw new WallUnsure("not run, as its sandbox could not be set up: made up. Try again");
+        return { file, args };
+      },
+    });
+    try {
+      made.start(daemonFor());
+      expect(made.statusOf(1)).toMatchObject({ state: "starting", pid: null, lastError: expect.stringContaining("made up") });
+      vi.advanceTimersByTime(20_000);
+      expect(made.statusOf(1)).toMatchObject({ state: "running", lastError: null });
+    } finally {
+      vi.useRealTimers();
+      await made.stopAll();
     }
   });
 

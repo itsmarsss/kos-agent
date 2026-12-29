@@ -1,12 +1,7 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { stopChrome } from "./chrometest.js";
+import { CHROME } from "./chromepage.js";
+import { go, page, PAGES, startPhone } from "./phone.fixture.js";
 
 /**
  * The dashboard under a finger on a 390 px phone, in a real Chrome, page by
@@ -20,34 +15,17 @@ import { stopChrome } from "./chrometest.js";
  * without Chrome.
  */
 
-const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
-const BOUND_MS = 20_000;
-const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-/** Each page, and a pane or menu opened on it: [what it is, its address, what is pressed there]. */
-/**
- * The fixture's day, noon in UTC, ticking from there: the calendar asks for
- * its span by date, so on another day its reads would find nothing.
- */
-const CLOCK = `(() => {
-  const start = Date.parse("2026-12-16T12:00:00Z") - performance.now();
-  const Real = Date;
-  class Pinned extends Real {
-    constructor(...args) { if (args.length) super(...args); else super(start + performance.now()); }
-    static now() { return start + performance.now(); }
-  }
-  globalThis.Date = Pinned;
-})();`;
+const { raw, value, pass, until } = page;
 
 /**
- * Opens a chat's Configure sheet from its ⋯ and does `then` in it. A sheet
+ * Opens a chat's Configure sheet from its name, held, and does `then` in it. A sheet
  * scrolls, and a control its foot cuts through is a box under 44 by where
  * the scroll happens to stop, not by how it is drawn: the body is moved
  * (`way` 1 down, -1 up) until the foot cuts through none.
  */
 const CONFIGURE = `async (then, way) => {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  document.querySelector('.page-bar [aria-label="More"]')?.click();
+  const wait = (ms) => window.__pass(ms);
+  document.querySelector('.chat-head .hold-more')?.click();
   await wait(300);
   [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click();
   await wait(150);
@@ -64,7 +42,7 @@ const CONFIGURE = `async (then, way) => {
  * `click()` alone is a pointer's, which only points), then `then`.
  */
 const FILES = `async (name, then) => {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = (ms) => window.__pass(ms);
   const tap = (el) => { el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })); el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch" })); el.click(); };
   const row = (n) => [...document.querySelectorAll(".finder [data-row-id]")].find((r) => r.dataset.rowId === n)?.querySelector("[data-row-main]");
   const menu = async (bar, label) => { (document.querySelector(bar + ' [aria-label="More"]') ?? [...document.querySelectorAll(bar + " button")].find((b) => b.textContent === "More"))?.click(); await wait(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes(label))?.click(); await wait(200); };
@@ -72,14 +50,15 @@ const FILES = `async (name, then) => {
   await then({ tap, row, menu, wait });
 }`;
 
+/** Each page, and a pane or menu opened on it: [what it is, its address, what is pressed there]. */
 const ROUTES: Array<[string, string, string?]> = [
-  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
+  ...PAGES.map((r): [string, string] => [r, r]),
   ["a project's chat", "/project/bakery/project%3Abakery"],
   // Scrolled to its foot, so its files are whole: a sheet at rest cuts the row at its edge, as any scroller does.
-  ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await new Promise((r) => setTimeout(r, 900)); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],
+  ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await window.__pass(900); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],
   ["a project's menu", "/project/bakery", `document.querySelector('.page-bar [aria-label="More"]')?.click()`],
-  ["a project's details", "/projects", `document.querySelector('[aria-label="Details of Bakery"]')?.click()`],
-  ["a project edited", "/project/bakery", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent === "Edit")?.click(); })()`],
+  ["a project's details", "/projects", `(async () => { document.querySelector('[aria-label="More for Bakery"]')?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.trim() === "Details")?.click(); })()`],
+  ["a project edited", "/project/bakery", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent === "Edit")?.click(); })()`],
   ["Files' workspace folder", "/files/."],
   ["a file's page", "/files/.", `(${FILES})("README.md", ({ tap, row }) => tap(row("README.md")))`],
   ["files chosen", "/files/.", `(${FILES})("README.md", async ({ tap, row, menu }) => { await menu(".page-bar", "Select"); tap(row("README.md")); tap(row("notes")); })`],
@@ -92,65 +71,16 @@ const ROUTES: Array<[string, string, string?]> = [
   ["a secret's page", "/secrets", `document.querySelector('[data-row-id="rogers-mill-9xq1"] [data-row-main]')?.click()`],
   ["the vault's card", "/secrets", `document.querySelector(".page-bar .status-chip--opens")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
-  ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
+  ["the message box's plus", "/chats/primary%3Aowner", `document.querySelector(".composer-plus")?.click()`],
+  ["the message box's menu", "/chats/primary%3Aowner", `(async () => { document.querySelector(".composer-plus")?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Model and mode"))?.click(); })()`],
   ["a chat's Configure sheet", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .chips button")].find((e) => e.textContent === "Auto")?.click(), 1)`],
   ["the sheet's tools", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .list-pane-section")].find((e) => e.getAttribute("aria-label") === "Tools")?.scrollIntoView({ block: "start" }), -1)`],
   ["a panel's All over its first row", "/home", `document.querySelector('[aria-label="All of Chats"]')?.scrollIntoView({ block: "center" })`],
   ["the Overview's rows", "/home", `[...document.querySelectorAll(".panel-row")].at(-1)?.scrollIntoView({ block: "center" })`],
   ["a schedule's drawer", "/schedule/kos.backup"],
   ["a new blob's drawer", "/blobs/new"],
-  ["the rates, as a page", "/usage", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rates"))?.click(); })()`],
+  ["the rates, as a page", "/usage", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rates"))?.click(); })()`],
 ];
-
-/** The dashboard as main.tsx draws it, its reads answered from the fixture: by path and query, else by path, else nothing. */
-const ENTRY = `
-import { createElement as h } from "react";
-import { createRoot } from "react-dom/client";
-import { LazyMotion, domMax } from "motion/react";
-import { Row } from "@kos/kit";
-import { App } from "./App.js";
-import kitCss from "@kos/kit/kit.css";
-import barsCss from "@kos/kit/scrollbars.css";
-import appCss from "./styles.css";
-import touchCss from "./touch.css";
-const style = document.createElement("style");
-style.textContent = kitCss + barsCss + appCss + touchCss;
-document.head.append(style);
-document.documentElement.dataset.theme = "light";
-const answers = window.ANSWERS;
-const byPath = {};
-for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
-window.fetch = async (input) => {
-  const url = new URL(String(input instanceof Request ? input.url : input), location.href);
-  const key = url.pathname + url.search;
-  const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
-  return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-};
-window.EventSource = class { close() {} addEventListener() {} };
-window.WebSocket = class { close() {} addEventListener() {} send() {} };
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
-// A row that opens and does not choose, as a blob's own chats are: its lead is words, not a control.
-window.mountRow = () => {
-  window.rowOpened = 0;
-  const box = document.createElement("div");
-  box.id = "lone-row";
-  box.style.cssText = "position: fixed; inset: 200px 10px auto; z-index: 999; background: var(--bg)";
-  document.body.append(box);
-  createRoot(box).render(h("ul", { className: "list-rows" }, h(Row, { id: "own", title: "Its own chat", lead: h("span", null, "C"), onOpen: () => window.rowOpened++ })));
-};
-`;
-
-/** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
-const rawText: Plugin = {
-  name: "raw",
-  setup(b) {
-    b.onResolve({ filter: /\?raw$/ }, async (a) => {
-      const found = await b.resolve(a.path.replace(/\?raw$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
-      return { path: found.path, namespace: "raw" };
-    });
-    b.onLoad({ filter: /.*/, namespace: "raw" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));
-  },
-};
 
 /**
  * Every control's box on the page: itself, or the ::after round it, inside
@@ -261,6 +191,31 @@ const MEASURE = `(() => {
   return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed, flush, steal };
 })()`;
 
+/**
+ * What scrolls on the way from each row to the root: `two` names a row's path that holds more than one scroller (a box whose
+ * overflow scrolls and whose content is taller than it, or the document), `doc` whether the document scrolls, `full` whether the
+ * page is one the window's height, `rootThumb` whether the kit's own thumb for the document is drawn. A field and a block of
+ * code scroll their own words and are not a screen's scroller.
+ */
+const SCROLLERS = `(() => {
+  const root = document.documentElement;
+  const held = (e) => /hidden|clip/.test(getComputedStyle(e).overflowY);
+  const doc = root.scrollHeight > innerHeight + 1 && !held(root) && !held(document.body);
+  const scrolls = (e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1;
+  const name = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\\s+/)[0] : "");
+  const two = new Set();
+  for (const row of document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row, .turn, .panel-row, .side-link, .kos-menu-row, .term-line, .drawer-row")) {
+    const box = row.getBoundingClientRect();
+    if (box.width === 0 || box.right <= 0 || box.left >= innerWidth) continue;
+    const path = [];
+    for (let e = row.parentElement; e && e !== document.body; e = e.parentElement) if (!e.matches("textarea, pre, code, .kos-input") && scrolls(e)) path.push(name(e));
+    if (doc) path.push("the document");
+    if (path.length > 1) two.add(path.join(" in "));
+  }
+  const thumb = document.querySelector(".kos-thumb--fixed");
+  return { two: [...two], doc, rootHeld: getComputedStyle(root).overflowY, full: !!document.querySelector(".ops-page--full") && !document.querySelector(".ops-page--files .finder--phone"), rootThumb: !!thumb && getComputedStyle(thumb).display !== "none" };
+})()`;
+
 interface Taps {
   wide: number;
   controls: number;
@@ -277,73 +232,14 @@ interface Taps {
 }
 
 describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
-  let host: Server;
-  let chrome: ChildProcess;
-  let profile = "";
-  let base = "";
-  let ws: WebSocket;
-  let n = 0;
-  let session = "";
-  const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
-  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
-    new Promise((resolve, reject) => {
-      const id = ++n;
-      const timer = setTimeout(() => (wait.delete(id), reject(new Error(`Chrome did not answer ${method}`))), BOUND_MS);
-      wait.set(id, (m) => (clearTimeout(timer), wait.delete(id), m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result ?? {})));
-      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
-    });
-  const value = async <T>(expression: string): Promise<T> => {
-    const out = (await raw("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } };
-    if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
-    return out.result.value;
-  };
-
-  beforeAll(async () => {
-    const { build } = await import("esbuild");
-    const here = import.meta.dirname;
-    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", logLevel: "silent", jsx: "automatic", loader: { ".css": "text", ".svg": "text", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [rawText] })).outputFiles[0]!.text;
-    const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
-    host = createServer((req, res) => {
-      if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
-    });
-    await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
-    base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    profile = mkdtempSync(join(tmpdir(), "kos-phonetaps-chrome-"));
-    const port = 9800 + Math.floor(Math.random() * 150);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
-    let version: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 300 && !version; i++) {
-      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await pause(100);
-    }
-    ws = new WebSocket(version!.webSocketDebuggerUrl);
-    await new Promise((r) => (ws.onopen = r));
-    ws.onmessage = (e) => {
-      const m = JSON.parse(String(e.data)) as { id?: number };
-      if (m.id) wait.get(m.id)?.(m as never);
-    };
-    const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
-    session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
-    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-    // The fixture's zone: its owner's time zone is UTC too.
-    await raw("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
-    await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
-  }, 90_000);
-
-  afterAll(async () => {
-    ws?.close();
-    host?.close();
-    // Its whole group gone first, then the profile: a helper writes it until it has gone.
-    await stopChrome(chrome, profile);
-  });
+  beforeAll(startPhone, 90_000);
+  afterAll(() => page.stop());
 
   it("opens a row that only opens from its lead's middle and edge: the lead takes no finger's box of its own", async () => {
-    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/inbox` });
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>("typeof window.mountRow === 'function'")) && Date.now() < end; await pause(100));
+    await go("/inbox");
+    await until("typeof window.mountRow === 'function'");
     await value("(window.mountRow(), true)");
-    await pause(300);
+    await pass(300);
     const lead = await value<{ x: number; y: number; right: number }>(`(() => { const r = document.querySelector("#lone-row span.list-row-lead").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right }; })()`);
     for (const x of [lead.x, lead.right - 1, lead.right + 3]) {
       for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x, y: lead.y, button: "left", clickCount: 1 });
@@ -353,28 +249,99 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
 
   for (const [what, route, press] of ROUTES) {
     it(`${what}: no wider than the window, every control a 44 px box of its own, no two boxes overlapping`, async () => {
-      await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
-      if (press) {
-        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar")`)) && Date.now() < end; await pause(100));
-        await pause(600);
-        // A press that takes several steps is waited for, so what is measured is where it ends.
-        await value(`Promise.resolve(${press}).then(() => true)`);
-      }
-      let m: Taps | undefined;
-      // Drawn once its reads are in: the same controls twice running.
-      for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pause(300)) {
-        m = await value<Taps>(MEASURE).catch(() => undefined);
-        if (m && m.controls > 0 && m.controls === last) break;
-        last = m?.controls ?? -1;
-      }
-      expect(m).toBeDefined();
-      expect(m!.wide).toBe(0);
-      expect(m!.small).toEqual([]);
-      expect(m!.over).toEqual([]);
-      expect(m!.loose).toEqual([]);
-      expect(m!.boxed).toEqual([]);
-      expect(m!.flush).toEqual([]);
-      expect(m!.steal).toEqual([]);
+      await go(route);
+      await until(`!!document.querySelector(".page-bar, .chat-head")`);
+      await pass(600);
+      // A press that takes several steps is waited for, so what is measured is where it ends.
+      if (press) await value(`Promise.resolve(${press}).then(() => window.__pass(300))`);
+      const m = await value<Taps>(MEASURE);
+      expect(m.controls).toBeGreaterThan(0);
+      expect(m.wide).toBe(0);
+      expect(m.small).toEqual([]);
+      expect(m.over).toEqual([]);
+      expect(m.loose).toEqual([]);
+      expect(m.boxed).toEqual([]);
+      expect(m.flush).toEqual([]);
+      expect(m.steal).toEqual([]);
+      // One scroller to a screen, seen in a window short enough that whatever can scroll does: from any row up to the root at
+      // most one thing scrolls, the document counted, and under a page the window's height the document is not it.
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
+      await pass(400);
+      const scroll = await value<{ two: string[]; doc: boolean; rootHeld: string; full: boolean; rootThumb: boolean }>(SCROLLERS);
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      expect(scroll.two).toEqual([]);
+      if (scroll.full) expect(scroll.doc).toBe(false);
+      // Held by rule, not by the page happening to fit: an installed app's window is measured short of its screen, and a root left to scroll does.
+      if (scroll.full) expect(scroll.rootHeld, "the root's overflow under a page the window's height").toBe("hidden");
+      // And one indicator: the document's is the platform's under a finger, so ours is not drawn beside it.
+      expect(scroll.rootThumb).toBe(false);
     }, 60_000);
   }
+  // A held root cannot be scrolled to what hangs under it, so in a short window nothing of a chat may: seen at each size with a
+  // six-line draft, and with the ask that waits in the chat brought to its buttons.
+  for (const [route, chat] of [["/chats/primary%3Aowner", "primary:owner"], ["/project/bakery/project%3Abakery", "project:bakery"], ["/blobs/recap", "agent:recap"]] as const) {
+    for (const [width, height] of [[390, 420], [390, 300], [600, 280], [700, 340], [860, 260], [844, 390]] as const) {
+      it(`${route} at ${width} by ${height}: the bar, the thread and a six-line composer end inside the window`, async () => {
+        await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+        await go(route, `&ask=${encodeURIComponent(chat)}`);
+        await until(`!!document.querySelector(".chats-composer textarea") && !!document.querySelector(".chats-thread .kos-ask button")`);
+        await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+        await pass(500);
+        // The box is at its height, rather than on its way to it.
+        await value(`Promise.allSettled(document.querySelector(".chats-composer").getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished)).then(() => true)`);
+        const m = await value<{ window: number; root: string; doc: number; bar: number; thread: [number, number]; composer: [number, number]; send: number; lines: number; asks: Array<{ name: string; top: number; bottom: number }> }>(`(() => {
+          const box = (s) => document.querySelector(s).getBoundingClientRect();
+          const thread = document.querySelector(".chats-thread");
+          // Each of the ask's controls, brought into the thread's room in its turn.
+          const asks = [...thread.querySelectorAll(".kos-ask button")].map((b) => {
+            b.scrollIntoView({ block: "nearest" });
+            const r = b.getBoundingClientRect();
+            return { name: b.textContent.trim(), top: r.top, bottom: r.bottom };
+          });
+          const t = document.querySelector(".chats-composer textarea");
+          const sends = [...document.querySelectorAll(".chats-composer button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0);
+          return {
+            window: innerHeight,
+            root: getComputedStyle(document.documentElement).overflowY,
+            doc: document.documentElement.scrollHeight,
+            bar: box(".chat-head").bottom,
+            thread: [thread.getBoundingClientRect().top, thread.getBoundingClientRect().bottom],
+            composer: [box(".chats-composer").top, box(".chats-composer").bottom],
+            send: Math.max(...sends.map((r) => r.bottom)),
+            lines: t.clientHeight,
+            asks,
+          };
+        })()`);
+        await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        expect(m.root).toBe("hidden");
+        expect(m.doc).toBeLessThanOrEqual(m.window);
+        // Nothing under the foot, to the pixel: the composer's box and every button in it.
+        expect(m.composer[1], "the composer's foot").toBeLessThanOrEqual(m.window + 0.01);
+        expect(m.send, "the composer's buttons").toBeLessThanOrEqual(m.window + 0.01);
+        // The draft really is several lines, and the thread keeps a finger's height between the bar and it.
+        expect(m.lines).toBeGreaterThan(50);
+        expect(m.thread[0]).toBeGreaterThanOrEqual(m.bar - 0.01);
+        expect(m.thread[1]).toBeLessThanOrEqual(m.composer[0] + 0.01);
+        expect(m.thread[1] - m.thread[0], "the thread's room").toBeGreaterThanOrEqual(44);
+        // The ask's buttons come whole into that room.
+        expect(m.asks.length, "the chat's ask").toBeGreaterThanOrEqual(2);
+        expect(m.asks.filter((b) => b.top < m.thread[0] - 0.5 || b.bottom > m.thread[1] + 0.5)).toEqual([]);
+      }, 60_000);
+    }
+  }
+  it("a six-line draft typed upright still scrolls to its last line once the phone is turned", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await go("/chats/primary%3Aowner");
+    await until(`!!document.querySelector(".chats-composer textarea")`);
+    await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await pass(300);
+    const box = (): Promise<{ over: number; scrolls: string }> => value(`(() => { const t = document.querySelector(".chats-composer textarea"); return { over: t.scrollHeight - t.clientHeight, scrolls: getComputedStyle(t).overflowY }; })()`);
+    expect(await box()).toEqual({ over: 0, scrolls: "hidden" });
+    await raw("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
+    await pass(400);
+    const turned = await box();
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    expect(turned.over).toBeGreaterThan(20);
+    expect(turned.scrolls).toBe("auto");
+  }, 60_000);
 });

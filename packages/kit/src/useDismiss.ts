@@ -15,7 +15,9 @@ import { useEffect, useRef, type RefObject } from "react";
  *   .kos-pop), is not away.
  * - Scrolling counts as leaving, except a scroll inside it: a menu anchored to
  *   a row stays where it was put while the row travels out from under it,
- *   which looks like the menu has come loose from what it belongs to.
+ *   which looks like the menu has come loose from what it belongs to. One that
+ *   says what it hangs by (`by`) leaves only when that moves: a thread that
+ *   follows KOS's words does not shut the menu of the header over it.
  * - Escape on a menu is taken first and stopped, so one Escape closes the
  *   menu without also closing the dialog the menu is inside; a dialog hears
  *   Escape last, after any menu in it, and marks it taken (preventDefault),
@@ -26,6 +28,8 @@ export interface DismissOptions {
   inside?: RefObject<Element | null>[];
   /** A press elsewhere closes it. Off for a drawer or dialog, whose backdrop does. */
   away?: boolean;
+  /** What it hangs by: a scroll that does not move this is no reason to close. Left out, any scroll is. */
+  by?: RefObject<Element | null> | undefined;
   /** Scrolling or resizing closes it. Off for what holds its place, or measures itself again. */
   scroll?: boolean;
   resize?: boolean;
@@ -33,12 +37,14 @@ export interface DismissOptions {
   escape?: "menu" | "dialog" | false;
 }
 
-export function useDismiss(open: boolean, onClose: () => void, { inside = [], away = true, scroll = true, resize = true, escape = "menu" }: DismissOptions = {}): void {
+export function useDismiss(open: boolean, onClose: () => void, { inside = [], by, away = true, scroll = true, resize = true, escape = "menu" }: DismissOptions = {}): void {
   // The latest of each, without re-binding the listeners on every render.
   const close = useRef(onClose);
   close.current = onClose;
   const within = useRef(inside);
   within.current = inside;
+  const hung = useRef(by);
+  hung.current = by;
 
   useEffect(() => {
     if (!open) return;
@@ -62,7 +68,9 @@ export function useDismiss(open: boolean, onClose: () => void, { inside = [], aw
     // Capture, because the scroll may happen in a panel rather than the page
     // and scroll events from an element do not bubble to window.
     const scrolled = (event: Event): void => {
-      if (!isInside(event.target)) close.current();
+      const from = hung.current?.current;
+      const still = from?.isConnected === true && event.target instanceof Node && !event.target.contains(from);
+      if (!still && !isInside(event.target)) close.current();
     };
     const resized = (): void => close.current();
 

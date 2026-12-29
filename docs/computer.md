@@ -66,10 +66,11 @@ not ask again. Stop while the device is asking withdraws the ask: KOS sends
 `session.end` for it, the device takes the prompt down, and a yes given after
 it, or after the turn ended, is given back at once.
 
-**Stop.** The Stop in either device's chat (the send button while a turn, a
-session or an ask is on the go, or Cmd+Enter), and the Stop on the bar, stop
-the chat's turn as the dashboard's does, end its session on any device and
-withdraw any ask for one; the rest of that turn asks for no session again.
+**Stop.** The Stop in either device's chat (there while a turn, a session or
+an ask is on the go: beside Send in KOS for Mac, in its place in KOS for
+Chrome; or Cmd+Enter), and the Stop on the bar, stop the chat's turn as the
+dashboard's does, end its session on any device and withdraw any ask for
+one; the rest of that turn asks for no session again.
 The owner ending a session on the device while a turn runs is the same Stop.
 Stop on the chat anywhere else (the dashboard, a channel's `/stop`) is that
 Stop too: the chat's session ends on its device in the press, whoever
@@ -93,9 +94,31 @@ leaves the stopped turn as it is: that turn ends by its own status, and its
 own words are never given back. The chat also keeps a line for the owner,
 which no model reads, with the words that were not run, so they are not
 lost where the sender is gone (a page reloaded, a phone locked, a restart).
+Words that wait on a New chat still being made are given back so too, by a
+Stop from the device that said them.
+Words to give back are kept (`device_owed`, with secrets taken out, the
+latest fifty for a day) until the device answers that it has them, so a line
+that is down, or a KOS started anew, loses none: they are said again as the
+device next sends `chat.open`. Each carries an id, `back`, the same each
+time, so a device whose answer was lost puts them in the box once. Whether
+their chat is `gone` is read as they are said, not as they were refused. A
+typed command (`/plan`) from before a panel opened is told of, not put back. A
+device that shows no chat of that KOS (no side panel open on it, the Mac's
+window on another) refuses them with `no_panel`, and they are kept.
+Unpairing the device forgets them.
 A message the owner dropped from the queue is not given back. Work that is
 not the owner's words (a schedule, a guest, a handoff) is left to run. The
 kill switch does the same, and says KOS was shut off.
+
+A chat that is deleted runs nothing more. Its running turn stops, and what
+waits behind it, whoever sent it and heard words too, goes back to its
+sender: a device is shown another chat, then told each with `error`, `gone`
+and, where the dashboard changed it as it waited, `unread`; a schedule,
+another chat, Discord or the dashboard is told "That chat is not here any
+more. Your words were not sent." as it is told of any failure.
+An ask approved but not yet run lapses with the chat, one that runs is
+stopped, and nothing starts a turn there again: a turn needs its chat's row,
+which holds its project and tool scope.
 
 **Ask and Auto.** The chat's mode ([browser-extension.md](browser-extension.md),
 The chat's mode) is honoured on the Mac too: in Ask (the default) each
@@ -246,7 +269,8 @@ While KOS is in control:
   (`target`): the menu bar item and its menu, Home, the consent panel and
   alerts, so KOS never decides its own ask there. Keys are refused while KOS
   for Mac has the keyboard, its menu is open or an alert is up, and the keys
-  into the menu bar (Control-F2, Control-F8) and ⌥⌘K always are;
+  into the menu bar (Control-F2, Control-F8), the chat window's key and the mute
+  key ⌃⌥⌘M always are;
 - on the Mac, it does not act on a page of KOS's dashboard (the paired KOS's
   addresses, and every name the session's KOS answers to, sent as
   `session.begin` `kosHosts`; a loopback one on any loopback name at its
@@ -261,7 +285,12 @@ While KOS is in control:
   controls are the page's: a "copy" button a site puts beside a field is
   not KOS's to guard;
 - apps on the device's hidden list (password managers by default) are blanked
-  from what it sees, and it cannot act on them.
+  from what it sees, and it cannot act on them. The Mac keeps the list with
+  the grants (see [Standing grants](#standing-grants)). It was once a
+  preference: the first launch that finds it there moves it, keeping what
+  the owner added and hiding any password app missing from it again, since a
+  preference cannot say who took one off. A preference written after that
+  changes nothing.
 
 ## The clipboard
 
@@ -345,7 +374,7 @@ login with KOS for Mac** adds the slot (the vault open, a passphrase set);
 - When the host starts with a locked vault that has a device slot, and
   whenever a Mac proves it is here or the vault changes while locked, it
   asks that Mac (`vault.unwrap`). A Mac that is away, quits, or answers
-  wrong leaves the vault locked with the reason on the Secrets page and in
+  wrong leaves the vault locked with the reason in Settings, Security and in
   the host's log (`secrets: ...`); the passphrase still opens it.
 - The Mac never sees the vault's data key: it answers the slot's key,
   sealed to an ephemeral key the host made for that one ask.
@@ -375,9 +404,11 @@ lists it as the owner's phone, chat only.
 
 Its chat is the `phone` surface's, as the Mac window's is `mac`'s: the same
 chat calls and events (`chat.show`, `chat.status`, `chat.ask`,
-`chat.settled`, `chat.chats`, `chat.models`, `chat.mentions`; `chat.open`,
-`chat.send`, `chat.attach`, `chat.stop`, `chat.decide`, `chat.list`,
-`chat.switch`, `chat.models`, `chat.model`, `chat.mentions`), with `beside`
+`chat.settled`, `chat.standing`, `chat.unqueued`, `chat.chats`, `chat.models`, `chat.mentions`; `chat.open`,
+`chat.send`, `chat.rewind`, `chat.unqueue`, `chat.standing`, `chat.attach`,
+`chat.stop`, `chat.decide`, `chat.list`,
+`chat.switch`, `chat.models`, `chat.model`, `chat.mentions`,
+`chat.trust`), with `beside`
 `{ "kind": "none" }` and no quote, and its own: the glance, the artifacts
 and the dashboard's pages (below), the last the one call and event not
 named `chat.`: `dashboard.reply` and `dashboard.request`. A phone sets
@@ -463,7 +494,10 @@ itself: there are no links off an artifact to open. What a device had open
 is forgotten when it leaves its line. Every other device kind's asks go
 unanswered.
 
-**The dashboard's pages.** A phone's pages (Inbox, Projects, Artifacts,
+**The dashboard's pages.** KOS for Chrome's side panel asks `GET
+/api/calendar` this way (`from` and `to`, and only what it draws comes back,
+[calendar.md](calendar.md)) and nothing else of the dashboard, KOS's cloud
+browser nothing at all; KOS for Mac asks the calendar's routes. A phone's pages (Inbox, Projects, Artifacts,
 Blobs, Files, Memory, Runs, Overview) ask the dashboard's own routes, and
 the dashboard's own handler answers, as the owner, with no token (the
 phone is proved on its line) and no Origin. The phone asks with the event
@@ -824,6 +858,26 @@ steps.
   sees the device as one of its own.
 - **Every connection** proves both keys: KOS signs the device's nonce, the
   device signs KOS's. A host that cannot sign is not KOS, whatever its address.
+- **A KOS that moved.** Something that answers at the address and is not KOS
+  (a web page where KOS used to be) is told apart from no answer: the state
+  is "Wrong address" and names the address. The Mac and the iPhone read the HTTP
+  status that turned the socket down (a 5xx, a 408 or a 429 is no answer: KOS
+  is full or starting); a browser hides it, so KOS for Chrome asks beside the
+  socket (`whoanswers.ts`), and says so only after a minute and several tries, since a
+  proxy in front of a KOS that restarts reads the same. No redirect is
+  followed: one is another place. Change address, on the KOS's card or in the
+  iPhone's Settings, keeps the pairing: same id, keys, grants and rules. The
+  address is the owner's to type, never a link's or an answer's, and is taken
+  only once the host there signs with the key kept at pairing; else, or
+  with its form left, the old one stays. It waits while a session of that KOS runs or
+  is asked for, and one that begins meanwhile ends the trial before its hello.
+  Disconnected while it is tried, the proved address is kept
+  and the line stays off; unpaired, the trial goes on until that KOS can be told
+  so on it, or gives no answer in time. A line another of the device's put out is dialled
+  once more within 30 s of a trial that failed. A
+  certificate pinned for the local network is held to on it alone, and kept
+  for the way back.
+  A pairing link for a KOS already here is still a new pairing.
 - **Consent lives on the device.** A session is allowed by the owner on the
   device itself: by its ask (Always allow, This time, No) or by a standing
   grant they made there before (see [Standing grants](#standing-grants)).
@@ -832,13 +886,36 @@ steps.
   a grant or widen one.
 - **A session is bounded**: one at a time across every KOS the device is
   paired with (another that asks is answered `busy`), ended at its time limit,
-  when idle, on Stop, when the app quits, and when the connection to the KOS
-  that owns it drops (KOS for Chrome alone waits 10 s for it to come back,
-  and KOS keeps a Chrome's session 20 s for it to say it still holds it; a
-  step taken meanwhile waits, and is never sent after Stop). Only that KOS
-  can act in it or end it. KOS's
-  kill switch ends every session. The device sets the longest session and the
-  idle limit; KOS only says how long it asks for.
+  when idle, on Stop, when the app quits, when the Mac leaves the owner's
+  eyes (next), and when the connection to the KOS that owns it drops (KOS
+  for Chrome alone waits 10 s for it to come back, and KOS keeps a Chrome's
+  session 20 s for it to say it still holds it; a step taken meanwhile
+  waits, and is never sent after Stop). Only that KOS can act in it or end
+  it. KOS's kill switch ends every session. The device sets the longest
+  session and the idle limit; KOS only says how long it asks for.
+- **No session goes on unseen.** On a Mac a session, or an ask for one,
+  ends when the screen locks or its saver starts, the display or the Mac
+  sleeps, or another user is switched to (`OwnerAway`, the watch the
+  microphone ends on). A button KOS holds is let go at once, the step in
+  flight ends, and KOS is told why (`away`). It is not a Stop: standing
+  grants stay as they are and the next start is not made to ask. Nothing
+  starts again by itself when the owner is back, and no session starts
+  while the Mac is locked, its displays are asleep, its saver is up or
+  another user is in front, granted or not (`away`), or a grant would undo
+  the end a moment later. The app also looks once a second, for a notice
+  macOS did not give, and ends the session when two looks in a row find the
+  Mac so: a monitor switched over leaves it without one for a moment. Each
+  step is refused (`away`) on one.
+- **The Mac does not lock by itself while a session is live.** Much of
+  KOS's work (a press by ref, a look, a wait) posts no input, so an idle
+  display would go off under it and end the session. KOS for Mac keeps the
+  display on while a session is live and not paused (`DisplayAwake`), so
+  for as long as that the Mac does not idle-lock either: at most the
+  session's time limit, and its idle limit when KOS does nothing. A wait
+  for the owner's yes keeps it, so they can give it from their phone; it
+  counts as idle. It is let go when the session pauses or ends, and by
+  macOS if the app quits or crashes. Locking by hand, a lid closed or a hot
+  corner still ends the session.
 - **Work the owner did not start stays off.** A schedule, a blob's own timer
   or a guest in a channel cannot start a session unless the owner allows it
   in Settings, Devices, and then the device still asks.
@@ -886,7 +963,8 @@ already paired, with a right code, is a 409, its code left unspent.
 
 The pairing link is `kos-device://pair?url=<KOS address>&code=<code>`, and a
 link for a phone over Wi-Fi adds `&pin=<pin>`, the certificate the phone pins
-(see [The Wi-Fi listener](#the-wi-fi-listener)).
+(see [The Wi-Fi listener](#the-wi-fi-listener)). KOS for Mac refuses a link
+with a pin.
 
 ### Handshake
 
@@ -941,6 +1019,11 @@ and each step asks as the chat's mode says. A KOS that does not know the
 field ignores both, and the device's grants then only spare the owner the
 ask.
 
+`story` is the version of a running turn's story in pieces the device's chat
+takes (1): `keep` and `more` of `chat.status`
+([browser-extension.md](browser-extension.md)). A device that sends none is
+told the whole story each time.
+
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it
 still holds it, and KOS goes on with it on the new line, taken over by the
@@ -957,7 +1040,11 @@ session ends with its line.
 Nonces are signed as their base64 text. Either side closes on a bad
 signature. Close codes: `4001` malformed, `4003` unknown device, bad
 signature or (on the Wi-Fi listener) not a phone, `4009` replaced by a newer connection of the same device, `4010`
-protocol version not spoken.
+protocol version not spoken. A `4003` is a state to the device, Not paired
+with Pair again: it keeps the pairing, its key and its grants until the owner
+unpairs or pairs again, as anyone at the address can say it. Only on a line
+whose host has signed the device's nonce does it drop that KOS's grants on the
+Mac and in Chrome; the pairing stays there too.
 
 After the welcome the device sends `{ "t": "state", ... }` with `consent`,
 `permissions` and `displays` whenever one changes.
@@ -1239,18 +1326,30 @@ model on both devices; one table on each, keyed by the KOS and the target.
   call adds, widens or lists a grant; `session.begin` carries no field
   the device reads as one; `auto` is only ever said by the device, and
   KOS reads it only from a device whose hello says `grants`. On the Mac
-  the grants, the pause and the stop key are kept in KOS for Mac's own
-  Keychain item, not in preferences, so another program running as the
-  owner cannot write them; what cannot be read there, or is missing on a
-  Mac that is paired, is no grant, and paused. If the Keychain refuses to
-  keep a change, Settings says so beside the switch.
+  the grants, the pause, the stop key and the hidden list are kept in KOS
+  for Mac's own Keychain item, not in preferences, so another program
+  running as the owner cannot write them; what cannot be read there, or is
+  missing on a Mac that is paired, is no grant, paused, and the password
+  apps hidden: at every start until the owner ends the pause, which keeps
+  the rules again (a Mac paired before they were kept there has none until
+  then). The pause shows in the menu bar's mark, in the chat's header and
+  over its box with End pause, the owner's press on this Mac alone; words
+  heard meanwhile wait in the box. If the Keychain refuses to
+  keep a change, Settings says so beside the switch. If it refused to give
+  the rules up, Settings shows what stands in for them (paused, the
+  password apps, no grants), says so beside the switch and the hidden
+  apps, and keeps no change until it does; the owner's next change is
+  then made to the rules it holds, and the stop key is armed again. A
+  version from before the hidden list was kept there drops the list the
+  first time it writes the rules; the password apps are hidden again on
+  the way back up, and what else the owner hid is to be hidden again.
 - **Shutting it off**, all on the device and all at once, mid-step too
   (the step in flight ends as with Stop): Stop on the bar; Escape twice;
   Stop KOS, first in the menu bar menu whenever a session is live or
   asked for; a stop key the owner may set (Control-Option-Command with
   Period or Escape, which KOS itself never presses); Pause KOS on this
   Mac, which ends every session and refuses everything KOS asks of the
-  Mac (`denied`: a start, a clipboard read, the vault calls) until turned
+  Mac (`paused_here`: a start, a clipboard read, the vault calls) until turned
   off, and wins over a start already on its way. Settings lists the
   grants, each with Remove, and Remove all; removing one ends a live
   session that started on it.
@@ -1801,19 +1900,78 @@ as `computer.act` does: its first look is the screen's words.
 
 ### The chat window
 
-KOS for Mac floats a chat window over the owner's apps (⌥⌘K, or Chat with KOS
-in its menu): the side panel's chat, on the Mac. It takes the side panel's
+KOS for Mac floats a chat window over the owner's apps (⌥⌘K, or the key set
+in Settings, Shortcuts, or Chat with KOS in its menu): the side panel's chat, on the Mac. It takes the side panel's
 calls but `page.read` (`chat.show`, `chat.status`, `chat.ask`,
-`chat.settled`, `chat.chats`, `chat.models`, `chat.mentions`) and sends its
-events (`chat.open`, `chat.send`, `chat.stop`, `chat.decide`, `chat.list`,
-`chat.switch`, `chat.models`, `chat.model`, `chat.mentions` and `chat.mode`),
+`chat.settled`, `chat.standing`, `chat.unqueued`, `chat.chats`, `chat.models`, `chat.mentions`) and sends its
+events (`chat.open`, `chat.send`, `chat.rewind`, `chat.unqueue`,
+`chat.standing`, `chat.stop`, `chat.decide`, `chat.list`,
+`chat.switch`, `chat.models`, `chat.model`, `chat.mentions`, `chat.trust`
+and `chat.mode`),
 as [browser-extension.md](browser-extension.md) lists them: every status says
 which chat it is about (`chat`), what that chat waits on (`waiting`) and
 whether the owner holds its session (`held`), and a device draws none for a
-chat it does not show. Hiding the window leaves a
+chat it does not show, but for words of its own given back: those wait in the
+box of the chat they were sent to, or, that chat gone, in the one in sight.
+They stand there in the order they were sent, ahead of what was typed since,
+whichever came back first. Given back as KOS did not answer in time or the
+line dropped, and taken after all, they leave the box again with their files;
+a box the owner has touched since keeps them, and says "KOS took that after
+all." (`GivenBack`, as the kit's `givenback.ts`).
+Words and the mode name their chat (`chat`). Each device keeps the chat it
+shows, whatever another device of its surface opens: it is drawn that
+chat's answers, asks, story and mode, and decides only that chat's asks. A
+chat's session ends as the last device showing it moves to another, its turn
+over, and as the chat is deleted, whoever shows it. What came of an ask is
+shown where its chat is, or, with none showing it, on the device that
+decided it, under that chat's name. Hiding the window leaves a
 session its chat holds running, so KOS can work the screen. Its chats are the `mac`
 surface's, as the panel's are `chrome`'s, and a Chrome's words never reach
 it nor the other way round.
+
+A reply is drawn as it is said, and the thread follows it down unless the
+owner has scrolled up to read; their own words, an ask or another chat bring
+its end back.
+
+**Whether KOS has a message.** Where `chat.show` says `ids`, each message
+goes with an id, and the dashboard, Chrome, KOS for Mac and KOS for iPhone
+tell one from another by it: two that read the same, or two photos with no
+words, are never mixed up. While the line is out nothing is said of a
+message but the header's "Can't reach KOS". The dashboard, KOS for Mac and
+KOS for iPhone dim Stop then, unless a session of KOS's runs on that device,
+which the press ends there; Chrome keeps the press until its line is back.
+A proxy's 502 to 504, Cloudflare's 520 to 530, a tunnel's own 404 or a KOS
+still starting is a line that is out. KOS's own answers carry
+`x-kos`. Then KOS is asked by id, those its chat shows since too: a turn may
+have failed meanwhile. Only KOS's own list is a verdict: an error, a sign-in that ran
+out or a KOS still starting is asked again. One it has goes on; one that
+failed shows KOS's reason, with its chat's name where that is not in sight
+("Garden: The model failed."); one it never had, or did not run (the kill
+switch), is the owner's again: "Not sent" with Edit and Retry in the
+dashboard's thread, back in the box on the others. Shown a chat with no turn
+running, a surface ends its foot. A message sent before any chat was shown
+has an id too, dropped should that KOS know none. Every second send is the
+owner's press: none of the four sends old words by itself, and Chrome gives
+back what waited 12 s for its worker.
+
+Words KOS may not have are kept on the device until they are sent or
+cleared: a message from Send until KOS answers for it, and a box with words
+given back in it. The dashboard and Chrome keep them in the browser's
+storage, the apps in a file of their own that no backup takes, readable on
+an iPhone only while it is unlocked (`KeptWords`, `WordStore`). Closed and
+opened again, a surface asks KOS about the messages and has the boxes as
+they were. Files are not kept: "Not sent. Attach the files again".
+
+What may hold a secret is not written (`mayKeep`, one table:
+`packages/shared/fixtures/secretwords.json`), nor is a box that
+ends in what may be the start of one (`mayBegin`), nor as it was before; a box is written as typing pauses, or the
+page closes. A link is kept where it only says where something is: http or
+https, with no name, `%`, key or long run of letters and digits in it, to no
+place that lets in whoever has it (a reset, an invite, a webhook, a share).
+Words are kept 7 days, 50 messages and 20 boxes at most, none over 20,000
+characters, and a store that is full keeps none rather than old ones. Each is one KOS's, by its id: unpairing,
+signing out, or starting with no pairing clears them, and a KOS paired again
+has them only with the same host key.
 
 **When each line was said.** Each `you`, `kos` and `note` line of
 `chat.show` carries `at`, when it was written to the chat, in epoch
@@ -1823,8 +1981,9 @@ times as the dashboard does, on its own clock and in the owner's locale and
 12- or 24-hour preference: a quiet line naming the day where the day changes
 ("Today", "Yesterday", the weekday and date within the week, the full date
 before that), the time over a line said more than 15 minutes after the one
-before it, and each line's own time on hover (KOS for Mac) or a tap, with
-every line's while the thread is swiped to the left (KOS for iPhone). A running turn's start is `chat.status`'s `since`.
+before it, and each line's own time on hover (KOS for Mac) or at the head
+of the menu a hold on it opens, with every line's while the thread is
+swiped to the left (KOS for iPhone). A running turn's start is `chat.status`'s `since`.
 
 `chat.send`'s `beside` is where the owner was: `{ "kind": "app", "name",
 "bundle"?, "title"? }`, the app in front of the window and its front
@@ -1857,47 +2016,137 @@ setting), and otherwise nothing comes in, with no hint.
 
 The chat window's microphone turns what the owner says into their next
 message. It is one machine on every device (`VoiceModel` in device-shared;
-`voice.ts` in KOS for Chrome, held to it by a test): idle, asking leave to
+`voice.ts` in the kit, for the dashboard and KOS for Chrome, held to it by a test): idle, asking leave to
 listen, listening with the words so far in the field, finishing, or
-unavailable, with why. Three ways in:
+unavailable, with why. The row under the field says which it is: the
+microphone at its end, and while it is open the cross and sound bars at
+its start ([components.md](components.md), `MessageBox`). The bars are how
+loud the microphone is: a few numbers from the audio it already takes, or, on
+the dashboard and with Chrome's own recognizer in KOS for Chrome, from a second
+stream of the same microphone in a desktop Chromium; drawn and forgotten, never
+kept or sent. Three ways in:
 
 - **a press** of the button listens until the owner stops talking: a
-  pause after their words, or a second press, sends. It waits twenty
+  pause after their words, or Send, sends. It waits twenty
   seconds for a first word, through the recognizer's own shorter waits
   (it is started again under the press), and only then stops by itself,
   with "Heard nothing";
 - **the talk shortcut, held**, listens for as long as it is held and sends
   on release, whatever the pauses. It works in any app and brings the chat
-  window up without taking the keyboard. ⌃Space until the owner chooses
-  another in Settings, Voice, and only if nothing else has it (macOS's own
+  window up without taking the keyboard. ⌃ Space until the owner chooses
+  another in Settings, Shortcuts, and only if nothing else has it (macOS's own
   input-source shortcut, when that is on, keeps it); a chosen key that
   macOS or another app holds is said so in Settings, and is then not KOS's:
   pressed, it is the owner's hand like any key. A shortcut every app uses
   (⌘C, ⌘V, ⌘Q, ⌘Tab, the screenshot keys) cannot be chosen. KOS never
-  presses the talk key itself: `keys.press` refuses it, as it does ⌥⌘K;
-- **hands-free** (the repeat button beside the microphone, there before
-  any press) listens again after each thing said. There is no wake word.
+  presses the talk key itself: `keys.press` refuses it, as it does the chat window's;
+- **hands-free** (the repeat button, there while a press is heard) listens
+  again after each thing said, a pause sending each. There is no wake word.
+
+**Dictating on to words in the box.** With words there the button is Send,
+and Send held listens for more ("Dictate more": also in its menu, ⌘D, a
+VoiceOver action, and a press of the wave at the end of the first line).
+What is heard joins the words in the box, marked as heard, and waits
+there, on a pause too: only Send sends, all of it together. The cross
+drops only what was being heard (`VoiceModel.add`, `ChatModel.join`).
+
+**Typing always wins.** The box keeps the keys while words are heard over
+it. A key puts what was heard in it, marked, with what is typed after:
+nothing is sent, a press or a held key is over, and hands-free listens on
+(`VoiceModel.takeWords`; on the iPhone a touch on the box does it too).
+Return is Send's while a press is heard, and never opens the microphone.
+
+While hands-free's words stand over what is typed, Return sends neither.
+
+Escape closes the microphone, hands-free too, and keeps the words. With the
+microphone closed, it puts away what the microphone had to say, as typing
+and a second press do.
+
+**A listening is its chat's.** Another chat or KOS opened, or New chat,
+ends it, hands-free and a mute with it. What was being heard waits, unsent,
+in that chat's box ("Not sent: kept in Herbs.", or "in its chat" where it has
+no title; words KOS gives back say why first, "Not run. Kept in Herbs."; `ChatModel.hears`). From the press on New chat the box is the new
+chat's: what is typed, heard or attached before KOS shows it goes there, and
+the chat left keeps its own draft. Not made, it joins that draft.
+Words typed while no chat is shown are kept for the KOS they were typed to.
+On the iPhone another tab, or an artifact opened, is another place: it ends the listening too, and
+what was heard waits in the chat's box; what the owner had finished saying,
+its last words still on their way, goes at once (`Phone.leaveChat`). So it
+does, to the chat it was said in, before the owner's ask for another chat
+is sent (`ChatModel.leaveForAnother`); where KOS shows another by itself it
+waits in the box of the one left, or, with a New chat still on its way, in
+the box in sight.
+A Send still waiting for the last words is called off by a Stop, the cross,
+a mute, a key or another KOS, and by the line to KOS dropping.
 
 **Words heard are never lost.** A recognizer revises what it heard and
 also loses it: a last result that is empty or holds only the tail, a
 partial that starts over after a breath. What is shown and sent is never
 less than was heard (`Utterance`): an empty result changes nothing, a much
 shorter last one is ignored, a partial that starts over follows what came
-before it. When the thing said ends, by the last result, by an error, by
-the wait for a last result running out, what was heard is sent. "Heard
+before it. Words go only at the owner's own pause or press: after one, what
+was heard is sent by the last result, by an error, or by the wait for a
+last result running out. A recognizer that ends by itself before that (its
+time limit, in a long sentence) is started again and the sentence goes on.
+A listening cut off by anything else, a call, Siri, an alarm, another
+microphone or a recognizer's error, sends nothing: what was heard waits in
+the box with "Interrupted", hands-free does not go on from it, and a press
+is over (`VoiceModel.cutShort`). On the Mac a bare "stop" cut off so is
+obeyed while anything goes (`Unsent.stops`). "Heard
 nothing" is said only when no word ever was. Words not sent on purpose are
 never dropped silently: the chat says why ("Not sent: KOS is working. Hold
-to talk.", "Not sent: stopped.", "KOS is paused on this Mac, so that was
-not sent.", "KOS is not connected, so that was not sent.") and the words
-wait in the box, unsent, for the owner to send by hand; only a press or
-the key taking a listening over drops what came before it, and says
-"Earlier words dropped."
+to talk.", "Not sent: stopped.", "Not sent: muted.", "KOS is paused on
+this Mac, so that was not sent.", "KOS is not connected, so that was not
+sent.") and the words wait in the box, unsent, for the owner to send by
+hand. What a mute or a Stop cut off under a press or a held key, or
+hands-free with no session on, follows what is in the box. What hands-free
+heard while KOS worked may be the room's, so it
+follows only what a mute held, and under "hear only Stop" goes into an empty
+box alone: with text in it, "Not kept: the box has text." What hands-free heard, with no
+session on, before an error or an interruption nobody asked for, or with
+KOS's line down, follows heard words nobody typed on.
+Where the box has other text the rest stand on a line of their own, ahead
+of what the owner typed, as words given back do. Hands-free goes on from
+what a mute cut off in this chat, with nothing added since: what is heard
+next is shown after it, and all of it goes as one message (`Said.carried`).
+Words kept for any other reason (KOS was working, a Stop, a send that
+failed, a file beside them) wait for a press of Send, and what is heard next
+is a message of its own (`ChatModel.carries`). So do a mute's once hands-free
+ends, another chat is shown, a Stop is pressed or said here (the box's, the bar's, the menu's or its key), or a file or a selection was put
+beside them, taken away again or not. The talk key held, or the microphone pressed, over words already being
+heard makes them the owner's by hand, so a Stop then does add them. Stop
+said as Stop is pressed is not kept. Only a press or the key taking a
+listening over drops what came before it, and says "Earlier words dropped."
+
+**A box with heard words in it is marked.** From
+the moment heard words enter the box, kept there or given back by KOS, until
+it is empty, whatever is sent from it goes as heard: `"voice": true`,
+`"duringSession": true` where any of it was, and `heardAgo` (below). What the
+owner adds, corrects or types over does not lift the mark, and a small wave
+at the end of the first line shows it ("Heard, not typed"; pressed, it
+dictates more and lifts nothing). Emptying the box lifts it: deleted, cleared or sent. After that, two or more heard words
+coming back whole in one step, as by an undo or a paste, mark it again. Not
+caught, and so typed: the same words typed again, a phrase corrected before
+it was cut or cleared, part of one, and one word alone (a phrase in a
+language written without spaces counts as one). Each chat has its own box,
+mark, files and all, and it is there when the chat is shown again. Over a relaunch only a box with words given back is kept, with its mark.
+A message from a marked box hands a held session back, being sent by hand,
+lifts no Stop and is no command, so the / menu stays shut. What is not sent
+from the box (the clipboard, a suggestion, New chat) is not judged by it
+(`ChatModel.sendDraft`, `HeardInBox`; `heardbox.ts` for the dashboard and KOS for Chrome).
+
+Each device gives back only words sent from it; another device's, shown there
+on their way, are that device's to give back. Words KOS returns by name that
+the app no longer has on their way go in marked as heard over a session, typed
+or not: after a relaunch, after a switch to another chat and back, or when the
+chat already shows the same words from before. KOS for Chrome does the same
+([browser-extension.md](browser-extension.md)).
 
 **Hands-free is the owner's switch.** Once on, it stays on until the owner
-turns it off (the repeat button, the cross, **Stop listening** in the menu
-bar's panel), or one of exactly these happens: the display or the Mac
+turns it off (the cross, **Stop listening** in the menu
+bar's panel), or one of exactly these happens: another chat is opened; the display or the Mac
 sleeps, the screen locks or its saver starts, another user is switched to
-(`ListeningGuard`); **Pause KOS on this Mac** is turned on; or macOS
+(`ListeningGuard`, on the watch computer sessions end on, `OwnerAway`); **Pause KOS on this Mac** is turned on; or macOS
 refuses the microphone or speech recognition, at first or because the
 owner took it back. Nothing else turns it off:
 
@@ -1905,16 +2154,51 @@ owner took it back. Nothing else turns it off:
   silence and at its own time limit; that is its ordinary end, and it is
   started again a moment later with nothing said and nothing counted;
 - a recognizer that fails is tried again after 1 s, 2 s, 5 s, then every
-  10 s, and meanwhile the indicators say **reconnecting** (a struck
-  microphone in the menu bar and on the session's bar, "Reconnecting…" in
-  the box);
+  10 s, and meanwhile the indicators say **reconnecting** (a
+  microphone with a small cross in the menu bar and on the session's bar,
+  "Reconnecting…" in the box);
 - a session beginning or ending changes nothing (where the owner chose
   "During a session, hear only Stop", its end returns it to hearing
   anything);
 - Stop, said, pressed on the bar or in the panel, or by the stop key, ends
-  what it ends and drops whatever was being heard; hands-free listens on;
+  what it ends and drops whatever was being heard; hands-free listens on,
+  or stays muted;
 - the chat window closing, stepping aside for a session, or KOS for Mac
   being hidden changes nothing.
+
+**Mute.** While the microphone is on, one button mutes it and unmutes it:
+on the session's bar, in the chat window and on the iPhone (where
+hands-free is on, the lit microphone is that button) and as a row of the menu bar's panel; ⌃⌥⌘M does
+the same in any app. The key is KOS for Mac's only while it really has it
+(`OwnKeys.bindMute`, asked at launch and each time KOS for Mac comes to
+the front): with a macOS shortcut or another app on it, it is not shown
+beside Mute, and pressed it is the owner's hand like any key. It is a
+place on the keyboard, the M of a US one: on AZERTY that is the key marked
+with a comma.
+
+- Muted, nothing is captured: the audio engine is stopped, its tap taken
+  off and the engine let go, the recognizer's task cancelled, and a buffer
+  the audio thread still held goes nowhere (`AudioIntake`). With no other
+  app on the microphone, macOS's orange dot goes out.
+- What was half heard: whatever had not been sent when the owner muted is
+  not sent. It waits in the box with "Not sent: muted.", as after a Stop
+  (Words heard are never lost, above).
+- Everything else goes on: hands-free stays the owner's choice, a session,
+  its picture of the screen and a running turn carry on, and the box takes
+  what they type. A pause made for their voice is handed back. Nothing is
+  timed while muted, so nothing is given up or "heard".
+- Unmuted, hands-free goes on from what the mute cut off, as above, and it
+  listens again as it did, on the microphone as it is then,
+  asking for nothing. Only the mute button or its key does that: the talk
+  key does not open a muted microphone, and KOS never presses ⌃⌥⌘M.
+- A session on the Mac that ends by itself (KOS done, its time up, its
+  line gone) changes nothing: hands-free stays on and muted, the chat
+  window and the menu bar say so, and the button, the row and ⌃⌥⌘M unmute
+  it.
+- The owner's Stop, from anywhere, stops KOS and leaves hands-free as it
+  was, muted too: only an unmute opens the microphone. All that turns
+  hands-free off, above, ends the mute with it: a sleep or a lock ends a
+  muted listening as it does a live one, and the next is not muted.
 
 While hands-free waits for a word the box is still the owner's to type in
 ("Listening, or type"); what is heard takes its place only while there
@@ -1922,10 +2206,23 @@ are words.
 
 **Never unseen.** The microphone is open only while the Mac says so, in
 places no window of KOS for Mac's can take away: KOS for Mac's own mark in
-the menu bar is a microphone for as long as the chat's is open
-(`StatusIcon`), its panel has a **Stop listening** row at the top, the
-session's bar carries a microphone while a session runs, and macOS shows
-its own orange dot. The Mac leaving the owner's eyes ends it, as above.
+the menu bar is a microphone for as long as the chat's is on, struck
+through while it is muted (`StatusIcon`), its panel has **Mute** and **Stop
+listening** rows at the top, the session's bar carries a microphone while a
+session runs, and macOS shows its own orange dot. The Mac leaving the
+owner's eyes ends it, as above: words half said then wait in the box with
+"Not sent: locked or asleep.", as after a Stop. While the Mac is locked,
+asleep or under its screen saver nothing opens it, a key, a retry or a
+session's end included; hands-free that finds it so twice in a row is off.
+On the iPhone another app over KOS, or the lock, ends it the same way, and
+nothing opens it until KOS is on screen (`Phone.background`). A call, Siri
+or an alarm that takes the sound cuts it off, as above: a press ends with
+"Interrupted", and hands-free shows "Reconnecting…" until iOS says the sound
+is given back. iOS does not always say, so after ten seconds it tries, and
+every ten after that, but not while another app is playing. A press of the
+owner's tries at once.
+Replies are not read aloud into an open microphone: with **Speak replies**
+on, the chat's head shows the speaker struck through meanwhile.
 
 **The shut-offs.** Turning on **Pause KOS on this Mac** closes the
 microphone, hands-free with it, and while it is on nothing heard is sent
@@ -1951,8 +2248,8 @@ turn that takes it ([security.md](security.md), Findings log, device voice).
 **Where the words are made.** On the Mac and the iPhone, by Apple's Speech
 framework, on the device (`requiresOnDeviceRecognition`). Where the device
 cannot recognise its language itself, it does not listen and says so,
-until the owner turns on "Apple's servers for speech" in the device's
-settings; off is the default. KOS is never sent audio from either. The first use asks for Microphone and
+until the owner turns on "Online speech recognition" in KOS for Mac's
+settings ("Apple's servers for speech" on the iPhone); off is the default. KOS is never sent audio from either. The first use asks for Microphone and
 Speech Recognition; refused, the composer says "Microphone access is off"
 with a button to the right pane of System Settings. KOS for Chrome differs,
 since Chrome has no recognizer that keeps audio on the computer
@@ -1988,9 +2285,16 @@ Stop. That is judged as the words are heard, not as they are sent: a thing
 said that began or ended while the session was live is marked. The host
 marks them too, whichever device heard them, while any session on one of
 the owner's own devices is live and for a minute after one ends (the cloud
-browser's do not count). After a Stop, heard words that were still waiting
-for the turn are not run: the chat lists them as heard and not run, for
-the owner to read; the line is no part of what the model reads.
+browser's do not count). Words sent since from a box say how long ago each
+thing in it was heard (`heardAgo`, a list of milliseconds beside `voice`), and
+the host judges each by that moment (`DeviceHub.workedLately`). It keeps a
+day of sessions and none across a restart: of a moment it cannot answer for
+(the first minute after a restart too), it takes the words as heard over the
+work. A device that sends no `heardAgo` is judged as its words arrive, and a
+host from before it reads none and does the same. After a Stop, heard words
+that were still waiting for the turn are not run: the chat lists them as
+heard and not run, for the owner to read; the line is no part of what the
+model reads.
 
 The owner may have hands-free hear only Stop meanwhile instead: Settings,
 Voice, **During a session, hear only Stop**, off by default. On, hands-free
@@ -1998,7 +2302,8 @@ pauses nothing for what it hears during a session and says "Say Stop, or
 hold to talk"; anything else heard then is not sent, the session over
 since or not, and the chat says so with the words in the box. The talk key
 held, or the button pressed, sends words as before, from a listening begun
-afresh: nothing hands-free had heard goes with them. When the session ends
+afresh: nothing hands-free had heard goes with them. In KOS for Mac's
+chat window the microphone is the mute then, so it is the talk key. When the session ends
 hands-free listens afresh, for anything again.
 
 **A message never waits for the turn.** Words sent while a turn runs,
@@ -2012,7 +2317,8 @@ from that step on, as a turn of their own would have been.
 **Handing back.** A session the owner holds ("Paused, you have control")
 is handed back by their hand: Hand back, pressed; words they type to its
 chat, which go with it, so nobody presses Hand back first; or words heard
-under their press of the microphone button or their held talk key. Not
+under their press of the microphone button (hands-free off: on, that
+button is the mute) or their held talk key. Not
 from under their hands: with a button of the pointer down, or, for words
 they spoke, a key typed within the last second (`OwnerTyping`), the
 session stays theirs. The voice by itself ends only a pause the voice
@@ -2024,7 +2330,8 @@ stops everything, as before.
 
 A key held sends on release and not before: a recognizer that ends by
 itself under the key (a long pause, its own time limit) is started again,
-and what it had heard is kept and sent with the rest.
+and what it had heard is kept and sent with the rest. One that will not
+start again cuts the listening off, and the words wait in the box.
 
 **The bar.** The bar at the top of the screen is as wide as what it says
 and never wider than the screen's free part, under the menu bar and the
@@ -2061,7 +2368,7 @@ Device: `{ "t": "event", "name": "session.paused", "data": { "session": "...", "
 | `session.resumed` | `session` |
 | `session.scrolled` | `session` (the owner scrolled without taking over; sent once until KOS takes a whole-screen picture, and until then KOS acts on nothing but a look) |
 | `session.extended` | `session`, `until` (the owner gave it more time on the device) |
-| `session.ended` | `session`, `reason` (`owner`, `expired`, `idle`, `quit`, `host`, `window`, `detached`: Chrome's debugging bar was closed, `restarted`: a Chrome's worker started again and lost it) |
+| `session.ended` | `session`, `reason` (`owner`, `expired`, `idle`, `quit`, `host`, `window`, `away`: the Mac was locked, slept, started its screen saver or changed user, `detached`: Chrome's debugging bar was closed, `restarted`: a Chrome's worker started again and lost it) |
 | `screen.changed` | `session`, `watch`, `seq`, `full`, `index?`, `picture?`, `masked?`, `app? {name?, bundle?}` (the app in front, as a look says it) (see [Watching the screen](#watching-the-screen)) |
 | `update.state` | `build` (the id KOS told of), `state` (`reloading`: a Chrome reloads into it now; `missing`: its folder never came to hold it, so it is loaded from another, and KOS settles it as still behind) |
 | `push.token` | A phone's only: `token` (APNs' device token, hex) and `env` (`sandbox`, `production`); with no `token`, notifications are off and KOS forgets the one it had (see [Push](#push)) |
@@ -2078,7 +2385,8 @@ device). Never the words, a task or a page's address.
 
 ### Errors
 
-`no_session`, `paused`, `busy` (another session is live, or this chat is already asking), `denied`,
+`no_session`, `paused`, `busy` (another session is live, or this chat is already asking), `denied` (the owner's no),
+`paused_here` (the owner has KOS paused on the device: no answer to the task, so KOS may ask again, where after `denied` it does not until they speak),
 `permission` (Screen Recording or Accessibility not granted), `secure_input`
 (a password field has focus), `hidden_app` (the target is on the hidden list),
 `bad_request`, `internal`; `stale` (a ref the latest look did not list,
@@ -2096,4 +2404,9 @@ menu) and `partial` (stopped after part of the secret went in); for
 `clipboard.read`, `concealed` (an item is marked concealed, transient or
 auto-generated) and `changed` (copied over since the preview); for
 `vault.key` and `vault.unwrap`, `not_here` (asked by a KOS not on this Mac)
-and, for `vault.unwrap`, `key` (the slot was sealed to another Mac's key).
+and, for `vault.unwrap`, `key` (the slot was sealed to another Mac's key);
+for `chat.status`, `no_panel` (words given back, and no chat of that KOS is
+shown to put them in);
+for `session.begin`, `away` (the Mac is locked, its displays
+are asleep, its screen saver is up or another user is in front, now or
+before the session began).

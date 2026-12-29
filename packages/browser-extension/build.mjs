@@ -4,7 +4,8 @@
 // pieces and from @kos/shared what moves KOS's face) in a chunk the pages
 // share, and the toolbar icons, drawn here in the face's blue with its dark
 // eyes, at each size Chrome asks for.
-import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -28,6 +29,9 @@ for (const font of readdirSync(join(katex, "fonts")).filter((f) => f.endsWith(".
   copyFileSync(join(katex, "fonts", font), join(dist, "katex", "fonts", font));
 }
 
+// Stands for the code's id in the worker and the pages until their bundles are written, and it is known.
+const CODE = "@kos-code@";
+
 // Nothing in Chrome can import a package by name, so what imports @kos/shared is bundled. The worker draws
 // KOS's face from what KOS sends, so it is one file too; unminified, so its errors read as its source.
 await build({
@@ -37,6 +41,7 @@ await build({
   format: "esm",
   platform: "browser",
   target: "chrome137",
+  define: { KOS_CODE: JSON.stringify(CODE) },
   logLevel: "warning",
 });
 // The pages a person sees, with what they share in chunks.
@@ -50,14 +55,14 @@ await build({
   platform: "browser",
   target: "chrome137",
   // React's production build, without its development checks.
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: { "process.env.NODE_ENV": '"production"', KOS_CODE: JSON.stringify(CODE) },
   minify: true,
   logLevel: "warning",
 });
 // What a page reports of the owner's selection, the theme each page of the extension wears before its first paint,
-// and the page that asks for the microphone: classic scripts, each in a scope of its own, so putting one in twice is harmless.
+// the page that asks for the microphone, and the one that plays the chimes: classic scripts, each in a scope of its own, so putting one in twice is harmless.
 await build({
-  entryPoints: [join(root, "src", "selection.ts"), join(root, "src", "theme.ts"), join(root, "src", "mic.ts")],
+  entryPoints: [join(root, "src", "selection.ts"), join(root, "src", "theme.ts"), join(root, "src", "mic.ts"), join(root, "src", "sound.ts")],
   outdir: dist,
   bundle: true,
   format: "iife",
@@ -66,6 +71,14 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+
+// One id for all of them, from what they hold, so a page knows a worker of another build (src/samecode.tsx) and
+// the same source builds the same folder.
+const bundles = ["worker.js", "popup.js", "consent.js", "panel.js", ...readdirSync(join(dist, "chunks")).sort().map((f) => join("chunks", f))].map((f) => join(dist, f));
+const hash = createHash("sha256");
+for (const file of bundles) hash.update(readFileSync(file));
+const id = hash.digest("hex").slice(0, 12);
+for (const file of bundles) writeFileSync(file, readFileSync(file, "utf8").replaceAll(CODE, id));
 
 const kos = lookOf(KOS_SEED);
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));

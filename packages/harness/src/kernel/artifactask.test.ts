@@ -261,6 +261,7 @@ describe("asking KOS about an artifact, and notes on it", () => {
   it("replays a parked ask after a restart still tainted", async () => {
     await boot([]);
     kernel.pages.writeFiles("bakery", { id: "memo", kind: "deck", title: "Memo" }, DECK);
+    kernel.ensureProjectConversation("bakery");
     kernel.pending.add("project:bakery", "what is this", [], undefined, { owner: true, channel: "dashboard", tainted: [{ kind: "artifact", where: "memo" }], replyNote: { artifact: "memo", note: 1 } });
     kernel.close();
     const model = scripted([said("ok")]);
@@ -298,63 +299,6 @@ describe("asking KOS about an artifact, and notes on it", () => {
     await vi.waitFor(() => expect(kernel.notes.get("q3", 1)?.replies.find((r) => r.by === "kos")).toMatchObject({ tainted: "artifact" }), { timeout: 10_000 });
   }, 20_000);
 
-  /** A kernel whose first reasoning call waits until released, so a turn is running when the next words come. */
-  async function bootHeld(script: ModelResponse[]): Promise<{ release: () => void; seen: string[]; calls: () => number }> {
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    const seen: string[] = [];
-    let calls = 0;
-    root = mkdtempSync(join(tmpdir(), "kos-ask-"));
-    kernel = await Kernel.boot({
-      rootDir: root,
-      secrets: new SecretsRegistry(),
-      profileOverrides: { name: "Sam", timezone: "UTC" },
-      inference: {
-        async generate(task, req) {
-          if (task === "cheap") return said('{"facts":[]}');
-          calls += 1;
-          if (calls === 1) await held;
-          seen.push(JSON.stringify(req.messages));
-          return script.shift() ?? said("done");
-        },
-      },
-    });
-    kernel.manifest.createProject({ name: "Bakery", type: "tracker" });
-    kernel.pages.writeFiles("bakery", { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
-    return { release, seen, calls: () => calls };
-  }
-
-  it("forks a parked ask still tainted, its chat's taint copied, and no leave to reply in a comment", async () => {
-    const held = await bootHeld([call("t1", "no.such.tool", {}), said("ok")]);
-    const chat = kernel.handleProjectTurn("bakery", "hello", { channel: "dashboard", owner: true });
-    await vi.waitFor(() => expect(held.calls()).toBe(1));
-    const ask = post("/api/artifacts/q3/ask", { text: "what is this", anchor: { part: "growth" } });
-    await vi.waitFor(() => expect(kernel.pending.forConversation("project:bakery").length).toBe(1));
-    const row = kernel.pending.forConversation("project:bakery")[0]!;
-    expect(row.flags?.tainted).toEqual([{ kind: "artifact", where: "q3" }]);
-    const fork = await post("/api/pending/fork", { id: row.id });
-    const forkId = (fork.body as { conversationId: string }).conversationId;
-    held.release();
-    await chat;
-    await ask.catch(() => undefined);
-    await vi.waitFor(() => expect(kernel.chatTaint(forkId)).toContainEqual({ kind: "artifact", where: "q3" }), { timeout: 10_000 });
-  }, 30_000);
-
-  it("copies a tainted chat's taint into a fork of any message waiting in it", async () => {
-    const held = await bootHeld([call("t1", "no.such.tool", {}), said("ok")]);
-    const chat = kernel.handleProjectTurn("bakery", "hello", { channel: "dashboard", owner: true, tainted: [{ kind: "page", where: "example.com" }] });
-    await vi.waitFor(() => expect(held.calls()).toBe(1));
-    const waiting = kernel.handleProjectTurn("bakery", "and another thing", { channel: "dashboard", owner: true, attachments: [{ name: "x.txt", mediaType: "text/plain", data: Buffer.from("x").toString("base64") }] });
-    await vi.waitFor(() => expect(kernel.pending.forConversation("project:bakery").length).toBe(1));
-    const row = kernel.pending.forConversation("project:bakery")[0]!;
-    const fork = await post("/api/pending/fork", { id: row.id });
-    const forkId = (fork.body as { conversationId: string }).conversationId;
-    expect(kernel.chatTaint(forkId)).toContainEqual({ kind: "page", where: "example.com" });
-    held.release();
-    await chat;
-    await waiting.catch(() => undefined);
-  }, 30_000);
-
   it("marks KOS's reply amber when the turn read a file merely named like an artifact", async () => {
     await boot([call("n1", "artifacts.note", { id: "q3", note: 1, text: "Done." }), said("ok")]);
     await post("/api/artifacts/q3/notes", { anchor: null, text: "plain" });
@@ -377,6 +321,7 @@ describe("asking KOS about an artifact, and notes on it", () => {
 
   it("takes the comment's place again for a replayed comment turn, and lets it go when it ends", async () => {
     await boot([]);
+    kernel.ensureProjectConversation("bakery");
     kernel.pending.add("project:bakery", "add the date", [], undefined, { owner: true, channel: "dashboard", tainted: [{ kind: "artifact", where: "q3" }], replyNote: { artifact: "q3", note: 1 } });
     kernel.close();
     let release!: () => void;
@@ -410,6 +355,7 @@ describe("asking KOS about an artifact, and notes on it", () => {
   it("replays a comment turn without its leave to reply while another turn holds that comment, and leaves that turn's leave alone", async () => {
     await boot([]);
     await post("/api/artifacts/q3/notes", { anchor: null, text: "plain" });
+    kernel.ensureProjectConversation("bakery");
     kernel.pending.add("project:bakery", "add the date", [], undefined, { owner: true, channel: "dashboard", tainted: [{ kind: "artifact", where: "q3" }], replyNote: { artifact: "q3", note: 1 } });
     kernel.close();
     const model = scripted([call("n1", "artifacts.note", { id: "q3", note: 1, text: "from the replay" }), said("ok")]);

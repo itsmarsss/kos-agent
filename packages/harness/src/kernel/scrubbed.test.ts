@@ -60,7 +60,7 @@ describe("a secret in what a tool answers", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     root = mkdtempSync(join(tmpdir(), "kos-scrubbed-"));
     requests.length = 0;
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ canary: CANARY }), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ canary: CANARY }), inference, chrome: { exists: () => false } });
     kernel.registry.register({ name: "leaky", description: "answers with a key", inputSchema: { type: "object" } }, () => LEAKY);
     events = [];
     kernel.progress.subscribe((event) => events.push(event));

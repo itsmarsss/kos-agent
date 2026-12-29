@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatEvent } from "./api.js";
 import { ArtifactOpen, THUMB_RETRY_MS, writtenArtifact } from "./ArtifactStep.js";
-import { ToolCall } from "./ToolCall.js";
+import { TurnSteps } from "./TurnSteps.js";
 
 afterEach(cleanup);
 
@@ -39,15 +39,16 @@ describe("an artifact a turn wrote", () => {
     expect(writtenArtifact(write({ name: "artifacts.get" }))).toBeUndefined();
   });
 
-  it("shows as a card in place of the step, opened on its page or in place of the thread", () => {
+  it("shows as a card under its step, opened on its page or in place of the thread", () => {
     const open = vi.fn();
     const beside = vi.fn();
     const { container } = render(
       <ArtifactOpen.Provider value={{ projects: [{ slug: "garden", name: "Garden" } as never], open, beside }}>
-        <ToolCall event={write()} />
+        <TurnSteps items={[write()]} place="art" />
       </ArtifactOpen.Provider>,
     );
-    expect(container.querySelector(".toolcall")).toBeNull();
+    // Under the chip of the step that wrote it, which is shut.
+    expect(screen.getByRole("button", { name: "1 step" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByText("Q4 brief")).toBeTruthy();
     expect(screen.getByText("Doc")).toBeTruthy();
     expect(screen.getByText("Garden")).toBeTruthy();
@@ -62,7 +63,7 @@ describe("an artifact a turn wrote", () => {
     vi.useFakeTimers();
     let container: HTMLElement;
     try {
-      ({ container } = render(<ToolCall event={write()} />));
+      ({ container } = render(<TurnSteps items={[write()]} place="art" />));
       fireEvent.error(container.querySelector("img")!);
       expect(container.querySelector("img")).toBeNull();
       expect(container.querySelector(".artifact-step-thumb svg")).not.toBeNull();

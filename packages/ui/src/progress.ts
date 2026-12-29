@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { CallOutcome } from "@kos/shared";
+
 import type { MessageOrigin } from "./api.js";
 import { socket } from "./socket.js";
 
@@ -15,7 +17,7 @@ import { socket } from "./socket.js";
  */
 
 export type ProgressEvent =
-  | { kind: "turn-start"; conversationId: string; said?: string; from?: string; origin?: MessageOrigin; files?: { name: string; path: string }[]; pendingId?: number; at?: number }
+  | { kind: "turn-start"; conversationId: string; said?: string; from?: string; origin?: MessageOrigin; files?: { name: string; path: string }[]; mid?: string; pendingId?: number; at?: number }
   | {
       kind: "tool-start";
       conversationId: string;
@@ -24,7 +26,9 @@ export type ProgressEvent =
       input?: Record<string, unknown>;
       yours?: true;
       at?: number;
+      toolUseId?: string;
     }
+  | { kind: "tool-held"; conversationId: string; tool: string; held: boolean; toolUseId?: string }
   | {
       kind: "tool-end";
       conversationId: string;
@@ -33,13 +37,17 @@ export type ProgressEvent =
       result?: string;
       ms?: number;
       waitedMs?: number;
+      outcome?: CallOutcome;
+      pendingId?: string;
+      toolUseId?: string;
     }
   | { kind: "delta"; conversationId: string; of: "reasoning" | "text"; text: string }
   | { kind: "note"; conversationId: string; text: string }
   | { kind: "congregation"; conversationId: string; members: CongregationMember[] }
   | { kind: "frame"; conversationId: string; tool: string; frameId: number; toolUseId?: string; site?: string }
-  | { kind: "heard"; conversationId: string; said: string; pendingId?: number; from?: string }
+  | { kind: "heard"; conversationId: string; said: string; pendingId?: number; mid?: string; from?: string }
   | { kind: "renamed"; conversationId: string; title: string }
+  | { kind: "archived"; conversationId: string }
   | { kind: "turn-end"; conversationId: string };
 
 /** One conversation a turn is waiting on, when it asked several at once. */
@@ -70,12 +78,19 @@ export type LiveStep =
       /** How long it ran, and waited on the owner, once it has ended and the host timed it. */
       ms?: number;
       waitedMs?: number;
+      /** How it ended when it never ran, and the ask it left in the Inbox, as KOS knows them. */
+      outcome?: CallOutcome;
+      pendingId?: string;
+      /** The call's own id, where the engine gave one. */
+      id?: string;
+      /** It waits on the owner's yes. */
+      held?: true;
     }
   /**
    * What the owner said while the turn ran, where the turn took it in: after
    * the step whose result carried it, as the stored transcript keeps it.
    */
-  | { kind: "said"; text: string; from?: string; pendingId?: number };
+  | { kind: "said"; text: string; from?: string; pendingId?: number; mid?: string };
 
 export interface Live {
   /** Everything so far this turn, oldest first. */
@@ -97,6 +112,8 @@ export interface Live {
   files?: { name: string; path: string }[];
   /** The waiting row the turn's words were, when they waited behind another turn. */
   pendingId?: number;
+  /** The id the turn's words were sent with. */
+  mid?: string;
   /**
    * The turn is over, but what it did is still the only copy on screen.
    *
@@ -125,6 +142,13 @@ export interface Live {
 
 export type ProgressMap = Record<string, Live | undefined>;
 
+/** Where the unfinished call an event is about stands: by its id, else the latest of its tool; -1 when none is. */
+function runningCall(steps: readonly LiveStep[], { tool, toolUseId }: { tool: string; toolUseId?: string }): number {
+  const at = (is: (s: Extract<LiveStep, { kind: "tool" }>) => boolean): number => steps.reduce((found, s, i) => (s.kind === "tool" && !s.done && is(s) ? i : found), -1);
+  const own = toolUseId === undefined ? -1 : at((s) => s.id === toolUseId);
+  return own >= 0 ? own : at((s) => s.tool === tool && (toolUseId === undefined || s.id === undefined));
+}
+
 function reduce(live: Live, event: ProgressEvent): Live {
   const steps = [...live.steps];
   switch (event.kind) {
@@ -142,26 +166,30 @@ function reduce(live: Live, event: ProgressEvent): Live {
         ...(event.input ? { input: event.input } : {}),
         ...(event.yours ? { yours: true as const } : {}),
         startedAt: event.at ?? Date.now(),
+        ...(event.toolUseId !== undefined ? { id: event.toolUseId } : {}),
       });
       return { ...live, steps, text: "" };
     }
 
+    case "tool-held":
     case "tool-end": {
-      // The most recent unfinished call of that name is the one that ended.
-      for (let i = steps.length - 1; i >= 0; i--) {
-        const step = steps[i];
-        if (step?.kind === "tool" && step.tool === event.tool && !step.done) {
-          steps[i] = {
-            ...step,
-            done: true,
-            isError: event.isError,
-            ...(event.result !== undefined ? { result: event.result } : {}),
-            ...(event.ms !== undefined ? { ms: event.ms } : {}),
-            ...(event.waitedMs !== undefined ? { waitedMs: event.waitedMs } : {}),
-          };
-          break;
-        }
-      }
+      const i = runningCall(steps, event);
+      const step = steps[i];
+      if (step?.kind !== "tool") return live;
+      const { held: _held, ...rest } = step;
+      steps[i] =
+        event.kind === "tool-held"
+          ? { ...rest, ...(event.held ? { held: true as const } : {}) }
+          : {
+              ...rest,
+              done: true,
+              isError: event.isError,
+              ...(event.result !== undefined ? { result: event.result } : {}),
+              ...(event.ms !== undefined ? { ms: event.ms } : {}),
+              ...(event.waitedMs !== undefined ? { waitedMs: event.waitedMs } : {}),
+              ...(event.outcome !== undefined ? { outcome: event.outcome } : {}),
+              ...(event.pendingId !== undefined ? { pendingId: event.pendingId } : {}),
+            };
       return { ...live, steps };
     }
 
@@ -179,7 +207,7 @@ function reduce(live: Live, event: ProgressEvent): Live {
     }
 
     case "heard":
-      steps.push({ kind: "said", text: event.said, ...(event.from ? { from: event.from } : {}), ...(event.pendingId !== undefined ? { pendingId: event.pendingId } : {}) });
+      steps.push({ kind: "said", text: event.said, ...(event.from ? { from: event.from } : {}), ...(event.pendingId !== undefined ? { pendingId: event.pendingId } : {}), ...(event.mid !== undefined ? { mid: event.mid } : {}) });
       return { ...live, steps };
 
     case "congregation":
@@ -306,6 +334,10 @@ class ProgressStore {
         for (const listener of renameListeners) listener(id, event.title);
         return;
       }
+      if (event.kind === "archived") {
+        for (const listener of endListeners) listener(id);
+        return;
+      }
       if (event.kind === "turn-end") {
         // Marked rather than dropped: whoever is showing it swaps it for the
         // transcript, and clears it then.
@@ -323,6 +355,7 @@ class ProgressStore {
             // When the host says it began: a reconnect replays the turn, and its clock keeps counting from there.
             since: Math.min(Date.now(), event.at ?? Date.now()),
             ...(event.pendingId !== undefined ? { pendingId: event.pendingId } : {}),
+            ...(event.mid !== undefined ? { mid: event.mid } : {}),
             ...(event.said
               ? { said: event.said, ...(event.from ? { from: event.from } : {}), ...(event.origin ? { origin: event.origin } : {}), ...(event.files?.length ? { files: event.files } : {}) }
               : {}),
@@ -334,11 +367,15 @@ class ProgressStore {
       }
       this.emit();
     });
-    // A dropped connection is not evidence that work stopped; the seed from
-    // the conversation list puts back anything still running, and the
-    // socket, back, catches the store up on the rest.
+    // A dropped connection is not evidence that work stopped: what ran stays
+    // as it was. Back, the socket tells each turn that still runs afresh, and
+    // one that ended meanwhile is in its transcript.
+    let dropped = false;
     const unstate = socket.onState((up) => {
-      if (up || Object.keys(this.map).length === 0) return;
+      if (!up) return void (dropped = true);
+      if (!dropped) return;
+      dropped = false;
+      if (Object.keys(this.map).length === 0) return;
       this.map = {};
       this.emit();
     });
@@ -362,7 +399,7 @@ const noteListeners = new Set<(conversationId: string, text: string) => void>();
 const endListeners = new Set<(conversationId: string) => void>();
 const renameListeners = new Set<(conversationId: string, title: string) => void>();
 
-/** Called when any turn ends, with the conversation it was in. */
+/** Called when any turn ends, with the conversation it was in, and when KOS archives a chat: the list is read again. */
 export function onTurnEnd(listener: (conversationId: string) => void): () => void {
   endListeners.add(listener);
   return () => endListeners.delete(listener);

@@ -1,7 +1,7 @@
 import OpenAI, { toFile } from "openai";
 
 import { resultText } from "../heard.js";
-import type { Effort, ModelSpec, Provider } from "../provider.js";
+import { answeredWhole, type Effort, type ModelSpec, type Provider } from "../provider.js";
 import type { SpeechAudio, Transcript } from "../transcribe.js";
 import type {
   ContentBlock,
@@ -304,10 +304,10 @@ export class OpenAIProvider implements Provider {
     // Streamed only when someone is watching. The completed event carries the
     // whole response, so the reply is still assembled by the provider rather
     // than stitched together from deltas here.
-    const stream = await client.responses.create(
-      { ...params, stream: true },
-      ...(req.signal ? [{ signal: req.signal }] : []),
-    );
+    const { data: stream, response: http } = await client.responses
+      .create({ ...params, stream: true }, ...(req.signal ? [{ signal: req.signal }] : []))
+      .withResponse();
+    if (answeredWhole(http)) return fromResponsesResponse((await http.json()) as OpenAI.Responses.Response);
     let final: OpenAI.Responses.Response | undefined;
     let reasoning = "";
     for await (const event of stream) {

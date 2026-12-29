@@ -1,12 +1,12 @@
 import { useEffect, type ReactElement } from "react";
 import { SheetFoot } from "@kos/kit";
+import { dayWords, type CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem, CalendarScope } from "../api.js";
+import type { CalendarScope } from "../api.js";
 import { Modal } from "../Modal.js";
 import { timesWords } from "./drag.js";
 import type { Times } from "./edit.js";
 import { isRepeating } from "./items.js";
-import { dayWords } from "./time.js";
 
 /** A drag let go, waiting on the owner: the item, where it was, where it would go, and whether its length changed or it moved. */
 export interface PendingMove {
@@ -96,8 +96,8 @@ export function MoveDialog({
           {repeating && pending.item.occurrence && (
             <p className="hint">
               {allowAll
-                ? `It repeats. Move only the one on ${dayWords(pending.item.occurrence, "long")}, or every one in the series by as much?`
-                : `It repeats on a day its rule names, which cannot move by this much: only the one on ${dayWords(pending.item.occurrence, "long")} moves.`}
+                ? `It repeats. Move only the one on ${dayWords(pending.item.occurrence, "long")}, or the whole series?`
+                : `Only the one on ${dayWords(pending.item.occurrence, "long")} moves: its series is fixed to its day.`}
             </p>
           )}
         </div>

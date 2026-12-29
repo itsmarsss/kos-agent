@@ -12,6 +12,8 @@
 export interface TurnEvent {
   kind: string;
   role?: string;
+  /** Words the turn heard while it ran, not ones that opened it. */
+  heard?: boolean;
 }
 
 /**
@@ -27,5 +29,6 @@ export function runningTail(events: readonly TurnEvent[]): number {
     at -= 1;
   }
   while (at < events.length && events[at]!.kind === "message") at += 1;
+  while (at > 0 && events[at - 1]!.heard) at -= 1;
   return at;
 }

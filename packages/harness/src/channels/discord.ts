@@ -24,7 +24,7 @@ import {
 } from "discord.js";
 import { randomBytes } from "node:crypto";
 
-import { blocksToText, CHANNEL_TOKEN, mentionIdOf, mentionSource, sendRequestOf, withUnixTimes, type KosBlock, type TaintSource } from "@kos/shared";
+import { blocksToText, CHANNEL_TOKEN, mentionIdOf, mentionSource, sendRequestOf, STEP_MARK, withUnixTimes, type KosBlock, type TaintSource } from "@kos/shared";
 
 import { FILE_MAX_BYTES, isAudio, isReadable, megabytes, type Attachment } from "../kernel/attachments.js";
 import type { Access, Audience, ChannelMessage, ChannelRef, Listen, MakePlace, MemberInfo, NamedMember, Reaction, ServerPlace, ServerRole } from "../tools/discord.js";
@@ -33,7 +33,7 @@ import { INTERRUPTED_LINE, LATE_RUN_MS, OWNER_ONLY, OWNER_THREAD_PREFIX, channel
 import { approvalCompletions, commandCard, commandText, completions, jobCompletions, jobNamed, slashCommands, surfaceCommand, type SlashContext } from "./commands.js";
 import { linkMentions, linkPaths, literalWords, outsideCode, plainMentions, type LabelOf } from "./mentions.js";
 import { tablesToCode } from "./tables.js";
-import { shortStory, STEP_MARK } from "./narrate.js";
+import { shortStory } from "./narrate.js";
 import { MESSAGE_LIMITS } from "./types.js";
 import { DownLog } from "./downlog.js";
 import { LiveStory, type StoryPayload, type StoryPost } from "./discordstory.js";
@@ -1363,6 +1363,7 @@ export class DiscordAdapter implements ChannelAdapter {
         sentAt: last.message.createdTimestamp,
         missed: group.map((h) => `${name(h.message)}: ${words(h.message)}`),
         senderId: last.message.author.id,
+        ...(last.message.id ? { id: last.message.id } : {}),
         text: words(last.message),
         room: this.roomOf(last.message),
         ...(last.binding ? { conversationId: last.binding.conversationId } : {}),
@@ -1411,6 +1412,7 @@ export class DiscordAdapter implements ChannelAdapter {
       ...(replyingTo.text ? { context: replyingTo.text } : {}),
       ...(replyingTo.taint ? { contextTaint: replyingTo.taint } : {}),
       senderId: message.author.id,
+      ...(message.id ? { id: message.id } : {}),
       text: this.membersInWords(this.channelsNamed(this.withoutOwnMention(message.content)), members) + note,
       // Beside the words, not in them: kept as room talk, and never read for
       // @mentions, which would show others' words what the owner's turn reaches.
@@ -3251,6 +3253,7 @@ export class DiscordAdapter implements ChannelAdapter {
     await this.messageHandler?.({
       channel: this.name,
       senderId: interaction.user.id,
+      ...(interaction.id ? { id: interaction.id } : {}),
       text: sendRequestOf(block, tool),
       room: this.roomOf(message),
       ...(conversationId ? { conversationId } : {}),

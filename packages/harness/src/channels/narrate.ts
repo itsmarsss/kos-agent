@@ -1,3 +1,5 @@
+import { DONE_MARK, FAILED_MARK, STEP_LINE_END, STEP_LINE_TIME, STEP_MARK, stepAsked, stepEnd, stepWords, WAITING_ON_YOU, type StepEnd } from "@kos/shared";
+
 import type { ProgressEvent } from "../kernel/progress.js";
 
 /**
@@ -12,20 +14,8 @@ import type { ProgressEvent } from "../kernel/progress.js";
  * the surface draws it how it likes.
  */
 
-/** Marks a step line, so a surface can set it apart from the agent's words. */
-export const STEP_MARK = "› ";
-/**
- * Ends a step line that finished, after its time: KOS for Chrome and KOS for
- * Mac read the story's lines by these marks, so a line ends with one.
- */
-export const DONE_MARK = " (done)";
-/** Ends a step line that failed. */
-export const FAILED_MARK = " (failed)";
 /** The step a turn carried on in a fresh query takes first: a look at the screen again. */
 export const LOOKING_AGAIN = "Looking again";
-/** Said on the step a turn is held on while the owner decides. */
-export const WAITING_ON_YOU = "waiting on you";
-
 /** How long, as a step line says it: "0.4s", "12s", "2m 05s", "1h 02m". */
 export function durationWords(ms: number): string {
   if (ms < 10_000) return `${Math.max(0.1, Math.round(ms / 100) / 10).toFixed(1)}s`;
@@ -35,31 +25,28 @@ export function durationWords(ms: number): string {
   return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
 }
 
-const DURATION = String.raw`(?:\d+\.\d+s|\d+s|\d+m \d{2}s|\d+h \d{2}m)`;
-/** A step line still at work: its time so far, or its wait on the owner, can still change. */
-export const RUNNING_STEP = new RegExp(String.raw` · (?:${DURATION} so far|${WAITING_ON_YOU})$`);
-/** The time a step line ends with: how long it ran or has run so far, its wait for the owner, or that it waits now. */
-const STEP_TIME = new RegExp(String.raw`(?: · (?:${DURATION}(?: so far)?|${WAITING_ON_YOU}))?(?: · waited ${DURATION} for you)?$`);
-
-/** A step line as what it did and when: the time it ends with set apart, so like steps fold whatever each took. */
-export function stepParts(line: string): { what: string; time: string } {
-  // A failed step stays apart from the same step done: its mark is part of what it did.
-  const failed = line.endsWith(FAILED_MARK);
-  const bare = failed ? line.slice(0, -FAILED_MARK.length) : line;
-  const m = STEP_TIME.exec(bare);
-  const what = m && m[0] ? bare.slice(0, m.index) : bare;
-  return { what: failed ? `${what}${FAILED_MARK}` : what, time: m?.[0] ?? "" };
+/** A step line as what it did, when, and how it ended when it did not simply run: like steps fold whatever each took, one that failed or never ran stays apart. */
+export function stepParts(line: string): { what: string; time: string; end: string } {
+  const end = STEP_LINE_END.exec(line)?.[0] ?? "";
+  const bare = line.slice(0, line.length - end.length);
+  const m = STEP_LINE_TIME.exec(bare);
+  return { what: m?.[0] ? bare.slice(0, m.index) : bare, time: m?.[0] ?? "", end };
 }
 
 interface Step {
   summary: string;
   tool: string;
+  /** The call's own id, where the engine gave one. */
+  id?: string | undefined;
+  /** It waits on the owner's yes. */
+  held?: boolean;
   /** When it began, epoch ms. */
   startedAt: number;
   /** How long it ran, once it ended. */
   ms?: number;
   waitedMs?: number;
-  failed?: boolean;
+  /** How it ended, when it did not simply run. */
+  how?: StepEnd;
 }
 
 export class TurnNarrator {
@@ -87,8 +74,15 @@ export class TurnNarrator {
       case "tool-start":
         this.held = false;
         this.end("");
-        this.step(event.summary, event.tool, event.at);
+        this.step(event.summary, event.tool, event.at, event.toolUseId);
         return true;
+      case "tool-held": {
+        this.held = false;
+        const step = this.running[this.runs(event)];
+        if (!step || (step.held ?? false) === event.held) return false;
+        step.held = event.held;
+        return true;
+      }
       case "tool-end":
         this.held = false;
         return this.end(event.tool, event);
@@ -117,7 +111,7 @@ export class TurnNarrator {
 
   /** Whether a step is at work, so its time so far is worth redrawing. */
   ticking(): boolean {
-    return !this.held && this.running.some((s) => s.tool !== "");
+    return !this.held && this.running.some((s) => s.tool !== "" && !s.held);
   }
 
   /** The turn is held on the owner's decision: its running step says so until the next event. */
@@ -132,7 +126,7 @@ export class TurnNarrator {
 
   /** The story, with what is being said now at its end; the tail when it runs long. */
   render(max = 1800): string {
-    return tail([...this.drawn(), ...(this.saying.trim() ? [this.saying.trim()] : [])].join("\n"), max);
+    return storyTail([...this.drawn(), ...(this.saying.trim() ? [this.saying.trim()] : [])].join("\n"), max);
   }
 
   /**
@@ -141,7 +135,7 @@ export class TurnNarrator {
    * own; left in, it would be read twice.
    */
   renderSteps(max = 1800): string {
-    return tail(this.drawn().join("\n"), max);
+    return storyTail(this.drawn().join("\n"), max);
   }
 
   private drawn(): string[] {
@@ -150,36 +144,50 @@ export class TurnNarrator {
 
   /** A step as its line: what it does, then how long it took or has taken, and its wait for the owner. */
   private stepLine(step: Step): string {
-    const head = `${STEP_MARK}${step.summary}`;
+    const head = `${STEP_MARK}${stepWords(step.summary)}`;
     if (step.ms === undefined) {
-      if (this.held && step.tool !== "") return `${head} · ${WAITING_ON_YOU}`;
+      if (step.held || (this.held && step.tool !== "")) return `${head} · ${WAITING_ON_YOU}`;
       const so = this.now() - step.startedAt;
       return so >= 1000 && step.tool !== "" ? `${head} · ${durationWords(so)} so far` : head;
     }
     // Under a second is not worth saying; a wait for the owner always is.
     const took = step.tool !== "" && step.ms >= 1000 ? ` · ${durationWords(step.ms)}` : "";
     const waited = step.waitedMs !== undefined && step.waitedMs >= 1000 ? ` · waited ${durationWords(step.waitedMs)} for you` : "";
-    return `${head}${took}${waited}${step.failed ? FAILED_MARK : DONE_MARK}`;
+    if (step.how === "failed") return `${head}${took}${waited}${FAILED_MARK}`;
+    // One that never ran took no time, and says so.
+    return `${head}${step.how ? "" : took}${waited}${step.how ? ` · ${step.how}` : ""}${DONE_MARK}`;
   }
 
-  private step(summary: string, tool: string, at?: number): void {
+  private step(summary: string, tool: string, at?: number, id?: string): void {
     this.flush();
-    const step: Step = { summary, tool, startedAt: at ?? this.now() };
+    const step: Step = { summary, tool, id, startedAt: at ?? this.now() };
     this.running.push(step);
     this.lines.push(step);
     this.steps += 1;
   }
 
-  /** The latest running step of this tool, ended; false when none was running. */
+  /** Where the running step a call's event is about stands: by its id, else the latest of its tool; -1 when none is. */
+  private runs({ tool, toolUseId }: { tool: string; toolUseId?: string }): number {
+    const own = toolUseId === undefined ? -1 : this.running.findIndex((s) => s.id === toolUseId);
+    if (own >= 0) return own;
+    return this.running.reduce((at, s, i) => (s.tool === tool && (toolUseId === undefined || s.id === undefined) ? i : at), -1);
+  }
+
+  /** The running step it is about, ended; false when none was running. */
   private end(tool: string, event?: Extract<ProgressEvent, { kind: "tool-end" }>): boolean {
-    let i = this.running.length - 1;
-    while (i >= 0 && this.running[i]!.tool !== tool) i -= 1;
+    const i = this.runs(event ?? { tool });
     if (i < 0) return false;
     const step = this.running.splice(i, 1)[0]!;
+    // Left in the Inbox: it waits still, and the turn goes on without it.
+    if (event && stepAsked(event)) {
+      step.held = true;
+      return true;
+    }
     // How long it ran, without the wait for the owner's yes.
     step.ms = event?.ms ?? Math.max(0, this.now() - step.startedAt - (event?.waitedMs ?? 0));
     if (event?.waitedMs !== undefined) step.waitedMs = event.waitedMs;
-    if (event?.isError) step.failed = true;
+    const how = event && stepEnd({ ...event, result: event.result ?? "" });
+    if (how) step.how = how;
     return true;
   }
 
@@ -190,7 +198,8 @@ export class TurnNarrator {
   }
 }
 
-function tail(text: string, max: number): string {
+/** The end of a story too long for its surface, after a "…", from a whole line where one is near. */
+export function storyTail(text: string, max: number): string {
   if (text.length <= max) return text;
   const cut = text.slice(-max);
   const atLine = cut.indexOf("\n");
@@ -213,7 +222,7 @@ const STEP_LINE_MAX = 160;
  */
 export function shortStory(story: string, keep = KEEP_STEPS): string {
   const cut = story.startsWith("…");
-  const lines: { text: string; time: string; times: number; step: boolean }[] = [];
+  const lines: { text: string; time: string; end: string; times: number; step: boolean }[] = [];
   for (const told of (cut ? story.slice(1) : story).split("\n")) {
     // A line redrawn as one message has no room for which steps finished: the last one is the one at work.
     const line = told.startsWith(STEP_MARK) && told.endsWith(DONE_MARK) ? told.slice(0, -DONE_MARK.length) : told;
@@ -221,12 +230,12 @@ export function shortStory(story: string, keep = KEEP_STEPS): string {
     // (two fills that share their first hundred and sixty characters are two
     // fills), whatever each took: the time shown is the last one's.
     const step = line.startsWith(STEP_MARK);
-    const { what, time } = step ? stepParts(line) : { what: line, time: "" };
+    const { what, time, end } = step ? stepParts(line) : { what: line, time: "", end: "" };
     const last = lines[lines.length - 1];
-    if (last && step && last.step && last.text === what) {
+    if (last && step && last.step && last.text === what && last.end === end) {
       last.times += 1;
       last.time = time;
-    } else lines.push({ text: what, time, times: 1, step });
+    } else lines.push({ text: what, time, end, times: 1, step });
   }
   const steps = lines.filter((l) => l.step);
   const first = steps.length > keep ? lines.indexOf(steps[steps.length - keep]!) : 0;
@@ -249,7 +258,7 @@ export function shortStory(story: string, keep = KEEP_STEPS): string {
     }
     count();
     const text = l.step && l.text.length > STEP_LINE_MAX ? `${l.text.slice(0, STEP_LINE_MAX - 1)}…` : l.text;
-    out.push(`${l.times > 1 ? `${text} ×${l.times}` : text}${l.time}`);
+    out.push(`${l.times > 1 ? `${text} ×${l.times}` : text}${l.time}${l.end}`);
   }
   count();
   return out.join("\n");

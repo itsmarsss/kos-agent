@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
+import { turnStop } from "../kernel/caller.js";
 import { ConversationStore } from "../kernel/conversations.js";
 import type { CongregationMember } from "../kernel/progress.js";
 import { SessionStore } from "../kernel/session.js";
@@ -78,9 +79,9 @@ async function harness(
       sessions,
       ownerId: OWNER,
       standing: () => ({ project: () => true, blob: (name) => !(options.goneBlobs ?? []).includes(name), schedule: (id) => (options.schedules ?? []).includes(id) }),
-      dispatch: (id, text) => {
+      dispatch: (id, text, wait) => {
         asked.push({ id, text });
-        return dispatch(id, text);
+        return dispatch(id, text, wait);
       },
       currentConversationId: () => (options.anonymous ? undefined : DISPATCHER),
       scope: () => options.scope,
@@ -448,6 +449,18 @@ describe("chats.congregate", () => {
     expect(out.members.map((m) => m.title)).toEqual(["A", "B", "C"]);
     expect(out.members.every((m) => m.ok)).toBe(true);
     expect(out.members[1]?.reply).toBe(`${b.id}: two`);
+  });
+
+  it("stops every member with the turn that waits on them", async () => {
+    const stops: AbortSignal[] = [];
+    const h = await harness(ws, { dispatch: (_id, _text, wait) => (stops.push(wait!.stop), new Promise(() => undefined)) });
+    const mine = new AbortController();
+    const call = turnStop.run(mine.signal, () => h.registry.execute("chats.congregate", { targets: [{ title: "A", message: "one" }, { title: "B", message: "two" }] }));
+    await new Promise((r) => setTimeout(r, 10));
+    mine.abort();
+    // Not each as failed under a result that reads as done: the call says it was stopped.
+    expect(await call).toMatchObject({ isError: true, stopped: true });
+    expect(stops.map((s) => s.aborted)).toEqual([true, true]);
   });
 
   it("reports a failed member and still answers from the rest", async () => {

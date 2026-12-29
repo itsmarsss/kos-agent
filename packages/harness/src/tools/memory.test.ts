@@ -217,8 +217,8 @@ describe("memory tools: reading the log and citing it", () => {
     expect((after[0]!.content[0] as { text: string }).text).toContain("[Earlier in this conversation]");
     expect((after[0]!.content[0] as { text: string }).text).toContain("all answered");
     expect((after[1]!.content[0] as { text: string }).text).toContain("question 5");
-    // The summary stands at the time the kept messages begin, not ahead of them.
-    expect(after[0]!.at).toBe(after[1]!.at);
+    // The summary stands at the time of the last message it covers, ahead of the ones kept.
+    expect(after[0]!.at).toBe(60_000 * 8);
     expect(after[1]!.at).toBe(60_000 * 9);
     // The covered events are shadowed, the kept ones are not, and the words are all still there.
     const log = events.recent("chat:long", 100);
@@ -378,6 +378,10 @@ describe("memory tools: the project fence", () => {
     expect((await root("memory.observe", { id: "chat:b", note: "mid-turn" })).isError).toBe(true);
     busy = [];
     expect((await root("memory.observe", { id: "chat:b", note: "after" })).isError).toBe(false);
+    // What it covers is still there for the owner to read.
+    const aside = sessions.earlier("chat:b");
+    expect(aside.map((e) => e.why)).toEqual(["compacted"]);
+    expect(aside[0]!.messages.length + sessions.get("chat:b").length - 1).toBe(16);
     expect((await root("memory.unread")).isError).toBe(false);
   });
 

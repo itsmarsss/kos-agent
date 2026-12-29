@@ -138,7 +138,7 @@ function SheetGrid({ view }: { view: SheetView }): ReactElement {
     return () => seen.disconnect();
   }, [limit, tab]);
 
-  if (!sheet) return <p className="hint preview-hint">This workbook has no sheets to show.</p>;
+  if (!sheet) return <p className="hint preview-hint">No sheets.</p>;
   const head = headed(sheet.rows);
   /** Cells a merge covers are not drawn; the merge's first cell spans them. */
   const covered = new Set<string>();
@@ -180,7 +180,7 @@ function SheetGrid({ view }: { view: SheetView }): ReactElement {
         </div>
       )}
       {sheet.rows.length === 0 ? (
-        <p className="hint preview-hint">This sheet is empty.</p>
+        <p className="hint preview-hint">Empty sheet.</p>
       ) : (
         <div className="ov-sheet-scroll">
           <table className={`ov-sheet-grid${head ? " ov-sheet-grid--headed" : ""}`}>
@@ -276,7 +276,7 @@ export function SlideStage({ view, index }: { view: SlidesView; index: number })
 }
 
 function SlideDeck({ view }: { view: SlidesView }): ReactElement {
-  if (view.slides.length === 0) return <p className="hint preview-hint">This deck has no slides.</p>;
+  if (view.slides.length === 0) return <p className="hint preview-hint">No slides.</p>;
   return (
     <ol className="ov-deck">
       {view.slides.map((slide, i) => (

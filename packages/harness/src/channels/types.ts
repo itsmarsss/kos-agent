@@ -1,4 +1,4 @@
-import type { ActionHome, AskDetached, AskSecret, AskTargets, TaintSource } from "@kos/shared";
+import type { ActionHome, AskDetached, AskSecret, AskTargets, HadMessage, OwnerLine, TaintSource } from "@kos/shared";
 
 import type { Attachment } from "../kernel/attachments.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -39,6 +39,13 @@ export interface RoomSeed {
  */
 export class BindingGoneError extends Error {
   override name = "BindingGoneError";
+  /** `words`: the message as it stood when its chat was deleted under it, where it waited there. */
+  constructor(
+    message: string,
+    readonly words?: string,
+  ) {
+    super(message);
+  }
 }
 
 /**
@@ -48,13 +55,27 @@ export class BindingGoneError extends Error {
  */
 export class StoppedUnreadError extends Error {
   override name = "StoppedUnreadError";
-  /** `words` are the message as it stood when the Stop landed: as the owner last edited it while it waited. `shut` when the kill switch was the Stop. */
+  /** `words` are the message as it stood when the Stop landed. `shut` when the kill switch was the Stop. `back`: what the kernel is told once they are in a box again (`tookBack`). */
   constructor(
     readonly words: string,
     shut = false,
+    readonly back?: string,
   ) {
     super(shut ? "Not sent: KOS was shut off before it read this." : "Not sent: Stop was pressed before KOS read this.");
   }
+}
+
+/** What was asked cannot be done now, and none of it was: its message says why to the owner who asked, as it stands. */
+export class RefusedError extends Error {
+  override name = "RefusedError";
+}
+
+/** One of the owner's messages sent again from a surface: the message's `text` in its place, or, with `retry`, its own words. */
+export interface SentAgain {
+  line: OwnerLine;
+  retry?: true;
+  /** Into a copy of the chat, which stays as it is. */
+  copy?: true;
 }
 
 /** A channel's name for a title, the way the layout names one: "My Garden" is my-garden. */
@@ -161,6 +182,14 @@ export interface InboundMessage {
   roomTalk?: string;
   /** Sent while KOS was away and read on its return: the answer says so. */
   late?: boolean;
+  /** The surface's own id for it, one for each message (`messageIdOf`): KOS runs it once, however often it comes. */
+  id?: string;
+  /** Its words and files as a hash, where the surface has its own; else KOS makes one. */
+  print?: string;
+  /** The owner sent it again themselves: it runs if KOS has it as not run. */
+  again?: boolean;
+  /** Not a new message but one of the chat's sent again: its words are words, never a command. */
+  rewind?: SentAgain;
   /** When it was sent, in ms: a late message older than LATE_RUN_MS is not run. */
   sentAt?: number;
   /** Read on return and too old to run: what each said, for one note to list. The rest of the message is the newest of them. */
@@ -442,6 +471,8 @@ export interface ApprovalRequest {
   asksAlways?: boolean;
   /** It asks even in a chat set to act on its own; a surface may say so. */
   beyondAuto?: boolean;
+  /** A yes is as good as full access: a surface that shows less than the whole card offers no Approve for it. */
+  fullAccess?: boolean;
   /** The secret a secrets tool's ask places, and where, for a card's secret block; never a value. */
   secret?: AskSecret;
   /** No turn waits on the answer: a yes runs it and its result goes to its chat, which the card warns of. */
@@ -493,9 +524,20 @@ export interface StoryExtra {
   auto?: boolean;
   /** The newest picture a step took, base64 JPEG, for a surface that shows it beside the story. */
   picture?: { id: number; image: string };
+  /** A step began or changed: to a live surface, sent before anything that follows it (an approval's card), not when next due. */
+  now?: true;
+  /** Who is speaking, by name, when it is not the chat's own voice: a blob addressed by name, answering from its own thread. */
+  from?: string;
 }
 
 export interface TurnPresence {
+  /**
+   * The surface draws the running turn in place, words as they arrive: a
+   * reply with no step in it is told too, whole, and the story stands until
+   * the finished chat takes its place. Without it a story is a message of its
+   * own, worth sending once the turn has taken a step.
+   */
+  readonly live?: true;
   update(status: string, extra?: StoryExtra): Promise<void>;
   /**
    * The finished answer. A message rather than a string, so a turn can answer
@@ -506,8 +548,8 @@ export interface TurnPresence {
    * follows: only that it was heard is said here.
    */
   complete(reply: OutboundMessage, how?: { waiting?: boolean; heard?: boolean }): Promise<void>;
-  /** `unread`: the turn never began, a Stop having taken the words first; they are these, as they stood, for a surface with a box to give them back to. */
-  fail(message: string, unread?: string): Promise<void>;
+  /** `unread`: the turn never began, a Stop having taken the words first; they are these, as they stood, for a surface with a box to give them back to. `gone`: the chat they were for is not there any more. Answers false where the words are neither back nor kept to be given back. */
+  fail(message: string, unread?: string, gone?: boolean): Promise<void | boolean>;
   /** Optional: the turn is over and its story is told; a surface that keeps it for a restart lets it go. */
   close?(): void;
 }
@@ -556,6 +598,8 @@ export interface ChannelAdapter {
    * one, a place of its own rather than a window onto the dashboard.
    */
   readonly contained?: boolean;
+  /** Words a Stop took are kept for the device they came from until its box has them, so the chat needs no note of them. */
+  readonly takesBack?: boolean;
   start(): Promise<void>;
   stop(): Promise<void>;
   /**
@@ -591,6 +635,8 @@ export interface ChannelAdapter {
    * the runtime can show progress and edit the final reply in place.
    */
   acknowledge?(msg: InboundMessage): Promise<TurnPresence | undefined>;
+  /** Optional: a message came again that KOS has, by its id, and nothing runs; how it stands. */
+  repeated?(msg: InboundMessage, standing: HadMessage): Promise<void>;
   /**
    * Optional: receive the authorization predicate at start, so a surface with
    * native UI (Discord buttons) can refuse an unauthorized sender before it

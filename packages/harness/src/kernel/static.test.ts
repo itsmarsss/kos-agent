@@ -32,7 +32,7 @@ describe("the dashboard's static files", () => {
     writeFileSync(join(ui, "manifest.webmanifest"), '{"name":"KOS"}');
     writeFileSync(join(ui, "sw.js"), "self.addEventListener('fetch', () => {});");
     writeFileSync(join(ui, "offline.html"), "<!doctype html><title>KOS can't be reached</title>");
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     server = createDashboardServer(kernel, { staticDir: ui });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -246,8 +246,10 @@ public enum Outbound {
     let index: Int?
     /// Left out by a device that keeps no standing grants.
     let grants: Int?
+    /// The version of a running turn's story in pieces (`keep` and `more` of `chat.status`) the chat takes.
+    let story = 1
     enum CodingKeys: String, CodingKey {
-      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants
+      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story
       case protocolVersion = "protocol"
     }
   }

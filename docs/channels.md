@@ -21,7 +21,9 @@ lists), `/here`, `/rename`, `/fork`,
 `/halt`, `/resume`, `/compact`, `/clear`, `/tools` and `/help`; the
 dashboard's own (`/btw`, `/export`, `/files`) stay there. A command that
 picks something offers it as you type: `/switch` your chats and projects
-by name, `/run` your jobs, `/approve` and `/deny` what waits on you;
+by name, `/run` your jobs, `/approve` and `/deny` what waits on you
+(an ask as good as full access is approved on its opened card alone,
+and SMS and iMessage can deny it, never approve it);
 `/mode` takes `ask` or `auto`. They are yours alone: anyone else is told
 so and nothing runs. `/mode` shows the chat's mode, and sets it as the
 dashboard's chip does, for you only and never Auto while halted;
@@ -440,9 +442,15 @@ Discord channel or thread too, under your name, when you said them on the
 dashboard. Words
 that arrive after the turn's last step, a message with files, and a guest's
 message run as a turn of their own once the running one ends. Until then
-the waiting message is the one on the dashboard: edited there, it is heard
-or run as edited; dropped or forked away, it does not run in this chat,
-and its line on Discord says "dropped".
+the waiting message is the one on the dashboard, whoever sent it and from
+wherever: your own can be edited or dropped there, a guest's only dropped.
+Either way it does not run, and its line on Discord says "dropped".
+
+Every message is kept by the id its surface gave it, under who sent it, and
+an id runs once: one that comes again, from a surface that lost its line or
+says it twice, runs nothing. Words a running turn takes in are in the chat
+before the turn acts on them, so a restart neither loses them nor runs them
+twice.
 
 ## Where a message goes
 

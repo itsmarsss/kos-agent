@@ -74,8 +74,8 @@ describe("parseChatCommand", () => {
 
 describe("resolveConversation", () => {
   const list = [
-    { id: "a", title: "Budget review", userId: "o", channel: null, createdAt: 0, updatedAt: 0, archived: false, brief: null, toolAllow: null, projectSlug: null, role: null, readAt: null, titledBy: null, settingsVersion: 0 },
-    { id: "b", title: "Shoot plan", userId: "o", channel: null, createdAt: 0, updatedAt: 0, archived: false, brief: null, toolAllow: null, projectSlug: null, role: null, readAt: null, titledBy: null, settingsVersion: 0 },
+    { id: "a", title: "Budget review", userId: "o", channel: null, createdAt: 0, updatedAt: 0, archived: false, brief: null, toolAllow: null, projectSlug: null, role: null, readAt: null, titledBy: null, settingsVersion: 0, quick: false },
+    { id: "b", title: "Shoot plan", userId: "o", channel: null, createdAt: 0, updatedAt: 0, archived: false, brief: null, toolAllow: null, projectSlug: null, role: null, readAt: null, titledBy: null, settingsVersion: 0, quick: false },
   ];
 
   it("prefers the listed position", () => {
@@ -200,7 +200,7 @@ describe("runChatCommand", () => {
     expect(made).toMatchObject({ title: "Tiles", projectSlug: "kitchen" });
     // Untitled is named by its first message, like any chat.
     const bare = runChatCommand({ kind: "agent" }, ctx(orchestrator.id));
-    expect(conversations.get(bare.switchedTo!)?.title).toBe("New conversation");
+    expect(conversations.get(bare.switchedTo!)?.title).toBe("New chat");
 
     const loose = conversations.create({ userId: "owner", title: "Main" });
     const refused = runChatCommand({ kind: "agent" }, ctx(loose.id));

@@ -104,7 +104,7 @@ export function VersionList({
           Page history: {error}
         </p>
       )}
-      {versions.length < 2 && !error && <EmptyState variant="inline">One version so far. Each change is kept here, with a way back.</EmptyState>}
+      {versions.length < 2 && !error && <EmptyState variant="inline">One version so far.</EmptyState>}
       {versions.length > 0 && (
         <ol className="versions-list" aria-label="Versions">
           {[...versions].reverse().map((v) => (

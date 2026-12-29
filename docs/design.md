@@ -193,22 +193,79 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   them, so each piece keeps its own there. A chat's thread and composer sit
   2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
   stay 44 and words their size.
-- **Phone: flush, not boxed.** Under 640 px what holds a page's content
-  draws no box: a group of rows (`RowGroup`, `.list-rows`), a settings card,
-  a tab's facts, a card in the page's flow (a project, a panel's section),
-  the Overview's panels, Calendar's list, an empty list. Each runs the
-  page's width; a list's rows reach past the column by the gutter and take
-  the gutter as their inset, so a row's press and fill meet the window's
-  edges and its words start where the page's do. Hairlines between rows
-  start at the words (past a row's lead) and stop at the gutter; a group's
-  or a card's head is a small caps line over it (`--faint`, `--text-xs`,
-  600, 0.08em). Boxes stay where a box means something on its own: an ask
-  and its warning, an artifact's tile in a grid, a sheet, a toast, a
-  menu. The dashboard says so once (`--flush: on` in its 640 px `:root`);
-  `kit.css` reads it (`@container style(--flush: on)`), so a desk and KOS
-  for Chrome keep their cards. At 390 the words of a list's rows gain 21
-  to 27 px and a settings row's 22, the box's border and inset gone from
-  each side; `phonetaps.chrome.test.ts` holds every page to it.
+- **Phone: rows and tiles.** Under 640 px a page is built from two
+  surfaces and nothing else. A ROW has no fill and one hairline from its
+  words to the gutter; it is 64 high (52 with one line) and ends in one
+  stack, centred on the row: its state, and its time under it (either
+  alone sits on the row's middle). The time is never cut: the words give
+  way. Never a ⋯ or a column of icons. An item in Settings (an account, a
+  device) is the same row: mark, name on one line, one meta line, state at
+  the end, at most one note line; a tap or a long press opens its verbs. A TILE is for something rich (a project,
+  a build, an artifact, an ask): `--panel`, `--r-lg`, 14 inside, 12 apart,
+  no rule inside, three lines at most. A state's fill (open, held, chosen)
+  is inset 8 from the window's edges and rounded (`--r-md`): never a
+  square slab cut off by the screen. One gutter, 16, for the bar, the
+  content, a sheet and the composer. Groups read as groups: 24 over a
+  group's caps head, 8 under it. Four sizes of type (12 a caps head, 13 a
+  meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
+  row). A count is state and shows (a group's, a tab's, a chip's); only one a page marks as the very figure it already says, beside its title or on the chosen chip, is left out (a group that is the whole list, All with nothing narrowing it), by the page's own numbers and never by position; a filter chip with nothing
+  in it is not drawn; an empty list is one short line and one action at
+  most. Settings are labels and controls (see Copy): no rule hides a
+  description, a card's sub, a sheet's subtitle or a hint at any width,
+  because what is drawn there is state, consent, what a number means or
+  what to type. A setting
+  row places its parts by rule: the name has the first line and the
+  control is as wide as itself; every control ends on the gutter (a
+  number field is one box with its unit inside it, so fields with a unit
+  and without share that edge; a borderless button ends its word there);
+  how a setting works is behind the info mark beside its name. A
+  card's state (a pill) ends its heading's line; its buttons take a row
+  under the title. Of a tab's strip of facts a phone keeps the ones that
+  wait on the owner (warn, danger) as a line at the top, value and
+  consequence, unless a card under it lists the same. That line never
+  moves the cards at once: drawn from what the page kept of its last
+  read it is there with the first frame, and when a read brings it or
+  settles it, it opens to its height or closes from it on the kit's
+  spring (at once under reduced motion). A button on a
+  field's line is the field's height. A
+  dialog is a bottom sheet. A chat's state is one dot in one slot (the
+  row's end, before its time) and an unread chat's name is heavier; read
+  is no dot.
+- **Long press.** A tap opens; a finger held 500 ms opens the row's menu
+  at the finger: Open, the row's verbs, Select where rows can be chosen,
+  what destroys last in red after a rule. Every list row and tile with a
+  verb has one, by the same handlers its desk buttons call, and so has a
+  chat's message ([A message's menu](#a-messages-menu)); the calendar's
+  grid and the page bar's back do not. A keyboard and a
+  screen reader reach it by the row's "More" button, in the Tab order and
+  ringed on its row; the menu shut, the focus is back where it was. A desk
+  keeps its hover buttons, ⋯ and right click.
+- **One scroller to a phone's screen, one indicator.** A list page scrolls
+  with the window; a page the window's height (a chat, the chats' list)
+  scrolls inside itself and holds the document still (`touch.css`), as do
+  the menu and a build's log over a page; a sheet scrolls as one, never a
+  box inside it. The document's indicator is the platform's (nothing takes
+  it off an iPhone), so the kit's own thumb is not drawn for it under a
+  finger; a box's indicator is the kit's thumb, the platform's hidden.
+  `phonetaps.chrome.test.ts` walks every page for it and reads the
+  root's computed overflow under a full page; `phonelayout.test.ts`
+  refuses a `:has()` inside a `:has()`, which a browser drops whole.
+  Nothing of a chat may hang under a held root: under 860 wide and 500
+  tall a draft grows to a quarter of the window and the thread gives up
+  half its padding, and `phonetaps.chrome.test.ts` holds the bar, a
+  finger's height of thread, an ask's buttons and a six-line composer
+  inside the window at 390x420, 390x300, 600x280, 700x340, 860x260 and
+  844x390. A zoomed page pans its visual viewport over the held root in
+  Chrome; that a phone's keyboard does the same is expected and has not
+  been tried on a device.
+- A phone is 640 px and under, the one line the CSS, `useSheetMode` and
+  `paneModeOf` share. It draws no scrollbar track where the pointer is a
+  finger; a narrow window under a mouse keeps its bars.
+- The dashboard marks its root `data-phone` and `kit.css` draws all of
+  this from a plain `@media (max-width: 640px)` on that mark, so a desk
+  and KOS for Chrome keep their cards; `phonelayout.test.ts` fails if a
+  `@container style()` query returns, and `phonegeo.chrome.test.ts` and
+  `phonetaps.chrome.test.ts` hold the pages to it.
 
 ## Elevation
 
@@ -237,6 +294,15 @@ and the dashboard's `styles.css` draw the same things.
   border, 17% and 45% under the pointer. Pressed, any button scales to 0.97;
   disabled, it is at 45% opacity. Approve is a primary button, not a green
   one: green says how something went, not what to press.
+- **A row that takes you somewhere** (the side menu, Settings' rail,
+  Files' places; one rule in `styles.css`, every width). Current: the
+  accent's tint (`--accent-dim`), its icon in `accent`, its words in
+  `text` at 500, and the same under the pointer. Hover, where there is a
+  pointer: no fill, the words and icon go `text`. Pressed: `panel-2`.
+  Focus: the 2 px ring inside the row's edge, since these lists scroll.
+  The page you are on and the row under the pointer are never two fills.
+  On the tint, `text` is 12:1 and the accent icon 5.7:1 dark, 14:1 and
+  4.9:1 light.
 - **Icon button.** A 26 px circle holding one symbol, `muted`, `panel-2` and
   a `line` border under the pointer.
 - **Switch.** A 34 by 20 capsule with a 14 px knob. Off is `line-strong`
@@ -266,8 +332,8 @@ and the dashboard's `styles.css` draw the same things.
   sits apart at the far left. A confirm is Cancel, then what it confirms,
   last, in danger.
 - **Empty.** A list with nothing in it says so (the kit's `EmptyState`): a
-  dashed box with a title on a page, one quiet line in a card or a rail, a
-  row across a table. A search or filter that finds nothing says "No <things>
+  dashed box with a title and at most its one action on a page, no sentence
+  under the title; one quiet line in a card or a rail, a row across a table. A search or filter that finds nothing says "No <things>
   match these words and filters." and offers one Clear filters, on every
   page. Something asked for that is not there says "No <kind> called
   “<name>”" with the way back (`NotFound`), never the server's words.
@@ -344,7 +410,7 @@ fingertip does not scale with the density setting.
   never the `background` shorthand, which reset the clip a switch's or an
   ×'s clear ring is drawn with and drew it as a 58 by 44 blob. On a phone
   (under 640 px) a 44 target is not drawn 44: a button is drawn 36 and a
-  chip, the composer's model, mode and memory and its Send 32, each in its
+  chip 32, the message box's circles 36 and its chip 28, each in its
   44 box; an icon button
   draws no pill, so it stays its own 44 box and neighbours' boxes meet
   rather than overlap (the composer's are 8 apart), and two rows of
@@ -363,14 +429,20 @@ fingertip does not scale with the density setting.
 - **A long press.** On something to tap (a button, a tab, a list's row,
   the menu's links) it opens no callout and selects nothing; words keep
   both: a field, even one inside a row, and a claim's text in Memory's
-  rows.
+  rows. A chat's words open their menu, whose Select text selects them.
 - **The page holds still.** No pull to refresh and no rubber band on the
   page (`overscroll-behavior-y: none`): KOS updates live. A phone's page
   never pans or rubber-bands sideways (`overflow-x: clip` and
   `overscroll-behavior-x: none` on the root at 860 px and under, nothing
   wider than the window; a desk keeps the trackpad's Back and Forward); the menu drawer under a finger stops dead at
   open and at shut (`acrossAt`), and a swipe the browser takes for its own
-  Back (`touchcancel`) opens nothing. While any sheet
+  Back (`touchcancel`) opens nothing. A finger pans the page and its
+  scrollers up and down alone (`touch-action: pan-y pinch-zoom`, let go
+  while the page is pinched in), and a scroller contains its overscroll up
+  and down alone: one that contained it across kept the swipe from the
+  root's rule, and Chrome on a touch screen went Back with it. A new
+  scroller that contains is named in that list (`touch.css`; a test holds
+  it). While any sheet
   is open, a drawer, a dialog, a list's sheet, Quick Look, recall, the menu
   drawer, the document does not scroll at all: every sheet opens a layer
   (`layers.ts`), and the layers hold one counted lock (`scrollLock.ts`),
@@ -401,8 +473,7 @@ fingertip does not scale with the density setting.
   under a finger does not put the focus in its first field, which would
   raise the keyboard over half of it unasked; a tap does.
 - **No hover.** What the pointer reveals is shown: a chat row's ⋯, a
-  message's actions (on a phone the last message's, and a tapped one's:
-  Chat), a claim's Pin, Edit and Forget (Forget set apart). A
+  claim's Pin, Edit and Forget (Forget set apart). A
   setting's words are whole, not cut at two lines. Keyboard shortcuts (⌘K,
   a menu row's keys, the search's key help) are not offered; the search has
   a Cancel instead of Escape.
@@ -410,16 +481,13 @@ fingertip does not scale with the density setting.
   `watchKeyboard` in `touch.ts`), and the field typed into is scrolled into
   sight as it comes up. A dialog whose point is a list (Move) does not open
   the keyboard over it. Typing into a chat, the bar at the top goes, its
-  head keeps only its title, and the composer folds to one row: the field,
-  then attach and Send (and the mode, where there is room); the model, the
-  dictation and the memory meter are back when the keyboard goes. Return in
+  head keeps only its title. Return in
   the composer starts a new line, as in a phone's messages; the Send button
   sends. A field whose name is suggested opens with it selected, and Return
   in a one-field dialog does what its primary button does.
 - **A short window.** Under 500 tall (a phone on its side, or upright with
-  Android's keyboard up), one rule set in `touch.css`: the composer is one
-  row with the keyboard down too; on its side the chat's head is one line
-  (the list toggle and crumbs, the title, its actions) and goes while
+  Android's keyboard up), one rule set in `touch.css`: on its side the chat's head is one line
+  (the header every surface has) and goes while
   typing; a settings card's Save is at the card's foot rather than pinned
   across a form with 300 px to show itself in. The messages kept 32 to
   163 px of such a window; they keep most of it.
@@ -541,6 +609,56 @@ ago or "Never run".
 An approval says who asks by that name, on the dashboard, in #needs-you, in
 the channel it was asked in and in a DM.
 
+## Copy
+
+The interface is labels and values. A control explains itself through its
+label, its grouping, its value, its placeholder, its unit and its state;
+a sentence under it is a failure of the control, so fix the control first
+(a better label, the default as the placeholder, the unit in the field, a
+state pill).
+
+- **No explainer prose, at any width.** No sentence that says what a
+  setting is, how a thing works, where else it is set or what the page is
+  for: not under a setting, a card's or a section's title, a page's or a
+  sheet's title, a field, or an empty list. No footnotes, no "saves as you
+  go" notes, no narrated headlines.
+- **What may stay, as one short line.** A state (Last update, what opens
+  the vault, "On, MacBook"); a warning; what a press does that the label
+  cannot say ("Sign-ins stay", "A new one signs out every remembered
+  browser"); consent, whole and at every width (what KOS reads, posts or
+  runs without asking, and what always asks); a limit that bites ("0 is
+  off", "Never fewer than the steps in a turn"); what to type when the
+  placeholder cannot show it.
+- **Steps done elsewhere go behind one How to.** Installing an app, making
+  a provider's app in its console, Add to Home Screen, pairing: one `HowTo`
+  disclosure per thing, shut until asked for, never paragraphs in the row.
+  What is typed or pasted here (a code, a command, a field) stays outside
+  it, and so does any warning or consent, except a warning about a step,
+  said in that step.
+- **How it works goes behind the info mark, or goes.** The few things worth
+  knowing that are none of the above sit behind the info mark beside the
+  name: `about` on the kit's `SettingRow` and `SettingsCard`, a button in a
+  44 px box, `aria-expanded` over the words it opens, in the Tab order. Most
+  rows have none. It is never the only place a warning or consent is said.
+- **A confirm** is a title that names the thing and the action ("Delete
+  Recap?"), one line of consequence only when it is for good or reaches
+  outside KOS, and a button that says the verb. **A toast** is a few words;
+  its second line only when it says what to do. **An error** says what
+  happened and the one thing to do.
+- **An empty list** is a title and at most its one action, at every width. A tab's strip of
+  facts is label and value; a line under a value only when it is a state or
+  a consequence.
+- **The ratchet.** `copy.test.ts` counts each source file's description
+  words (`copyscan.ts`: `description`, `sub`, `subtitle`, `hint`, `note`,
+  `detail`, an `EmptyState`'s body, `.hint` and its kin, a toast's and a
+  confirm's line, a long placeholder, an option's line, and any sentence
+  held loose in a constant or a function's answer) and its words behind
+  info marks and How tos against `copy.ceiling.json`. It reads source, so
+  a string the host sends is not seen: read the screen too. Writing
+  the file only lowers a ceiling and never lists a new or renamed file.
+  New copy that needs a line says which of the kinds above it is, in the
+  PR, and raises its file's ceiling by hand.
+
 ## The face
 
 KOS is its face: the blob, alive (it breathes, looks, blinks) in every
@@ -566,16 +684,18 @@ The dashboard's chats, the side panel and the KOS for Mac chat window are the
 same conversation, drawn the same way, the dashboard's numbers on all three;
 the window draws it natively, and shows LaTeX as written.
 
+- **Header:** one bar of 56 on a phone, in Chrome, on the Mac and the
+  iPhone (`ChatHead`, held to `chatpieces.json`): the face at 32, who is
+  there at 15/600 with the amber marks beside it, the chat's name at 13
+  under it. A state never takes the name's place.
+- **Empty:** the face at 72 and the things to ask, no sentence; out of
+  reach, the face asleep, and why only where no header says it (`EmptyChat`).
 - **Type:** the words, the owner's and KOS's and the box's, at 15, line
   1.45; table cells 14; code blocks and table heads 13; chips, notes and
-  the chat's name 12. KOS for Mac keeps them in `ChatType`.
-- **Spacing:** 10 between messages, 16 at the column's sides, 8 between
-  blocks of a reply; a list indents 19. A message's actions take a row
-  under it, kept while hidden, the row's room trimmed to the icons: never
-  over the words, and nothing moves when they show. On a phone the row is
-  the last message's alone, and any other's while it is tapped (a tap
-  again, a tap elsewhere or 4 s puts it away), drawn low and close under
-  its words, its room kept while hidden so a tap moves nothing below.
+  a mark's count 12. KOS for Mac keeps them in `ChatType`.
+- **Spacing:** 12 under the owner's words whatever follows, 24 over them
+  and under KOS's, 16 at the column's sides, 8 between blocks of a reply; a
+  list indents 19. No room is kept for what a message can do.
 - **A long chat:** KOS rereads its newest messages (chat memory); what it
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest
@@ -602,29 +722,71 @@ the window draws it natively, and shows LaTeX as written.
   rule, LaTeX typeset, references as `violet` chips, tables with a `muted`
   head and a `line` under each row, words broken between words and never
   inside one, scrolling sideways when wider than the column. A grid without a head line stays as the text it is.
-- **Steps:** a turn's tool calls are quiet rows under its words. The side
-  panel and KOS for Mac fold them to one "N steps" chip, drawn as the
-  composer's chips are, being narrow; the dashboard shows each as a row
-  that opens to its arguments and result.
-- **Composer:** one box, `panel`, radius 14, padded 7 (11 at its start),
-  the field borderless inside it, the chips under it (model, mode, context,
-  the app in front), and a 30 px round send button in the accent, `line`
-  with a `faint` arrow when there is nothing to send. The whole box takes
-  the focus ring. On a phone, padded 6 (8 at its start), the field close
-  over its controls, they are
-  one row: attach, voice, the model by its name for people where the
-  engine's or the provider's list gives one, else its id (`briefModel`: a
-  name's notes and an id's date stamp go, nothing else), cut in its middle
-  so its version stays ("claude…s-4-8")
-  before anything else gives way, the mode (in Ask the chip alone, its
-  press opening the menu), memory and Send; the meter's figure is said in
-  memory's panel instead, and the thinking chip's choices join the model
-  chip's menu. Its hint, in `faint`, is "Message <who>, / for commands,
-  @ to name things", on one line, cut short when the box is narrow.
+- **Steps:** a turn's tool calls are one capsule chip over its answer, 12
+  under what came before: 24 high and 12 under a pointer, 28 and 13 under a
+  finger. While the turn runs it is the accent on its tint and says the step
+  it is on; over, "3 steps", with "1 failed" in `danger`. It opens to a row a
+  step, 6 under it: a card on a desk's thread, flush with hairlines on a
+  phone and in a side panel. The dashboard's rows open to their arguments
+  and result. A step with no word beside it ran; one that did not says so.
+- **Message box:** one box, `panel`, radius 14, padded 8 (12 at its
+  start), the field borderless inside it over one row 32 high: at the left
+  the plus and one 28 high chip, at the right one round button, 6 between
+  each. Send is the accent, `line` with a `faint` arrow when there is
+  nothing to send; the microphone is bare, `accent-dim` while it hears
+  hands-free and its sign filled, `text` on `panel-2` while muted; Stop is danger's tint. The
+  whole box takes the focus ring. On a phone with nothing to send it is one
+  line, a capsule 48 high: the plus, the field, the microphone. What comes
+  fades in where it stands, the box's height moves, and nothing else does
+  ([components.md](components.md), `MessageBox`). Its hint, in `faint`, is
+  "Message KOS"; its plus teaches `/` and `@`. The sizes it is drawn to on
+  every surface are `look` in `packages/shared/fixtures/composer.json`.
 - **Chips:** 12, `muted` on a `panel-2` capsule with no edge, padded 3 by
   10, 24 high; the accent's tint when on. A long one is cut at its end,
   never in its middle, and in KOS for Mac the app in front keeps its room
   longest.
+
+### A message's menu
+
+The same on the dashboard, in Chrome, on the Mac and the iPhone, its words,
+order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
+
+- **At rest nothing stands under a message**, but the word of what became of
+  it (Queued, Not sent).
+- **A finger** holds the words 500 ms: they are lit, and the menu opens under
+  them, over them where there is no room, or at the finger where they are
+  taller than half the window. Links, pictures, files and code keep their own
+  presses. Its rows are 44, words only.
+- **A pointer or a keyboard** finds one round ⋯ of 26 beside the message, on
+  hover or by Tab: left of the owner's bubble, in the gap under KOS's words.
+  Its menu hangs from the ⋯ itself, edge on edge, 6 off, as a hold's does from
+  the bubble or the ground lit under KOS's words.
+  Where Copy is all there is, the mark is Copy itself.
+- **What it holds.** The owner's last: Copy, Edit, Retry. An earlier one:
+  Copy, Edit in new chat. Any while KOS works: Copy. Queued: Copy, Edit, Drop; another's, on
+  the dashboard: Copy, Drop. One of files alone has no Copy. Not
+  sent: Copy, Edit, Retry. A reply: Copy and, on the dashboard where its turn
+  changed something, Undo changes…. A finger's has Select text after Copy.
+- **Edit is in the message box**, its first line there "Editing" or "Editing
+  in a new chat", on the words' own edge, whose × (or Escape) puts everything
+  back; a quote and files are under it, then the words. Why KOS did not take
+  it stands over the box, as every line of KOS's there. The draft and files
+  there come back once it is sent or let go. What sending replaces is at 0.4
+  and has no menu.
+  The message's own files go along, named in the box. A command is words.
+- **Edit and Retry replace the last exchange at most.** Anything earlier goes
+  to a copy of the chat, and this one stays whole; so does the last once
+  another message has come after it.
+- **A queued message** edited leaves the queue for the box. The × sends it
+  back to wait as it was, whatever the box had come to; from the press on it
+  is kept on the device until it is sent, sent back or dropped. After a
+  reload, or while KOS is away, it is Not sent; on the Mac and iPhone its
+  words stand in the box. Drop, in red and last, lets it go
+  at one press. On a device one with files has neither.
+- **The time** heads the menu where it has no room beside the words: under a
+  finger, and for the owner's at 640 or narrower. Else it is beside the ⋯.
+- **Refused,** nothing is cut: why is over the box, and the words are an edit
+  in it again.
 
 ## Changing it
 

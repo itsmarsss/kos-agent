@@ -16,6 +16,8 @@ final class InputInjector: SecretKeyboard {
   private let source = CGEventSource(stateID: .hidSystemState)
   /// Where and when the pointer was last sent, for telling KOS's motion apart even if the stamp is lost.
   private var lastPointer: (point: CGPoint, at: Date)?
+  /// A drag has the left button down.
+  private var holdsLeft = false
   /// Each point the pointer passes, so KOS's cursor follows it.
   var onPointer: ((CGPoint) -> Void)?
   /// Each burst of typing, so the cursor's tag can say KOS is typing.
@@ -57,15 +59,19 @@ final class InputInjector: SecretKeyboard {
   func drag(from start: CGPoint, to end: CGPoint) async throws {
     try await move(to: start)
     post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
-    var released = false
-    defer {
-      if !released { releaseLeft() }
-    }
+    holdsLeft = true
+    defer { letGo() }
     try await wait(0.05)
     try await move(to: end, holding: .left)
     try await wait(0.05)
-    releaseLeft()
-    released = true
+  }
+
+  /// Lets go of the button a drag is holding, at once: a session that ends as the Mac sleeps cannot wait for the
+  /// drag's next step to notice. The one thing held from one step to the next; keys go down and up in one.
+  func letGo() {
+    guard holdsLeft else { return }
+    holdsLeft = false
+    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: Displays.cursor(), mouseButton: .left))
   }
 
   /// Lines, positive down and right, one notch at a time so it scrolls rather than leaps.
@@ -176,10 +182,6 @@ final class InputInjector: SecretKeyboard {
     onKeys?()
     try check()
     try await wait(0.012)
-  }
-
-  private func releaseLeft() {
-    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: Displays.cursor(), mouseButton: .left))
   }
 
   private func check() throws {

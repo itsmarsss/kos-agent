@@ -55,27 +55,31 @@ public final class CalendarModel: ObservableObject {
 
   /// How many days the agenda reads at once.
   public static let agendaDays = 14
+  /// How many days a week shows where seven columns cannot be read, as on the dashboard: from the day it is on.
+  public static let narrowWeek = 3
 
   private let dashboard: Dashboard
   public let now: () -> Date
   private var reads = 0
   /// The zone the last read was asked in, until KOS names the owner's.
   private var zone: TimeZone
+  private let locale: Locale
 
   /// `zone` is the clock the first read is cut on, this device's, until KOS names the owner's.
-  public init(dashboard: Dashboard, span: Span, zone: TimeZone = .current, now: @escaping () -> Date = Date.init) {
+  public init(dashboard: Dashboard, span: Span, zone: TimeZone = .current, locale: Locale = .current, now: @escaping () -> Date = Date.init) {
     self.dashboard = dashboard
     self.now = now
     self.span = span
     self.zone = zone
-    anchor = CalendarClock(zone: zone).startOfDay(now())
+    self.locale = locale
+    anchor = CalendarClock(zone: zone, locale: locale).startOfDay(now())
   }
 
   /// The owner's zone as KOS names it, compared as written ("UTC" stays "UTC", where a TimeZone would say "GMT").
   private var zoneName: String { feed?.timezone ?? soon?.timezone ?? zone.identifier }
 
   /// The owner's clock, once KOS has named their zone; this device's until then.
-  public var clock: CalendarClock { CalendarClock(zone: zone) }
+  public var clock: CalendarClock { CalendarClock(zone: zone, locale: locale) }
 
   /// The days the span covers, from its first.
   public var range: (from: Date, days: Int) {
@@ -88,9 +92,18 @@ public final class CalendarModel: ObservableObject {
     }
   }
 
+  /// The days read: the span's, and past a week's end what its last day's three run on to, so a window made narrower
+  /// or wider has them all without asking again.
+  private var reach: (from: Date, days: Int) {
+    span == .week ? (range.from, range.days + Self.narrowWeek - 1) : range
+  }
+
   /// The items the feed has, by day, over the span, quiet runs left out (`CalendarRuns`).
-  public var days: [CalendarDay] {
-    let range = range
+  public var days: [CalendarDay] { days(narrow: false) }
+
+  /// The same, a week cut to three days from the one it is on when `narrow`.
+  public func days(narrow: Bool) -> [CalendarDay] {
+    let range = narrow && span == .week ? (from: anchor, days: Self.narrowWeek) : range
     let clock = clock
     var items = CalendarRuns.shown(feed?.items ?? [])
     if let pendingMove { items = items.map { $0.id == pendingMove.item.id ? pendingMove.moved(clock: clock) : $0 } }
@@ -109,7 +122,7 @@ public final class CalendarModel: ObservableObject {
     loading = true
     defer { if read == reads { loading = false } }
     do {
-      let got = try await fetch(from: range.from, days: range.days, cached: false)
+      let got = try await fetch(from: reach.from, days: reach.days, cached: false)
       guard read == reads else { return }
       if adopt(got.zone) {
         // The days were cut on another clock: asked again on the owner's.
@@ -158,13 +171,13 @@ public final class CalendarModel: ObservableObject {
     if feed == nil && !loading { await load() }
   }
 
-  /// The span before or after: a day, a week, a month, or the agenda's two weeks.
-  public func step(_ by: Int) {
+  /// The span before or after: a day, a week (three days when `narrow`), a month, or the agenda's two weeks.
+  public func step(_ by: Int, narrow: Bool = false) {
     let clock = clock
     switch span {
     case .agenda: anchor = clock.day(by * Self.agendaDays, after: anchor)
     case .day: anchor = clock.day(by, after: anchor)
-    case .week: anchor = clock.day(by * 7, after: anchor)
+    case .week: anchor = clock.day(by * (narrow ? Self.narrowWeek : 7), after: anchor)
     case .month: anchor = clock.startOfMonth(clock.calendar.date(byAdding: .month, value: by, to: clock.startOfMonth(anchor)) ?? anchor)
     }
     reload()
@@ -189,7 +202,7 @@ public final class CalendarModel: ObservableObject {
   /// Every account read now, over the span, then the span again.
   public func refreshAccounts() async {
     await act {
-      let range = range
+      let range = reach
       let body: JSONValue = .object(["from": .string(clock.key(range.from)), "to": .string(clock.key(clock.day(range.days, after: range.from)))])
       _ = try await dashboard.post("/api/calendar/refresh", body: body)
       return "Your accounts' calendars read again"

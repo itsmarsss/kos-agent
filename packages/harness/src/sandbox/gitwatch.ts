@@ -2,6 +2,8 @@ import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, open
 import { randomBytes } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 
+import type { Released } from "./jail.js";
+
 /**
  * Git's control, watched across a run nobody approved.
  *
@@ -212,4 +214,26 @@ export function quarantine(ws: string, planted: string[]): Quarantined {
   }
   if (done.failed.length) console.error(`[jail] planted git control could not be taken away; unapproved runs there are refused until the owner removes it: ${done.failed.join(", ")}`);
   return done;
+}
+
+/** Entries a walk before a run looks at before refusing the run rather than leave one unheld. */
+export const WALK_LIMIT = 200_000;
+
+/**
+ * Watch git's control under these folders across a run nobody approved: what
+ * the run plants is moved out, once, by the function this gives back, before
+ * anyone's git runs it.
+ */
+export function watchGit(ws: string, roots: string[], limit = WALK_LIMIT): () => Released {
+  const stuckAt = stuckUnder(roots);
+  if (stuckAt) throw new Error(`${stuckAt} holds git control a command nobody approved planted, which could not be removed: the owner must delete it before such a command runs there again`);
+  const before = gitControls(roots, limit);
+  let ended = false;
+  return () => {
+    if (ended) return { quarantined: [], quarantineFailed: [] };
+    ended = true;
+    // Not capped after the run: one that made the tree too big to walk must not get past its quarantine that way.
+    const taken = quarantine(ws, plantedControls(before, gitControls(roots, Infinity)));
+    return { quarantined: taken.moved, quarantineFailed: taken.failed };
+  };
 }

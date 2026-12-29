@@ -204,6 +204,7 @@ export interface ComputerModule extends KosModule {
 
 const SETTLE_MS = 450;
 /** What the rest of a turn the owner stopped on a device is told when it would ask for a session again. */
+const DELETED_TEXT = "The owner deleted this chat. Do not start a session again.";
 const STOPPED_TEXT = "The owner pressed Stop. Do not start a session again unless they say so; tell them where you stopped.";
 /** The actions that only look or wait, which ask nobody even in a chat set to Ask. */
 const LOOKS = new Set(["screenshot", "zoom", "wait", "read"]);
@@ -330,6 +331,8 @@ export function refusalText(err: unknown, ending?: string, kind: "computer" | "b
       return "That app is hidden from KOS on this computer, so KOS cannot see or act on it.";
     case "denied":
       return "The owner did not allow the session on the computer. Do not ask again unless they say so.";
+    case "paused_here":
+      return `${err.message} That is no answer to this task: tell them what you needed it for, and ask again once they have ended the pause.`;
     case "unanswered":
       return "The owner did not answer the ask on the device in time, so no session started. Do not ask again unless they say so; tell them what you needed it for.";
     case "stopped_in_control":
@@ -359,6 +362,8 @@ export function endingText(why: string, kind: "computer" | "browser" = "computer
       return `${device} was unpaired`;
     case "window":
       return "the window it was given closed";
+    case "away":
+      return "the Mac was locked, went to sleep, started its screen saver or changed user";
     case "detached":
       return "the owner closed Chrome's debugging bar";
     case "restarted":
@@ -527,11 +532,14 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     if (no) throw new Error(no);
     const signal = input.signal;
     const turns = ended.get(input.conversation) ?? 0;
+    const held = hub.sessionOf(input.conversation)?.id;
     const session = await hub.begin(input);
     if (signal?.aborted || (ended.get(input.conversation) ?? 0) !== turns) {
       hub.end(input.conversation);
       throw new DeviceError("stopped", "the turn that asked was over when the owner allowed it");
     }
+    // The Stop of the turn that opened it ends it, whether or not the chat is told of one (another turn may be live there).
+    if (session.id !== held) signal?.addEventListener("abort", () => hub.sessionOf(input.conversation)?.id === session.id && endHeld(input.conversation), { once: true });
     return session;
   };
 
@@ -1574,22 +1582,31 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     denied.set(chat, STOPPED_TEXT);
     refusedThisTurn.add(chat);
     hub.withdraw(chat, true);
-    if (!hub.sessionOf(chat)) return;
+    if (hub.sessionOf(chat)) endHeld(chat);
+  };
+
+  /** The chat's session ended by the owner's Stop. */
+  const endHeld = (chat: string): void => {
     passing.delete(chat);
     settling.delete(chat);
     gone(chat);
     hub.end(chat, true);
   };
 
-  /** The owner's Stop on a device: everything the chat holds or asks for there ends, and the turn with it. */
-  const stopped = (chat: string): void => {
-    denied.set(chat, STOPPED_TEXT);
+  /** Everything the chat holds or asks for on a device ends, and what is left of its turn asks for none, told `why`. */
+  const over = (chat: string, why: string): void => {
+    denied.set(chat, why);
     refusedThisTurn.add(chat);
     hub.withdraw(chat);
     passing.delete(chat);
     settling.delete(chat);
     gone(chat);
     hub.end(chat);
+  };
+
+  /** The owner's Stop on a device: everything the chat holds or asks for there ends, and the turn with it. */
+  const stopped = (chat: string): void => {
+    over(chat, STOPPED_TEXT);
     // No turn to stop: nothing is left to remember it for, and the next turn may ask.
     if (!deps.stopTurn?.(chat)) {
       denied.delete(chat);
@@ -1634,6 +1651,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       unsubscribe = [
         () => offSecretType?.(),
         hub.onChange(sync),
+        // Deleted anywhere, whoever shows it: nobody is left to drive its session.
+        ...(ctx.events ? [ctx.events.on("chat:deleted", (e) => over(e.conversationId, DELETED_TEXT))] : []),
         ...(deps.onHalt ? [deps.onHalt(() => hub.endAll("host"))] : []),
         ...(deps.onStop ? [deps.onStop(stopHeard)] : []),
         // A new turn or query has not seen the last picture, so the next one is sent whole.

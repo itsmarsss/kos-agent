@@ -1,4 +1,4 @@
-import type { AskSecret, AskTargets, TaintSource } from "@kos/shared";
+import type { AskSecret, AskTargets, CallFate, TaintSource } from "@kos/shared";
 
 import type { ToolDef } from "../models/types.js";
 import type { HeardWords } from "../models/heard.js";
@@ -50,6 +50,10 @@ export interface ToolMeta {
   restricted?: boolean;
   /** Where the call's arguments may carry a `{{secret:name}}` reference; none when absent. */
   secretSlots?: SecretSlots;
+  /** What the tool is, as a hash, for one somebody else can change while KOS is up: a yes to it is a yes to it as it was. */
+  is?: string;
+  /** Its server says that it changes nothing: a server's word, which lets nothing by itself. */
+  readOnly?: boolean;
 }
 
 export interface RegisteredTool {
@@ -59,6 +63,8 @@ export interface RegisteredTool {
   tags: string[];
   restricted: boolean;
   secretSlots?: SecretSlots;
+  is?: string;
+  readOnly: boolean;
 }
 
 export interface ToolExecution {
@@ -74,7 +80,16 @@ export interface ToolExecution {
   heard?: HeardWords;
   /** How long the tool itself ran, ms, set only by a guard asked to time tools (KOS_STEP_TIMES): the rest of the call was the gate before it and the keeping after. */
   ranMs?: number;
+  /** The turn's Stop ended what the call waited on, too: nothing is left to tell of it. */
+  stopped?: true;
+  /** What the guard knows became of the call. */
+  fate?: CallFate;
+  /** The ask it left in the Inbox, when that is its fate. */
+  pendingId?: number;
 }
+
+/** Thrown by a tool whose work the turn's Stop ended with it. */
+export class StoppedWithTurn extends Error {}
 
 
 /**
@@ -84,6 +99,17 @@ export interface ToolExecution {
  */
 export class ToolRegistry {
   private readonly tools = new Map<string, RegisteredTool>();
+  private whyOff: (name: string) => string | undefined = () => undefined;
+
+  /** Who knows of tools that are not here because the owner turned them off, and what a call of one is told. */
+  offBy(why: (name: string) => string | undefined): void {
+    this.whyOff = why;
+  }
+
+  /** What a call of a tool the owner turned off is told; nothing for one that is here, or that nobody knows. */
+  off(name: string): string | undefined {
+    return this.tools.has(name) ? undefined : this.whyOff(name);
+  }
 
   register(
     def: ToolDef,
@@ -101,6 +127,8 @@ export class ToolRegistry {
       tags: meta.tags ?? [],
       restricted: meta.restricted === true,
       ...(meta.secretSlots ? { secretSlots: meta.secretSlots } : {}),
+      ...(meta.is !== undefined ? { is: meta.is } : {}),
+      readOnly: meta.readOnly === true,
     });
   }
 
@@ -130,8 +158,26 @@ export class ToolRegistry {
     return stamp ? stamp(this.shaped(name, input)) : this.shaped(name, input);
   }
 
+  /** Runs a call's work in its turn, where its tool's calls take turns (ToolRisk.turn); one whose turn never came did not run, and says why. */
+  async inTurn<T>(name: string, input: Record<string, unknown>, work: () => Promise<T>): Promise<T | ToolExecution> {
+    const turn = this.tools.get(name)?.risk.turn;
+    if (!turn) return work();
+    let came = false;
+    try {
+      return await turn(this.shaped(name, input), () => {
+        came = true;
+        return work();
+      });
+    } catch (err) {
+      if (came) throw err;
+      return { content: `tool error: ${err instanceof Error ? err.message : String(err)}`, isError: true };
+    }
+  }
+
   /** Why a call is refused outright, before its tier is judged; nothing for a call that may be judged. */
   async refusal(name: string, input: Record<string, unknown>): Promise<string | undefined> {
+    const off = this.off(name);
+    if (off) return off;
     const refused = await this.tools.get(name)?.risk.refuse?.(this.shaped(name, input));
     return refused || undefined;
   }
@@ -180,6 +226,22 @@ export class ToolRegistry {
   /** Where a tool's arguments may carry a secret reference; undefined for a tool that takes none. */
   secretSlots(name: string): SecretSlots | undefined {
     return this.tools.get(name)?.secretSlots;
+  }
+
+  /** Whether a server's tool is said by it to change nothing (ToolMeta.readOnly); false for one not here. */
+  saysReadOnly(name: string): boolean {
+    return this.tools.get(name)?.readOnly === true;
+  }
+
+  /** What a tool is now (ToolMeta.is); undefined for KOS's own, and for one not here. */
+  whatIs(name: string): string | undefined {
+    return this.tools.get(name)?.is;
+  }
+
+  /** Whether a tool is another than the one asked about. One that is not here is not: calling it says so. */
+  changedSince(name: string, was: string | undefined): boolean {
+    const now = this.whatIs(name);
+    return was !== undefined && now !== undefined && now !== was;
   }
 
   has(name: string): boolean {
@@ -235,7 +297,7 @@ export class ToolRegistry {
   ): Promise<ToolExecution> {
     const tool = this.tools.get(name);
     if (!tool) {
-      return { content: `unknown tool: ${name}`, isError: true };
+      return { content: this.off(name) ?? `unknown tool: ${name}`, isError: true };
     }
     try {
       const out = await tool.handler(this.shaped(name, input));
@@ -243,7 +305,7 @@ export class ToolRegistry {
       return { content: out.text, isError: false, ...(out.images?.length ? { images: out.images } : {}), ...(out.endUnseen ? { endUnseen: true } : {}), ...(out.page ? { page: out.page } : {}) };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return { content: `tool error: ${message}`, isError: true };
+      return { content: `tool error: ${message}`, isError: true, ...(err instanceof StoppedWithTurn ? { stopped: true as const } : {}) };
     }
   }
 }

@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 
 import { resultText } from "../heard.js";
-import type { ModelSpec, Provider } from "../provider.js";
+import { answeredWhole, type ModelSpec, type Provider } from "../provider.js";
 import type { SpeechAudio, Transcript } from "../transcribe.js";
 import type { ContentBlock, GenerateRequest, ModelMessage, ModelResponse, StopReason, ToolResultBlock } from "../types.js";
 import { fromOpenAIToolName, toOpenAIToolName, transcribeWith } from "./openai.js";
@@ -96,6 +96,23 @@ function stopFor(finish: string | null | undefined, hasToolCall: boolean): StopR
   return hasToolCall ? "tool_use" : "end_turn";
 }
 
+function fromCompletion(res: OpenAI.Chat.Completions.ChatCompletion): ModelResponse {
+  const choice = res.choices[0];
+  const content: ContentBlock[] = [];
+  const text = choice?.message.content;
+  if (text) content.push({ type: "text", text });
+  for (const call of choice?.message.tool_calls ?? []) {
+    if (call.type !== "function") continue;
+    content.push({ type: "tool_use", id: call.id, name: fromOpenAIToolName(call.function.name), input: parseArgs(call.function.arguments) });
+  }
+  return {
+    content,
+    stopReason: stopFor(choice?.finish_reason, content.some((b) => b.type === "tool_use")),
+    usage: { inputTokens: res.usage?.prompt_tokens ?? 0, outputTokens: res.usage?.completion_tokens ?? 0 },
+    model: res.model,
+  };
+}
+
 export class OpenAICompatibleProvider implements Provider {
   readonly name = CUSTOM_PROVIDER;
   readonly keyName = CUSTOM_PROVIDER;
@@ -132,25 +149,10 @@ export class OpenAICompatibleProvider implements Provider {
     // endpoint gets the model id and the messages, nothing it did not ask for.
     const options = req.signal ? { signal: req.signal } : {};
 
-    if (!req.onDelta) {
-      const res = await client.chat.completions.create(params, options);
-      const choice = res.choices[0];
-      const content: ContentBlock[] = [];
-      const text = choice?.message.content;
-      if (text) content.push({ type: "text", text });
-      for (const call of choice?.message.tool_calls ?? []) {
-        if (call.type !== "function") continue;
-        content.push({ type: "tool_use", id: call.id, name: fromOpenAIToolName(call.function.name), input: parseArgs(call.function.arguments) });
-      }
-      return {
-        content,
-        stopReason: stopFor(choice?.finish_reason, content.some((b) => b.type === "tool_use")),
-        usage: { inputTokens: res.usage?.prompt_tokens ?? 0, outputTokens: res.usage?.completion_tokens ?? 0 },
-        model: res.model,
-      };
-    }
+    if (!req.onDelta) return fromCompletion(await client.chat.completions.create(params, options));
 
-    const stream = await client.chat.completions.create({ ...params, stream: true, stream_options: { include_usage: true } }, options);
+    const { data: stream, response } = await client.chat.completions.create({ ...params, stream: true, stream_options: { include_usage: true } }, options).withResponse();
+    if (answeredWhole(response)) return fromCompletion((await response.json()) as OpenAI.Chat.Completions.ChatCompletion);
     let text = "";
     const calls = new Map<number, { id: string; name: string; args: string }>();
     let finish: string | null | undefined;

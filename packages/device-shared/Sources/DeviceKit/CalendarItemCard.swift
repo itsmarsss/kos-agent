@@ -116,7 +116,9 @@ public struct CalendarItemCard: View {
     VStack(alignment: .leading, spacing: 8) {
       Text(item.repeats ? "Remove only this one, or every time it repeats?" : "Remove it from the calendar?")
         .font(.kos(.dense)).foregroundStyle(Theme.text)
-      HStack(spacing: 8) {
+      // A phone's share the row; elsewhere each is whole, on to the next line when it must.
+      let row = large ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(ChipFlow(spacing: 8))
+      row {
         Button("Keep it") { removing = false }.buttonStyle(KOSButtonStyle(.secondary, large: large))
         if item.repeats {
           Button("This one") { remove(.this) }.buttonStyle(KOSButtonStyle(.danger, large: large))
@@ -124,7 +126,6 @@ public struct CalendarItemCard: View {
         } else {
           Button("Remove") { remove(nil) }.buttonStyle(KOSButtonStyle(.danger, large: large))
         }
-        if !large { Spacer(minLength: 0) }
       }
       .disabled(model.busy)
     }

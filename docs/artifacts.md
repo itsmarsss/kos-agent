@@ -1292,8 +1292,7 @@ read the artifact, whose ids and text are its own. That is a deliberate
 cost. An ask said while that chat is working waits as a turn of its own,
 never folded into the one running; parked, it keeps its taint and its
 comment through a restart (a replayed comment turn takes the comment's
-place again), and forked into a chat of its own, the copy keeps the chat's
-taint and the words' and never the comment's leave to reply.
+place again).
 
 Picking by keyboard alone (moving between parts with keys in the frame) is
 not built yet. Undo restores the version before KOS's first,

@@ -1,14 +1,13 @@
-import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 
 import { RESERVED } from "../kernel/files.js";
 import { childEnv } from "./env.js";
 import { runCaptured } from "./capture.js";
-import { jailedProgram, type JailOptions } from "./jail.js";
+import { jailedProgram, readyJail, type JailOptions } from "./jail.js";
 import { resolvePath } from "../jail/resolvePath.js";
-import { DB_FILENAME } from "../store/workspace.js";
-import { snapshotDatabase } from "./snapshot.js";
+import { importsOnly, nodeTooOld } from "../skills/imports.js";
+import { openTables, type TablesLimits } from "../skills/tables.js";
 
 /** Where the jail comes from: the platform's sandbox, or the container the host runs in. Tests name it. */
 export type SkillJail = Pick<JailOptions, "contained" | "platform" | "homes" | "bubblewrap">;
@@ -23,6 +22,7 @@ export interface SandboxOptions {
   /** Wall-clock cap; on expiry the child is killed and timedOut is set. */
   timeoutMs?: number;
   jail?: SkillJail;
+  limits?: TablesLimits;
 }
 
 export interface SandboxResult {
@@ -33,6 +33,8 @@ export interface SandboxResult {
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  /** What became of its tables, where there is something to say: nothing kept, or a copy that took long. */
+  tables?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -47,19 +49,21 @@ export function nodeReads(): string[] {
   return [dirname(dirname(realpathSync(process.execPath)))];
 }
 
-/** KOS's own state and settings, and a .env the host may have been started beside: never read by a skill on test. */
-export function unreadByTest(root: string): string[] {
+/** KOS's own state, settings and database, and a .env the host may have been started beside: never read by a skill, tested or for real. */
+export function unreadBySkill(root: string): string[] {
   return [...RESERVED, ".env"].map((name) => join(root, name));
 }
 
-/** A jailed node program, run to its end or its timeout in a process group of its own, output capped. */
+/** A script skill, which loads what is in its own folder alone (skills/imports.ts), run to its end or its timeout in a process group of its own, output capped. */
 export async function runJailedNode(
   entry: string,
   args: string[],
   run: { cwd: string; env: Record<string, string>; timeoutMs: number; jail: JailOptions },
 ): Promise<SandboxResult> {
   // Throws where there is no jail: such a skill is refused, never run on the host unconfined.
-  const command = jailedProgram(process.execPath, [entry, ...args], run.jail);
+  const old = nodeTooOld();
+  if (old) throw new Error(old);
+  const command = jailedProgram(process.execPath, [...importsOnly(dirname(entry)), entry, ...args], run.jail);
   try {
     const ran = await runCaptured(command, { cwd: run.cwd, env: run.env, timeoutMs: run.timeoutMs, maxOutput: SKILL_MAX_OUTPUT });
     return { ok: ran.exitCode === 0 && !ran.timedOut, exitCode: ran.exitCode, signal: null, stdout: ran.stdout, stderr: ran.stderr, timedOut: ran.timedOut };
@@ -72,42 +76,54 @@ export async function runJailedNode(
  * Run an agent-written skill in isolation: a separate child process in the
  * jail, with no network, no reach past the sandbox (sealed), and writes
  * only to a scratch folder holding a copy of the skill and a throwaway copy
- * of the workspace DB (KOS_DB). Effects run dry (KOS_DRY_RUN), which the
- * jail, not the script's good manners, makes so. The live DB and KOS's
- * own files are not even readable. With no jail on this machine it is
- * refused: the throw says how to get one.
+ * of the project tables (KOS_DB), the same it would have for real
+ * (skills/tables.ts). Effects run dry (KOS_DRY_RUN), which the jail, not the
+ * script's good manners, makes so. The database and KOS's own files are not
+ * even readable. With no jail on this machine it is refused: the throw says
+ * how to get one.
  */
 export async function runSandbox(options: SandboxOptions): Promise<SandboxResult> {
   const entryAbs = resolvePath(options.workspaceRoot, options.entry);
-  const liveDb = resolvePath(options.workspaceRoot, DB_FILENAME);
   const skillDir = dirname(entryAbs);
   if (relative(options.workspaceRoot, skillDir) === "") throw new Error("a skill runs from its own folder, not the workspace root");
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "kos-sandbox-")));
-  const dbCopy = join(tmp, DB_FILENAME);
+  await readyJail(options.jail);
+  const tables = await openTables(options.workspaceRoot, skillDir, entryAbs, "test", options.limits);
+  const tmp = tables.folder;
   const copy = join(tmp, "skill");
 
   try {
-    await snapshotDatabase(liveDb, dbCopy);
+    const scratch = join(tmp, "tmp");
+    mkdirSync(scratch);
     // A scratch copy, so whatever the skill writes beside itself is thrown away with it.
     cpSync(skillDir, copy, { recursive: true, verbatimSymlinks: true });
-    return await runJailedNode(join(copy, basename(entryAbs)), options.args ?? [], {
+    const ran = await runJailedNode(join(copy, basename(entryAbs)), options.args ?? [], {
       cwd: copy,
       // An allow-list, not the host's environment: see childEnv.
-      env: childEnv({ home: tmp, tmp }, { KOS_SANDBOX: "1", KOS_DRY_RUN: "1", KOS_DB: dbCopy }),
+      env: childEnv({ home: tmp, tmp: scratch }, { KOS_SANDBOX: "1", KOS_DRY_RUN: "1", KOS_DB: tables.db }),
       timeoutMs,
       jail: {
         workspaceRoot: options.workspaceRoot,
         writes: [tmp],
-        hidden: unreadByTest(options.workspaceRoot),
+        hidden: unreadBySkill(options.workspaceRoot),
         reads: nodeReads(),
         network: false,
         sealed: true,
+        landlock: true,
         ...options.jail,
       },
     });
+    // What a real run could not keep fails here first.
+    if (ran.ok && tables.wrote()) {
+      try {
+        await tables.judge();
+      } catch (err) {
+        return { ...ran, ok: false, tables: `Run for real, nothing would be kept: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    }
+    return ran;
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    tables.close();
   }
 }

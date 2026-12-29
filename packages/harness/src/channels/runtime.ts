@@ -1,4 +1,4 @@
-import type { TaintSource } from "@kos/shared";
+import { messageKey, QUEUED_STORY, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { runAgent, type Inference } from "../agent/loop.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -8,8 +8,9 @@ import type { ToolRegistry } from "../agent/registry.js";
 import { scrubDeep } from "../secrets/scrub.js";
 import { SingleOwnerMapping, type UserMapping } from "./identity.js";
 import { TurnNarrator } from "./narrate.js";
-import { BindingGoneError, StoppedUnreadError } from "./types.js";
+import { BindingGoneError, RefusedError, StoppedUnreadError } from "./types.js";
 import { surfaceQuote } from "../kernel/origin.js";
+import { printOf, type SentAs } from "../kernel/sent.js";
 import type {
   ApprovalDecided,
   ApprovalDecision,
@@ -20,6 +21,7 @@ import type {
   Guest,
   InboundMessage,
   OutboundMessage,
+  SentAgain,
   StoryExtra,
   TurnPresence,
 } from "./types.js";
@@ -60,6 +62,10 @@ export interface TurnContext {
   /** Sent while KOS was away, and when: too old, it is not run. */
   late?: boolean;
   sentAt?: number;
+  /** The id it was sent with, under who sent it. */
+  mid?: string;
+  /** One of the chat's own messages sent again, not a new one. */
+  rewind?: SentAgain;
   /** Several such, too old to run, for one note to list. */
   missed?: string[];
 }
@@ -78,7 +84,7 @@ export type TurnHandler = (ctx: TurnContext) => Promise<string | (OutboundMessag
 
 /** Said where a message was taken into the turn already running, whose answer answers it too. */
 export const STEERED_LINE = "-# taken in by the turn already running";
-/** Said where a waiting message was dropped, or forked away, before its turn came. */
+/** Said where a waiting message was taken back before its turn came. */
 export const DROPPED_LINE = "-# dropped";
 
 export interface DecisionContext {
@@ -156,10 +162,16 @@ export interface ChannelRuntimeOptions {
   tickEveryMs?: number;
   /** Whether the chat a turn runs in is set to Auto, for its story to say so. */
   isAuto?: (ctx: TurnWatch) => boolean;
+  /** The name of the blob a message is addressed to, whose words the story is; none for the chat's own voice. */
+  answeredBy?: (ctx: TurnWatch) => string | undefined;
   /** A step's picture by frame id, base64 JPEG, for the story to show the newest. */
   pictureOf?: (frameId: number) => string | undefined;
+  /** Takes a message in by its id, or says how it stands where KOS has it: it runs nothing then. */
+  claim?: (ctx: { mid: string; as: SentAs; again?: boolean }) => HadMessage | undefined;
   /** Whether a turn is already running or queued where this message is going, so the surface can say "queued". */
   isBusy?: (ctx: TurnWatch) => boolean;
+  /** Told that words a Stop took are kept for the box they came from. */
+  tookBack?: (id: string) => void;
   /**
    * Secret values out of text, both ways: what a sender pasted, before the
    * turn or the story matches on it, and every word sent back to the surface.
@@ -181,6 +193,8 @@ export interface TurnWatch {
 }
 
 const NARRATE_EVERY_MS = 1_500;
+/** To a surface that draws the turn as it arrives: often enough to read as it is said. The surface sends on what each of its devices can take. */
+const LIVE_EVERY_MS = 200;
 /** A running step's time so far is redrawn this often: often enough to read as live, rarely enough for Discord's edit limits. */
 const TICK_EVERY_MS = 10_000;
 /** The most of a story handed to the surface: a surface that rolls a long story onto a second message gets all of it. */
@@ -205,9 +219,12 @@ export class ChannelRuntime {
   private readonly watchDecisions: ChannelRuntimeOptions["watchDecisions"];
   private readonly watchTurn: ChannelRuntimeOptions["watchTurn"];
   private readonly narrateEveryMs: number;
+  private readonly claim: ChannelRuntimeOptions["claim"];
   private readonly isBusy: ChannelRuntimeOptions["isBusy"];
+  private readonly tookBack: ChannelRuntimeOptions["tookBack"];
   private readonly tickEveryMs: number;
   private readonly isAuto: ChannelRuntimeOptions["isAuto"];
+  private readonly answeredBy: ChannelRuntimeOptions["answeredBy"];
   private readonly pictureOf: ChannelRuntimeOptions["pictureOf"];
   private readonly scrub: (text: string) => string;
   private unwatch: (() => void) | undefined;
@@ -224,9 +241,12 @@ export class ChannelRuntime {
     this.watchDecisions = options.watchDecisions;
     this.watchTurn = options.watchTurn;
     this.narrateEveryMs = options.narrateEveryMs ?? NARRATE_EVERY_MS;
+    this.claim = options.claim;
     this.isBusy = options.isBusy;
+    this.tookBack = options.tookBack;
     this.tickEveryMs = options.tickEveryMs ?? TICK_EVERY_MS;
     this.isAuto = options.isAuto;
+    this.answeredBy = options.answeredBy;
     this.pictureOf = options.pictureOf;
     this.scrub = options.scrub ?? ((text) => text);
   }
@@ -268,15 +288,23 @@ export class ChannelRuntime {
   /**
    * Tell the turn's story on the surface as it goes.
    *
-   * Nothing is shown until the turn takes a step: a plain answer gets no
-   * extra message. A step is shown at once, so the words that led to an
-   * approval are on the surface before its card; text in between is
-   * redrawn at most every so often. When the turn ends the story is
-   * trimmed to its steps, since the answer is a message of its own.
+   * Where a story is a message of its own, nothing is shown until the turn
+   * takes a step: a plain answer gets no extra message. A step is shown at
+   * once, so the words that led to an approval are on the surface before
+   * its card; text in between is redrawn at most every so often. When the
+   * turn ends the story is trimmed to its steps, since the answer is a
+   * message of its own.
+   *
+   * A surface that draws the turn in place (`live`) is told its words from
+   * the first, all of them, and nothing as it ends: the finished chat takes
+   * the story's place, and trimmed first the words would vanish and come back.
    */
   private narrate(presence: TurnPresence, ctx: TurnWatch, queued = false): { end: () => Promise<void>; wait: () => void } | undefined {
     if (!this.watchTurn) return undefined;
     const narrator = new TurnNarrator();
+    const live = presence.live === true;
+    const everyMs = live ? Math.min(LIVE_EVERY_MS, this.narrateEveryMs) : this.narrateEveryMs;
+    const story = (): string => narrator.render(live ? Infinity : STORY_MAX);
     /*
      * A message that waited behind a running turn hears that turn's events
      * too, since the watch is by conversation: its line was redrawn with the
@@ -299,27 +327,29 @@ export class ChannelRuntime {
       const frame = narrator.picture();
       if (frame !== undefined && picture?.id !== frame) picture = { id: frame, image: this.pictureOf?.(frame) };
       const image = frame !== undefined ? picture?.image : undefined;
-      return { ...(this.isAuto?.(ctx) ? { auto: true } : {}), ...(frame !== undefined && image ? { picture: { id: frame, image } } : {}) };
+      const from = this.answeredBy?.(ctx);
+      return { ...(this.isAuto?.(ctx) ? { auto: true } : {}), ...(from ? { from } : {}), ...(frame !== undefined && image ? { picture: { id: frame, image } } : {}) };
     };
-    const show = (text: string): void => {
+    const show = (text: string, now = false): void => {
       shownAt = Date.now();
-      const more = extra();
-      last = last.then(() => presence.update(this.scrub(text), more)).catch(() => undefined);
+      const more = { ...extra(), ...(live && now ? { now: true as const } : {}) };
+      // A live story ends where the finished chat takes its place: nothing of it is said after.
+      last = last.then(() => (live && ended ? undefined : presence.update(this.scrub(text), more))).catch(() => undefined);
       // A step at work has its time so far redrawn, now and then.
       if (tick) clearTimeout(tick);
       tick = narrator.ticking() && !ended ? setTimeout(() => redraw(true), this.tickEveryMs) : undefined;
     };
     const redraw = (now: boolean): void => {
-      if (!narrator.worthShowing()) return;
-      const due = this.narrateEveryMs - (Date.now() - shownAt);
+      if (!live && !narrator.worthShowing()) return;
+      const due = everyMs - (Date.now() - shownAt);
       if (now || due <= 0) {
         if (timer) clearTimeout(timer);
         timer = undefined;
-        show(narrator.render(STORY_MAX));
+        show(story(), now);
       } else if (!timer) {
         timer = setTimeout(() => {
           timer = undefined;
-          show(narrator.render(STORY_MAX));
+          show(story());
         }, due);
       }
     };
@@ -332,7 +362,7 @@ export class ChannelRuntime {
       if (tick) clearTimeout(tick);
       timer = undefined;
       tick = undefined;
-      if (narrator.worthShowing()) show(narrator.renderSteps(STORY_MAX));
+      if (!live && narrator.worthShowing()) show(narrator.renderSteps(STORY_MAX));
       await last;
       presence.close?.();
     };
@@ -409,6 +439,10 @@ export class ChannelRuntime {
       });
       return;
     }
+    const mid = msg.id !== undefined ? messageKey(`${msg.channel}:${msg.senderId}`, msg.id) : undefined;
+    const as = { print: msg.print ?? printOf(msg.text, msg.attachments, msg.quote), ...(msg.conversationId !== undefined ? { chat: msg.conversationId } : {}) };
+    const had = mid !== undefined ? this.claim?.({ mid, as, ...(msg.again ? { again: true } : {}) }) : undefined;
+    if (had) return void (await this.adapter.repeated?.(msg, had).catch(() => undefined));
     let presence: TurnPresence | undefined;
     try {
       presence = await this.adapter.acknowledge?.(given);
@@ -418,18 +452,21 @@ export class ChannelRuntime {
     const watch: TurnWatch = {
       userId,
       channel: msg.channel,
-      text: msg.text,
+      // Said again, words name no blob: they are the chat's own.
+      text: msg.rewind ? "" : msg.text,
       ...(msg.conversationKey ? { conversationKey: msg.conversationKey } : {}),
       ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
       ...(msg.guest ? { guest: true } : {}),
     };
     // Behind a turn already running there: said at once, so a message that
     // waits is not a message that was missed.
-    const queued = !!presence && (this.isBusy?.(watch) ?? false);
+    // One sent again never waits: a chat at work refuses it.
+    const queued = !!presence && !msg.rewind && (this.isBusy?.(watch) ?? false);
     if (presence && queued) {
-      await presence.update("-# KOS is mid-turn and will take this in").catch(() => undefined);
+      await presence.update(QUEUED_STORY).catch(() => undefined);
     }
-    const story = presence ? this.narrate(presence, watch, queued) : undefined;
+    // One that goes to a copy has its story there, in a chat not made yet: this one's is not its.
+    const story = presence && !msg.rewind?.copy ? this.narrate(presence, watch, queued) : undefined;
     const guest = msg.guest ? { guest: msg.guest } : {};
 
     try {
@@ -454,6 +491,8 @@ export class ChannelRuntime {
         ...(msg.late ? { late: true } : {}),
         ...(msg.sentAt !== undefined ? { sentAt: msg.sentAt } : {}),
         ...(msg.missed?.length ? { missed: msg.missed } : {}),
+        ...(mid !== undefined ? { mid } : {}),
+        ...(msg.rewind ? { rewind: msg.rewind } : {}),
         ...guest,
       });
       const { suspended = false, steered = false, dropped = false, ...message } = typeof answer === "string" ? { text: answer } : answer;
@@ -499,12 +538,14 @@ export class ChannelRuntime {
        * took the host down with it. There is nowhere left to report to by
        * this point, so it goes to the log and the process stays up.
        */
-      // A room bound to something gone is told so, in the kernel's words; so are words a Stop took before they were read.
-      const said = err instanceof BindingGoneError || err instanceof StoppedUnreadError ? err.message : this.errorReply;
+      // A room bound to something gone is told so, in the kernel's words; so are words a Stop took before they were read, and what cannot be done now.
+      const said = err instanceof BindingGoneError || err instanceof StoppedUnreadError || err instanceof RefusedError ? err.message : this.errorReply;
       try {
         if (presence) {
-          // Words a Stop took go back as they stood, for a surface with a box to put them in.
-          await presence.fail(this.scrub(said), err instanceof StoppedUnreadError ? this.scrub(err.words) : undefined);
+          // Words a Stop took, or a chat deleted under them, go back as they stood, for a surface with a box to put them in.
+          const words = err instanceof StoppedUnreadError || err instanceof BindingGoneError ? err.words : undefined;
+          const back = await presence.fail(this.scrub(said), words === undefined ? undefined : this.scrub(words), err instanceof BindingGoneError);
+          if (back !== false && err instanceof StoppedUnreadError && err.back) this.tookBack?.(err.back);
         } else {
           await this.adapter.send(msg.senderId, { text: this.scrub(said) });
         }

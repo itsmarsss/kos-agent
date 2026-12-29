@@ -1,13 +1,17 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { kdf } from "./scrypttest.js";
 import { commitOf, entryAad, indexKey, indexMac, passphraseKek, seal, sealDek, slotAad, unseal, Vault, VaultError, type DeviceUnwrapper, type VaultFile } from "./vault.js";
 import { deviceInfo, keyFrom, openFromDevice, p256Pair, passphraseScalar, sealToHost, type P256Pair } from "./vaultkeys.js";
+
+vi.mock("node:crypto", async (real) => (await import("./scrypttest.js")).cheapScrypt(real));
+afterEach(() => void (kdf.real = false));
 
 const range = (start: number, n: number): Buffer => Buffer.from(Array.from({ length: n }, (_, i) => (start + i) & 255));
 
@@ -34,6 +38,8 @@ const KAT = {
 };
 
 describe("vault format vectors, version 1", () => {
+  beforeEach(() => void (kdf.real = true));
+
   it("seals an entry under its AAD", () => {
     const sealed = seal(KAT.dek, KAT.nonce, Buffer.from(KAT.record), entryAad(KAT.vault, KAT.entry, "k1", 1));
     expect(sealed.toString("base64")).toBe(KAT.entryCt);
@@ -253,6 +259,8 @@ describe("Vault", () => {
   });
 
   it("a passphrase locks it after every start until given", async () => {
+    // The whole of it at the format's own cost.
+    kdf.real = true;
     const vault = vaultAt();
     await vault.init({ passphrase: "a long passphrase" });
     expect(vault.status()).toEqual({ state: "ready", slots: ["passphrase"] });
@@ -405,7 +413,20 @@ describe("Vault keys and files", () => {
     expect(existsSync(join(dir, "key"))).toBe(true);
   }, 20_000);
 
-  it("keeps a change whose scrub index did not write, and says so; a locked vault says its index does not read", async () => {
+  it("says a locked vault masks by shape alone when its index was not written under a new key", async () => {
+    const vault = await twoSecrets();
+    await vault.setPassphrase("a long passphrase");
+    const key = readdirSync(dir).find((f) => /^scrub/.test(f) && f !== "scrub.kosi")!;
+    rmSync(join(dir, key));
+    mkdirSync(join(dir, "scrub.kosi.tmp"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vault.add({ label: "Another", kind: "note", values: { text: "a value to look for" } });
+    errors.mockRestore();
+    expect(existsSync(join(dir, "scrub.kosi"))).toBe(false);
+    expect(vaultAt().status()).toMatchObject({ state: "locked", masking: expect.stringMatching(/index/) });
+  }, 20_000);
+
+  it("keeps a change whose scrub index did not write, and says so; a locked vault says its index does not read, apart from what keeps it shut", async () => {
     const vault = await twoSecrets();
     rmSync(join(dir, "scrub.kosi"));
     mkdirSync(join(dir, "scrub.kosi"));
@@ -413,18 +434,39 @@ describe("Vault keys and files", () => {
     const handle = vault.add({ label: "Still saved", kind: "note", values: { text: "kept though the index failed" } });
     errors.mockRestore();
     expect(vaultAt().get(handle)).toBeDefined();
-    expect(vault.status().problem).toMatch(/scrub index was not written/);
+    expect(vault.status()).toMatchObject({ state: "ready", masking: expect.stringMatching(/scrub index was not written/) });
+    expect(vault.status().problem).toBeUndefined();
     rmSync(join(dir, "scrub.kosi"), { recursive: true });
     await vault.setPassphrase("a long passphrase");
-    const { chmodSync } = await import("node:fs");
     chmodSync(join(dir, "scrub.kosi"), 0o644);
     const locked = vaultAt();
-    expect(locked.status()).toMatchObject({ state: "locked", problem: expect.stringMatching(/scrub index does not read/) });
+    expect(locked.status()).toMatchObject({ state: "locked", masking: expect.stringMatching(/scrub index does not read/) });
+    expect(locked.status().problem).toBeUndefined();
+  }, 20_000);
+
+  it.each([
+    ["gone", () => rmSync(join(dir, "scrub.kosi"))],
+    ["garbled", () => writeFileSync(join(dir, "scrub.kosi"), "{ not json", { mode: 0o600 })],
+    ["readable by others", () => chmodSync(join(dir, "scrub.kosi"), 0o644)],
+    ["from an older KOS", () => writeFileSync(join(dir, "scrub.kosi"), JSON.stringify({ format: "kos-scrub-index", version: 1, entries: [] }), { mode: 0o600 })],
+    ["short of a value", () => writeFileSync(join(dir, "scrub.kosi"), JSON.stringify({ format: "kos-scrub-index", version: 3, entries: [] }), { mode: 0o600 })],
+    ["under another key", () => writeFileSync(join(dir, "scrub.key"), `${range(0x20, 32).toString("base64")}\n`, { mode: 0o600 })],
+    ["without its key", () => rmSync(join(dir, "scrub.key"))],
+  ])("opening the vault makes a scrub index that is %s again, so the next locked start masks by it", async (_how, damage) => {
+    const vault = vaultAt();
+    await vault.init({ passphrase: "a long passphrase" });
+    vault.add({ label: "GitHub", kind: "login", values: { password: "pw-correct-horse" } });
+    damage();
+    // Not asked anything while locked: the unlock alone looks at it.
+    await vaultAt().unlock("a long passphrase");
+    const locked = vaultAt();
+    expect(locked.status().masking).toBeUndefined();
+    expect(locked.shut()?.index?.found("it is pw-correct-horse").text).not.toContain("pw-correct-horse");
   }, 20_000);
 
   it("refuses a key file or a folder others can read, and a key file that is a link", async () => {
     await twoSecrets();
-    const { chmodSync, symlinkSync, renameSync } = await import("node:fs");
+    const { symlinkSync, renameSync } = await import("node:fs");
     chmodSync(join(dir, "key"), 0o644);
     expect(vaultAt().status()).toMatchObject({ state: "locked", problem: expect.stringMatching(/can be read by others/) });
     chmodSync(join(dir, "key"), 0o600);
@@ -475,7 +517,7 @@ describe("Vault keys and files", () => {
     writeFileSync(join(dir, "vault.lock"), "999999999\n");
     vault.add({ label: "After a stale lock", kind: "note", values: { text: "written anyway" } });
     expect(existsSync(join(dir, "vault.lock"))).toBe(false);
-    for (const held of [`${process.pid}\n`, ""]) {
+    for (const held of [`${process.ppid}\n`, ""]) {
       // A live holder, and one whose lock does not read yet: both waited for.
       writeFileSync(join(dir, "vault.lock"), held);
       const start = Date.now();
@@ -740,7 +782,7 @@ describe("Vault device slots", () => {
     await withMac();
     const fresh = vaultAt();
     expect(await fresh.unlockWithDevice(fakeMac().unwrap)).toBe(false);
-    expect(fresh.status()).toMatchObject({ state: "locked", atLogin: expect.stringMatching(/Studio Mac: this Mac holds another key.*passphrase still opens it/) });
+    expect(fresh.status()).toMatchObject({ state: "locked", atLogin: expect.stringMatching(/Studio Mac: this Mac holds another key/) });
     const offline: DeviceUnwrapper = async () => {
       throw new Error("the device is offline");
     };

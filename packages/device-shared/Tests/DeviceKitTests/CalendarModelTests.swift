@@ -55,6 +55,22 @@ struct CalendarModelTests {
     #expect(model.standing == .accounts([AccountStanding(google)]))
   }
 
+  /// Nine days for a week, read and read again: the three a narrow window shows from its last day are all there.
+  @Test func aWeekReadsWhatItsLastDaysThreeRunOnTo() async throws {
+    let line = Line { DashboardReply(call: $0.call, status: 200, body: self.feed()) }
+    let model = CalendarModel(dashboard: dashboard(line), span: .week, zone: TimeZone(identifier: "America/Toronto")!, now: { self.at("2026-12-03T16:00:00Z") })
+    await model.load()
+    let week = model.days.map(\.day), first = try #require(week.first), end = model.clock.key(model.clock.day(9, after: first))
+    #expect(week.count == 7)
+    #expect(line.asked.last?.query == ["from": model.clock.key(first), "to": end])
+    model.pick(try #require(week.last), as: .week)
+    #expect(model.clock.key(model.clock.day(1, after: try #require(model.days(narrow: true).last?.day))) == end)
+    line.asked = []
+    await model.refreshAccounts()
+    let refresh = try #require(line.asked.first { $0.path == "/api/calendar/refresh" })
+    #expect(refresh.body == .object(["from": .string(model.clock.key(first)), "to": .string(end)]))
+  }
+
   @Test func saysWhyAReadFailedAndKeepsWhatItHad() async {
     var fail = false
     let line = Line { request in

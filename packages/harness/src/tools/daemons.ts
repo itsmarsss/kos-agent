@@ -143,7 +143,8 @@ function define(deps: DaemonToolDeps, ctx: ModuleContext): void {
         "should listen on those; it is reached through KOS rather than being on the " +
         "network itself. It gets no API keys: anything it needs, write into its own " +
         "project. It runs jailed: it writes only data/ beside its entry (its HOME), and " +
-        "reaches this machine only unless network is \"open\". The owner approves the " +
+        "reaches this machine only unless network is \"open\", and never a unix socket " +
+        "outside the workspace: a local Postgres is PGHOST=127.0.0.1. The owner approves the " +
         "code as it is, the entry's whole folder but data/: write it first, then register " +
         "it; changed code does not run again until daemons.start is approved.",
       inputSchema: {

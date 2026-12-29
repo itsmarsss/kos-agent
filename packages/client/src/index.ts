@@ -125,6 +125,8 @@ export class KosClient {
     hooks?: boolean;
     pid?: number;
     workspace?: string;
+    /** How the host holds commands in the container (harness, sandbox/landlock.ts). */
+    host?: { commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string; refused?: { name: string; why: string }[] } };
   }> {
     return this.get("/api/status");
   }
@@ -243,7 +245,7 @@ export class KosClient {
 
   /** The servers in mcp.json, with whether each is up. */
   mcpServers(): Promise<{
-    servers: Array<{ name: string; transport: string; command: string; enabled: boolean; risk: string; connected?: boolean; tools?: string[]; error?: string }>;
+    servers: Array<{ name: string; transport: string; command: string; enabled: boolean; risk: string; approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number }; connected?: boolean; tools?: string[]; error?: string }>;
   }> {
     return this.get("/api/mcp");
   }
@@ -266,19 +268,6 @@ export class KosClient {
   }
 }
 
-/** How long a probe waits: a host that takes longer to say it is up is not up. */
-const PROBE_TIMEOUT_MS = 2_000;
-
-/** Whether a host answers at baseUrl. */
-export async function probeDaemon(baseUrl: string, token?: string): Promise<boolean> {
-  try {
-    const client = new KosClient({ baseUrl, ...(token ? { token } : {}) });
-    return (await client.health(PROBE_TIMEOUT_MS)).ok === true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * What another program sees of KOS's memory: its own scope, and the
  * owner's global claims within the tags it was granted. Made with a
@@ -286,15 +275,13 @@ export async function probeDaemon(baseUrl: string, token?: string): Promise<bool
  * here and this token opens nothing there.
  */
 export class CallerClient {
-  private readonly baseUrl: string;
-
-  constructor(private readonly options: { baseUrl: string; token: string; timeoutMs?: number }) {
-    this.baseUrl = options.baseUrl.replace(/\/$/, "");
-  }
+  /** `prove` says before each request where the host at `baseUrl` proved itself, which is where it goes: when it throws, nothing is sent. */
+  constructor(private readonly options: { baseUrl: string; token: string; timeoutMs?: number; prove?: () => Promise<string> }) {}
 
   private async send<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    const at = ((await this.options.prove?.()) ?? this.options.baseUrl).replace(/\/+$/, "");
     const res = await fetchWithin(
-      `${this.baseUrl}/api/caller/${path}`,
+      `${at}/api/caller/${path}`,
       {
         method,
         headers: { authorization: `Bearer ${this.options.token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },

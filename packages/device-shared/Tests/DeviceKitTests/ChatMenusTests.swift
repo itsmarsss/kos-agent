@@ -8,7 +8,8 @@ import Testing
 @Suite("Chat menus")
 struct ChatMenusTests {
   @Test func knowsACommandByItsName() {
-    #expect(ChatMenus.isCommand("/new"))
+    #expect(ChatMenus.isCommand("/new") && ChatMenus.isCommand("/n") && ChatMenus.isCommand("/N Trip"))
+    #expect(!ChatMenus.isCommand("/notes are here"))
     #expect(ChatMenus.isCommand("  /switch 2"))
     #expect(ChatMenus.isCommand("/Stop"))
     #expect(!ChatMenus.isCommand("/etc/hosts is broken"))
@@ -56,7 +57,8 @@ struct ChatMenusTests {
     // An @ asks KOS once typing pauses, and its answer opens the menu for that start alone.
     model.draft = "send it to @a"
     model.draft = "send it to @al"
-    try await Task.sleep(for: .milliseconds(300))
+    // However late the main actor, which the other suites share, comes to it.
+    for _ in 0..<250 where asked.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
     #expect(asked == ["al"])
     model.mentions([.init(kind: "contact", id: "alice", label: "Alice")], for: "al")
     #expect(model.menu?.options.map(\.insert) == ["@contact:alice "])

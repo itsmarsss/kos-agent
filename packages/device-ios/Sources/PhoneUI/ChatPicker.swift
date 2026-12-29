@@ -4,7 +4,7 @@ import PhoneCore
 import SwiftUI
 
 /// The phone's own chats, as the Mac window's switcher lists its own, each
-/// under where it lives: with KOS at the root, in a project, or a blob's.
+/// under where it lives, edge to edge: with KOS at the root, in a project, or a blob's.
 /// A new chat on top; the one shown marked. Under it, the few artifacts
 /// changed last, to open and read: what KOS made is one tap from the chat
 /// it was asked in, and All artifacts goes to the Artifacts tab.
@@ -61,85 +61,115 @@ struct ChatPicker: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        Text("Chats").font(.kos(.title, .semibold))
-        Button { pick(nil) } label: {
-          HStack(spacing: 12) {
-            Tile("square.and.pencil", tint: Theme.accent)
-            Text("New chat").font(.kos(.body, .semibold)).foregroundStyle(Theme.accent)
-            Spacer()
+      VStack(alignment: .leading, spacing: 0) {
+        Text("Chats").font(.kos(.title, .semibold)).accessibilityAddTraits(.isHeader)
+          .padding(.horizontal, sheetGutter).padding(.top, 24).padding(.bottom, 8)
+        SheetRow(action: { pick(nil) }) {
+          HStack(spacing: 10) {
+            Image(systemName: "square.and.pencil").frame(width: 26)
+            Text(ChatHead.Words.newChat)
           }
-          .frame(minHeight: 44)
-          .contentShape(Rectangle())
+          .font(.kos(.row, .semibold)).foregroundStyle(Theme.accent)
         }
-        .buttonStyle(.plain)
         if !shelf.recent.isEmpty {
-          KOSSection("Recent artifacts") {
-            Card(padding: EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4), spacing: 0) {
-              ForEach(shelf.recent.prefix(Self.artifactsShown)) { item in
-                ArtifactRow(item: item, now: now) { read(item) }
-              }
-              if shelf.recent.count > Self.artifactsShown {
-                MenuRow(height: 48, action: all) { _ in
-                  HStack(spacing: 10) {
-                    Tile("square.grid.2x2", tint: Theme.muted, small: true)
-                    Text("All artifacts").font(.kos(.body))
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.faint)
-                  }
-                }
-                .accessibilityLabel("All artifacts")
-                .accessibilityHint("Opens the Artifacts tab")
+          head("Recent artifacts")
+          ForEach(shelf.recent.prefix(Self.artifactsShown)) { item in
+            ArtifactRow(item: item, now: now, last: item.id == shelf.recent.last?.id) { read(item) }
+          }
+          if shelf.recent.count > Self.artifactsShown {
+            SheetRow(last: true, action: all) {
+              HStack(spacing: 10) {
+                Tile("square.grid.2x2", tint: Theme.muted, small: true)
+                Text("All artifacts").font(.kos(.row))
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.kos(.detail, .semibold)).foregroundStyle(Theme.faint)
               }
             }
+            .accessibilityLabel("All artifacts")
+            .accessibilityHint("Opens the Artifacts tab")
           }
         }
         if chat.chats.isEmpty {
-          Text("Loading your chats").font(.kos(.dense)).foregroundStyle(Theme.faint)
+          Text(chat.listed ? ChatHead.Words.noChats : ChatHead.Words.loadingChats).font(.kos(.row)).foregroundStyle(Theme.faint)
+            .padding(.horizontal, sheetGutter).frame(minHeight: ChatListRow.Look.finger)
         }
         ForEach(Self.groups(chat.chats), id: \.title) { group in
-          KOSSection(group.title, trailing: {
-            if let kind = group.kind { Text(kind).font(.kos(.tiny, .medium)).foregroundStyle(Theme.faint) }
-          }) {
-            Card(padding: EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4), spacing: 0) {
-              ForEach(group.chats) { pick in
-                MenuRow(on: pick.id == chat.conversation, height: 48, action: { self.pick(pick.id) }) { _ in
-                  HStack(spacing: 8) {
-                    Text(pick.title).font(.kos(.body)).lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 8)
-                    Text(ChatTime.relative(pick.updated, now: now)).font(.kos(.tiny)).monospacedDigit().foregroundStyle(Theme.faint)
-                  }
-                }
-                .accessibilityLabel("\(pick.title)\(pick.id == chat.conversation ? ", shown" : "")")
-              }
+          head(group.title, kind: group.kind)
+          ForEach(Array(group.chats.enumerated()), id: \.element.id) { at, pick in
+            let next = group.chats.indices.contains(at + 1) ? group.chats[at + 1].id : nil
+            SheetRow(on: pick.id == chat.conversation, last: next == nil || next == chat.conversation, action: { self.pick(pick.id) }) {
+              ChatRowWords(pick.title, at: pick.updated, now: now, finger: true)
             }
+            .accessibilityAddTraits(pick.id == chat.conversation ? .isSelected : [])
           }
         }
       }
-      .padding(.horizontal, 20)
-      .padding(.top, 24)
       .padding(.bottom, 20)
     }
     .background(Theme.panel)
   }
+
+  /// A group's name over its rows, and what kind of place it is.
+  private func head(_ title: String, kind: String? = nil) -> some View {
+    HStack(spacing: 8) {
+      SectionLabel(title)
+      Spacer(minLength: 0)
+      if let kind { Text(kind).font(.kos(.tiny, .medium)).foregroundStyle(Theme.faint) }
+    }
+    .padding(.horizontal, sheetGutter).padding(.top, 20).padding(.bottom, 4)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
+  }
 }
 
+/// A row of a sheet, edge to edge: the one that is on a fill, else a hairline under it on the words' lines, but for the
+/// last and the one over that fill.
+private struct SheetRow<Content: View>: View {
+  var on = false
+  var last = false
+  let action: () -> Void
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    Button(action: action) {
+      content()
+        .padding(.horizontal, sheetGutter)
+        .frame(maxWidth: .infinity, minHeight: ChatListRow.Look.finger, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(Pressed(on: on))
+    .overlay(alignment: .bottom) { if !on, !last { Hairline().padding(.horizontal, sheetGutter) } }
+  }
+
+  private struct Pressed: ButtonStyle {
+    let on: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label
+        .foregroundStyle(on ? Theme.accent : Theme.text)
+        .background(on ? Theme.accent.opacity(Theme.tint) : configuration.isPressed ? Theme.panel2 : .clear)
+        .animation(Theme.press, value: configuration.isPressed)
+    }
+  }
+}
+
+/// How far in from the sheet's edge its words stand.
+private let sheetGutter: CGFloat = 16
+
 /// One artifact to open, as the chats sheet draws it: its kind's mark, its title and its age.
-struct ArtifactRow: View {
+private struct ArtifactRow: View {
   let item: ArtifactItem
   let now: Date
+  let last: Bool
   let open: () -> Void
 
   var body: some View {
-    MenuRow(height: 48, action: open) { _ in
+    SheetRow(last: last, action: open) {
       HStack(spacing: 10) {
-        Tile(ArtifactKindMark.symbol(item.kind), tint: Theme.violet, small: true)
-        Text(item.title).font(.kos(.body)).lineLimit(1).truncationMode(.tail)
-        Spacer(minLength: 8)
-        Text(ChatTime.relative(Date(timeIntervalSince1970: item.updatedAt / 1000), now: now)).font(.kos(.tiny)).monospacedDigit().foregroundStyle(Theme.faint)
+        Tile(ArtifactKindMark.symbol(item.kind), tint: Theme.violet, small: true).accessibilityLabel(ArtifactKindMark.word(item.kind))
+        ChatRowWords(item.title, at: Date(timeIntervalSince1970: item.updatedAt / 1000), now: now, finger: true)
       }
     }
-    .accessibilityLabel("\(ArtifactKindMark.word(item.kind)): \(item.title)")
     .accessibilityHint("Opens it to read")
   }
 }

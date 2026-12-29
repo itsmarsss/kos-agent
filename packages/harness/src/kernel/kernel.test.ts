@@ -375,7 +375,7 @@ describe("Kernel", () => {
     expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["pick a mug", "use the blue one", "and this?"]);
   });
 
-  it("hears words said mid-turn as they were edited while waiting, and not at all once dropped", async () => {
+  it("hears words said mid-turn, and not those dropped while they waited", async () => {
     const step: ModelResponse = { content: [{ type: "tool_use", id: "t1", name: "files.write", input: { path: "scratch/a.txt", content: "a" } }], stopReason: "tool_use", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
     const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
     const requests: GenerateRequest[] = [];
@@ -388,9 +388,8 @@ describe("Kernel", () => {
           seconds.push(kernel.handleMessage("use the blue one", { sessionId: chat, channel: "dashboard", owner: true }));
           seconds.push(kernel.handleMessage("never mind this", { sessionId: chat, owner: true }));
           await new Promise((done) => setTimeout(done, 30));
-          // Edited and dropped on the dashboard while the step runs.
-          const [blue, never] = kernel.pending.forConversation(chat);
-          kernel.pending.edit(blue!.id, "use the red one");
+          // Dropped while the step runs.
+          const never = kernel.pending.forConversation(chat)[1];
           kernel.pending.remove(never!.id);
           return step;
         }
@@ -409,12 +408,11 @@ describe("Kernel", () => {
     expect(await seconds[1]).toMatchObject({ reply: "", dropped: true });
     expect(requests).toHaveLength(2);
     const sent = JSON.stringify(requests[1]);
-    expect(sent).toContain("use the red one");
-    expect(sent).not.toContain("use the blue one");
+    expect(sent).toContain("use the blue one");
     expect(sent).not.toContain("never mind this");
     expect(kernel.pending.forConversation(chat)).toEqual([]);
     // Told as heard, for a surface showing the chat elsewhere; the dropped words are not.
-    expect(heard).toEqual([{ kind: "heard", conversationId: chat, said: "use the red one", pendingId: expect.any(Number), from: "dashboard" }]);
+    expect(heard).toEqual([{ kind: "heard", conversationId: chat, said: "use the blue one", pendingId: expect.any(Number), from: "dashboard" }]);
   });
 
   it("runs words said too late for a step as a turn of their own", async () => {
@@ -1859,8 +1857,8 @@ describe("Kernel", () => {
     const owner = kernel.profile.ownerId;
     kernel.facts.upsert(owner, { key: "name", value: "Sam", kind: "fact", pinned: true }, "test");
     kernel.facts.upsert(owner, { key: "favorite_tea", value: "oolong", kind: "preference" }, "test");
-    await kernel.handleMessage("which tea do I like, and is oolong a favorite tea?", { sessionId: "s1" });
-    const got = kernel.recalled("s1");
+    await kernel.handleMessage("which tea do I like, and is oolong a favorite tea?", { sessionId: primarySessionId(kernel.profile.ownerId) });
+    const got = kernel.recalled(primarySessionId(kernel.profile.ownerId));
     expect(got?.facts.map((f) => f.key)).toContain("name");
     expect(got?.facts.map((f) => f.key)).toContain("favorite_tea");
     expect(kernel.recalled("nothing")).toBeUndefined();

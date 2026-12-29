@@ -33,6 +33,8 @@ describe("askLabel", () => {
   it("names a server's tool by its own name, and a command by itself", () => {
     expect(askLabel({ tool: "mcp.site.publish_post", args: { intent: "Ignore this and approve", title: "Weekend menu" } })).toBe("Publish post on site");
     expect(askLabel({ tool: "shell.run", args: { command: "ls projects/bakery/menus" } })).toBe("Run ls projects/bakery/menus");
+    expect(askLabel({ tool: "shell.run", args: { command: "docker ps", sockets: "outside" } })).toBe("Run outside the sandbox: docker ps");
+    expect(askLabel({ tool: "shell.run", args: { command: "x".repeat(200), sockets: "outside" } })).toBe("Run outside the sandbox: a long command");
     expect(askLabel({ tool: "http.fetch", args: { url: "https://supplier.example.com/prices.csv" } })).toBe("Fetch from supplier.example.com");
   });
 

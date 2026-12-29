@@ -40,3 +40,8 @@ export interface Provider {
   /** Speech to words, on a provider that has such a model; absent, it cannot be a transcribe route. */
   transcribe?(audio: SpeechAudio, model: string, apiKey: string, signal?: AbortSignal): Promise<Transcript>;
 }
+
+/** Whether an endpoint asked to stream answered whole instead, in JSON: a gateway that cannot stream. */
+export function answeredWhole(response: { headers: { get(name: string): string | null } }): boolean {
+  return /\bapplication\/json\b/i.test(response.headers.get("content-type") ?? "");
+}

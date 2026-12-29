@@ -29,6 +29,7 @@ describe("a page's title", () => {
     expect(pageTitle({ name: "inbox" })).toBe("Inbox · KOS");
     expect(pageTitle({ name: "crons" })).toBe("Schedule · KOS");
     expect(pageTitle({ name: "chats", id: "c1" }, "Lisbon weekend")).toBe("Lisbon weekend · KOS");
+    expect(pageTitle({ name: "chats", id: "c1" }, "Lisbon weekend", true)).toBe("Listening · Lisbon weekend · KOS");
     expect(pageTitle({ name: "chats", id: "c1" }, "  ")).toBe("Chats · KOS");
   });
 });

@@ -51,7 +51,7 @@ const EDITABLE = "input, textarea, select, [contenteditable='true']";
  * Keep what is being typed into in sight while the keyboard comes and goes:
  * `--kb-inset` on the root says how much it covers, so a sheet can end above
  * it, and the focused field is scrolled into its scroller's view each time
- * the room changes. A sheet whose foot is pinned under its body hid a field
+ * the room changes; `data-keyboard`, that there is one. A sheet whose foot is pinned under its body hid a field
  * near the bottom behind the foot, the body having shrunk under it.
  */
 export function watchKeyboard(win: Window = window): () => void {
@@ -63,6 +63,7 @@ export function watchKeyboard(win: Window = window): () => void {
     frame = requestAnimationFrame(() => {
       const inset = vv ? keyboardInset(win.innerHeight, vv.height, vv.offsetTop, vv.scale) : 0;
       root.style.setProperty("--kb-inset", `${inset}px`);
+      root.toggleAttribute("data-keyboard", inset > 0);
       const field = win.document.activeElement;
       if (isCoarse() && field instanceof HTMLElement && field.matches(EDITABLE)) field.scrollIntoView({ block: "nearest" });
     });
@@ -81,9 +82,20 @@ export function watchKeyboard(win: Window = window): () => void {
   };
 }
 
-/** Whether the page itself is held still: a sheet's lock (scrollLock.ts), or a deck presented over it. */
+/** Say on the root that the page is pinched in (`data-zoomed`): a finger then pans it every way, not up and down alone (touch.css). */
+export function watchZoom(win: Window = window): () => void {
+  const vv = win.visualViewport;
+  const say = (): void => void win.document.documentElement.toggleAttribute("data-zoomed", (vv?.scale ?? 1) > 1.01);
+  say();
+  vv?.addEventListener("resize", say);
+  return () => vv?.removeEventListener("resize", say);
+}
+
+/** Whether the page itself is held still: a sheet's lock (scrollLock.ts), a deck presented over it, or a page that fills the window. */
 function pageHeld(doc: Document): boolean {
-  return doc.documentElement.hasAttribute("data-scroll-lock") || doc.documentElement.classList.contains("has-presenter");
+  const root = doc.documentElement;
+  // Held by name, or by its own overflow (a page the window's height, touch.css): a hidden root still scrolls when told to.
+  return root.hasAttribute("data-scroll-lock") || root.classList.contains("has-presenter") || /hidden|clip/.test(doc.defaultView?.getComputedStyle(root).overflowY ?? "");
 }
 
 /** Whether `el` can still scroll down the page (`by` over 0) or up it: the page's own scroller always scrolls, a box only when its overflow says so. */

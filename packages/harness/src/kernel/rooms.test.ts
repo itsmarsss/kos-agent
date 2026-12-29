@@ -34,7 +34,7 @@ describe("a guest-visible place's room", () => {
   /** KOS back up after a restart, over the same workspace. */
   const restart = async (): Promise<void> => {
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, notify: async () => undefined, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, notify: async () => undefined, chrome: { exists: () => false } });
   };
   const guest = { id: "g1", name: "Ana" };
   const place = { kind: "channel" as const, id: "c1", name: "leetcode" };
@@ -55,7 +55,7 @@ describe("a guest-visible place's room", () => {
         return reply("ok");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, notify: async () => undefined, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, notify: async () => undefined, chrome: { exists: () => false } });
     kernel.standUpProject({ name: "Daily", type: "tracker" });
     kernel.workspace.db.exec("CREATE TABLE daily_accounts (discord_user_id TEXT, leetcode_username TEXT)");
     board = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "LeetCode Board", projectSlug: "daily", brief: "You answer members about the board: link an account when asked." }).id;

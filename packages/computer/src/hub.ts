@@ -115,6 +115,11 @@ export class PairError extends Error {
 const BEGIN_TIMEOUT_MS = 315_000;
 const CALL_TIMEOUT_MS = 20_000;
 const PANEL_TIMEOUT_MS = 10_000;
+const HOUR_MS = 60 * 60_000;
+/** How far back the hub can say whether KOS was working a device, for words heard then and sent since. */
+const WORKED_KEPT_MS = 24 * HOUR_MS;
+/** How long after a session ends a microphone's words still count as heard over it: a video goes on playing, and a turn runs on. */
+const HEARD_AFTER_MS = 60_000;
 /** How long KOS waits for the owner to hand back a session they took over, on any device. */
 export const HAND_BACK_WAIT_MS = 5 * 60_000;
 /**
@@ -140,8 +145,10 @@ export class DeviceHub {
   readonly codes: PairingCodes;
   private readonly links = new Map<string, DeviceLink>();
   private readonly sessions = new Map<string, Session>();
-  /** When a session on one of the owner's own devices last ended. */
-  private lastOver: number | undefined;
+  /** The sessions on the owner's own devices that are over, for WORKED_KEPT_MS after they ended. */
+  private worked: { from: number; to: number }[] = [];
+  /** Since when this host knows of every one. */
+  private readonly since: number;
   /** Why a conversation's last session ended, so its next call can say so. */
   private readonly endings = new Map<string, EndReason | "offline" | "removed">();
   private readonly listeners = new Set<() => void>();
@@ -161,6 +168,7 @@ export class DeviceHub {
 
   constructor(private readonly deps: HubDeps) {
     this.codes = new PairingCodes(this.now);
+    this.since = this.now();
   }
 
   private readonly now = (): number => this.deps.now?.() ?? Date.now();
@@ -317,6 +325,22 @@ export class DeviceHub {
     return link?.ready === true ? Math.max(0, Math.min(WATCH_VERSION, link.watch)) : 0;
   }
 
+  /** Whether a device takes a running turn's story in pieces, as its hello said. */
+  takesStoryPieces(deviceId: string): boolean {
+    const link = this.links.get(deviceId);
+    return link?.ready === true && link.story >= 1;
+  }
+
+  /** The words each device is still to be given back, in the store. */
+  get debts(): Pick<DeviceStore, "owe" | "owed" | "settle"> {
+    return this.deps.store;
+  }
+
+  /** `text` with every secret value taken out, as every line does with what it sends. */
+  scrubbed(text: string): string {
+    return this.deps.scrub?.(text) ?? text;
+  }
+
   /** Tell one device something that needs no answer; nothing when it is offline. */
   tellDevice(deviceId: string, frame: { t: string } & Record<string, unknown>): void {
     this.links.get(deviceId)?.tell(frame);
@@ -326,10 +350,26 @@ export class DeviceHub {
    * Whether KOS is working one of the owner's own devices, or stopped within
    * `withinMs`: what any of their microphones hears then may be the room, or
    * what a screen plays. Never the cloud browser's session, which no room hears.
+   * `agoMs` asks it of a moment gone by; of one from before this host started
+   * or within `withinMs` after, when a session may just have ended with the last
+   * one, or longer ago than it keeps, the answer is yes, since it cannot say no.
    */
-  workedLately(withinMs: number): boolean {
-    if (this.lastOver !== undefined && this.now() - this.lastOver < withinMs) return true;
-    return [...this.sessions.values()].some((s) => !this.cloudId(s.device));
+  workedLately(withinMs: number, agoMs = 0): boolean {
+    const at = this.now() - agoMs;
+    if (agoMs > 0 && (at < this.since + withinMs || agoMs > WORKED_KEPT_MS)) return true;
+    if (this.worked.some((w) => w.from <= at && at - w.to < withinMs)) return true;
+    return [...this.sessions.values()].some((s) => s.startedAt <= at && !this.cloudId(s.device));
+  }
+
+  /**
+   * Whether words a microphone heard were heard while KOS worked one of the
+   * owner's devices, or just after. Words sent from a box say how long ago
+   * each was heard (`ago`, a list of ms) and are judged then; any others,
+   * now. An age that cannot be read counts as heard over the work.
+   */
+  heardOverWork(ago?: unknown): boolean {
+    const ages: unknown[] = ago === undefined ? [0] : Array.isArray(ago) && ago.length ? ago : [undefined];
+    return ages.some((ms) => typeof ms !== "number" || !(ms >= 0) || this.workedLately(HEARD_AFTER_MS, ms));
   }
 
   private cloudId(id: string): boolean {
@@ -452,7 +492,10 @@ export class DeviceHub {
   /** A session over on this side, why, and who ended it, said in the host's log. */
   private drop(session: Session, why: EndReason | "offline" | "removed", by: string): void {
     if (!this.sessions.delete(session.id)) return;
-    if (!this.cloudId(session.device)) this.lastOver = this.now();
+    if (!this.cloudId(session.device)) {
+      const now = this.now();
+      this.worked = [...this.worked.filter((w) => now - w.to <= WORKED_KEPT_MS + HOUR_MS), { from: session.startedAt, to: now }];
+    }
     this.log(`devices: session ${session.id} on ${this.named(session.device)} for chat ${session.conversation} ended: ${why}, by ${by}`);
     this.endings.set(session.conversation, why);
     for (const l of [...this.endListeners]) l(session, why);
@@ -858,6 +901,21 @@ export class DeviceHub {
     if (!link?.ready) throw new DeviceError("offline", "that Mac is not connected to KOS");
     if (!this.macsHere().some((d) => d.id === deviceId)) throw new DeviceError("not_here", "only the KOS for Mac on the computer KOS runs on holds a key to the vault");
     return link.call(method, params, timeoutMs);
+  }
+
+  /** A Mac here answered with this vault key: known while it is paired. */
+  heldVaultKey(deviceId: string, key: string): void {
+    this.deps.store.setVaultKey(deviceId, key);
+  }
+
+  /** The paired Mac that holds this vault key, or what is known without one. */
+  vaultKeyHolder(key: string): string | "unpaired" | "unseen" {
+    return this.deps.store.vaultKeyHolder(key);
+  }
+
+  /** The Macs here that have not told which vault key they hold. */
+  vaultKeysUnseen(): Device[] {
+    return this.macsHere().filter((d) => !this.deps.store.hasVaultKey(d.id));
   }
 
   /** End a session here and tell the device, without waiting on it: the overlay goes as soon as it hears. */

@@ -80,7 +80,7 @@ export { decidedWords, typedVia, type DecidedFacts, type DecidedVia, type LapseV
 
 export { hasSecretRef, usesSecret } from "./secretref.js";
 export { isPublicSuffix, registrableDomain } from "./domain.js";
-export { cleanWhere, keptSources, readSources, readWords, sameSource, taintLine, TAINT_SOURCES_MAX, type TaintKind, type TaintSource } from "./taint.js";
+export { cleanWhere, inQuotes, keptSources, readSources, readWords, sameSource, taintLine, TAINT_SOURCES_MAX, type TaintKind, type TaintSource } from "./taint.js";
 export {
   SECRET_FIELDS,
   SECRET_KINDS,
@@ -102,12 +102,14 @@ export {
   type SecretPolicy,
   type SecretRemember,
   type SecretSummary,
+  type SecretServer,
   type SecretSurface,
   type SecretUse,
   type SecretUseRow,
   type SecretValues,
   type VaultSlotKind,
   type VaultStatus,
+  sentInClear,
 } from "./secrets.js";
 
 export { BIDI, showInvisible, withoutUnseen } from "./invisible.js";
@@ -122,8 +124,11 @@ export {
   askRisk,
   folded,
   askView,
+  FULL_ACCESS,
+  fullAccessElsewhere,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
+  SERVER_TRUST,
   DETACHED_WORDS,
   type AskBar,
   type AskBarCategory,
@@ -228,7 +233,7 @@ export {
   type RunOptions,
 } from "./screenrun.js";
 export { actionOf, browserLine, computerLine, runRefusal, withLines } from "./actionlines.js";
-export { APPROVED_PREFIX, DENIED_PREFIX, LAPSED_PREFIX, NOT_RUN_PREFIX, OLD_DENIED_PREFIX, isUndone, outcomeOf, type CallOutcome } from "./calloutcome.js";
+export { APPROVED_PREFIX, DENIED_PREFIX, LAPSED_PREFIX, NOT_RUN_PREFIX, OLD_DENIED_PREFIX, isUndone, outcomeOf, type CallFate, type CallOutcome } from "./calloutcome.js";
 export { GAP_MS, clockWords, dayNumber, dayWords, markWords, momentWords, readerTime, timeMarks, type TimeMark } from "./chattime.js";
 export { TIME_TOKEN, formatTime, instantOf, relativeWords, styleOf, timeCard, timesInWords, timeWords, withUnixTimes, type TimeStyle } from "./time.js";
 export { isState, STATE_WORDS, stateOfRun, type State, type StateTone } from "./states.js";
@@ -324,14 +329,11 @@ export {
   AUTO_NEVER_DOC,
   AUTO_SESSIONS,
   AUTO_SPANS,
-  CHAT_MODES,
-  cycled,
   leftWords,
   liveMode,
   MODE_WORDS,
   modeLabel,
   modeTip,
-  nextMode,
   parseChatMode,
   spanOf,
   untilOf,
@@ -345,6 +347,7 @@ export {
   engineModel,
   ENGINE_SIGNED_OUT,
   isModelId,
+  EFFORT_WORDS,
   MODEL_EFFORTS,
   parseModelPick,
   pickLabel,
@@ -395,7 +398,7 @@ export { messageKeysIn, quietReason, quietWords } from "./quiet.js";
 export { errorWords, isTransient } from "./errorwords.js";
 export { ADMIN_CONSENT_REDIRECT, ADMIN_CONSENT_SCOPES, adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf, terminalLine } from "./accountlinks.js";
 
-export type { UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";
+export type { OwnerLine, UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";
 export {
   approvedSearch,
   BROWSE_GRANT_TOOL,
@@ -420,3 +423,10 @@ export {
   type BrowsingGrant,
 } from "./browsegrant.js";
 export { NO_PROJECT, placeRun, RUN_KIND_WORDS, runHasWords, runPasses, type ChatLike, type JobLike, type RunFilter, type RunKind, type RunLike, type RunLookup, type RunPlace } from "./runplace.js";
+export { VOICE_BARS, VoiceBars } from "./voicebars.js";
+export { BOX_MICS, BOX_SETTLE_MS, BOX_WIDTHS, BOX_WORDS, boxChipWords, boxNewcomers, boxRow, possibleBox, type BoxControl, type BoxLeft, type BoxMic, type BoxRight, type BoxRow, type BoxState, type BoxWidth, type BoxWords } from "./composerbox.js";
+export { KEY_SHAPES, mayBeginSecret, mayKeep, SECRET_VALUES } from "./secretshapes.js";
+export { luhn, secretsIn, withoutSecret, type FoundSecret } from "./secretwords.js";
+export { KOS_HEADER, DASHBOARD_SENDER, messageIdOf, messageKey, newMessageId, OTHER_WORDS, ownMessageId, type MessageStanding, type HadMessage } from "./messageid.js";
+export { CHAT_END, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, chatHead, MESSAGE_LOOK, MESSAGE_STATES, MESSAGE_WORDS, messageRow, QUEUED_STORY, type MessageRow, type MessageState, type ChatHeadFace, type ChatHeadRow, type ChatHeadState, type ChatHeadTone, type ChatLink, workingLine, type WorkingLine, type WorkingState, CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_ROW_LOOK, NEW_CHAT_COMMANDS, chatAge, chatEmpty, startsChat, type ChatEmptyRow, chatAgeSaid, MESSAGE_MENU_LOOK, MESSAGE_MENU_WORDS, messageMenu, ownLineState, ownWords, type MessageMenuEntry, type MessageMenuFor, type MessageMenuState } from "./chatpieces.js";
+export { askCame, askLeft, DONE_MARK, endUndone, FAILED_MARK, readStepEnd, readStepLine, RUNNING_STEP, STEP_ENDS, STEP_LINE_END, STEP_LINE_TIME, STEP_MARK, STEP_TONES, STEP_WORDS, stepAsked, stepEnd, STEPS_LOOK, stepsChip, stepsShown, stepTime, stepWords, tieAsks, turnFoot, WAITING_ON_YOU, type CallKnown, type StepEnd, type StepSaid, type StepsChip, type StepTone, type StoryStep, type TurnFootState, type StepAsk } from "./steps.js";

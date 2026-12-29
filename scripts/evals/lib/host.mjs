@@ -24,18 +24,17 @@ export function sql(workspace, query) {
 
 /**
  * What keeps a scratch host off the owner's own: a HOME of its own (so ~/.kos,
- * its vault, device keys and write key are the scratch's), a Chrome port
- * apart from the owner's 9225, and a KOS for Mac rebuild that does nothing.
+ * its vault, device keys and write key are the scratch's), and a KOS for Mac
+ * rebuild that does nothing.
  * The SDK engine keeps the owner's Claude login and its logs where sdkCalls reads them.
  */
-export function scratchEnv(dir, port) {
+export function scratchEnv(dir) {
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
   return {
     HOME: home,
     KOS_ENV_FILE: join(dir, ".env"),
     KOS_VAULT_DIR: join(home, ".kos", "secrets"),
-    KOS_BROWSER_PORT: String(port + 5_000),
     KOS_DEVICE_MAC_INSTALL: "/usr/bin/true",
     CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"),
   };
@@ -63,7 +62,7 @@ export class Host {
     // Detached and on its own log, so the runner can be stopped without the host, and the other way round.
     this.proc = spawn("node", [join(this.root, "packages/cli/dist/main.js"), "serve", "--workspace", this.workspace, "--host", "127.0.0.1", "--port", String(this.port)], {
       cwd: this.dir,
-      env: { ...process.env, ...scratchEnv(this.dir, this.port), DISCORD_TOKEN: "", KOS_OWNER_DISCORD: "", KOS_DISCORD_GUILD: "", KOS_OWNER_IMESSAGE: "", ...this.extraEnv },
+      env: { ...process.env, ...scratchEnv(this.dir), DISCORD_TOKEN: "", KOS_OWNER_DISCORD: "", KOS_DISCORD_GUILD: "", KOS_OWNER_IMESSAGE: "", ...this.extraEnv },
       stdio: ["ignore", log, log],
       detached: true,
     });

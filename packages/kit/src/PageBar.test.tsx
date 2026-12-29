@@ -118,22 +118,6 @@ describe("the details card", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("is held open by the page when it says so, and tells it each way it shuts", () => {
-    const told = vi.fn();
-    const { rerender } = render(<PageBar title="Secrets" details={details} detailsOpen onDetailsOpen={told} />);
-    const title = screen.getByRole("button", { name: /Secrets/ });
-    expect(title.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "About Secrets" }), { key: "Escape" });
-    expect(told).toHaveBeenLastCalledWith(false);
-    // Still open until the page says otherwise: the page holds it.
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    rerender(<PageBar title="Secrets" details={details} detailsOpen={false} onDetailsOpen={told} />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(title, { detail: 1 });
-    expect(told).toHaveBeenLastCalledWith(true);
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
   it("puts the focus in the field the page marks to be typed into first", () => {
     render(
       <PageBar
@@ -146,9 +130,9 @@ describe("the details card", () => {
             </form>
           ),
         }}
-        detailsOpen
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: /Secrets/ }), { detail: 1 });
     expect(document.activeElement).toBe(screen.getByLabelText("Passphrase"));
   });
 
@@ -262,6 +246,22 @@ describe("the status chip", () => {
     render(<PageBar title="Weekend menu" status={{ tone: "warn", word: "Read outside text", opensDetails: true }} details={{ about: "It read a web page.", children: <button type="button">Trust this chat again</button> }} />);
     fireEvent.click(screen.getByRole("button", { name: "Read outside text" }));
     expect(screen.getByRole("dialog", { name: "About Weekend menu" }).textContent).toContain("Trust this chat again");
+  });
+
+  it("goes to what its state asks for on the page, saying it opens nothing", () => {
+    const onPress = vi.fn();
+    render(<PageBar title="Secrets" status={{ tone: "needs", word: "Vault locked", onPress }} />);
+    const chip = screen.getByRole("button", { name: "Vault locked" });
+    expect(chip.getAttribute("aria-haspopup")).toBeNull();
+    fireEvent.click(chip);
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
+  it("shows two states where neither may hide the other, the card hung from the one that opens it", () => {
+    render(<PageBar title="Weekend menu" titleStill status={[{ tone: "needs" }, { tone: "warn", word: "Read outside text", opensDetails: true }]} details={{ children: <button type="button">Trust this chat again</button> }} />);
+    expect(screen.getAllByRole("status").map((s) => s.textContent)).toEqual(["Needs you", "Read outside text"]);
+    fireEvent.click(screen.getByRole("button", { name: "Read outside text" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Trust this chat again");
   });
 
   it("says its state in words, as a status", () => {

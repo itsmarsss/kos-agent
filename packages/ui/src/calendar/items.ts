@@ -1,17 +1,15 @@
 import { outlookEventUrl, stateOfRun, type State } from "@kos/shared";
+import { addDays, clockOf, daysBetween, daysOf, dayWords, foldWords, isFold, todayIn, wallOf, titleWords, type AccountProvider, type CalendarFeed, type CalendarItem, type CalendarSource } from "@kos/shared/calendar";
 
-import type { AccountProvider, CalendarFeed, CalendarItem, CalendarScope, CalendarSource } from "../api.js";
-import { daysOf } from "./layout.js";
-import { foldWords, isFold } from "./runs.js";
-import { addDays, clockOf, dayWords, daysBetween, todayIn, wallOf } from "./time.js";
+import type { CalendarScope } from "../api.js";
 
 /** The sources, each by the name the owner knows it by. An account's own label names its events (`sourceWords`). */
-export const SOURCES: readonly { id: CalendarSource; label: string; hint: string }[] = [
-  { id: "local", label: "KOS", hint: "Events, deadlines and reminders you or KOS made" },
-  { id: "google", label: "Google", hint: "A Google account's calendars, read only" },
-  { id: "microsoft", label: "Outlook", hint: "A Microsoft account's Outlook calendars, read only" },
-  { id: "cron", label: "Runs", hint: "Each schedule's runs, to come and past" },
-  { id: "task", label: "Tasks", hint: "Tasks with a due date" },
+export const SOURCES: readonly { id: CalendarSource; label: string; hint?: string }[] = [
+  { id: "local", label: "KOS" },
+  { id: "google", label: "Google", hint: "Read only" },
+  { id: "microsoft", label: "Outlook", hint: "Read only" },
+  { id: "cron", label: "Runs" },
+  { id: "task", label: "Tasks" },
 ];
 
 /** Each provider's calendar by the name the owner knows it by. */
@@ -23,7 +21,8 @@ export interface LegendEntry {
   key: string;
   source: CalendarSource;
   label: string;
-  hint: string;
+  /** What cannot be told from its name. */
+  hint?: string;
   color?: string;
 }
 
@@ -31,9 +30,9 @@ export interface LegendEntry {
 export function legendOf(feed: Pick<CalendarFeed, "accounts"> | null): LegendEntry[] {
   const own = (id: CalendarSource): LegendEntry => {
     const s = SOURCES.find((x) => x.id === id)!;
-    return { key: id, source: id, label: s.label, hint: s.hint };
+    return { key: id, source: id, label: s.label, ...(s.hint ? { hint: s.hint } : {}) };
   };
-  const accounts = Object.entries(feed?.accounts ?? {}).map(([id, a]): LegendEntry => ({ key: id, source: a.provider, label: a.label, hint: `${a.label}'s ${PROVIDER_CALENDAR[a.provider]}, read only`, color: a.color }));
+  const accounts = Object.entries(feed?.accounts ?? {}).map(([id, a]): LegendEntry => ({ key: id, source: a.provider, label: a.label, hint: "Read only", color: a.color }));
   return [own("local"), ...accounts, own("cron"), own("task")];
 }
 
@@ -76,16 +75,6 @@ export function itemWork(item: CalendarItem): Work[] {
   if (item.project) work.push({ kind: "project", id: item.project });
   if (item.chat) work.push({ kind: "chat", id: item.chat });
   return work;
-}
-
-/** Whether the title only names its blob's own schedule ("blob.watch"), which the blob's mention says on its own. */
-export function namesItsBlob(item: CalendarItem): boolean {
-  return !!item.blob && item.title === `blob.${item.blob}`;
-}
-
-/** An item's title in words: a blob's own schedule as "watch's schedule". */
-export function titleWords(item: CalendarItem): string {
-  return namesItsBlob(item) ? `${item.blob!}'s schedule` : item.title;
 }
 
 /** What a screen reader hears for an item on a grid: its title, when, and where it is from. */

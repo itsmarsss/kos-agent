@@ -144,7 +144,14 @@ export const BY_HOUR_SQL = `SELECT (created_at / 3600000) * 3600000 AS hour,
          FROM audit_log WHERE created_at >= ?
          GROUP BY hour ORDER BY hour`;
 
+/** One chat's calls since a time (`callsSince`): read by `audit_log_at` too, as an index by chat alone would be built over the whole log at an upgrade's first start. */
+export const CALLS_SINCE_SQL = `SELECT * FROM audit_log WHERE created_at >= ? AND conversation_id = ? ORDER BY created_at, id`;
+
+/** The run an ask's yes made (`approvedRun`): read for each step a chat left as an ask, by `audit_log_approval`. */
+export const APPROVED_RUN_SQL = `SELECT result, is_error FROM audit_log WHERE approval_id = ? ORDER BY id DESC LIMIT 1`;
+
 function ensureAuditIndexes(db: Db): void {
+  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_approval ON audit_log (approval_id) WHERE approval_id IS NOT NULL`);
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_run ON audit_log (run_id) WHERE run_id IS NOT NULL`);
   // Calls with no run, by chat and time (how a run from before run ids finds its steps), and by time alone (what ran outside any run).
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun ON audit_log (conversation_id, created_at) WHERE run_id IS NULL`);
@@ -272,6 +279,11 @@ export class AuditLog {
     return this.db.prepare(BY_HOUR_SQL).all(since) as HourCount[];
   }
 
+  /** Every call one chat made since a time, oldest first. */
+  callsSince(conversationId: string, since: number): AuditRecord[] {
+    return (this.db.prepare(CALLS_SINCE_SQL).all(since, conversationId) as Row[]).map(toRecord);
+  }
+
   /** The newest call's id, 0 before any: a mark to count a run's own calls from. */
   lastId(): number {
     const row = this.db.prepare(`SELECT MAX(id) AS id FROM audit_log`).get() as { id: number | null };
@@ -318,8 +330,14 @@ export class AuditLog {
 
   /** How the call an ask's yes ran went: its last audited run, none when it never ran. */
   approvedOutcome(approvalId: number): "failed" | "ok" | undefined {
-    const row = this.db.prepare(`SELECT is_error FROM audit_log WHERE approval_id = ? ORDER BY id DESC LIMIT 1`).get(approvalId) as { is_error: number } | undefined;
-    return row ? (row.is_error === 1 ? "failed" : "ok") : undefined;
+    const run = this.approvedRun(approvalId);
+    return run && (run.isError ? "failed" : "ok");
+  }
+
+  /** The call an ask's yes ran, as last audited: what it answered, and whether it failed; none when it never ran. */
+  approvedRun(approvalId: number): { result: string; isError: boolean } | undefined {
+    const row = this.db.prepare(APPROVED_RUN_SQL).get(approvalId) as { result: string | null; is_error: number } | undefined;
+    return row && { result: row.result ?? "", isError: row.is_error === 1 };
   }
 
   /** One call in full, for a reader who opened it. */

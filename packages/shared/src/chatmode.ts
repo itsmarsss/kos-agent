@@ -4,14 +4,11 @@
  * Ask, the default, asks the owner before each one, as the approval queue
  * always has. Auto goes ahead without asking, for the owner's own turns in
  * that chat, within what Auto never covers. Every surface sets it from its
- * composer's chip, Auto only as a choice in its menu, never by a key; the
+ * message box's one menu, Auto only as a choice in it, never by a key; the
  * harness alone decides what it lets through.
  */
 
 export type ChatModeName = "ask" | "auto";
-
-/** The order a press on the chip goes through. */
-export const CHAT_MODES: readonly ChatModeName[] = ["ask", "auto"];
 
 export interface ChatMode {
   mode: ChatModeName;
@@ -22,16 +19,6 @@ export interface ChatMode {
 }
 
 export const ASK: ChatMode = { mode: "ask" };
-
-/** The mode after this one, round the cycle. */
-export function nextMode(mode: ChatModeName): ChatModeName {
-  return CHAT_MODES[(CHAT_MODES.indexOf(mode) + 1) % CHAT_MODES.length]!;
-}
-
-/** What a press on the chip makes of a mode: the next one, Auto with no bounds; the menu sets those. */
-export function cycled(mode: ChatMode): ChatMode {
-  return nextMode(mode.mode) === "auto" ? { mode: "auto" } : ASK;
-}
 
 /** The mode as it stands at `now`: Ask when none is kept or Auto's time ran out. */
 export function liveMode(mode: ChatMode | undefined, now: number): ChatMode {
@@ -68,24 +55,31 @@ export const AUTO_SPANS: readonly AutoSpan[] = [
   { id: "8h", label: "For 8 hours", short: "8 hours" },
 ];
 
+const HOUR_MS = 3_600_000;
+
 /** The `until` a span sets, from `now`. */
 export function untilOf(span: AutoSpan["id"], now: number): ChatMode["until"] {
   if (span === "task") return "task";
-  if (span === "1h") return now + 3_600_000;
-  if (span === "8h") return now + 8 * 3_600_000;
+  if (span === "1h") return now + HOUR_MS;
+  if (span === "8h") return now + 8 * HOUR_MS;
   return undefined;
 }
 
-/** The span a mode was set for, to light its line in the menu; "timed" for an hour count, which the chip counts down. */
-export function spanOf(mode: ChatMode): Exclude<AutoSpan["id"], "1h" | "8h"> | "timed" {
+/**
+ * The span a mode was set for, to light its line in the menu. A time is kept
+ * as when it ends, not as what was picked: over an hour of it left was 8
+ * hours, and of less either may be what is left, so it is "timed".
+ */
+export function spanOf(mode: ChatMode, now: number): Exclude<AutoSpan["id"], "1h"> | "timed" {
   if (mode.until === "task") return "task";
-  return mode.until === undefined ? "off" : "timed";
+  if (mode.until === undefined) return "off";
+  return mode.until - now > HOUR_MS ? "8h" : "timed";
 }
 
-/** Time left, as a person says it: "45m", "7h", "7h 40m", "under a minute". */
+/** Time left, as a person says it, a minute begun counted whole, so one hour just set is "1h": "45m", "7h", "7h 40m", "under a minute". */
 export function leftWords(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "under a minute";
+  if (ms < 60_000) return "under a minute";
+  const minutes = Math.ceil(ms / 60_000);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;
@@ -97,6 +91,13 @@ export function modeLabel(mode: ChatMode, now: number): string {
   if (live.mode === "ask") return "Ask";
   if (live.until === "task") return "Auto · this task";
   return typeof live.until === "number" ? `Auto · ${leftWords(live.until - now)}` : "Auto";
+}
+
+/** What is left of Auto, for a chip's few words: "7h 40m", "this task", or nothing where it lasts until turned off. */
+export function autoLeft(mode: ChatMode, now: number): string {
+  const live = liveMode(mode, now);
+  if (live.until === "task") return "this task";
+  return typeof live.until === "number" ? leftWords(live.until - now) : "";
 }
 
 /** What each mode does, for the chip's tooltip and the menu. */
@@ -113,11 +114,10 @@ export const MODE_WORDS: Record<ChatModeName, { label: string; does: string; sho
   },
 };
 
-/** The tooltip on the chip: the mode, what it does, and how to change it. */
+/** The tooltip on the chip: the mode and what it does. */
 export function modeTip(mode: ChatMode, now: number): string {
   const live = liveMode(mode, now);
-  const change = live.mode === "auto" ? "Press for Ask; more in the menu." : "Press to choose a mode.";
-  return `${modeLabel(live, now)}: ${MODE_WORDS[live.mode].does} ${change}`;
+  return `${modeLabel(live, now)}: ${MODE_WORDS[live.mode].does}`;
 }
 
 /** Where what Auto never covers is written out (docs/browser-extension.md, The chat's mode): the menu links there and says none of it. Enforced in the harness. */

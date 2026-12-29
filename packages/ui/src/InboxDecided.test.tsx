@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DecidedAction, type DecidedQuery } from "./api.js";
 import { DECIDED_FIRST, DECIDED_PAGE, InboxDecided, type InboxDecidedProps } from "./InboxDecided.js";
@@ -17,9 +17,12 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
 });
+// Midday by the local clock, so what was decided a while ago is today's whenever and wherever the tests run.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 3, 12) }));
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const STATUSES: DecidedAction["status"][] = ["approved", "approved", "denied", "expired"];

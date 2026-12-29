@@ -51,10 +51,13 @@ export function connectChannel(
   // The turn's own conversation is known before it runs. A message addressed
   // to an agent runs in the agent's thread; a bound channel's turn runs in
   // the conversation it is bound to.
-  const conversationOf = (ctx: { text?: string; conversationId?: string; channel: string; userId: string; conversationKey?: string; guest?: boolean }): string => {
-    // A guest's words run where the place puts them, never in a blob's own thread.
+  // A guest's words run where the place puts them, never in a blob's own thread.
+  const blobThread = (ctx: { text?: string; guest?: boolean }): string | undefined => {
     const addressed = ctx.text && !ctx.guest ? kernel.addressedAgent(ctx.text) : undefined;
-    return addressed ? agentConversationId(addressed.name) : (ctx.conversationId ?? kernel.conversationFor(ctx.channel, ctx.userId, ctx.conversationKey).id);
+    return addressed && agentConversationId(addressed.name);
+  };
+  const conversationOf = (ctx: { text?: string; conversationId?: string; channel: string; userId: string; conversationKey?: string; guest?: boolean }): string => {
+    return blobThread(ctx) ?? ctx.conversationId ?? kernel.conversationFor(ctx.channel, ctx.userId, ctx.conversationKey).id;
   };
   // Asks decided from this surface, so a second press says so rather than naming the dashboard.
   const decidedHere = new Set<number>();
@@ -82,16 +85,33 @@ export function connectChannel(
       });
     },
     // A turn running or queued where the message is going: the surface says "queued".
+    claim: ({ mid, as, again }) => kernel.sent.claim(mid, as, again),
+    tookBack: (id) => kernel.tookBack(id),
     isBusy: (ctx) => kernel.laneDepth(conversationOf(ctx)) > 0,
     // A chat in Auto says so on its story too, as its answer does.
     isAuto: (ctx) => kernel.chatMode(conversationOf(ctx)).mode === "auto",
+    // A blob's story carries its name, as its answer does.
+    answeredBy: (ctx) => kernel.senderFor(blobThread(ctx))?.name,
     // The newest step's picture beside the story.
     pictureOf: (frameId) => kernel.frames.pictureOf(frameId),
     scrub: (text) => kernel.secrets.scrub(text),
     handleTurn: async (ctx) => {
       // The kernel owns conversation resolution and the /new, /chats, /switch
       // verbs, so every adapter behaves the same without implementing any of it.
-      const res = await kernel.handleChannelTurn({
+      const { rewind, conversationId } = ctx;
+      const turn = (): ReturnType<Kernel["handleChannelTurn"]> => rewind && conversationId !== undefined ? kernel.rewindFrom({
+        conversationId,
+        channel: ctx.channel,
+        rewind,
+        text: ctx.text,
+        ...(ctx.context ? { context: ctx.context } : {}),
+        ...(ctx.contextRides ? { contextRides: true } : {}),
+        ...(ctx.contextTaint ? { contextTaint: ctx.contextTaint } : {}),
+        ...(ctx.spoken ? { spoken: true } : {}),
+        ...(ctx.spoken && ctx.duringSession ? { duringSession: true } : {}),
+        ...(ctx.mid !== undefined ? { mid: ctx.mid } : {}),
+        ...(adapter.takesBack ? { takesBack: true } : {}),
+      }) : kernel.handleChannelTurn({
         text: ctx.text,
         userId: ctx.userId,
         channel: ctx.channel,
@@ -112,8 +132,11 @@ export function connectChannel(
         ...(ctx.late ? { late: true } : {}),
         ...(ctx.sentAt !== undefined ? { sentAt: ctx.sentAt } : {}),
         ...(ctx.missed?.length ? { missed: ctx.missed } : {}),
+        ...(ctx.mid !== undefined ? { mid: ctx.mid } : {}),
         ...(adapter.contained ? { contained: true } : {}),
+        ...(adapter.takesBack ? { takesBack: true } : {}),
       });
+      const res = await (ctx.mid !== undefined ? kernel.sent.through(ctx.mid, turn) : turn());
       // The owner asked from this surface and the answer lands on it, so
       // the thread is read as far as they are concerned.
       kernel.conversations.markRead(res.conversationId);
@@ -122,7 +145,7 @@ export function connectChannel(
       // its story until the rest of it has run.
       // Taken into the turn already running here: that turn answers it.
       if (res.steered) return { text: "", steered: true };
-      // Dropped or forked away on the dashboard while it waited.
+      // Taken back while it waited.
       if (res.dropped) return { text: "", dropped: true };
       const waiting = res.suspended ? { suspended: true as const } : {};
       // A chat in Auto went ahead without asking: its answer says so where no chip shows it.
@@ -163,7 +186,7 @@ export function connectChannel(
       // The surface is named, so a secret's ask is refused here and said where to decide it.
       // A paired device's own panel names the device too, so a yes from where KOS's hand is can be refused. Any other
       // surface (Discord's buttons among them) names none, and is judged as the dashboard is.
-      const device = DEVICE_PANELS.has(ctx.channel) ? { device: ctx.deciderId } : {};
+      const device: { device?: string } = DEVICE_PANELS.has(ctx.channel) ? { device: ctx.deciderId } : {};
       const run = ctx.approved ? kernel.approve(id, undefined, { remember: ctx.remember === true, surface: ctx.channel, ...device, ...(ctx.code !== undefined ? { code: ctx.code } : {}) }) : kernel.deny(id, undefined, { surface: ctx.channel, ...device });
       const recorded = kernel.approvals.get(id)?.status;
       const done = run
@@ -176,7 +199,7 @@ export function connectChannel(
           else if (!res.ok) text = res.message;
           // The answer a decision resumes is the asking chat's: without previews while that chat is tainted.
           const quiet = chat && kernel.chatTaint(chat).length ? { noPreviews: true } : {};
-          if (text) await adapter.send(options.ownerRecipientId, { text, ...quiet });
+          if (text) await adapter.send(device.device ?? options.ownerRecipientId, { text, ...quiet, ...(chat ? { conversationId: chat } : {}) });
         })
         .catch((err: unknown) => console.error(`[channels] approval #${id} failed after it was recorded: ${err instanceof Error ? err.message : String(err)}`));
       // Nothing was decided: no outcome to label, only what went wrong to say.

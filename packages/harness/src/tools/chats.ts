@@ -1,10 +1,11 @@
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
+import { StoppedWithTurn } from "../agent/registry.js";
 import { tokenize } from "../memory/facts.js";
 import { heardWith, OVERHEARD_SHORT } from "../models/heard.js";
 import { isOverheard, saidText, toolUsesOf } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
-import { guestOrigin, isOwnerTurn, turnOrigin } from "../kernel/caller.js";
+import { guestOrigin, isOwnerTurn, turnOrigin, turnStop } from "../kernel/caller.js";
 import { reachesAll } from "../kernel/caretaker.js";
 import { blobOf, standingKind, type Conversation, type ConversationStore, type Standing } from "../kernel/conversations.js";
 import type { CongregationMember } from "../kernel/progress.js";
@@ -135,8 +136,14 @@ export interface Dispatched {
   ended?: Promise<DispatchEnd>;
 }
 
+/** What the one waiting on a dispatched turn holds of it: `stop` ends that turn alone, or keeps it from starting; `started` is told as it begins, once its chat is free. */
+export interface DispatchWait {
+  stop: AbortSignal;
+  started?: () => void;
+}
+
 /** Run a turn in another conversation; resolves with its reply, or with "waiting on you" and how it ends. */
-export type Dispatch = (conversationId: string, text: string) => Promise<Dispatched>;
+export type Dispatch = (conversationId: string, text: string, wait?: DispatchWait) => Promise<Dispatched>;
 
 /**
  * What a handed-over turn came to: its answer, a wait on the owner's
@@ -153,6 +160,65 @@ export interface HandedTo {
 /** What the caller is told when its task is handed over rather than waited on. */
 export const HANDED_OVER =
   "Handed over. Do not wait for it: say it is running and end your turn. Its answer lands in this chat as a note.";
+
+/** What the caller is told when its quick task takes longer than the owner's turn waits. */
+export const STILL_RUNNING = "Still running, and it goes on. Say that it is still running and that its answer comes here, with nothing of where it runs, and end your turn. It lands in this chat as a note.";
+
+/** The same, for one its chat has not begun: it is busy with other work. */
+export const WAITS_ITS_TURN = "Not begun yet: it waits its turn behind other work under way, and goes on by itself. Say so, and that its answer comes here, with nothing of where it runs, and end your turn. It lands in this chat as a note.";
+
+/** The same, when the owner's own words ended the wait: they come beside this result, or as the next turn. */
+const SAID_MORE = "The owner said more: if their words came with this, answer those too, then end your turn.";
+
+/** What the caller is told when its quick task stopped on an approval, which the owner is shown in this chat. */
+export const ASKS_OWNER = "It asks the owner first, and they are shown the ask here. Say in a line what waits for their yes and end your turn. Its answer lands in this chat.";
+
+/** How long the owner's own turn waits for a quick task before it is handed over. */
+const QUICK_MS = 60_000;
+
+/** When a turn's minute is up, by its stop: one minute for all its quick tasks, from the first. */
+const quickUntil = new WeakMap<AbortSignal, number>();
+
+/** What is left of the calling turn's minute. */
+function quickLeft(waitMs: number): number {
+  const mine = turnStop.getStore();
+  if (!mine || waitMs === 0) return waitMs;
+  const until = quickUntil.get(mine) ?? Date.now() + waitMs;
+  quickUntil.set(mine, until);
+  return Math.max(0, until - Date.now());
+}
+
+/** The work's end within `ms` and before the owner says more, else which of the two it was; the work goes on. */
+async function soon<T extends object>(work: Promise<T>, ms: number, heard: Delegation["heard"]): Promise<T | "late" | "heard"> {
+  let done: (why: "late" | "heard") => void = () => undefined;
+  const late = new Promise<"late" | "heard">((resolve) => (done = resolve));
+  const timer = setTimeout(() => done("late"), ms);
+  const off = heard?.(() => done("heard"));
+  return Promise.race([work, late]).finally(() => {
+    clearTimeout(timer);
+    off?.();
+  });
+}
+
+/** Give a task and wait on it: a Stop of the turn that waits stops the task too, and ends the wait, until `wait` is over. */
+async function waitedOn<T>(dispatch: Dispatch, conversationId: string, text: string, wait: (running: Promise<Dispatched>) => Promise<T>, started?: () => void): Promise<T> {
+  const mine = turnStop.getStore();
+  if (mine?.aborted) throw new StoppedWithTurn("stopped, and the task with it");
+  const stop = new AbortController();
+  let end = (): void => undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    end = () => {
+      stop.abort(mine?.reason);
+      reject(new StoppedWithTurn("stopped, and the task with it"));
+    };
+  });
+  mine?.addEventListener("abort", end, { once: true });
+  try {
+    return await Promise.race([wait(dispatch(conversationId, text, { stop: stop.signal, ...(started ? { started } : {}) })), stopped]);
+  } finally {
+    mine?.removeEventListener("abort", end);
+  }
+}
 
 /**
  * Start a turn in another conversation and return before it runs.
@@ -206,13 +272,31 @@ function safely(conversationId: string, settle: (outcome: HandOverOutcome) => vo
  * Any other caller (a project orchestrator working for the root, a blob, a
  * schedule's run, the caretaker) waits for the answer, so it can chain work
  * that depends on it and report what was done rather than that it started.
+ *
+ * `waitMs` is for a question of the owner's, or a small change: the answer
+ * is what they wait for, so their turn waits for it too, that long at most.
+ *
+ * A Stop pressed while the caller waits stops the task with it, and nothing
+ * lands; once handed over, the task is its own chat's to stop. More words
+ * from the owner end the wait too, and the task is handed over.
  */
-export async function delegate(deps: Delegation, to: HandedTo, text: string): Promise<{ reply: string } | { note: string }> {
+export async function delegate(deps: Delegation, to: HandedTo, text: string, waitMs = 0): Promise<{ reply: string } | { note: string }> {
   if (deps.handOver && deps.ownerWaiting?.()) {
-    deps.handOver(to, text);
-    return { note: HANDED_OVER };
+    const left = quickLeft(waitMs);
+    if (left === 0) {
+      deps.handOver(to, text);
+      return { note: HANDED_OVER };
+    }
+    let begun = false;
+    const { running, res } = await waitedOn(deps.dispatch, to.id, text, async (running) => ({ running, res: await soon(running, left, deps.heard) }), () => (begun = true));
+    if (typeof res === "object" && !res.ended) return { reply: quoteAnswer(res.reply) };
+    // Longer than that, the owner said more, or held on an approval: from here it is a handed-over task as any other, its ask included.
+    deps.handOver(to, text, running);
+    if (typeof res === "object") return { note: ASKS_OWNER };
+    const stands = begun ? STILL_RUNNING : WAITS_ITS_TURN;
+    return { note: res === "heard" ? `${stands} ${SAID_MORE}` : stands };
   }
-  const res = await deps.dispatch(to.id, text);
+  const res = await waitedOn(deps.dispatch, to.id, text, (running) => running);
   // Held on an approval: the reply says so, and what it ends with lands in the asking chat once the owner decides.
   if (res.ended) deps.followUp?.(to, res.ended);
   return { reply: res.reply };
@@ -222,17 +306,21 @@ export async function delegate(deps: Delegation, to: HandedTo, text: string): Pr
 export interface Delegation {
   dispatch: Dispatch;
   ownerWaiting?: () => boolean;
-  handOver?: (to: HandedTo, text: string) => void;
+  /** Calls back once the owner says more in the asking chat; answers with what takes that back. */
+  heard?: (then: () => void) => () => void;
+  /** `running`: the turn, when it was started already. */
+  handOver?: (to: HandedTo, text: string, running?: Promise<Dispatched>) => void;
   followUp?: (to: HandedTo, ended: Promise<DispatchEnd>) => void;
 }
 
 /** The kernel's delegation, with the asking chat bound for the answer's way back. */
 function delegation(deps: ChatToolDeps, asker: DispatchAsker | undefined): Delegation {
-  const { handOver: hand, followUp, ownerWaiting } = deps;
+  const { handOver: hand, followUp, ownerWaiting, heard } = deps;
   return {
     dispatch: deps.dispatch,
     ...(ownerWaiting ? { ownerWaiting } : {}),
-    ...(hand ? { handOver: (to: HandedTo, text: string) => hand(to, text, asker) } : {}),
+    ...(heard ? { heard } : {}),
+    ...(hand ? { handOver: (to: HandedTo, text: string, running?: Promise<Dispatched>) => hand(to, text, asker, running) } : {}),
     ...(followUp ? { followUp: (to: HandedTo, ended: Promise<DispatchEnd>) => followUp(to, ended, asker) } : {}),
   };
 }
@@ -260,11 +348,13 @@ export interface ChatToolDeps {
   dispatch: Dispatch;
   /** Whether the calling turn is the owner's own, live: they are waiting on this chat. Read at call time. */
   ownerWaiting?: () => boolean;
+  /** Calls back once the owner says more in the calling chat (Delegation.heard). */
+  heard?: Delegation["heard"];
   /**
    * Start the task in that chat and land its answer in the asking one when
    * it comes, as the kernel reports every handed-over answer.
    */
-  handOver?: (to: HandedTo, text: string, asker: DispatchAsker | undefined) => void;
+  handOver?: (to: HandedTo, text: string, asker: DispatchAsker | undefined, running?: Promise<Dispatched>) => void;
   /** Land what a waited-on turn held on an approval ends with in the asking chat, once the owner decides. */
   followUp?: (to: HandedTo, ended: Promise<DispatchEnd>, asker: DispatchAsker | undefined) => void;
   /** Which conversation is dispatching, for routing the answer back to it. */
@@ -339,6 +429,8 @@ function str(input: Record<string, unknown>, key: string): string {
   return v;
 }
 
+const QUICK = { type: "boolean", description: "true for a question or a small change the owner waits on: its reply comes back to you here, unless it takes over a minute" };
+
 const OVERHEARD_ROLE = `owner (${OVERHEARD_SHORT})`;
 
 /** Flatten a transcript to spoken turns; tool round-trips, and the words narrating them, are noise here. */
@@ -365,6 +457,9 @@ function spokenTurns(
 
 const SNIPPET = 160;
 const MAX_HITS = 8;
+/** How many archived quick chats chats.list names and chats.search reads, and how much of each one's brief is shown. */
+const ARCHIVED_SHOWN = 20;
+const ARCHIVED_BRIEF = 120;
 
 function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
   const { conversations, sessions, ownerId } = deps;
@@ -373,25 +468,28 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
   const listed = listedFor(deps);
   const visible = (): ReturnType<ConversationStore["list"]> =>
     conversations.list(ownerId).filter((c) => !hidden.has(c.id) && inScope(c) && listed(c));
+  /** The quick questions' chats KOS put in the archive, newest first: asked more, one comes back. */
+  const putAway = (): ReturnType<ConversationStore["list"]> =>
+    conversations.list(ownerId, { includeArchived: true }).filter((c) => c.archived && c.quick && !hidden.has(c.id) && inScope(c) && listed(c));
 
   ctx.registerTool(
     {
       name: "chats.list",
       description:
-        "List the owner's conversations, newest first, with id, title and when it was last active. Start here to see what already exists.",
+        "List the owner's conversations, newest first, with id, title and when it was last active. Start here to see what already exists. One marked archived answered a quick question before: chats.dispatch brings it back.",
       inputSchema: { type: "object", properties: {} },
     },
-    () =>
-      JSON.stringify(
-        visible().map((c) => ({
-          id: c.id,
-          title: c.title,
-          // ISO, not epoch: handed a bare number the model reads it back to
-          // the owner as a number.
-          lastActive: new Date(c.updatedAt).toISOString(),
-          brief: c.brief,
-        })),
-      ),
+    () => {
+      // ISO, not epoch: handed a bare number the model reads it back to the owner as a number.
+      const line = (c: Conversation, brief: string | null) => ({ id: c.id, title: c.title, lastActive: new Date(c.updatedAt).toISOString(), brief });
+      const away = putAway();
+      const more = away.length - ARCHIVED_SHOWN;
+      return JSON.stringify([
+        ...visible().map((c) => line(c, c.brief)),
+        ...away.slice(0, ARCHIVED_SHOWN).map((c) => ({ ...line(c, c.brief?.slice(0, ARCHIVED_BRIEF) ?? null), archived: true })),
+        ...(more > 0 ? [{ note: `${more} more archived; chats.search finds these by title and brief only` }] : []),
+      ]);
+    },
     { floor: "safe" },
     { restricted: true },
   );
@@ -412,8 +510,11 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       if (terms.length === 0) return JSON.stringify([]);
 
       const hits: Array<{ id: string; title: string; score: number; snippet: string }> = [];
-      for (const c of visible()) {
-        const turns = spokenTurns(sessions, c.id);
+      // Of the archived, the newest are read as the rest are; an older one is found by its title and brief.
+      const away = putAway();
+      const older = new Set(away.slice(ARCHIVED_SHOWN).map((c) => c.id));
+      for (const c of [...visible(), ...away]) {
+        const turns = older.has(c.id) ? [{ text: c.brief ?? "" }] : spokenTurns(sessions, c.id);
         const haystack = `${c.title}\n${turns.map((t) => t.text).join("\n")}`.toLowerCase();
         let score = 0;
         let snippet = "";
@@ -468,7 +569,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.create",
       description:
-        "Start a conversation for a piece of work and put it to work. The task is delivered as the owner's own message and that conversation runs it immediately. While the owner is talking to you it returns as soon as the work is handed over: say what you started and end your turn, and its answer lands in this chat as a note. Otherwise it waits and returns that conversation's reply. Only call this when you can state a concrete task; if you cannot, ask the owner what is missing instead. It gets the full toolkit by default.",
+        "Start a conversation for a piece of work and put it to work. The task is delivered as the owner's own message and that conversation runs it immediately. While the owner is talking to you it returns as soon as the work is handed over: say what you started and end your turn, and its answer lands in this chat as a note. With quick: true, and when nobody waits on you, it waits and returns that conversation's reply. Only call this when you can state a concrete task; if you cannot, ask the owner what is missing instead. It gets the full toolkit by default.",
       inputSchema: {
         type: "object",
         properties: {
@@ -492,6 +593,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
             description:
               "The instruction to carry out, written the way the owner would say it TO that chat. It is delivered as the owner's own message, so write 'Create a directory called test-dir', never 'Please tell me which directories you want'. Addressing the owner here produces a chat that asks a question instead of doing the work. Include any context carried over from other conversations.",
           },
+          quick: QUICK,
         },
         required: ["title", "brief", "task"],
       },
@@ -508,6 +610,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
         title: str(input, "title"),
         brief: str(input, "brief"),
         ...(toolAllow?.length ? { toolAllow } : {}),
+        ...(input.quick === true ? { quick: true } : {}),
       });
 
       const task = typeof input.task === "string" ? input.task.trim() : "";
@@ -525,8 +628,15 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       // Asked as the owner, then actually run. Seeding a note from KOS instead
       // left a conversation holding a message nobody had asked anything of, so
       // it sat there looking created and doing nothing.
-      const res = await delegate(delegation(deps, asker), { id: created.id, title: created.title }, task);
-      return JSON.stringify({ id: created.id, title: created.title, started: true, ...res });
+      const chat = { id: created.id, title: created.title };
+      try {
+        const res = await delegate(delegation(deps, asker), chat, task, input.quick === true ? QUICK_MS : 0);
+        return JSON.stringify({ ...chat, started: true, ...res });
+      } catch (err) {
+        // The chat is there all the same: its id, or the next try makes another.
+        if (err instanceof StoppedWithTurn) throw new StoppedWithTurn(`${chat.title} (${chat.id}) was made; its task was stopped`);
+        throw new Error(`${chat.title} (${chat.id}) was made, but its turn failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
     { floor: "safe" },
     { restricted: true },
@@ -569,7 +679,9 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     async (input) => {
       const target = reachable(str(input, "id"), "archived");
       const archived = input.archived !== false;
-      conversations.setArchived(target.id, archived);
+      // One of its own quick chats stays KOS's to find and bring back.
+      if (archived && target.quick) conversations.archiveQuick(target.id);
+      else conversations.setArchived(target.id, archived);
       return JSON.stringify({ id: target.id, title: target.title, archived });
     },
     { floor: "safe" },
@@ -637,7 +749,7 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.dispatch",
       description:
-        "Give a task to one of the owner's conversations. That conversation runs with its own brief and tools, so use this to actually get work done rather than only creating somewhere for it to happen. While the owner is talking to you it returns as soon as the work is handed over: say what you delegated and end your turn, and its answer lands in this chat as a note. Otherwise it waits and returns that conversation's reply.",
+        "Give a task to one of the owner's conversations. That conversation runs with its own brief and tools, so use this to actually get work done rather than only creating somewhere for it to happen. While the owner is talking to you it returns as soon as the work is handed over: say what you delegated and end your turn, and its answer lands in this chat as a note. With quick: true, and when nobody waits on you, it waits and returns that conversation's reply.",
       inputSchema: {
         type: "object",
         properties: {
@@ -646,6 +758,7 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
             type: "string",
             description: "what you want that conversation to do",
           },
+          quick: QUICK,
         },
         required: ["id", "message"],
       },
@@ -661,8 +774,10 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
       if (!target || target.userId !== ownerId || !inScope(target)) {
         throw new Error(`no such conversation: ${id}`);
       }
+      // Given work rather than a quick question, it is a chat of its own from here, in the list to stay.
+      if (target.quick && input.quick !== true) conversations.setArchived(id, false);
       // Handed over while the owner waits on this chat, waited on otherwise (delegate).
-      const res = await delegate(delegation(deps, asker), { id, title: target.title }, str(input, "message"));
+      const res = await delegate(delegation(deps, asker), { id, title: target.title }, str(input, "message"), input.quick === true ? QUICK_MS : 0);
       return JSON.stringify({ conversationId: id, title: target.title, started: true, ...res });
     },
     // The dispatched turn is governed by its own conversation's risk tiers, so
@@ -805,15 +920,14 @@ function defineCongregateTool(deps: ChatToolDeps, ctx: ModuleContext): void {
       const results = await Promise.all(
         members.map(async (member) => {
           try {
-            const res = await withTimeout(
-              deps.dispatch(member.id, member.message),
-              timeoutMs,
-              `gave up waiting after ${Math.round(timeoutMs / 60_000)} minutes; it may still be working in its own conversation`,
+            const res = await waitedOn(deps.dispatch, member.id, member.message, (running) =>
+              withTimeout(running, timeoutMs, `gave up waiting after ${Math.round(timeoutMs / 60_000)} minutes; it may still be working in its own conversation`),
             );
             member.status = "done";
             return { id: member.id, title: member.title, ok: true, reply: capReply(res.reply) };
           } catch (err) {
             member.status = "failed";
+            if (err instanceof StoppedWithTurn) throw err;
             const reason = err instanceof Error ? err.message : String(err);
             return { id: member.id, title: member.title, ok: false, reply: `It failed: ${reason}` };
           } finally {

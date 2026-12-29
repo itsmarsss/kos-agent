@@ -77,7 +77,7 @@ another repository than `--repo`.
 | `--no-ts-ssh` | log Tailscale in without Tailscale SSH |
 | `--auto-update` | install the updater: KOS updates itself at night or from Settings (Updates, below) |
 | `--no-auto-update` | turn the updater off; its files stay |
-| `--print-deploy` | print the Compose file a run would deploy (against the deployed one) and the project it resolves to; changes nothing |
+| `--print-deploy` | print the Compose file a run would deploy (against the deployed one), your own `docker-compose.local.yml`, and the project they resolve to; changes nothing |
 | `--dry-run` | print the plan, change nothing |
 | `--yes` | do not ask first |
 
@@ -110,6 +110,18 @@ The script ends with this list, minus what is done:
 8. **Vault.** Unlock it on the dashboard (Secrets), after every start.
 9. **Devices.** Settings, Devices, Add a device: pair KOS for Chrome and
    KOS for Mac again.
+
+## A server left running
+
+A command cannot stop a server an earlier command left running (Linux 6.12
+and later). Find its number and stop it from the VM:
+
+```bash
+kosc exec kos sh -c 'for p in /proc/[0-9]*; do echo "${p#/proc/} $(tr "\0" " " <$p/cmdline)"; done'
+kosc exec kos sh -c 'kill <number>'
+```
+
+Leave 1 and KOS itself (`main.js serve`) alone. `kosc restart` stops them all.
 
 ## Claude Code
 
@@ -178,6 +190,42 @@ keep the folder and the copy root's, not writable by anyone else.
 
 ## Updates
 
+**The update of Dec 2026 that approves servers.** At its first start no
+server in `mcp.json` runs until you say yes: each asks once in the Inbox.
+Look at the file first (`kosc exec kos cat /workspace/mcp.json`). Servers
+run by `npx` or `uvx` then download again, as their caches moved, so have
+the network up; one that could not download starts after a reload (off and
+on in Settings). One whose entry names a path from the workspace's top does not
+start until it has a `cwd` ([modules.md](modules.md)). A server of the old agent-browser engine is no longer
+moved into KOS's browser settings: remove it.
+
+**The update of Dec 2026 that holds daemons, modules and accounts.** Each
+starts again by itself, now kept from KOS's keys. A daemon writes only
+`data/` beside its entry: one that kept its files elsewhere stops, and
+Settings, System says which path it was refused. Have it write to `data/` (its
+`$HOME`), then approve it again. A module's home is now `modules/<name>/data`:
+one that kept a sign-in in the workspace's top asks again, or move its folder
+there. Its row in Settings says so. KOS moves none: every module and command
+shared that home.
+
+**The update of Dec 2026 that keeps skills from KOS's database.** A script
+skill now runs on a copy of the project tables and is kept from KOS's keys.
+One that used KOS's own tables does not run: its row in Settings,
+Extensions, Skills names them. Its changes are kept only when it ends well,
+and it makes no new file or folder at the workspace's top
+([modules.md](modules.md)). Its copy is in KOS's home
+(`/srv/kos/home/.kos-skills`) while it runs: leave that out of a backup.
+
+**The update of Dec 2026 that holds servers.** A command in `mcp.json` now
+runs in the sandbox, kept from KOS's keys ([modules.md](modules.md)). Each
+downloads once more, as its home moved to its own folder, so have the
+network up; the old shared caches (`/srv/kos/home/.kos/server-cache`) are
+removed. One that kept a sign-in in the workspace's top asks again. One
+that kept its data beside its program there starts empty. The `memory`
+pick's is kept, as `memory-server-...` in `/srv/kos/home/.kos`: put it in a
+folder of yours and name it in the entry's `MEMORY_FILE_PATH`.
+Nothing asks anew unless you let one outside.
+
 By hand: run the script again with the new `--ref` (it moves the checkout
 and rebuilds, keeping the image KOS runs as `kos:previous`), then
 `kosc up -d` when no chat is mid-turn. It builds when `kos:local` is not
@@ -227,6 +275,64 @@ Compose file leaves relative land in `/srv/kos/deploy`, never the
 checkout. An install from before this: run `setup.sh --auto-update` once,
 which makes `/srv/kos/deploy`, rewrites `kosc` and seals both.
 
+**Your own Compose file.** `/srv/kos/deploy/docker-compose.yml` is written
+again at every deploy, so an edit there is lost. Put yours in
+`/srv/kos/deploy/docker-compose.local.yml`: optional, root's, 0644. When it
+is there, `kosc`, `setup.sh` and the updater load it after the main file
+(`-f docker-compose.yml -f docker-compose.local.yml`), so it adds to and
+overrides it. Nothing of KOS writes or removes it, and a file of that name
+in the checkout is never read. To join KOS to a Docker network that exists
+already, here `other-app`:
+
+```bash
+sudo tee /srv/kos/deploy/docker-compose.local.yml >/dev/null <<'YAML'
+services:
+  kos:
+    networks:
+      default: {}        # keep it: KOS's own network, which the cloud browser finds it on
+      other-app: {}
+networks:
+  other-app:
+    external: true
+YAML
+sudo chown root:root /srv/kos/deploy/docker-compose.local.yml
+sudo chmod 0644 /srv/kos/deploy/docker-compose.local.yml
+kosc config              # the project with it
+sudo kos-update seal     # with the updater installed
+kosc up -d               # restarts KOS once, when no chat is mid-turn
+```
+
+- **Refused** when it, or the folder, is a symlink, not root's or writable
+  by others, when it is not a plain file, or when it uses `include`,
+  `extends` or `env_file` (they read other files, which nothing seals):
+  `kosc` runs nothing and says why, and so do `setup.sh` and the updater.
+- **Sealed, and started.** Adding, changing or removing it holds every
+  update until `sudo kos-update seal` (or `setup.sh`, which seals too) and
+  then `kosc up -d`: an update never starts your change with its own. To
+  undo it: remove the file, seal, `kosc up -d`. A rollback puts back the
+  image, not this file, and names it.
+- **Absolute paths only,** outside `/home` and `/root`, no `~` or
+  `${HOME}`: the updater's home is another, and it cannot read those.
+- **The network must exist.** Without it `kosc up -d` fails and leaves the
+  running KOS as it is. The updater looks before it builds and before it
+  restarts, and holds the update, naming the network.
+- **It is trusted as root is.** What it sets runs as given: `privileged`
+  or a host mount there undoes the container. On a joined network the
+  other containers reach KOS's ports 4317 and 4318 directly, past Tailscale
+  (the dashboard still asks for its token), and every command KOS runs
+  reaches everything on that network: a database there without a password
+  is open to it. Join `kos` alone, never `browser`: its firewall finds KOS
+  and its gateway by KOS's own network, and shuts them out on two. Put no
+  secret in it: `--print-deploy` shows it whole. Keys go in `/srv/kos/env`.
+
+**A VM set up before this file existed.** The installed `kosc` and
+`kos-update` are copies, and an older `kosc` ignores the file without a
+word. Do A hand update, below: its `setup.sh --auto-update` writes both
+again and seals. It is safe to run again, and asks first. On a VM without
+the updater leave out `--auto-update`, or it installs one. Then make the
+file. `grep -c local.yml /usr/local/bin/kosc /usr/local/sbin/kos-update`
+says 0 for a copy that is still the old one.
+
 **Moving from the old alias.** An older guide had you add
 `alias kosc='sudo docker compose --project-directory /srv/kos/src ...'` to
 `~/.bashrc`. An alias beats `/usr/local/bin/kosc`, so builds skipped the
@@ -251,15 +357,33 @@ What it does, each time it runs:
   out). It moves on only when there is at least one of each and every one
   finished `success`: a failed, cancelled, pending or missing check, an
   unreachable GitHub or its rate limit, and it does not touch the checkout.
+  A job that was skipped is taken only when GitHub Actions' own `check` (by
+  the App's id, not the name alone) passed on that exact commit, each time
+  it ran, and the newest finished full run on the branch (the nightly one,
+  or one started by hand) succeeded. So for a skipped job the box trusts
+  `check`, which is KOS's own workflow saying the job had nothing to test;
+  it trusted that workflow for the jobs that ran already. After a full run
+  that failed, a commit that ran every job is taken; one that skipped any
+  waits for the next full run that passes (start one: GitHub, Actions, CI,
+  Run workflow).
+  GitHub is asked again right before the commit is taken and before it is
+  built, so a run that failed on it since is seen.
+  The full run is at 06:17 UTC, a few hours before 04:00 in North America.
+  In other time zones 04:00 can be up to a day after it (in Europe it is),
+  so a box there takes the commits since then on their own checks alone.
+  An image already built is not asked about again before the restart, which
+  can be a night later when chats stayed busy. A failed full run that is
+  being run again does not count until it ends; the one before it does.
   No code of the new commit runs before that. It only fast-forwards: never
   on local changes, a detached checkout (a tag or commit), or a branch
   rewritten on origin.
 - **Never what builds or runs as root.** A commit that changes any
   Dockerfile, any Compose file anywhere (`*compose*.yml` or `.yaml`, so a
   new one is held too, for you to deploy), `docker/`, `.dockerignore`,
-  `scripts/vm/` or `.github/workflows/`, or that adds, changes or removes a
-  symlink anywhere, is not taken, at night or on Update now (which the
-  container asks for, so it is no proof of you): it waits for your hand.
+  `scripts/vm/`, `scripts/ci/` (a refresh of CI's recorded times too) or
+  `.github/workflows/`, or that adds, changes or removes a symlink anywhere,
+  is not taken, at night or on Update now (which the container asks for, so
+  it is no proof of you): it waits for your hand.
   The paths come from `git diff --no-renames --raw -z`, so a rename or an
   odd file name cannot hide one, and a diff git cannot make holds the
   update too. Control characters in a name never reach the journal or the
@@ -269,7 +393,10 @@ What it does, each time it runs:
 - **The deployed project, as deployed.** Before it builds and again
   before it starts KOS, the Compose project as Compose resolves it
   (`kosc config`, parsed as KOS's uid) must be the one `setup.sh` sealed,
-  but for the version build arguments and the environment (keys rotate).
+  but for the version build arguments and the environment (keys rotate),
+  and your own `docker-compose.local.yml` byte for byte the one sealed.
+  Every external network it joins must exist, and the running KOS must have
+  been started with that file.
   Anything else waits for your hand.
 - **Git as root, guarded.** Before any git command it checks that the
   checkout's `.git`, `.git/config` and `.git/hooks` are root's and that the
@@ -297,7 +424,8 @@ What it does, each time it runs:
   (Docker's containerd image store drops an image no tag names at once, so
   it is never looked for by id afterwards). Once the build is good it
   becomes `kos:previous` only when KOS's container runs it and KOS answers
-  on it. An image that was built and never started (a chat was mid-turn all
+  on it, asked for up to half a minute, and once more right before the
+  restart. An image that was built and never started (a chat was mid-turn all
   hour, KOS was stopped), or one KOS does not answer on, never becomes
   `kos:previous`: `kos:previous` stays, and that image goes, at once when
   nothing uses it, or kept as `kos:in-use` while KOS's container is still on
@@ -308,11 +436,12 @@ What it does, each time it runs:
   runs well on the new image, the image that was `kos:previous` before
   goes, so images do not pile up (on the containerd store it went with its
   tag).
-- **Restart only when idle.** It reads `/api/status` on loopback with the
-  dashboard token and restarts (`kosc up -d --no-build`) only when no chat
+- **Restart only when idle.** It asks KOS for `/api/status` inside
+  KOS's own container, once that KOS has proved itself (a KOS from before
+  the proof is asked without it), and restarts (`kosc up -d --no-build`) only when no chat
   is mid-turn and no build runs; otherwise it waits. KOS stopped by hand
   is never started: the image is built and left. After a restart it waits
-  for `/api/health`, and says "updated" only once KOS's container is on
+  for `/api/health`, and for KOS's port on the VM to answer, and says "updated" only once KOS's container is on
   the image it built.
 - **Rolled back when KOS does not come back.** If `kosc up -d` fails or
   KOS does not answer in time on the new image, the updater puts
@@ -381,6 +510,12 @@ kosc up -d
 `setup.sh` refuses a `docker-compose.yml` in the checkout that is a
 symlink. Run without `--yes`, it asks first; if origin moved since you
 read the diff, it fast-forwards there too, so read again if a day passed.
+
+**Check now, in Settings, is the same request as Update now**: the updater
+knows one. While an update is held it looks again and stops there. When
+nothing is held any more it updates and restarts KOS: also when the held
+commit is in the checkout but not running (merged by hand and not built,
+or back on `main` after Going back).
 
 **The boot check.** Before KOS is moved to an image, the updater and
 `setup.sh` start that image in a container of its own, `kos-boot-check`:

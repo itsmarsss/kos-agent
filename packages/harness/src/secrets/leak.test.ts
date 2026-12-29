@@ -214,7 +214,7 @@ describe("vault values never leak while the vault is locked", () => {
     };
     kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, profileOverrides: { name: "Kenny", timezone: "UTC" } });
     const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, channel: "dashboard" });
-    const said = `pw ${password} key ${token} card ${card.match(/.{4}/g)!.join("-")}`;
+    const said = `pw ${password} key ${token} row 7 ${card.match(/.{4}/g)!.join("-")} 12/27 123`;
     const res = await kernel.handleMessage(said, { owner: true, sessionId: chat.id });
     const canaries = [password, token, card];
     const leaks = (text: string): string[] => canaries.filter((c) => needlesOf(c).some((f) => text.includes(f)) || text.replace(/[ .-]/g, "").includes(card));

@@ -100,22 +100,20 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
     <section className="set-group cron-post" aria-label="Fixed post">
       <h3>Fixed post</h3>
       <p className="hint">
-        Words its runs post with notify({"{"}template: true{"}"}), filled by KOS from the first row of the query. Each value is escaped, so a name a
-        guest typed can never become a link, a ping or a code block, and the post goes out without asking even after a run reads what guests wrote.
-        Sent anywhere else, or with other words, it asks as before.
+        Posts without asking, even after reading what guests wrote. Where others read, other words or another place ask first.
       </p>
-      <Field label="Words" hint="{column} stands for a value from the query's row.">
+      <Field label="Words" hint="{column} is a value from the row.">
         <textarea className="kos-input" rows={4} value={draft.text} placeholder={"**Daily {day}**\n{title} · {difficulty}\n{url}"} onChange={field("text")} />
       </Field>
-      <Field label="Filled from" hint="One SELECT over this schedule's project tables.">
+      <Field label="Filled from" hint="One SELECT, on its project's tables.">
         <textarea className="kos-input kos-mono" rows={3} value={draft.query} spellCheck={false} placeholder="SELECT day, title FROM project_posts WHERE day = date('now')" onChange={field("query")} />
       </Field>
-      <Field label="Posts to" hint="As notify takes it, such as discord:channel:<id>.">
+      <Field label="Posts to">
         <input className="kos-input kos-mono" value={draft.to} spellCheck={false} placeholder="discord:channel:<id>" onChange={field("to")} />
       </Field>
       <FieldRow
         label={TRUST_LABEL}
-        hint="Off, a post of a row a run wrote after reading a page or a guest's words asks you first. On, it goes: its words, where it goes and the escaping of every value stay fixed, its links draw no preview, and each such post is in the audit log. A tampered page could still put a wrong title or link in it."
+        hint="Off, a row written after reading a page or a guest's words asks you first. On, it posts, and a tampered page could put a wrong title or link in it."
       >
         <Switch label={TRUST_LABEL} on={draft.trustRows} onChange={(on) => setDraft({ ...draft, trustRows: on })} />
       </FieldRow>
@@ -143,7 +141,7 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
         <Field
           group
           label="Rows a run wrote"
-          hint="Written by a run after it read text you did not write. A post of one of these asks first. Clear them once you have looked; a later edit of the row by you or a clean run clears it too."
+          hint="Written after reading text you did not write: posting one asks first."
         >
           <ul className="cron-post-marks">
             {marks.map((m) => (

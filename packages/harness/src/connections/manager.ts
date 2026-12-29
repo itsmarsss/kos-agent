@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 
 import { withoutQueries } from "../secrets/scrub.js";
 import { spawnInstall } from "../google/connection.js";
+import { lookAgain, WallUnsure } from "../sandbox/jail.js";
 import { googleDir } from "../google/account.js";
 import type { McpServerConfig, McpStatus } from "../tools/mcp.js";
 import type { AccountContext, InstallRun, ProviderAdapter, SignInSession } from "./adapter.js";
@@ -34,7 +35,7 @@ export const INSTALL_FIRST_RETRY_MS = 60_000;
 /** The MCP server name an account's server runs under: its id, never a word of the owner's. */
 export const serverName = (id: string): string => id;
 
-export type Install = (run: InstallRun, timeoutMs: number, signal: AbortSignal) => Promise<void>;
+export type Install = (run: InstallRun, timeoutMs: number, signal: AbortSignal) => Promise<string | undefined | void>;
 
 export interface ConnectionsOptions {
   providers: Record<Provider, ProviderAdapter>;
@@ -48,6 +49,8 @@ export interface ConnectionsOptions {
   /** The first wait before a failed install is tried again; INSTALL_FIRST_RETRY_MS. */
   installRetryMs?: number;
   now?: () => number;
+  /** The wait before an account KOS could not tell what holds is tried again; LOOK_AGAIN_MS. */
+  lookAgainMs?: number;
 }
 
 /** What `add` is given. */
@@ -101,6 +104,8 @@ export class Connections {
   private readonly lapsed = new Set<string>();
   private readonly jails = new Map<string, { kind: JailKind; problem?: string }>();
   private readonly installs = new Map<string, Promise<void>>();
+  /** What the sandbox refused each account's last install, where that failed. */
+  private readonly installRefused = new Map<string, string>();
   /** Each account whose install failed: when it may be tried again, the wait it was given, and the timer that tries it. */
   private readonly installRetry = new Map<string, { at: number; wait: number; timer: ReturnType<typeof setTimeout> }>();
   private readonly stopping = new AbortController();
@@ -108,11 +113,13 @@ export class Connections {
   private readonly watchers = new Set<() => void>();
   private attempts = 0;
   private readonly now: () => number;
+  private readonly lookAgain: () => void;
 
   constructor(private readonly options: ConnectionsOptions) {
     this.dir = options.dir ?? connectionsDir();
     this.providers = options.providers;
     this.now = options.now ?? Date.now;
+    this.lookAgain = lookAgain(() => this.stopping.signal.aborted || void this.changed().catch(() => undefined), options.lookAgainMs);
   }
 
   /** The single Google sign-in of an older KOS made the first account, once. A failed move is logged and tried at the next start. */
@@ -356,8 +363,10 @@ export class Connections {
         this.jails.set(account.id, { kind: spawn.jail, ...(spawn.problem ? { problem: spawn.problem } : {}) });
         out[serverName(account.id)] = spawn.config;
       } catch (err) {
+        if (err instanceof WallUnsure) this.lookAgain();
         const problem = err instanceof Error ? err.message : String(err);
-        this.jails.set(account.id, { kind: "none", problem });
+        const refused = this.installRefused.get(account.id);
+        this.jails.set(account.id, { kind: "none", problem: refused ? `${problem}: ${refused}` : problem });
         // Not installed yet (an account moved here, a folder emptied): installed in the background, and brought up after; a failed install waits.
         if (/not installed/.test(problem) && this.now() >= (this.installRetry.get(account.id)?.at ?? -Infinity)) void this.ensureInstalled(account);
       }
@@ -374,12 +383,14 @@ export class Connections {
     if (!run) return Promise.resolve();
     const work = (this.options.install ?? spawnInstall)(run, INSTALL_MS, this.stopping.signal)
       .catch(() => undefined)
-      .finally(() => {
+      .then((refused) => {
         this.installs.delete(account.id);
         if (this.stopping.signal.aborted) return;
         // Removed while it installed: nothing to bring up or try again.
         if (!this.registry().accounts.some((a) => a.id === account.id)) return this.clearRetry(account.id);
         const done = provider.installed?.(this.context(account)) ?? true;
+        this.installRefused.delete(account.id);
+        if (!done && refused) this.installRefused.set(account.id, refused);
         if (!done) return this.retryInstall(account.id);
         this.clearRetry(account.id);
         if (!this.waiting.has(account.id)) void this.changed().catch(() => undefined);
