@@ -80,8 +80,8 @@ describe("an approval card drawn from the ask view", () => {
     expect(content).toContain('-# Body\n```\n{"sacks":20}\n```');
     expect(files).toBeUndefined();
     const text = approvalLines(req).join("\n");
-    expect(text).toContain("Request (1 value hidden): POST ");
-    expect(text).toContain('Body: {"sacks":20}');
+    expect(text).toContain("Request (1 value hidden):\n| POST ");
+    expect(text).toContain('Body:\n| {"sacks":20}');
     expect(text).not.toContain("c".repeat(20));
   });
 
@@ -92,6 +92,26 @@ describe("an approval card drawn from the ask view", () => {
     expect(content).toMatch(/characters left out where the … is, whole in call\.json/);
     expect(content).toMatch(/-# \d+ more parts of this ask, whole in call\.json/);
     expect(JSON.parse(files![0]!.attachment.toString("utf8"))).toEqual(args);
+  });
+
+  it("holds within Discord's length whatever is asked, says a cut title is cut, and attaches the call with its keys hidden", () => {
+    const long = (n: number): string => "*x_".repeat(n);
+    const asks: ApprovalRequest[] = [
+      { id: "63", text: "x", tool: "browser.visit", args: { urls: Array.from({ length: 30 }, (_, i) => `https://${i}.example/${long(20)}`) } },
+      { id: "64", text: "x", tool: "blobs.create", args: { name: "n", description: long(900) } },
+      { id: "65", text: "x", tool: "files.rm", args: { path: "a".repeat(100), more: long(900), and: long(900) } },
+      { id: "66", text: "x", tool: "browser.act", args: { intent: long(300), actions: [{ click: long(900) }, { open: long(900) }] } },
+      { id: "67", text: "x", tool: "notify", args: { template: true, post: long(900), to: "discord:channel:9" } },
+    ];
+    for (const req of asks) {
+      const { content, files } = approvalCard({ ...req, why: long(900), reason: long(900), asker: { name: long(300), conversationId: "c" }, detached: "stopped", taint: [{ kind: "page", where: long(300) }], heldByTaint: true, expiresAt: 1 });
+      expect(content.length, req.tool).toBeLessThanOrEqual(1950);
+      expect(files?.some((f) => f.name === "call.json"), req.tool).toBe(true);
+    }
+    expect(approvalCard(asks[0]!).content).toContain("This line is cut where the … is, whole in call.json");
+    expect(approvalCard(asks[4]!).content).toContain("discord:channel:9");
+    const { files } = approvalCard({ id: "68", text: "x", tool: "http.fetch", args: { url: "https://a.example", method: "POST", headers: { Cookie: "sid=abc123" }, body: "z".repeat(3000) } });
+    expect(files![0]!.attachment.toString("utf8")).toContain("sid=[hidden, 6 characters]");
   });
 
   it("says where a fixed post goes beside the post", () => {

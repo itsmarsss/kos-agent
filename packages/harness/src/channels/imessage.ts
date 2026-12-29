@@ -189,7 +189,8 @@ export function approvalLines(req: ApprovalRequest): string[] {
     }
   })() : args;
   // Each block whole, under its name: a text too long for it takes no yes (textAsk).
-  const blocks = view?.blocks?.map((b) => `${b.label}${b.hidden ? ` (${b.hidden})` : ""}: ${b.text}`);
+  // A mark stands before each of its lines, so none reads as a line of KOS's.
+  const blocks = view?.blocks?.map((b) => `${b.label}${b.hidden ? ` (${b.hidden})` : ""}:\n${b.text.split("\n").map((l) => `| ${l}`).join("\n")}`);
   const body = view?.steps
     ? view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`)
     : blocks ?? Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);

@@ -143,7 +143,7 @@ describe("an approval as plain lines", () => {
     const command = `echo ${"harmless ".repeat(15)}; rm -rf ~ ; echo ${"done ".repeat(20)}`;
     expect(command.length).toBeGreaterThan(250);
     const text = approvalText({ id: "12", text: "Approve shell.run?", tool: "shell.run", args: { command } });
-    expect(text).toContain(`Command: ${command}`);
+    expect(text).toContain(`Command:\n| ${command}`);
     expect(text).toContain('Reply "approve 12" or "deny 12".');
     const huge = { id: "13", text: "Approve shell.run?", tool: "shell.run", args: { command: `${command} ${"x".repeat(2_000)}` } };
     const cut = approvalText(huge);

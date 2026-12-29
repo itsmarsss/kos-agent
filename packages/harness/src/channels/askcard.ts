@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { actionSteps, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, keylessArgs, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
 
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
@@ -27,8 +27,11 @@ const DETAIL_MAX = 160;
 const WHY_MAX = 300;
 /** A step's line past this is cut, and the whole call rides in call.json. */
 const STEP_MAX = 300;
-/** The longest an approval card's text may run, leaving room for the line saying where it came from. */
+/** The longest an approval card's text may run: Discord takes 2,000 characters, and the line saying where it came from comes after. */
 const CARD_MAX = 1900;
+/** The longest its title may, and each line KOS adds to it: together with the small print they leave a card room for the act. */
+const HEAD_MAX = 300;
+const LINE_MAX = 140;
 /** The file every step rides in when a card cannot hold them all. */
 const STEPS_FILE = "steps.txt";
 /** Where the whole call goes when the card cannot show all of it. */
@@ -49,6 +52,9 @@ export function placesSecret(req: ApprovalRequest): boolean {
 
 /** The model's words, all of it, made literal: a masked link or a mention in them reads as written and does nothing. */
 const words = (text: string, max = WHY_MAX): string => literal(cut(text.trim().replace(/\s*\n+\s*/g, " "), max));
+
+/** One of KOS's own lines about an ask, made literal and kept to a line's length. */
+const line = (text: string): string => cut(literal(text), LINE_MAX);
 
 /** A step as a line of the numbered list: its words literal, each key as inline code. */
 function stepLine(line: StepLine): string {
@@ -98,10 +104,22 @@ function blockLines(b: AskBlock, max: number): string[] {
   return [`-# ${head}`, CODE_FENCE, shown.split(CODE_FENCE).join("'''"), CODE_FENCE];
 }
 
+/** The call as its file holds it: whole, but for the keys the card hides too. */
+function callJson(tool: string, args: string | Record<string, unknown>): string {
+  let given: unknown = args;
+  try {
+    if (typeof args === "string") given = JSON.parse(args);
+  } catch {
+    // Kept as it came.
+  }
+  const kept = keylessArgs(tool, given);
+  return typeof kept === "string" ? kept : JSON.stringify(kept, null, 2);
+}
+
 /** What the card's small print says last: why it asks, what it is, and when it lapses. */
 function smallPrint(req: ApprovalRequest, risk: string | undefined, note: string | undefined): string {
   const lapse = req.expiresAt !== undefined ? [`lapses ${discordTime(req.expiresAt, "R")}`] : [];
-  const parts = [...(risk ? [`⚠ ${literal(risk)}`] : []), ...(req.tool ? [req.tool] : []), `#${req.id}`, ...lapse, ...(note ? [literal(note)] : [])];
+  const parts = [...(risk ? [`⚠ ${line(risk)}`] : []), ...(req.tool ? [cut(req.tool, LINE_MAX)] : []), `#${req.id}`, ...lapse, ...(note ? [line(note)] : [])];
   return `-# ${parts.join(" · ")}`;
 }
 
@@ -114,7 +132,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // the tool: under what a yes does, and said to be KOS's.
   const said = req.why?.trim() ? [`-# KOS said before asking: “${words(req.why.replace(/["“”]/g, ""))}”`] : [];
   // Who is asking, in the headline: "Recap needs your OK", not a bare command.
-  const who = req.asker ? literal(req.asker.name) : undefined;
+  const who = req.asker ? line(req.asker.name) : undefined;
   if (req.tool === undefined) {
     const small = `-# #${req.id}${req.reason ? ` · ${req.reason}` : ""}${req.expiresAt !== undefined ? ` · lapses ${discordTime(req.expiresAt, "R")}` : ""}`;
     return { content: noPreviews([`**${who ? `${who} needs your OK` : "Needs your OK"}** · ${req.text}`, ...said, small].join("\n")) };
@@ -129,24 +147,28 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // the card titles itself by, is listed as steps, its keys as code.
   const steps = view.steps ?? actionSteps(tool, args, HOST_KEYS, req.targets);
   const { head, body } = steps ? { head: view.title } : splitSummary(view.title);
+  const title = cut(literal(head), HEAD_MAX);
+  // A title that is cut says so, and the call goes with it whole.
+  const headCut = title !== literal(head);
   const lead = [
-    `${asks} · ${literal(head)}`,
-    ...(view.place ? [`-# ${literal(view.place)}`] : []),
+    `${asks} · ${title}`,
+    ...(headCut ? [`-# This line is cut where the … is, whole in ${ARGS_FILE}`] : []),
+    ...(view.place ? [`-# ${line(view.place)}`] : []),
     // Said before any yes: why it asks though the chat may be in Auto, then what the owner did not write that came first,
     // which may be what suggested this.
-    ...(req.heldByTaint && view.notice ? [`⚠ ${literal(view.notice)}`] : []),
+    ...(req.heldByTaint && view.notice ? [`⚠ ${line(view.notice)}`] : []),
     // A browsing grant's card says what it never covers, before any yes.
     ...(tool === BROWSE_GRANT_TOOL && view.notice ? [view.warns ? `⚠ ${literal(view.notice)}` : `-# ${literal(view.notice)}`] : []),
-    ...(view.after ? [`⚠ ${literal(view.after)}`] : []),
+    ...(view.after ? [`⚠ ${line(view.after)}`] : []),
     // Said before any yes: nobody is waiting on this one's result.
-    ...(view.detached ? [`⚠ ${literal(view.detached)}`] : []),
+    ...(view.detached ? [`⚠ ${line(view.detached)}`] : []),
   ];
   // KOS's account of it, after what it does and smaller.
   const account = [...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []), ...said];
   // Offered only by the one rule every surface keeps; said why when it is not.
   const note = offersAlways(req) ? undefined : view.alwaysNote;
   const small = [...account, smallPrint(req, view.risk, [unplaced(req.reason, view), note].filter(Boolean).join(" · ") || undefined)].join("\n");
-  const json = typeof args === "string" ? args : JSON.stringify(args, null, 2);
+  const json = callJson(tool, args);
   const callFile = { attachment: Buffer.from(`${json}\n`, "utf8"), name: ARGS_FILE };
   const join = (lines: string[]): string => noPreviews(lines.join("\n"));
 
@@ -156,7 +178,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     const shown = lines.map((l) => cut(l, STEP_MAX));
     const text = (n: number, more?: string): string => join([...lead, ...shown.slice(0, n), ...(more ? [`-# ${more}`] : []), small]);
     const whole = text(shown.length, longest ? `A step is cut short here; the whole call is in ${ARGS_FILE}` : undefined);
-    if (whole.length <= CARD_MAX) return { content: whole, ...(longest ? { files: [callFile] } : {}) };
+    if (whole.length <= CARD_MAX) return { content: whole, ...(longest || headCut ? { files: [callFile] } : {}) };
     // More steps than a message holds: as many as fit, and every one of them
     // in a file on the card, so none is approved unseen.
     const more = (n: number): string => `${steps.length - n} more step${steps.length - n === 1 ? "" : "s"}; every one is in ${STEPS_FILE}, the whole call in ${ARGS_FILE}`;
@@ -169,10 +191,12 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   if (view.post) {
     const fence = "`".repeat(Math.max(3, ...[...view.post.matchAll(/`+/g)].map((m) => m[0].length + 1)));
     // Whatever else it is given, where it goes above all, is said beside it.
-    const others = (view.blocks ?? []).filter((b) => b.text !== view.post).flatMap((b) => blockLines(b, CODE_MAX));
+    const others = (view.blocks ?? []).filter((b) => b.label !== "Post").flatMap((b) => blockLines(b, CODE_MAX));
     const whole = join([...lead, fence, view.post, fence, ...others, small]);
-    if (whole.length <= CARD_MAX) return { content: whole };
-    return { content: join([...lead, `-# The post is longer than a card holds; it is whole in ${ARGS_FILE}`, small]), files: [callFile] };
+    if (whole.length <= CARD_MAX) return { content: whole, ...(others.some((l) => l.includes(ARGS_FILE)) || headCut ? { files: [callFile] } : {}) };
+    // Where it goes is still said.
+    const rest = (view.blocks ?? []).filter((b) => b.label !== "Post").slice(0, 3).flatMap((b) => blockLines(b, DETAIL_MAX));
+    return { content: join([...lead, `-# The post is longer than a card holds; it is whole in ${ARGS_FILE}`, ...rest, small]), files: [callFile] };
   }
 
   if (view.blocks) {
@@ -191,7 +215,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     let n = blocks.length;
     while (max === undefined && n > 0 && text(DETAIL_MAX, n).length > CARD_MAX) n -= 1;
     const content = max === undefined ? text(DETAIL_MAX, n) : text(max);
-    const whole = max !== undefined && blocks.every((b) => b.text.length <= max);
+    const whole = !headCut && max !== undefined && blocks.every((b) => b.text.length <= max);
     return { content, ...(whole ? {} : { files: [callFile] }) };
   }
 
@@ -210,7 +234,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
       small,
     ]);
   const whole = text();
-  if (!partial && whole.length <= CARD_MAX) return { content: whole };
+  if (!partial && !headCut && whole.length <= CARD_MAX) return { content: whole };
   return { content: text(`The whole call is in ${ARGS_FILE}`).slice(0, CARD_MAX + 100), files: [callFile] };
 }
 
@@ -219,16 +243,16 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
  * the dashboard. Discord is no proof of who presses, so no Approve.
  */
 function secretCard(req: ApprovalRequest, view: AskView, said: string[], dashboardUrl: string | undefined): ApprovalCard {
-  const who = req.asker ? `${literal(req.asker.name)} asks to use a secret` : "KOS asks to use a secret";
+  const who = req.asker ? `${line(req.asker.name)} asks to use a secret` : "KOS asks to use a secret";
   const secret = view.secret;
   const fields = secret?.fields.length ? `fills ${secret.fields.map(secretFieldWords).join(", ")}` : undefined;
   const where = secret?.origin ? `On ${hostOf(secret.origin)}` : view.place;
   const link = reachableUrl(dashboardUrl, `#/inbox/${encodeURIComponent(req.id)}`);
   const lines = [
-    `**${who}** · ${literal(secret?.label ?? view.title)}`,
+    `**${who}** · ${line(secret?.label ?? view.title)}`,
     ...(where || fields ? [`-# ${literal([where, fields].filter(Boolean).join(" · "))}`] : []),
-    ...(secret?.warnings ?? []).map((w) => `-# ⚠ ${literal(w)}`),
-    ...(view.after ? [`⚠ ${literal(view.after)}`] : []),
+    ...(secret?.warnings ?? []).map((w) => `-# ⚠ ${line(w)}`),
+    ...(view.after ? [`⚠ ${line(view.after)}`] : []),
     ...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []),
     ...said,
     // With no address a phone can open, the way there in words.
