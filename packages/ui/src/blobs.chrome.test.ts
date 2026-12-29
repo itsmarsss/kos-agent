@@ -240,6 +240,29 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await until(`document.querySelectorAll(".list-row").length === 4`, "the list again");
   });
 
+  it("goes Back twice and Forward again between two linked rows, the row open the address's each time", async () => {
+    await open(1280, 800);
+    const at = async (name: string | null): Promise<void> => {
+      await until(`location.hash === ${JSON.stringify(name ? `#/blobs?open=${name}` : "#/blobs")} && (document.querySelector(".list-row.is-open")?.dataset.rowId ?? null) === ${JSON.stringify(name)}`, `${name ?? "no row"} open`);
+      await pause(150);
+      expect(await value(`({ address: location.hash, open: document.querySelector(".list-row.is-open")?.dataset.rowId ?? null })`)).toEqual({ address: name ? `#/blobs?open=${name}` : "#/blobs", open: name });
+    };
+    const length = await value<number>("history.length");
+    await value(`(location.hash = "#/blobs?open=recap", true)`);
+    await at("recap");
+    await value(`(location.hash = "#/blobs?open=study-buddy", true)`);
+    await at("study-buddy");
+    await value("(history.back(), true)");
+    await at("recap");
+    await value("(history.back(), true)");
+    await at(null);
+    await value("(history.forward(), true)");
+    await at("recap");
+    await value("(history.forward(), true)");
+    await at("study-buddy");
+    expect(await value<number>("history.length")).toBe(length + 2);
+  }, 30_000);
+
   it("opens the row pressed as the open blob is deleted elsewhere, whichever moment the press falls in", async () => {
     // The page's poll finds it gone; the press comes that turn, or so many tasks after, between any two of the page's own steps.
     for (const tasks of [0, 1, 2, 3, 4, 6]) {
