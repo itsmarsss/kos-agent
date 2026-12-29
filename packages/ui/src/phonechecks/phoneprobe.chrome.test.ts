@@ -1,0 +1,40 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { CHROME, chromeDriver, needsChrome, startHost, type Driver, type Host } from "./harness.js";
+import type { PageFacts } from "./probe.js";
+
+/** What the probe says of words a phone hides, on markup of its own in a real Chrome. */
+
+const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
+const ICON = `<svg width="16" height="16" aria-hidden="true"><path d="M2 8h12"/></svg>`;
+const MARKUP = `<main>
+<button>${ICON}<span style="${SR}">Behind an icon</span></button>
+<a href="#x">${ICON}<span style="${SR}">Behind a link's icon</span></a>
+<button><span style="${SR}">With no icon</span></button>
+<button>${ICON}<span style="display:none">Not kept at all</span></button>
+<button style="visibility:hidden">${ICON}<span style="${SR}">Button out of sight</span></button>
+<p>${ICON}<span style="${SR}">Outside a control</span></p>
+<button>${ICON}<span style="display:inline-block;width:0;overflow:hidden">Cut to nothing</span></button>
+</main>`;
+
+needsChrome();
+describe.skipIf(!CHROME)("the probe, in a real Chrome", () => {
+  let host: Host;
+  let driver: Driver;
+  beforeAll(async () => {
+    host = await startHost();
+    driver = await chromeDriver();
+  }, 60_000);
+  afterAll(async () => {
+    host?.close();
+    await driver?.close();
+  });
+
+  it("takes hidden words for a control's name only where the control is seen and shows an icon", async () => {
+    await driver.open(`${host.base}/#/usage`);
+    const { texts } = await driver.evaluate<PageFacts>(`(async () => { while (!window.phoneProbe) await new Promise((r) => setTimeout(r, 40)); document.body.innerHTML = ${JSON.stringify(MARKUP)}; return window.phoneProbe.facts(); })()`);
+    expect(texts.every((t) => t.hidden)).toBe(true);
+    expect(texts.filter((t) => t.named).map((t) => t.text)).toEqual(["Behind an icon", "Behind a link's icon"]);
+    expect(texts).toHaveLength(7);
+  }, 30_000);
+});

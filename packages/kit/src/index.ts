@@ -7,7 +7,7 @@
  * tokens; each app loads it beside its own stylesheet.
  */
 
-export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageArrive, pageMove, rise, spring, stagger } from "./motion.js";
+export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageMove, rise, spring, stagger, usePageArrive } from "./motion.js";
 export {
   AgentFaces,
   EYES,

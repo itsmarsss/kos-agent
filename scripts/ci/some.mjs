@@ -1,5 +1,6 @@
 // Runs only the tests someone names, for .github/workflows/some.yml (docs/ci.md, Some tests by hand):
 //   TESTS='packages/ui/src/copy.test.ts packages/shared/src' SWIFT='device-macos:ComposerTests' node scripts/ci/some.mjs pick
+//   PHONE='alignment,lostText' node scripts/ci/some.mjs pick     (the phone checks' baselines to make again, or shrink)
 //   PART='{"kind":"unit","files":[...],"named":[...]}' node scripts/ci/some.mjs run
 //   NAMES='["ComposerTests"]' node scripts/ci/some.mjs listed <what `swift test list` said>
 //   node scripts/ci/some.mjs said <what `swift test` said>
@@ -12,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const PATH = /^(packages|scripts)(\/[\w@-][\w.@-]*)+\/?$/;
 const SWIFT = /^(device-macos|device-ios|device-shared):([A-Za-z]\w*)$/;
+const CHECKS = /^[A-Za-z]+(,[A-Za-z]+)*$/;
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 /** The seconds of tests a runner is given before another is asked for, and the most runners of a kind. */
 const FULL = 90;
@@ -26,13 +28,13 @@ const KINDS = {
 const words = (text) => (text ?? "").split(/\s+/).filter(Boolean);
 
 /**
- * @param {{ tests?: string, swift?: string }} typed test files, folders of them, and `package:Suite` or `package:test` in Swift
+ * @param {{ tests?: string, swift?: string, phone?: string }} typed test files, folders of them, `package:Suite` or `package:test` in Swift, and the phone checks to make a baseline for
  * @param {string[]} tracked
  * @param {Record<string, number>} times recorded seconds, by path
- * @returns {{ parts: { name: string, kind: string, files: string[], named: string[] }[], swift: { package: string, names: string[], filter: string }[] }}
- *   named: the files typed as such, not found in a folder
+ * @returns {{ parts: { name: string, kind: string, files: string[], named: string[] }[], swift: { package: string, names: string[], filter: string }[], phone: string }}
+ *   named: the files typed as such, not found in a folder; phone: PHONE_BASELINE (packages/ui/src/phonechecks/ratchet.ts, which knows the checks)
  */
-export function pick({ tests, swift }, tracked, times) {
+export function pick({ tests, swift, phone = "" }, tracked, times) {
   const files = new Set();
   const named = new Set();
   for (const word of words(tests)) {
@@ -48,13 +50,16 @@ export function pick({ tests, swift }, tracked, times) {
     if (!name) throw new Error(`${JSON.stringify(word)} is not device-macos, device-ios or device-shared, a colon, and a suite's or a test's name`);
     suites.set(name, [...(suites.get(name) ?? []), test]);
   }
-  if (files.size === 0 && suites.size === 0) throw new Error("No test was named");
+  const checks = phone.trim();
+  if (checks && !CHECKS.test(checks)) throw new Error(`${JSON.stringify(checks)} is not "shrink", or phone checks by name with commas between`);
+  if (files.size === 0 && suites.size === 0 && !checks) throw new Error("No test was named");
   const kindOf = (path) => Object.keys(KINDS).find((kind) => KINDS[kind].of(path));
   return {
     parts: Object.keys(KINDS).flatMap((kind) =>
       split([...files].filter((path) => kindOf(path) === kind), times, KINDS[kind].atOnce).map((part, i, all) => ({ name: `${kind} ${i + 1}/${all.length}`, kind, files: part, named: part.filter((path) => named.has(path)) })),
     ),
     swift: [...suites].map(([name, names]) => ({ package: name, names, filter: swiftName(names) })),
+    phone: checks === "" || checks === "shrink" ? checks : `reset:${checks}`,
   };
 }
 
@@ -118,8 +123,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (what === "pick") {
     const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 }).split("\0").filter(Boolean);
     const times = JSON.parse(readFileSync(new URL("./times.json", import.meta.url), "utf8"));
-    const picked = pick({ tests: process.env.TESTS, swift: process.env.SWIFT }, tracked, times);
-    appendFileSync(process.env.GITHUB_OUTPUT, `parts=${JSON.stringify(picked.parts)}\nswift=${JSON.stringify(picked.swift)}\n`);
+    const picked = pick({ tests: process.env.TESTS, swift: process.env.SWIFT, phone: process.env.PHONE }, tracked, times);
+    appendFileSync(process.env.GITHUB_OUTPUT, `parts=${JSON.stringify(picked.parts)}\nswift=${JSON.stringify(picked.swift)}\nphone=${picked.phone}\n`);
     console.log(JSON.stringify(picked, null, 2));
   } else if (what === "run") {
     const part = JSON.parse(process.env.PART);

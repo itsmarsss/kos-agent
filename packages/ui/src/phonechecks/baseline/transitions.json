@@ -1,0 +1,32 @@
+{
+  "/builds": [
+    "tab: content arrives with no transition"
+  ],
+  "/files": [
+    "row: content arrives with no transition"
+  ],
+  "/files/.": [
+    "row: content arrives with no transition"
+  ],
+  "/history": [
+    "tab: content arrives with no transition"
+  ],
+  "/inbox": [
+    "tab: content arrives with no transition"
+  ],
+  "/inbox/decided": [
+    "tab: content arrives with no transition"
+  ],
+  "/memory": [
+    "tab: content arrives with no transition"
+  ],
+  "/schedule": [
+    "tab: content arrives with no transition"
+  ],
+  "/settings/connections": [
+    "tab: content arrives with no transition"
+  ],
+  "/settings/extensions": [
+    "tab: content arrives with no transition"
+  ]
+}
