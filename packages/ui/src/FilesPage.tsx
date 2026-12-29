@@ -8,7 +8,7 @@ import { Finder } from "./finder/Finder.js";
 import { hashParam, useHashParam } from "./hashparams.js";
 import { openedFileHref } from "./finder/open.js";
 import { parentOf } from "./finder/model.js";
-import { goTo, previousHash, replaceHash } from "./navhistory.js";
+import { closeTo, goTo, onPage, previousHash, replaceHash } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 
 /**
@@ -38,13 +38,15 @@ export interface FilesPageProps {
  * which would put it up again in Quick Look: a close opens nothing.
  */
 function shutFile(folder: string): void {
-  const prev = previousHash();
-  const was = prev === undefined ? undefined : parseRoute(prev);
-  // An address with no folder is the workspace at a desk, and a phone's places: not the folder a file there was opened over.
-  const rootIsPlaces = typeof window.matchMedia === "function" && window.matchMedia(PHONE_WIDTH).matches;
-  if (was?.name === "files" && (was.path ?? (rootIsPlaces ? undefined : ".")) === folder) history.back();
-  // The folder by its own address, the workspace's too: with none, a phone would land on its places.
-  else replaceHash(hrefFor({ name: "files", path: folder }));
+  onPage(() => {
+    const prev = previousHash();
+    const was = prev === undefined ? undefined : parseRoute(prev);
+    // An address with no folder is the workspace at a desk, and a phone's places: not the folder a file there was opened over.
+    const rootIsPlaces = typeof window.matchMedia === "function" && window.matchMedia(PHONE_WIDTH).matches;
+    if (was?.name === "files" && (was.path ?? (rootIsPlaces ? undefined : ".")) === folder) history.back();
+    // The folder by its own address, the workspace's too: with none, a phone would land on its places.
+    else replaceHash(hrefFor({ name: "files", path: folder }));
+  });
 }
 
 /**
@@ -53,9 +55,7 @@ function shutFile(folder: string): void {
  * else this entry becomes it.
  */
 function upTo(folder: string | null): void {
-  const href = hrefFor({ name: "files", ...(folder === null ? {} : { path: folder }) });
-  if (previousHash() === href) history.back();
-  else replaceHash(href);
+  closeTo(hrefFor({ name: "files", ...(folder === null ? {} : { path: folder }) }));
 }
 
 /**

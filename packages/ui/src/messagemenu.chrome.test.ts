@@ -129,14 +129,14 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     expect(await text()).toBe("half a thought");
   }, 60_000);
 
-  it("is a finger's hold, under the bubble or at the finger, with the time at its head", async () => {
+  it("is a finger's hold, a sheet from a phone's foot, headed by the words and their time", async () => {
     await open(390, { height: 844, also: "&menus=1" });
     await shot("rest", 390, 844, true);
     await hold(bubble("Which one would"));
     expect(await items()).toEqual(["Copy", "Select text", "Edit", "Retry"]);
-    expect(await value("document.querySelector('.kos-menu-head').textContent")).toMatch(/\d:06/);
-    const [right, clear, row] = await value<[number, boolean, number]>(`(() => { const m = ${rect(".kos-menu")}, b = ${bubble("Which one would")}.getBoundingClientRect(); return [Math.round(m.right - b.right), m.top >= b.bottom || m.bottom <= b.top, document.querySelector(".kos-menu [role=menuitem]").getBoundingClientRect().height]; })()`);
-    expect([Math.abs(right) <= 8, clear, row >= 44]).toEqual([true, true, true]);
+    expect(await value("document.querySelector('.kos-menu-about p').textContent")).toContain("Which one would");
+    expect(await value("document.querySelector('.kos-menu-about small').textContent")).toMatch(/\d:06/);
+    expect(await value(`(() => { const m = ${rect(".kos-menu")}; return [m.left, m.right, m.bottom, ${bubble("Which one would")}.hasAttribute("data-held"), [...document.querySelectorAll(".kos-menu [role=menuitem]")].every((row) => row.getBoundingClientRect().height >= 44)]; })()`)).toEqual([0, 390, 844, true, true]);
     await shot("last", 390, 844, true);
     await choose("Edit");
     expect(await value(LINE)).toBe("Editing");
@@ -147,24 +147,22 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     await until(`${LINE} === ''`);
     await hold(bubble("The taller one"));
     expect(await items()).toEqual(["Copy", "Select text"]);
-    // Clear of the ground that is lit under the words, as of a bubble.
-    expect((await byBox(bubble("The taller one"), "left"))[1]).toBe(7 + 6);
     await shot("reply", 390, 844, true);
     await choose("Select text");
     expect(await value("getSelection().toString()")).toContain("The taller one");
   }, 60_000);
 
-  it("hangs by the mark of a long message, and by its bubble under a finger", async () => {
+  it("hangs by the mark of a long message, and by its bubble under a finger where there is room for a card", async () => {
     await open(1280, { also: "&menus=long" });
     await press(mark("Which one would"));
     await until("!!document.querySelector('.kos-menu')");
     await pass(300);
     expect(await byBox(markOf("Which one would"), "right")).toEqual([0, 6]);
     await shot("long", 1280, 720);
-    await open(390, { height: 844, also: "&menus=long" });
+    await open(720, { height: 844, also: "&menus=long" });
     await hold(bubble("Which one would"));
     expect(await byBox(bubble("Which one would"), "right")).toEqual([0, 6]);
-    await shot("long", 390, 844, true);
+    await shot("long", 720, 844, true);
   }, 60_000);
 
   it("has a mark and a hold on a message of files alone, with nothing to copy", async () => {
@@ -174,12 +172,12 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     await pass(300);
     expect(await items()).toEqual(["Edit", "Retry"]);
     await shot("files", 1280, 720);
-    await open(390, { height: 844, also: "&menus=files" });
+    await open(720, { height: 844, also: "&menus=files" });
     const FILE = "document.querySelector('.turn-files')";
     await hold(FILE);
     expect(await items()).toEqual(["Edit", "Retry"]);
     expect(await byBox(FILE, "right")).toEqual([0, 6]);
-    await shot("files", 390, 844, true);
+    await shot("files", 720, 844, true);
   }, 60_000);
 
   it("drops a guest's message that waits", async () => {

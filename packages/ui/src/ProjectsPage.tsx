@@ -147,6 +147,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
     const archived = p.status === "archived";
     return {
       label: p.name,
+      mark: <span className="hero-mark hero-mark--sm hero-mark--letter project-tile-mark" style={markStyle(p.slug, p.colour)}>{markLetter(p.name)}</span>,
       items: heldItems([
         { label: "Open", act: () => onOpen(p.slug) },
         { label: "Details", act: () => setShown(p.slug) },
@@ -155,7 +156,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         { label: "Open in Files", act: () => goTo(hrefFor({ name: "files", path: `projects/${p.slug}` })) },
         own && { label: archived ? "Unarchive" : "Archive", act: () => void ops.setStatus(p, archived ? "active" : "archived") },
       ]),
-      rows: own ? <ConfirmRow label="Delete project" confirmLabel="Delete for good" text={deleteWords(p.name)} onConfirm={() => remove(p.slug)} onDone={() => held.close()} /> : null,
+      rows: own ? <ConfirmRow label="Delete project" confirmLabel="Delete for good" text={deleteWords(p.name)} onConfirm={() => remove(p.slug)} /> : null,
     };
   });
 

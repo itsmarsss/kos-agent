@@ -2271,7 +2271,7 @@ export function ChatsPage({
   const heldChat = useHeldMenu((id) => {
     const c = conversations.find((each) => each.id === id);
     if (!c) return undefined;
-    return { label: c.title, items: heldItems([{ label: "Open", act: () => onOpen(c.id) }, ...chatItems(c)]), rows: chatDelete(c) };
+    return { label: c.title, mark: c.role ? <Face seed={c.role} look={c.face ?? {}} size={28} label="" /> : <ChatIcon size={18} />, items: heldItems([{ label: "Open", act: () => onOpen(c.id) }, ...chatItems(c)]), rows: chatDelete(c) };
   });
 
   const endBrowsing = (c: Conversation): Promise<unknown> => api.endBrowsing(c.id).then(() => onChanged());
@@ -2381,6 +2381,7 @@ export function ChatsPage({
             onClose={closeMenu}
             anchor={menuAnchor}
             label={`Actions for ${c.title}`}
+            about={{ name: c.title }}
             items={chatItems(c)}
           >
             {/* Asked once, beside the item: delete is the one thing here that cannot be undone, and a menu item that does it on one click is a trap beside Archive. */}
@@ -2651,7 +2652,7 @@ export function ChatsPage({
                                   <MoreIcon />
                                 </IconButton>
                               )}
-                              <Menu open={live && menuFor === menuKey} onClose={closeMenu} anchor={menuAnchor} label={`Actions for ${p.name}`}>
+                              <Menu open={live && menuFor === menuKey} onClose={closeMenu} anchor={menuAnchor} label={`Actions for ${p.name}`} about={{ name: p.name }}>
                                 <ConfirmButton
                                   role="menuitem"
                                   className="kos-menu-row is-danger"

@@ -261,7 +261,7 @@ describe("the chip and the one menu", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "high" }));
     expect(think).toHaveBeenCalledWith("high");
     fireEvent.click(chip());
-    fireEvent.click(screen.getByRole("button", { name: "All model settings…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "All model settings…" }));
     expect(all).toHaveBeenCalled();
   });
 

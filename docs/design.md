@@ -231,9 +231,10 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   dialog is a bottom sheet. A chat's state is one dot in one slot (the
   row's end, before its time) and an unread chat's name is heavier; read
   is no dot.
-- **Long press.** A tap opens; a finger held 500 ms opens the row's menu
-  at the finger: Open, the row's verbs, Select where rows can be chosen,
-  what destroys last in red after a rule. Every list row and tile with a
+- **Long press.** A tap opens; a finger held 500 ms opens the row's menu,
+  a sheet from the foot on a phone (Menu, below) and at the finger on
+  anything wider: Open, the row's verbs, Select where rows can be chosen,
+  what destroys last in red after a rule. The row stays lit behind it. Every list row and tile with a
   verb has one, by the same handlers its desk buttons call, and so has a
   chat's message ([A message's menu](#a-messages-menu)); the calendar's
   grid and the page bar's back do not. A keyboard and a
@@ -352,7 +353,19 @@ and the dashboard's `styles.css` draw the same things.
   name, a muted line under it, and a chevron that turns when it opens.
 - **Menu.** `panel`, `line-strong` border, radius 10, 3 px padding, the
   floating shadow; rows radius 7, `panel-2` under the pointer, the current
-  one on a dim accent tint.
+  one on a dim accent tint. On a phone it is a sheet from the foot instead,
+  since a card under a finger hides what it is for: the grabber, a head with
+  the thing's name (two lines at most) and its row's mark, then rows of 44
+  flush across the window at 15 px, a rule from edge to edge between groups
+  and always one over what destroys. The head is never "Actions": it is the
+  chat, the file, the page, or a message's first line over its time. No row
+  is lit as a finger opens it. A press on the dimmed page, a pull down, Back
+  and Escape shut it, so there is no Cancel; one longer than the window
+  scrolls under its head. A delete asks in the rows' place in the same sheet,
+  and the message box's mode and model take the place of its Add: one Back
+  returns to the rows. Send's menu stays a card, a pointer's alone, and so do
+  the menus of KOS for Chrome, a desk's surface however narrow
+  (`DeskMenus`). KOS for iPhone has the system's.
 - **File list.** Finder's: rows 28 (44 under a finger), a tap opening and
   a long press asking for the menu under a finger, zebra at 2.5%, 5%
   under the pointer, the chosen row the accent at 26% while the list has the
@@ -785,9 +798,11 @@ order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
 
 - **At rest nothing stands under a message**, but the word of what became of
   it (Queued, Not sent).
-- **A finger** holds the words 500 ms: they are lit, and the menu opens under
-  them, over them where there is no room, or at the finger where they are
-  taller than half the window. Links, pictures, files and code keep their own
+- **A finger** holds the words 500 ms: they are lit, and on a phone's
+  dashboard the menu is a sheet from the foot, headed by their first line and
+  their time. In KOS for Chrome and on anything wider it opens under them,
+  over them where there is no room, or at the finger where they are taller
+  than half the window. Links, pictures, files and code keep their own
   presses. Its rows are 44, words only.
 - **A pointer or a keyboard** finds one round ⋯ of 26 beside the message, on
   hover or by Tab: left of the owner's bubble, in the gap under KOS's words.
