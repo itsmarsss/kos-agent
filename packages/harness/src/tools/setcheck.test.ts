@@ -15,6 +15,7 @@ import { CHECK_QUOTE_HEAD } from "../kernel/origin.js";
 import type { GenerateRequest, ModelResponse } from "../models/types.js";
 import { runSteps } from "../ops/timeline.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { checkGives } from "../skills/check.js";
 
 /**
  * A schedule's check on a scratch host: a scripted model turns an ordinary
@@ -264,6 +265,10 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     promoted('console.log(JSON.stringify({ news: null, seen: 1 })); // shop_orders', "still");
     expect(kernel.registry.classify("cron.set_check", await kernel.registry.stamp("cron.set_check", { id, skill: "still" })).reason).not.toContain("could send");
   }, 60_000);
+
+  it("says on the card when nothing here holds what a script reads", () => {
+    expect(checkGives({ tables: [], fetches: true }, false)).toBe("runs without asking again\nCan read your workspace's files, KOS's own too, and use the network");
+  });
 
   it("sets nothing for a script changed after the ask, one whose answer is none, KOS's own jobs, fixed steps, or a chat with no scripts", async () => {
     const { id } = job();

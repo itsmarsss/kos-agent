@@ -7,8 +7,9 @@ import { CronStore } from "../cron/store.js";
 import { saysCheckSaid, UNCHECKED, withAnswer } from "../cron/check.js";
 import type { CreateCronInput, CronJob, ToolCall } from "../cron/types.js";
 import { reachesAll } from "../kernel/caretaker.js";
-import { CHECK_HOW, checkReach, runCheck, skillText } from "../skills/check.js";
+import { CHECK_HOW, checkGives, checkReach, runCheck, skillText } from "../skills/check.js";
 import type { KeptSkills } from "../skills/kept.js";
+import { containerWall } from "../sandbox/jail.js";
 import { skillHash, type SkillRecord } from "../skills/manifest.js";
 import { checkJobPost, type JobPostDeps } from "../kernel/jobposts.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
@@ -288,8 +289,8 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
           if (input.skill === null) return `takes the check off ${job.name}, so every run starts the model`;
           const skill = named(input);
           if (!skill) return undefined;
-          const { tables, fetches } = checkReach(skillsOf().ws, db, skill);
-          return ["runs without asking again", "Uses the network", ...(tables.length && fetches ? [`Reads ${tables.join(", ")} and could send it out`] : [])].join("\n");
+          const { ws, rules } = skillsOf();
+          return checkGives(checkReach(ws, db, skill), containerWall(rules.jail?.contained)?.holds !== "none");
         },
         untrusted: (input) => (typeof input.skill === "string" ? { kind: "program", where: `skill ${input.skill}` } : undefined),
         detached: "runs",
