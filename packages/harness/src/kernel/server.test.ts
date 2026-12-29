@@ -169,8 +169,8 @@ describe("handleApiRequest", () => {
   });
 
   it("sends an ask whole in a few lines where a phone's row may approve it, and tells an older phone to open every one", async () => {
-    kernel.approvals.enqueue({ tool: "files.rm", args: { path: "notes/old.md" }, riskTier: "risky" });
-    kernel.approvals.enqueue({ tool: "files.write", args: { path: "notes/old.md", content: "all of it" }, riskTier: "risky" });
+    kernel.approvals.enqueue({ tool: "files.rm", args: { path: "notes/old.md" }, riskTier: "risky", waits: true });
+    kernel.approvals.enqueue({ tool: "files.write", args: { path: "notes/old.md", content: "all of it" }, riskTier: "risky", waits: true });
     const { approvals } = (await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" })).body as { approvals: { tool: string; whole?: string[]; openFirst?: boolean }[] };
     const of = (tool: string) => approvals.find((a) => a.tool === tool)!;
     expect(of("files.rm").whole?.[0]).toBe("Delete notes/old.md");

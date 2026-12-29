@@ -7,9 +7,9 @@ const whole = (tool: string, args: Record<string, unknown>, over: Partial<AskInp
 
 describe("an ask said whole in a few short lines", () => {
   it("is its act, where, and every line its card says beside it", () => {
-    expect(whole("files.rm", { path: "notes/old.md" })).toEqual(["Delete notes/old.md"]);
+    expect(whole("files.rm", { path: "notes/old.md" })).toEqual(["Delete notes/old.md", "In notes"]);
     expect(whole("shell.run", { command: "git push origin main", cwd: "projects/kos" }, { reason: "runs a command that may write" })).toEqual(["Run: git push origin main", "In projects/kos", "Runs a command that may write."]);
-    expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy up" })).toEqual(["Delete notes/old.md", "KOS says: “Tidy up”"]);
+    expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy up" })).toEqual(["Delete notes/old.md", "In notes", "KOS says: “Tidy up”"]);
     expect(whole("chats.list", {})).toEqual(["List conversations"]);
   });
 
@@ -37,7 +37,7 @@ describe("an ask said whole in a few short lines", () => {
 
   it("is nothing where the card warns, or has more than these words to it", () => {
     const args = { command: "docker ps" };
-    expect(whole("shell.run", args)).toEqual(["Run: docker ps"]);
+    expect(whole("shell.run", args)).toEqual(["Run: docker ps", "In the workspace"]);
     expect(whole("shell.run", args, { reason: "can reach Docker", fullAccess: true })).toBeUndefined();
     expect(whole("shell.run", args, { detached: "stopped" })).toBeUndefined();
     expect(whole("shell.run", args, { taint: [{ kind: "page", where: "a.example" }] })).toBeUndefined();
