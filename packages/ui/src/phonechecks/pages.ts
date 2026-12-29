@@ -31,8 +31,10 @@ const ROUTES: Route[] = [...NAV.map((item) => item.route), ...DETAIL, ...TABS.ma
 /** Each page's address, which is also its name in the baseline. */
 export const PAGES: string[] = [...new Set(ROUTES.map((route) => hrefFor(route).slice(1)))];
 
-/** The page whose shell stands for every page's. */
+/** Where a scan starts from. */
 export const HOME = PAGES[0]!;
+/** The pages whose shell stands for every page's: Home's, and one kept in the sidebar's More, which is drawn open there. */
+export const SHELL_PAGES: string[] = [HOME, hrefFor({ name: "usage" }).slice(1)];
 
 /** The scan is a few files (phonescan1.chrome.test.ts and on), so CI's shards share it: every PARTS-th page is a part's. */
 export const PARTS = 3;

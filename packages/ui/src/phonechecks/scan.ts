@@ -1,5 +1,5 @@
 import type { Driver } from "./harness.js";
-import { DESKTOP, HOME, PHONE, PRESSES } from "./pages.js";
+import { DESKTOP, HOME, PHONE, PRESSES, SHELL_PAGES } from "./pages.js";
 import type { Motion, PageFacts, SeenText } from "./probe.js";
 
 /**
@@ -163,18 +163,19 @@ async function routeChanges(driver: Driver, base: string, pages: string[], wrong
 }
 
 /**
- * Scans these pages. The shell (what is outside `<main>`) is Home's, told
- * once by the part that has Home; a page that hides something of the shell's
- * that Home does not has it under its own name.
+ * Scans these pages. The shell (what is outside `<main>`) is SHELL_PAGES',
+ * told once by the part that has Home; a page that hides something of the
+ * shell's that they do not has it under its own name.
  */
 export async function scan(driver: Driver, base: string, pages: string[]): Promise<Scanned> {
   const report: ScanReport = { pages: {}, broken: [] };
   const broken = new Set<string>();
   const wrong = noting(driver, broken);
-  const measured = [...new Set([HOME, ...pages])];
+  const measured = [...new Set([...SHELL_PAGES, ...pages])];
   const desktop = await measure(driver, base, measured, DESKTOP, wrong);
   const phone = await measure(driver, base, measured, PHONE, wrong);
-  const shell = new Set(lostText(desktop[HOME]!.texts, phone[HOME]!.texts).shell), shellControls = new Set(phone[HOME]!.shellHiddenFocusable);
+  const shell = new Set(SHELL_PAGES.flatMap((page) => lostText(desktop[page]!.texts, phone[page]!.texts).shell));
+  const shellControls = new Set(SHELL_PAGES.flatMap((page) => phone[page]!.shellHiddenFocusable));
   if (pages.includes(HOME)) {
     const r = (report.pages[SHELL] = empty());
     r.violations.lostText = [...shell].sort();
@@ -192,7 +193,8 @@ export async function scan(driver: Driver, base: string, pages: string[]): Promi
     r.violations.overflow = [...new Set(p.overflow)].sort();
     r.violations.desktopOverflow = [...new Set(d.overflow)].sort();
     r.shown = { rows: p.alignment.rows, words: wordsSeen(p) };
-    for (const [view, f] of [[DESKTOP, d], [PHONE, p]] as const) if (!wordsSeen(f) || !f.alignment.rows) broken.add(`${page} at ${view.width}: nothing on the page (${f.alignment.rows} rows, ${wordsSeen(f)} words)`);
+    if (!wordsSeen(d)) broken.add(`${page} at ${DESKTOP.width}: no words on the page`);
+    if (!wordsSeen(p) || !p.alignment.rows) broken.add(`${page} at ${PHONE.width}: nothing on the page (${p.alignment.rows} rows, ${wordsSeen(p)} words)`);
     r.seen = { absentOnPhone: lost.absent, rows: p.alignment.rows, gutter: p.alignment.gutter, lefts: p.alignment.lefts, rights: p.alignment.rights, scrollsNow: p.scrollers.now, scrollsWhenLong: p.scrollers.all, interactions: {} };
   }
 

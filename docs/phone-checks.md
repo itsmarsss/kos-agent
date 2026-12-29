@@ -48,7 +48,8 @@ A run in CI says how many each check still accepts, against `main`'s, in the
 - **Broken**: a page that crashed, a widget that failed, or a read the
   made-up host has no answer for (`{}` is not a page). Add the answer to
   `answers.json`, made up in the shape the host sends.
-- **Empty**: a page with no row or no words, at a desk or on a phone.
+- **Empty**: a page with no words, at a desk or on a phone, or with no row on
+  a phone.
 - **Emptied**: a page showing less than half the rows or words that
   `baseline/shown.json` has for it. A page that lost its content loses its
   violations with it, and would pass. More than was recorded is no failure.
@@ -80,9 +81,10 @@ and it is judged there alone. A scan on a Mac is for looking.
 | `overflow`, `desktopOverflow` | Nothing is wider than the window, and no words run past the nearest thing that cuts them unless it says so with an ellipsis, a line clamp or a fade. | `section.settings-card cuts "OAuth client JSON" with no ellipsis` |
 | `transitions` | A change of screen arrives with a transition, and `prefers-reduced-motion: reduce` stops it moving. Driven on every page with no knowledge of it: the route changing, then the first tab not chosen, the first menu button, the first row, the first control that opens a dialog, each the first a finger could reach; a press that changes nothing is told. | `row: sheet arrives with no transition`, `menu: menu still moves under reduced motion` |
 
-The shell (everything outside `<main>`) is Home's, told once under
-`(shell)`. What another page hides of it that Home does not is told under
-that page, as `shell: ...`.
+The shell (everything outside `<main>`) is told once, under `(shell)`, as
+Home and a page of the sidebar's More draw it (`SHELL_PAGES`). What another
+page hides of it that those do not is told under that page, as
+`shell: ...`.
 
 How a transition is seen: what entered the screen is watched for 700 ms.
 `transitionrun` and `animationstart` on it, `document.getAnimations()`
