@@ -94,8 +94,8 @@ export interface ComputerUse {
   vaultDevices: VaultDevices;
   routes: ApiExtension;
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean;
-  /** KOS is up: what each device's app asked for while it was starting is answered now. */
-  up(): void;
+  /** KOS is up: the Wi-Fi listener opens. No device is let in before, as none is on KOS's own port: there is no chat, update or vault to serve it yet. */
+  up(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -148,6 +148,11 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
   const mac = new DevicePanel(MAC_PANEL, options.panels.mac);
   const phone = new DevicePanel(PHONE_PANEL, options.panels.phone);
   const lan = options.lan ? new DeviceLan(() => (active ? hub : undefined), options.lan) : undefined;
+  let isUp = false;
+  /** The Wi-Fi listener as the owner set it, while KOS is up and computer use is on. */
+  const listen = async (): Promise<void> => {
+    if (isUp && active && hub) await lan?.sync(hub.settings().lan);
+  };
   const vaultDevices = new MacVault(() => (active ? hub : undefined));
   // The owner leaving a chat on a device ends the session that chat holds there.
   panel.onLeave((c) => active?.left(c, "browser"));
@@ -288,7 +293,7 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
           : {}),
       });
       await active.activate(ctx);
-      await lan?.sync(hub.settings().lan);
+      await listen();
     },
     async deactivate() {
       await active?.deactivate?.();
@@ -365,8 +370,9 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
     vaultDevices,
     routes: deviceRoutes(() => (active ? hub : undefined), options.titleOf, lan, () => (active ? updates : undefined), () => (active ? push : undefined)),
     upgrade: (req, socket, head) => sockets.upgrade(req, socket, head),
-    up() {
-      for (const each of [panel, mac, phone]) each.kosUp();
+    async up() {
+      isUp = true;
+      await listen();
     },
     async close() {
       hub?.closeAll();

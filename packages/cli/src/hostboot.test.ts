@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { DevicePanel, DeviceStore } from "@kos/computer";
+import { DeviceStore } from "@kos/computer";
 import { AuditLog, isKernelTable, Workspace } from "@kos/harness";
 
 import { runHost, type RunningHost } from "./host.js";
@@ -29,7 +29,6 @@ describe("a host booting after a restart cut a Mac install short", () => {
   let host: RunningHost | undefined;
   let port: number;
   let device: string;
-  const shown = vi.spyOn(DevicePanel.prototype, "kosUp");
 
   beforeAll(async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), "kos-boot-")));
@@ -37,7 +36,9 @@ describe("a host booting after a restart cut a Mac install short", () => {
     mkdirSync(workspace);
     process.env.HOME = home;
     process.env.KOS_DEVICE_MAC_INSTALL = "/usr/bin/true";
-    for (const key of ["KOS_DASHBOARD_TOKEN", "KOS_VAULT_KEY", "KOS_VAULT_DIR", "KOS_WRITE_KEY_FILE", "KOS_DEVICE_KEY_FILE", "KOS_DEVICE_LOCAL_KEY_FILE", "KOS_DEVICE_LAN", "KOS_OWNER_IMESSAGE", "KOS_TWILIO_SID", "KOS_UI_DIST"]) delete process.env[key];
+    process.env.KOS_DEVICE_LAN = "1";
+    process.env.KOS_DEVICE_LAN_HOST = "127.0.0.1";
+    for (const key of ["KOS_DASHBOARD_TOKEN", "KOS_VAULT_KEY", "KOS_VAULT_DIR", "KOS_WRITE_KEY_FILE", "KOS_DEVICE_KEY_FILE", "KOS_DEVICE_LOCAL_KEY_FILE", "KOS_DEVICE_LAN_PORT", "KOS_DEVICE_LAN_CERT_FILE", "KOS_OWNER_IMESSAGE", "KOS_TWILIO_SID", "KOS_UI_DIST"]) delete process.env[key];
     const ws = Workspace.open(workspace);
     const store = new DeviceStore(ws.db);
     device = store.add({ name: "Studio", platform: "macos", publicKey: "k" }).id;
@@ -53,8 +54,9 @@ describe("a host booting after a restart cut a Mac install short", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it("shows each app's devices their chat once it is up: one that asked during the boot was told nothing", () => {
-    expect(new Set(shown.mock.contexts.map((panel) => (panel as DevicePanel).name))).toEqual(new Set(["chrome", "mac", "phone"]));
+  it("lets phones on the Wi-Fi in once it is up", async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/devices`);
+    expect(await res.json()).toMatchObject({ lan: { on: true, port: port + 2 } });
   });
 
   it("leaves a second start on its port unbooted: refused before its kernel opens a workspace", async () => {
