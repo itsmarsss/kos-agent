@@ -9,6 +9,7 @@ import { KIND_WORD } from "./artifactowner.js";
 import { hrefFor } from "./routes.js";
 import { Signed } from "./signed.js";
 import { useDashboardTheme } from "./theme.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * What a turn made, shown as what it is: when artifacts.write succeeds, the
@@ -29,7 +30,7 @@ export interface ArtifactOpeners {
 const onItsPage: ArtifactOpeners = {
   projects: [],
   open: (id) => {
-    window.location.hash = hrefFor({ name: "artifacts", id });
+    goTo(hrefFor({ name: "artifacts", id }));
   },
 };
 

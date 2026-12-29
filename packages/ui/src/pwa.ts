@@ -2,6 +2,7 @@ import { toast } from "@kos/kit";
 import { useSyncExternalStore } from "react";
 
 import { kosFetch } from "./api.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * The dashboard as an app on a phone's Home Screen (docs/pwa.md): its
@@ -41,7 +42,7 @@ export function startServiceWorker(): void {
   const sw = navigator.serviceWorker;
   // A notification pressed while the dashboard is open: go to what it is about.
   sw.addEventListener("message", (event: MessageEvent<{ type?: unknown; url?: unknown }>) => {
-    if (event.data?.type === "open" && typeof event.data.url === "string" && event.data.url.startsWith("/#/")) window.location.hash = event.data.url.slice(1);
+    if (event.data?.type === "open" && typeof event.data.url === "string" && event.data.url.startsWith("/#/")) goTo(event.data.url.slice(1));
   });
   // A worker replacing the one this page started under is a new build of KOS; the first worker is not news.
   const replacing = Boolean(sw.controller);

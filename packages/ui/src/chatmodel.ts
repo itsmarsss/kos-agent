@@ -4,6 +4,7 @@ import type { BoxChoices, BoxModel } from "@kos/kit";
 
 import { api, type Conversation } from "./api.js";
 import { hrefFor } from "./routes.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * What answers a chat's next message, for its message box: the name on the
@@ -28,7 +29,7 @@ export interface ChatModel {
 const settings = (tip?: string): BoxModel["settings"] => ({
   label: "All model settings…",
   act: () => {
-    window.location.hash = MODELS_HREF;
+    goTo(MODELS_HREF);
   },
   ...(tip ? { tip } : {}),
 });

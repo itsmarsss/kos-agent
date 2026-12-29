@@ -12,6 +12,7 @@ import { Select } from "../Select.js";
 import { INNER, type InnerTab } from "../settingsindex.js";
 import { matchesSkillView, skillSummary, skillViews } from "../skillviews.js";
 import { FieldLine, MenuRow, type RowAction } from "./rows.js";
+import { goTo } from "../navhistory.js";
 
 type Listed<T> = { list: T[]; invalid: { name: string; reason: string }[] } | null;
 
@@ -116,7 +117,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
         {listed && list.length === 0 && <SettingRow label="Nothing installed yet" />}
         {list.filter((sk) => matchesSkillView(sk, view)).map((sk) => {
           const actions: RowAction[] = [
-            { label: "Open", act: () => void (window.location.hash = hrefFor({ name: "files", path: sk.file })) },
+            { label: "Open", act: () => goTo(hrefFor({ name: "files", path: sk.file })) },
             ...(sk.origin ? [{ label: "Update", act: () => update(sk.name, api.updateSkill, reload) }] : []),
             remove(sk.name),
           ];

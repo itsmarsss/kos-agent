@@ -27,6 +27,7 @@ import type { RowHandlers } from "./rows.js";
 import { FilesBar, PanelBar, SORT_CHOICES, VIEW_WORDS } from "./Toolbar.js";
 import { TrashView } from "./TrashView.js";
 import { useFolders } from "./useFolders.js";
+import { goTo } from "../navhistory.js";
 
 /**
  * The workspace's files as a calm explorer on the dashboard's one list kit
@@ -518,7 +519,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       const way = openWay(entry, artifactAt);
       setLooking(false);
       setInfo(null);
-      if (way.to === "artifact") window.location.hash = hrefFor({ name: "artifacts", id: way.id });
+      if (way.to === "artifact") goTo(hrefFor({ name: "artifacts", id: way.id }));
       else if (onOpenFile) onOpenFile(entry.path);
       else {
         openedOver.current = { folder, top: main.current?.scrollTop ?? 0 };

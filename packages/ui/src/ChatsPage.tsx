@@ -104,7 +104,7 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
-import { goUp } from "./navhistory.js";
+import { goTo, goUp } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
@@ -1269,7 +1269,7 @@ export function ChatsPage({
   const railProps = { items: owned, ...(inline ? { open: inline } : {}), onOpen: openOwned };
   // An artifact a turn made opens on its own page, or here in place of the thread, as the rail opens one.
   const artifactOpeners = useMemo<ArtifactOpeners>(
-    () => ({ projects, open: (id) => void (window.location.hash = hrefFor({ name: "artifacts", id })), beside: setInline }),
+    () => ({ projects, open: (id) => goTo(hrefFor({ name: "artifacts", id })), beside: setInline }),
     [projects],
   );
 
@@ -1465,7 +1465,7 @@ export function ChatsPage({
     } else if (active?.projectSlug) {
       onOpenProject(active.projectSlug);
     } else {
-      window.location.hash = hrefFor({ name: "files" });
+      goTo(hrefFor({ name: "files" }));
     }
     return true;
   };
@@ -2250,7 +2250,7 @@ export function ChatsPage({
                 heldHead.close();
                 void api.deleteConversation(c.id).then(() => {
                   onChanged();
-                  if (c.id === activeId) window.location.hash = "#/";
+                  if (c.id === activeId) goTo("#/");
                 });
               }}
             />
@@ -2286,7 +2286,7 @@ export function ChatsPage({
       void api.archiveConversation(c.id).then(() => {
         onChanged();
         sayArchived({ id: c.id, title: c.title, reopen: true });
-        window.location.hash = "#/";
+        goTo("#/");
       });
     return {
       canRename: !kosOwn && c.renamable !== false,
@@ -2318,7 +2318,7 @@ export function ChatsPage({
   });
   const newChat = (): void => {
     setListOpen(false);
-    window.location.hash = hrefFor({ name: "chats", compose: true });
+    goTo(hrefFor({ name: "chats", compose: true }));
   };
 
   /** What a chat's row on a phone says of it: a phone's list has the kit's rows, a desk's column its own. */

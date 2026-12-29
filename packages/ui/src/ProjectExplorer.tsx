@@ -4,6 +4,7 @@ import { Card } from "@kos/kit";
 import type { Attachment } from "./api.js";
 import { Finder } from "./finder/Finder.js";
 import { openedFileHref } from "./finder/open.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * The project's folder, browsed in place: the same file manager as the
@@ -40,7 +41,7 @@ export function ProjectExplorer({ label, root, upload, onOpenInFiles, onAsk, onC
         sidebar={false}
         {...(upload ? { upload: (file: Attachment, dir: string) => upload(file, dir === root ? "" : dir.slice(root.length + 1)) } : {})}
         onOpenInFiles={onOpenInFiles}
-        onOpenFile={(path) => void (window.location.hash = openedFileHref(path))}
+        onOpenFile={(path) => goTo(openedFileHref(path))}
         {...(onAsk ? { onAsk } : {})}
         onChanged={onChanged}
         paused={paused}
