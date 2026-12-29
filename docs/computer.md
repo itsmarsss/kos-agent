@@ -241,8 +241,9 @@ While KOS is in control:
   Stop there stops the turn too;
 - the menu bar says it too: the plain icon when nothing runs; the accent and
   the step, cut to about 24 characters, while KOS works; a badge and
-  "Waiting on you" while an approval waits, its menu offering Approve and
-  Deny for the first one of the chat that waits and Open chat; what is typed
+  "Waiting on you" while an approval waits, its menu offering Deny for the
+  first one of the chat that waits, and Approve where the menu says the whole
+  of it (`whole`), else Open to approve, which opens its card; what is typed
   is never said there ("Typing"); amber while you have control, with
   Hand back. Its menu always has Stop, which ends the session and the chat
   window's turn;
@@ -670,7 +671,7 @@ device's does.
 ## Push
 
 A phone whose app is not open hears of a new ask by a notification, with
-Approve and Deny on it. It is code that waits for an APNs key: without one
+Deny on it, and Approve where its words are the whole ask. It is code that waits for an APNs key: without one
 nothing is sent, and Settings, Devices says each phone's push is not
 configured.
 
@@ -689,19 +690,34 @@ one push to each phone with a token, over HTTP/2 to `api.push.apple.com` or
 `api.sandbox.push.apple.com` as the token's `env` says:
 
 ```json
-{ "aps": { "alert": { "title": "Garden asks", "body": "Write notes/list.md" }, "sound": "default", "category": "kos.ask", "thread-id": "kos.asks" }, "kos": { "ask": "41" } }
+{ "aps": { "alert": { "title": "Garden asks", "body": "Delete notes/old.md" }, "sound": "default", "category": "kos.ask.whole", "thread-id": "kos.asks" }, "kos": { "ask": "41" } }
 ```
 
-`title` is who asks and `body` the card's own line (the dashboard card's
-title, `askView`), both scrubbed of every secret value and cut to 60 and 180
-characters: never the arguments, the steps or anything a page holds.
+`title` is who asks. `body` is the whole ask where a few short lines are that
+(`whole`, below), and the category is then `kos.ask.whole`, with Approve and
+Deny. Else it is the card's own line (`askView`'s title), scrubbed of every
+secret value and cut to 180 characters, and the category is `kos.ask.open`,
+with Deny alone: a tap opens the ask.
 Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-collapse-id:
 kos.ask.<id>` (the notification's id on the phone), `apns-expiration` the
-ask's lapse in seconds. An ask too long to show whole on the phone is
-`kos.ask.open`: Deny alone, as its card offers no Approve. A token APNs
+ask's lapse in seconds. `kos.ask`, which an older KOS sends with a line it may
+have cut, has Deny alone too; an older app does not know `kos.ask.whole` and
+shows no buttons on it. A token APNs
 answers `410` or `BadDeviceToken` is dropped until the phone gives one
 again; any refusal is in the host's log as its status and reason, never the
 token.
+
+**The whole ask.** A yes is given only where all of what it does, and every
+notice and warning, is in sight. KOS says when a few lines are that: `whole`,
+a list of lines on `chat.ask`, the glance and the Inbox's asks
+(`shared/src/askwhole.ts`), 180 characters at most. It is read from the ask,
+never from which tool it is: every argument stands in the title or the place
+as written, and the card holds nothing else, no warning, block or steps, nor
+any field the rule does not know. A row (the iPhone's Inbox), a menu (the
+Mac's) or a notification approves only with `whole`, every line drawn uncut;
+without it the yes there opens the card, as it does in the iPhone's Inbox at
+the accessibility text sizes. An app from before `whole` is told `openFirst`
+of every ask, which it opens. Deny is offered everywhere.
 
 **Settled.** However an ask settles (decided anywhere, or lapsed), each phone
 it was pushed to gets a background push, `apns-push-type: background`,
