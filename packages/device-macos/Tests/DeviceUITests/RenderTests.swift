@@ -1034,6 +1034,12 @@ struct RenderTests {
         $0.turn = MenuTurn(state: .waiting, step: "Click Submit (click)", task: "Fill in the form", ask: ask, session: true)
         $0.sessionLive = true
       }, 1),
+      ("waiting-whole", state {
+        $0.turn = MenuTurn(
+          state: .waiting, task: "Fill in the form",
+          ask: .init(id: "a2", tool: "shell.run", summary: "Run: git push origin main", whole: ["Run: git push --force-with-lease origin feat/approval-card", "In projects/kos", "Runs a command that may write."]), session: true)
+        $0.sessionLive = true
+      }, nil),
       ("paused", state { $0.pausedHere = true }, nil),
       ("pause-refused", state {
         $0.pausedHere = true

@@ -241,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.onSetPaused = { [unowned self] on in setPausedHere(on) }
     menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil }
     if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
-    // A yes that needs the card (a one-time code typed on it, a reason as good as full access) opens the window to it.
+    // A yes that needs the card (the menu does not say all of it, or there is a code to type) opens the window to it.
     menu.onDecide = { [unowned self] id, approved in
       if approved, chat.model.asks.first(where: { $0.id == id })?.opensToApprove == true { chat.open(to: id) } else { chat.model.answer(id, approved: approved) }
     }

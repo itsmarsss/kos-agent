@@ -426,7 +426,7 @@ struct ComposerTests {
   /// Opened to read an ask before its yes, the card has the keys, and what is typed goes nowhere.
   @Test func anAskToReadHasTheKeys() async {
     let box = Box()
-    box.chat.ask(.init(id: "8", tool: "shell.run", openFirst: true))
+    box.chat.ask(.init(id: "8", tool: "shell.run"))
     #expect(await box.hasKeys { box.chat.summon() })
     box.chat.summon(to: "8")
     box.wait()
@@ -480,7 +480,7 @@ struct ComposerTests {
 
   /// The owner in the box, what the window was opened for is over: the box comes back with the keys.
   @Test func theOwnerInTheBoxEndsTheOpening() async throws {
-    let box = Box { $0.ask(.init(id: "8", tool: "shell.run", openFirst: true)) }
+    let box = Box { $0.ask(.init(id: "8", tool: "shell.run")) }
     box.chat.summon(to: "8")
     box.wait()
     try #require(!box.writes)

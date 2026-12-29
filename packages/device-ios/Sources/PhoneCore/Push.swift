@@ -140,15 +140,12 @@ public final class PushModel: ObservableObject {
       PushEnvironment(apsEnvironment: Bundle.main.object(forInfoDictionaryKey: "KOSAPSEnvironment") as? String)
     }
 
-    /// The ask's actions: Approve only with the phone unlocked, Deny from the lock screen as it is. An ask too long
-    /// to approve unseen offers Deny alone, as the app's card does.
+    /// The ask's actions: Approve only with the phone unlocked, and only where the notification's words are the whole
+    /// ask; Deny from the lock screen as it is.
     public static var categories: Set<UNNotificationCategory> {
       let approve = UNNotificationAction(identifier: PushNote.approveAction, title: "Approve", options: [.authenticationRequired])
       let deny = UNNotificationAction(identifier: PushNote.denyAction, title: "Deny", options: [.destructive])
-      return [
-        UNNotificationCategory(identifier: PushNote.askCategory, actions: [approve, deny], intentIdentifiers: []),
-        UNNotificationCategory(identifier: PushNote.openCategory, actions: [deny], intentIdentifiers: []),
-      ]
+      return Set(PushNote.categories.map { UNNotificationCategory(identifier: $0.id, actions: $0.approves ? [approve, deny] : [deny], intentIdentifiers: []) })
     }
 
     public func permission() async -> PushPermission {
@@ -177,7 +174,7 @@ public final class PushModel: ObservableObject {
       content.title = "KOS could not be reached"
       content.body = "Open KOS to decide it."
       content.userInfo = ["kos": ["ask": id]]
-      content.categoryIdentifier = PushNote.askCategory
+      content.categoryIdentifier = PushNote.openCategory
       center.add(UNNotificationRequest(identifier: PushNote.identifier(ask: id), content: content, trigger: nil))
     }
 

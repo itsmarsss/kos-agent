@@ -50,9 +50,13 @@ public enum PushNote: Equatable, Sendable {
   case ask(String)
   case settled(String)
 
-  /// The notification category of an ask, with Approve and Deny; one too long to approve unseen has Deny alone.
-  public static let askCategory = "kos.ask"
+  /// The category of an ask whose words are the whole of it: Approve and Deny.
+  public static let wholeCategory = "kos.ask.whole"
+  /// Any other's, with Deny alone; and an older KOS's for one it cut to a line.
   public static let openCategory = "kos.ask.open"
+  public static let cutCategory = "kos.ask"
+  /// The categories the phone knows, and whether a notification of each has Approve.
+  public static let categories: [(id: String, approves: Bool)] = [(wholeCategory, true), (openCategory, false), (cutCategory, false)]
   public static let approveAction = "kos.approve"
   public static let denyAction = "kos.deny"
 

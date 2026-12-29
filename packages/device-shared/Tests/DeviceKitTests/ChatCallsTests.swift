@@ -147,12 +147,14 @@ struct ChatCallsTests {
     #expect(ask.tooLong && ask.args == nil && ask.stepLines.isEmpty && ask.said == "Paste it")
   }
 
-  @Test func anAskAsGoodAsFullAccessIsOpenedBeforeAYes() throws {
+  @Test func anAskIsOpenedBeforeAYesUnlessKOSSaysTheWholeOfIt() throws {
     let model = ChatModel()
     try draw(model, "chat.show", #"{"chat":"c1","title":"Chat","messages":[]}"#)
     try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"17","tool":"shell.run","title":"Run outside the sandbox: docker ps","openFirst":true}}"#)
-    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"18","tool":"shell.run","title":"Run: make"}}"#)
-    #expect(model.asks.map(\.opensToApprove) == [true, false])
+    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"18","tool":"shell.run","title":"Run: make","whole":["Run: make","In projects/kos"],"openFirst":true}}"#)
+    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"20","tool":"shell.run","title":"Run: make"}}"#)
+    #expect(model.asks.map(\.opensToApprove) == [true, false, true])
+    #expect(model.asks[1].whole == ["Run: make", "In projects/kos"])
     let code = ChatModel.Ask(id: "19", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true))
     #expect(code.opensToApprove)
   }

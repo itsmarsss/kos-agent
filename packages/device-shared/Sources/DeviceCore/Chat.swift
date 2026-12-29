@@ -258,14 +258,15 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
   public let detached: String?
   /// What the asking turn read that the owner did not write, warned of before any yes: "After reading: an email from x@y".
   public let after: String?
-  /// A yes is as good as full access: given only on the opened card, never from a row, a menu or a notification.
-  public let openFirst: Bool?
+  /// The whole ask in a few short lines: a row or a menu offers Approve only where it draws every one of them uncut.
+  /// Absent, from an older KOS or for an ask with more to it, a yes there opens the card.
+  public let whole: [String]?
 
   public init(
     id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
     steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool? = nil, risk: String? = nil, why: String? = nil, reason: String? = nil,
     notice: String? = nil, warns: Bool? = nil, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expiresAt: Double? = nil,
-    secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, openFirst: Bool? = nil
+    secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil
   ) {
     self.id = id
     self.tool = tool
@@ -291,7 +292,7 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
     self.secret = secret
     self.detached = detached
     self.after = after
-    self.openFirst = openFirst
+    self.whole = whole
   }
 }
 

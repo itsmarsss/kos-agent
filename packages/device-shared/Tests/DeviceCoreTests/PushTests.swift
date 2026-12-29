@@ -45,5 +45,8 @@ struct PushTests {
 
   @Test func namesAnAsksNotificationAsKOSCollapsesIt() {
     #expect(PushNote.identifier(ask: "41") == "kos.ask.41")
+    // An older KOS's, its words cut, is denied or opened.
+    #expect(PushNote.categories.filter(\.approves).map(\.id) == ["kos.ask.whole"])
+    #expect(PushNote.categories.map(\.id).contains("kos.ask") && PushNote.categories.map(\.id).contains("kos.ask.open"))
   }
 }

@@ -150,7 +150,8 @@ public struct StatusRow: Equatable, Identifiable {
     switch turn.state {
     case .waiting:
       if let ask = turn.ask {
-        out.append(StatusRow(kind: .approve(ask.id), title: "Approve", symbol: "checkmark", tone: .accent))
+        // Only where the head over it says the whole of it (`MenuTurn.detail`): else a press opens its card.
+        out.append(ask.opensToApprove ? StatusRow(kind: .approve(ask.id), title: "Open to approve", symbol: "doc.text", tone: .accent) : StatusRow(kind: .approve(ask.id), title: "Approve", symbol: "checkmark", tone: .accent))
         out.append(StatusRow(kind: .deny(ask.id), title: "Deny", symbol: "xmark"))
       }
     case .paused:
@@ -339,7 +340,7 @@ public struct StatusPanel: View {
         VStack(alignment: .leading, spacing: 1) {
           Text(turn.headline).font(.kos(.control, .semibold)).foregroundStyle(Theme.text)
           if let detail = turn.detail {
-            Text(detail).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(2).truncationMode(.tail)
+            Text(detail).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(turn.saysWhole ? nil : 2).truncationMode(.tail)
               .fixedSize(horizontal: false, vertical: true)
           }
         }

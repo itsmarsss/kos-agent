@@ -111,13 +111,17 @@ struct InboxTests {
     #expect(inbox.decided.count == 26 && !inbox.more)
   }
 
-  @Test func aRowOpensAnAskThatIsAsGoodAsFullAccessRatherThanApprovingIt() throws {
+  @Test func aRowOpensAnAskItDoesNotSayWholeRatherThanApprovingIt() throws {
     let read = { (more: String) in try JSONDecoder().decode(Routes.Pending.self, from: Data(#"{"id":44,"tool":"shell.run","requestedAt":1\#(more)}"#.utf8)) }
-    let full = try read(#","openFirst":true"#).rowYes
-    #expect(full.opens && full.label == "Open to approve")
-    let plain = try read("").rowYes
-    #expect(!plain.opens && plain.label == "Approve")
-    let code = Routes.Pending(id: 43, tool: "secrets.fill", requestedAt: 1, secret: .init(handle: "code", label: "One-time code", fields: [], code: true)).rowYes
+    // From an older KOS, or with more to it.
+    for more in ["", #","openFirst":true"#, #","whole":[]"#] {
+      let yes = try read(more).rowYes()
+      #expect(yes.opens && yes.label == "Open to approve")
+    }
+    let whole = try read(#","whole":["Run: git push"],"openFirst":true"#)
+    #expect(!whole.rowYes().opens && whole.rowYes().label == "Approve")
+    #expect(whole.rowYes(large: true).opens)
+    let code = Routes.Pending(id: 43, tool: "secrets.fill", requestedAt: 1, secret: .init(handle: "code", label: "One-time code", fields: [], code: true), whole: ["Fill it"]).rowYes()
     #expect(code.opens && code.label == "Type code")
   }
 

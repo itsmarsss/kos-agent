@@ -533,7 +533,7 @@ struct ChatModelTests {
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.summon()
     #expect(model.keys == .box && model.summons == 1 && model.boxTakesKeys(held: false) && !model.boxTakesKeys(held: true))
-    model.ask(.init(id: "1", tool: "shell.run", openFirst: true))
+    model.ask(.init(id: "1", tool: "shell.run"))
     model.summon()
     #expect(model.keys == .box)
     model.summon(to: "1")

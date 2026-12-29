@@ -4,8 +4,9 @@ import PhoneCore
 import SwiftUI
 
 /// The Inbox, as the dashboard's: what waits on the owner first, each row
-/// opening the ask to read and decide, a swipe right to approve and left to
-/// deny, a long press for both and the remembered yes; the jobs failing
+/// opening the ask to read and decide, a swipe left to deny and right to
+/// approve where the row says the whole of it (else that opens it too), a long
+/// press for both and the remembered yes; the jobs failing
 /// under it; then what was decided, held to an outcome or searched, a page
 /// at a time as the list is scrolled.
 struct InboxScreen: View {
@@ -13,6 +14,7 @@ struct InboxScreen: View {
   @ObservedObject private var waiting: Page<Routes.Inbox>
   var now: Date = Date()
   @State private var open: Routes.Pending?
+  @Environment(\.dynamicTypeSize) private var size
 
   init(inbox: InboxModel, now: Date = Date()) {
     self.inbox = inbox
@@ -82,7 +84,7 @@ struct InboxScreen: View {
         }
         .contextMenu {
           yes(ask)
-          if let always = ask.always, !ask.rowYes.opens {
+          if let always = ask.always, !rowYes(ask).opens {
             Button { decide(ask, true, remember: true) } label: { Label(always, systemImage: "checkmark.seal") }
           }
           Button(role: .destructive) { decide(ask, false) } label: { Label("Deny", systemImage: "xmark") }
@@ -91,9 +93,12 @@ struct InboxScreen: View {
     }
   }
 
-  /// A row's yes: where the card has a code to type or a reason to read first, it opens the card rather than approving.
+  private func rowYes(_ ask: Routes.Pending) -> (label: String, symbol: String, opens: Bool) { ask.rowYes(large: size.isAccessibilitySize) }
+
+  /// A row's yes: where the row does not say all of it, or there is a code to type, it opens the card and approves nothing.
   private func yes(_ ask: Routes.Pending) -> some View {
-    Button { if ask.rowYes.opens { open = ask } else { decide(ask, true) } } label: { Label(ask.rowYes.label, systemImage: ask.rowYes.symbol) }
+    let yes = rowYes(ask)
+    return Button { if yes.opens { open = ask } else { decide(ask, true) } } label: { Label(yes.label, systemImage: yes.symbol) }
   }
 
   private func decide(_ ask: Routes.Pending, _ approved: Bool, remember: Bool = false) {
@@ -152,7 +157,8 @@ struct InboxScreen: View {
   }
 }
 
-/// One ask waiting: what KOS would do, who asks, how long it has, and why.
+/// One ask waiting: what KOS would do, who asks, how long it has, and why. One whose whole KOS says in a few lines has
+/// them all, uncut however large the text, as it is approved from here.
 struct AskRow: View {
   let ask: Routes.Pending
   let now: Date
@@ -166,8 +172,15 @@ struct AskRow: View {
     HStack(alignment: .top, spacing: 12) {
       Tile("hand.raised.fill", tint: Theme.warn)
       VStack(alignment: .leading, spacing: 3) {
-        Text(ask.summary ?? ask.tool).font(.kos(.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
-        if let why = ask.why ?? ask.reason {
+        if let whole = ask.whole, let act = whole.first {
+          Text(act).font(.kos(.body, .semibold)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+          ForEach(Array(whole.dropFirst().enumerated()), id: \.offset) { _, line in
+            Text(line).font(.kos(.small)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+          }
+        } else {
+          Text(ask.summary ?? ask.tool).font(.kos(.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+        }
+        if let why = ask.why ?? (ask.whole == nil ? ask.reason : nil) {
           Text(why).font(.kos(.small)).foregroundStyle(Theme.muted).lineLimit(2)
         }
         if !foot.isEmpty { Text(foot).font(.kos(.tiny)).foregroundStyle(Theme.faint).lineLimit(1) }
@@ -212,6 +225,6 @@ extension Routes.Pending {
     .init(
       id: String(id), tool: tool, summary: summary, title: title, args: args, mechanics: mechanics, steps: steps, said: said, place: place,
       risk: risk, why: why, reason: reason, notice: notice, warns: warns ?? false, detail: detail, always: always, alwaysTip: alwaysTip, alwaysNote: alwaysNote, asker: asker, expires: expiresAt?.at, chat: conversationId,
-      secret: secret, detached: detached, after: after, openFirst: openFirst ?? false)
+      secret: secret, detached: detached, after: after, whole: whole)
   }
 }

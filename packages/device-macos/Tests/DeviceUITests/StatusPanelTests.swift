@@ -100,11 +100,17 @@ struct StatusPanelTests {
 
   @Test("what the turn offers follows Stop: an ask to decide, a takeover, a hand back, more time")
   func turn() {
-    let ask = ChatModel.Ask(id: "a1", tool: "computer.act", summary: "Click Submit", chat: "mac:owner")
+    let whole = ["Run: git push origin main", "In projects/kos", "Runs a command that may write."]
+    let ask = ChatModel.Ask(id: "a1", tool: "shell.run", summary: "Run: git push origin main", chat: "mac:owner", whole: whole)
+    let more = ChatModel.Ask(id: "a2", tool: "computer.act", summary: "Click Submit", chat: "mac:owner")
     func rows(_ turn: MenuTurn) -> [String] {
       Array(titles { $0.kos = [line]; $0.turn = turn; $0.sessionLive = turn.session }.prefix(4))
     }
     #expect(rows(MenuTurn(state: .waiting, ask: ask, session: true)) == ["Stop KOS", "Approve", "Deny", "15 more minutes"])
+    // With more to it than the menu says, its card is opened; else the menu says every line.
+    #expect(rows(MenuTurn(state: .waiting, ask: more, session: true)) == ["Stop KOS", "Open to approve", "Deny", "15 more minutes"])
+    #expect(!MenuTurn(state: .waiting, ask: more).saysWhole && MenuTurn(state: .waiting, ask: ask).saysWhole)
+    #expect(MenuTurn(state: .waiting, ask: ask).detail == whole.joined(separator: "\n"))
     #expect(rows(MenuTurn(state: .working, session: true)) == ["Stop KOS", "Take over", "15 more minutes", "Chat with KOS"])
     #expect(rows(MenuTurn(state: .paused, session: true)) == ["Stop KOS", "Hand back", "15 more minutes", "Chat with KOS"])
     var state = StatusPanelState()
@@ -127,7 +133,7 @@ struct StatusPanelTests {
     state.canDisconnect = true
     if ask {
       state.sessionLive = true
-      state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: "a1", tool: "computer.act", summary: "Click Submit", chat: "mac:owner"), session: true)
+      state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: "a1", tool: "computer.act", summary: "Click Submit", chat: "mac:owner", whole: ["Click Submit"]), session: true)
     }
     return StatusRow.rows(for: state)
   }
@@ -231,7 +237,7 @@ struct StatusPanelTests {
     state.kos = [line]
     state.canDisconnect = true
     state.sessionLive = true
-    state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: id, tool: "computer.act", summary: "Click Submit", chat: "mac:owner"), session: true)
+    state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: id, tool: "computer.act", summary: "Click Submit", chat: "mac:owner", whole: ["Click Submit"]), session: true)
     return StatusRow.rows(for: state)
   }
 
