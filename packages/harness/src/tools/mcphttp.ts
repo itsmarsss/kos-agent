@@ -114,6 +114,20 @@ export class Stopped extends Error {
   }
 }
 
+/** Why a server that was asked for is not up, in KOS's words alone: nothing in it is the server's or its program's. */
+export class NotUp extends Error {
+  constructor(why: string) {
+    super(why);
+    this.name = "NotUp";
+  }
+
+  /** Of a start that failed: what KOS saw of it, or only that it failed. The full reason, which may be the server's, is in Settings. */
+  static from(err: unknown): NotUp {
+    if (err instanceof Stopped) return new NotUp(err.message);
+    return new NotUp(err instanceof McpError && err.code === ErrorCode.RequestTimeout ? "no answer" : "it would not start");
+  }
+}
+
 /** The most of a server's own words on why it is not connected: they are in its row, the log and a failed call. */
 const SAID_MOST = 300;
 

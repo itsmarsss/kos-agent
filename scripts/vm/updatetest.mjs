@@ -212,6 +212,8 @@ export const builtMark = () => (existsSync(join(root, "srv/kos/.built-commit")) 
 let asked = 0;
 /** Another Update now: a request the updater has not taken before. */
 export const requestAgain = () => request({ v: 1, action: "update", at: Date.now() + ++asked, by: "dashboard" });
+/** A Check now: the same request, asking for a look alone. */
+export const requestCheck = () => request({ v: 1, action: "check", at: Date.now() + ++asked, by: "dashboard" });
 export const STORES = ["classic", "containerd"];
 /** The image store of the fake Docker: classic unless said. */
 export const store = (kind) => kind === "containerd" && put("containerd", "");
@@ -219,7 +221,7 @@ export const store = (kind) => kind === "containerd" && put("containerd", "");
 export function checks(sha, runs, code = 200, suites = [["completed", "success"]]) {
   mkdirSync(stub("ci"), { recursive: true });
   put(`ci/${sha}.check-runs`, JSON.stringify({ total_count: runs.length, check_runs: runs.map(([status, conclusion, name, app = 15368], i) => ({ name: name ?? `job${i}`, app: { id: app }, status, conclusion })) }));
-  put(`ci/${sha}.check-suites`, JSON.stringify({ total_count: suites.length, check_suites: suites.map(([status, conclusion]) => ({ app: { slug: "github-actions" }, status, conclusion })) }));
+  put(`ci/${sha}.check-suites`, JSON.stringify({ total_count: suites.length, check_suites: suites.map(([status, conclusion, app = 15368]) => ({ app: { id: app }, status, conclusion })) }));
   put(`ci/${sha}.code`, String(code));
 }
 

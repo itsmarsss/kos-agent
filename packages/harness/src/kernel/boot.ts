@@ -712,7 +712,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     tasksModule,
     ...(calendarParts ? [calendarParts.module] : []),
     // The owner's accounts as KOS's own read tools, over each account's server.
-    createConnectionsModule({ connections, call: (server, tool, args) => mcp.call(server, tool, args), status: () => mcp.status() }),
+    createConnectionsModule({ connections, call: (server, tool, args) => mcp.call(server, tool, args), status: () => mcp.status(), up: (server) => mcp.up(server) }),
     exportModule,
     // KOS's own health in counts and names, for chats that cannot read its tables.
     createStatusModule({

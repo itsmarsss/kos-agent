@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useState, type ReactElement, type ReactNode } f
 
 import { InfoIcon } from "./icons.js";
 import { Collapse, Skeleton } from "./kit.js";
+import { useLineBeside } from "./linebeside.js";
 import { inPlace, spring } from "./motion.js";
 import { useSheetMode } from "./sheetDrag.js";
 
@@ -87,15 +88,18 @@ export interface SettingRowProps {
 
 export function SettingRow({ label, field, pills, description, about, mark, wide = false, off = false, below, className, face, children }: SettingRowProps): ReactElement {
   const door = useAbout(label, about);
+  const row = useLineBeside();
   const classes = ["setting-row", wide && "setting-row--wide", mark !== undefined && "setting-row--item", off && "setting-row--off", className].filter(Boolean).join(" ");
   return (
-    <div className={classes} data-field={field ?? (typeof label === "string" ? label : undefined)}>
+    <div ref={row} className={classes} data-field={field ?? (typeof label === "string" ? label : undefined)}>
       {face}
       {mark !== undefined && <span className="setting-mark">{mark}</span>}
       <div className="setting-text">
         <div className="setting-label">
-          <span className="setting-name">{label}</span>
-          {door.mark}
+          <span className="setting-title">
+            <span className="setting-name">{label}</span>
+            {door.mark}
+          </span>
           {/* One group: past the name's line they wrap together, never one by one. */}
           {pills && <span className="setting-pills">{pills}</span>}
         </div>
