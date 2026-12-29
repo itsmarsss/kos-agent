@@ -162,7 +162,7 @@ describe("what a turn on the SDK engine sends", () => {
     await turn("The violet tin holds sumac.");
     await kernel.rewind(chat, 1, { owner: true, text: "The violet jar holds paprika." });
     expect(["cumin", "paprika", "saffron", "sumac"].map((w) => times(w, sent()))).toEqual([1, 1, 0, 0]);
-    await kernel.rewind(chat, 1, { owner: true, retry: true });
+    await kernel.rewind(chat, 1, { owner: true });
     expect(["cumin", "paprika"].map((w) => times(w, sent()))).toEqual([1, 1]);
   });
 
