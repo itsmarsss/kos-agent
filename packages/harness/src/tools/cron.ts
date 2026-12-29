@@ -4,7 +4,13 @@ import cron from "node-cron";
 import { conditionSql } from "../cron/conditions.js";
 import { parsePostTemplate, TRUST_ROWS_OWNER_ONLY } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
-import type { CreateCronInput, ToolCall } from "../cron/types.js";
+import { saysCheckSaid, UNCHECKED, withAnswer } from "../cron/check.js";
+import type { CreateCronInput, CronJob, ToolCall } from "../cron/types.js";
+import { reachesAll } from "../kernel/caretaker.js";
+import { CHECK_HOW, checkGives, checkReach, runCheck, skillText } from "../skills/check.js";
+import type { KeptSkills } from "../skills/kept.js";
+import { containerWall } from "../sandbox/jail.js";
+import { skillHash, type SkillRecord } from "../skills/manifest.js";
 import { checkJobPost, type JobPostDeps } from "../kernel/jobposts.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
@@ -37,6 +43,12 @@ export interface CronToolDeps {
    * otherwise, the way an agent started there is the project's agent.
    */
   projectOf?: (conversationId: string) => string | null;
+  /** The workspace's scripts, for one to check before a job's runs. Absent, no chat sets a check. */
+  skills?: () => KeptSkills;
+  /** The project whose job it is: its own, or its blob's. */
+  homeOf?: (job: CronJob) => string | null;
+  /** A job's prompt as a chat may read it: secrets' values masked. */
+  scrub?: (text: string) => string;
   /** How a fixed post's query is judged and run: the kernel's, under its time limit. Absent, it reads on the module's own handle. */
   postDeps?: () => JobPostDeps;
 }
@@ -156,6 +168,136 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
   const { db } = requireServices(ctx);
   const store = new CronStore(db);
 
+  /** The job a call names by id. */
+  const jobOf = (input: Record<string, unknown>): CronJob => {
+    const job = store.get(Number(input.id));
+    if (!job) throw new Error(`no such cron: ${String(input.id)}; cron.list shows what exists`);
+    return job;
+  };
+
+  const homeOf = deps.homeOf ?? ((job: CronJob): string | null => job.projectSlug);
+
+  /** Why this chat does not read or change a job by id: a project's chat has its own project's alone. */
+  const beyond = (input: Record<string, unknown>): string | false => {
+    const own = callerProjectOf(deps);
+    const job = store.get(Number(input.id));
+    return job && own !== null && !reachesAll(own) && homeOf(job) !== own ? `${job.name} is not this project's schedule; ask the owner in KOS's own chat` : false;
+  };
+
+  const scrub = deps.scrub ?? ((text: string): string => text);
+  /** One job as a chat may read it. */
+  const whole = (job: CronJob): Record<string, unknown> => {
+    const { lookedAt, foundAt } = store.checkState(job.id);
+    const { id, name, schedule, type, enabled, query, condition, actions, prompt, projectSlug, agent, check } = job;
+    const said = { query, condition, actions, prompt, projectSlug, agent, ...(check ? { check: { skill: check, lookedAt, foundAt } } : {}) };
+    return { id, name, schedule, type, enabled, ...(JSON.parse(scrub(JSON.stringify(said, (_, v: unknown) => v ?? undefined))) as Record<string, unknown>) };
+  };
+
+  function registerCheck(skillsOf: () => KeptSkills): void {
+    /** The script a call names, or nothing: for judging a call, which must not throw. */
+    const named = (input: Record<string, unknown>): SkillRecord | undefined => {
+      try {
+        return skillsOf().script(str(input, "skill"));
+      } catch {
+        return undefined;
+      }
+    };
+    ctx.registerTool(
+      {
+        name: "cron.set_check",
+        description:
+          "Have a script skill check before each run of a self_prompt job, a blob's included: its scheduled run starts the model only when the script finds something new, and is told what. Use it when the owner wants a job made cheaper, or makes one that mostly finds nothing; one sentence from them is enough. " +
+          "Read the job (cron.list with its id), write the script (skills.create) and call this: it asks the owner once, showing the script; on their yes the script runs once for real, is kept as promoted, and its first reading is the start. The job's own prompt stays as it is. " +
+          `${CHECK_HOW} skill null takes the check off.`,
+        inputSchema: {
+          type: "object",
+          properties: { id: { type: "number", description: "the job" }, skill: { type: ["string", "null"], description: "the script skill, or null for none" } },
+          required: ["id", "skill"],
+        },
+      },
+      async (input) => {
+        const job = jobOf(input);
+        if (input.skill === null) {
+          store.setCheck(job.id, null);
+          return JSON.stringify({ id: job.id, name: job.name, check: null });
+        }
+        const skills = skillsOf();
+        const skill = skills.script(str(input, "skill"));
+        const name = skill.manifest.name;
+        const hash = skills.assertAsked(skill, input["hash"], "Call cron.set_check again to ask anew.");
+        // Another script reads other things: only the same one goes on from its last reading. What waits to be told is told either way.
+        const same = job.check === name;
+        // Those the card named, and no other.
+        const asked = str(input, "tables").split(", ");
+        const tables = checkReach(skills.ws, db, skill).tables.filter((t) => asked.includes(t));
+        const answer = await runCheck(skills, skill, { hash, tables, seen: same ? store.checkState(job.id).seen : null });
+        const news = answer.news === null ? null : scrub(answer.news);
+        if (!skills.isPromoted(skill)) {
+          await skills.rules.promoter.commit(skill.file);
+          skills.rules.markPromoted(name, hash);
+        }
+        // Read now: the job may have looked by itself, or told what waited, while this ran.
+        const now = store.checkState(job.id);
+        store.setCheck(job.id, name, withAnswer({ ...(same ? now : { ...UNCHECKED, waiting: now.waiting }), tables }, { ...answer, news }, Date.now()));
+        return JSON.stringify({ id: job.id, name: job.name, check: name, first: news ?? "nothing new" });
+      },
+      {
+        floor: "risky",
+        asksAlways: true,
+        refuse: (input) => {
+          const no = guestCannot("A schedule's check") || beyond(input);
+          if (no) return no;
+          const job = store.get(Number(input.id));
+          if (!job) return `no such cron: ${String(input.id)}; cron.list shows what exists`;
+          if (/^\s*kos\./i.test(job.name)) return `${job.name} is KOS's own upkeep, which checks first already`;
+          if (job.type !== "self_prompt") return `${job.name} runs fixed steps, which start no model turn`;
+          // A script's reach is the owner's yes to it, but only a chat with scripts of its own may ask for one.
+          if (!allowsTool(scopeAllow(), "skills.promote")) return "this chat has no script skills, so it sets no check; ask the owner in KOS's own chat";
+          if (input.skill === null) return false;
+          const skills = skillsOf();
+          let skill: SkillRecord;
+          try {
+            skill = skills.script(str(input, "skill"));
+            skills.assertOn(skill);
+            // Read for the card now, so one too large for it is refused before anyone is asked.
+            skillText(skills.ws, skill);
+          } catch (err) {
+            return err instanceof Error ? err.message : String(err);
+          }
+          const { projects } = skill.manifest;
+          const home = homeOf(job);
+          if (projects?.length && !(home !== null && projects.includes(home))) return `${skill.manifest.name} is for ${projects.join(", ")}, and ${job.name} is not theirs`;
+          return skills.noKeep(skill);
+        },
+        // All the owner says yes to: the script's words, the tables it is given, and the hash both are held to.
+        stamp: (input) => {
+          const { id, skill: name } = input;
+          const skill = named(input);
+          if (!skill) return { id, skill: name };
+          const skills = skillsOf();
+          try {
+            const { tables } = checkReach(skills.ws, db, skill);
+            return { id, skill: name, script: skillText(skills.ws, skill), tables: tables.join(", ") || "none", hash: skillHash(skills.ws, skill) };
+          } catch {
+            // What cannot be read is refused, with why.
+            return { id, skill: name };
+          }
+        },
+        why: (input) => {
+          const job = store.get(Number(input.id));
+          if (!job) return undefined;
+          if (input.skill === null) return `takes the check off ${job.name}, so every run starts the model`;
+          const skill = named(input);
+          if (!skill) return undefined;
+          const { ws, rules } = skillsOf();
+          return checkGives(checkReach(ws, db, skill), containerWall(rules.jail?.contained)?.holds !== "none");
+        },
+        untrusted: (input) => (typeof input.skill === "string" ? { kind: "program", where: `skill ${input.skill}` } : undefined),
+        detached: "runs",
+      },
+    );
+  }
+
   ctx.registerTool(
     {
       name: "cron.schedule",
@@ -164,6 +306,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         'actions is a list of literal calls: [{"tool":"notify","args":{"text":"..."}}], run in order. An action cannot see what an earlier one returned. What it can see is the job\'s query: SQL whose first row is the scope, and {column} in any string argument (or in a self_prompt) is replaced by that column, read again before each action; the condition\'s test runs over the same row. ' +
         "So an action can say what an earlier action left in a table.\n" +
         "Anything that has to read data and reason about it is a self_prompt job. " +
+        (deps.skills ? "A self_prompt job that mostly finds nothing new (it watches, polls or compares) should not start a model turn to learn that: make it, then give it a script that checks first (cron.set_check). " : "") +
         "A job that needs no judgment should not spend a model turn: write a script skill (skills.create) that leaves what it found in a table (process.env.KOS_DB holds the project tables, never KOS's own; node:sqlite reads and writes it, and what it wrote is kept when it exits 0), promote it once (skills.promote), and schedule one actions job: skills.run with its name, then the action that uses the row through the query, such as notify with {text}. A promoted skill runs without asking, so the run costs nothing but the script.",
       inputSchema: {
         type: "object",
@@ -251,21 +394,26 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
   ctx.registerTool(
     {
       name: "cron.list",
-      description: "List scheduled jobs.",
-      inputSchema: { type: "object", properties: {} },
+      description: "List scheduled jobs. With id, one job whole: its prompt, query, condition and actions, and what its check last came to.",
+      inputSchema: { type: "object", properties: { id: { type: "number" } } },
     },
-    () =>
-      JSON.stringify(
+    (input) => {
+      if (input.id !== undefined) return JSON.stringify(whole(jobOf(input)));
+      return JSON.stringify(
         store.list().map((j) => ({
           id: j.id,
           name: j.name,
           schedule: j.schedule,
           type: j.type,
           enabled: j.enabled,
+          ...(j.check ? { check: j.check } : {}),
         })),
-      ),
-    { floor: "safe" },
+      );
+    },
+    { floor: "safe", refuse: (input) => (input.id === undefined ? false : guestCannot("A schedule") || beyond(input)) },
   );
+
+  if (deps.skills) registerCheck(deps.skills);
 
   ctx.registerTool(
     {
@@ -310,7 +458,12 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         ? `ran ${job.name}`
         : `${job.name} did not succeed: ${result.error ?? "unknown error"}`;
     },
-    { floor: "safe", refuse: () => guestCannot("Running a schedule") },
+    {
+      floor: "safe",
+      refuse: () => guestCannot("Running a schedule"),
+      // Why a check failed may be the words of the page it read.
+      untrusted: (input, { content }) => (saysCheckSaid(content) ? { kind: "program", where: `skill ${store.get(Number(input.id))?.check ?? "gone"}` } : undefined),
+    },
   );
 }
 
@@ -322,6 +475,7 @@ export function createCronModule(deps: CronToolDeps = {}): KosModule {
       ...cronModule.manifest,
       provides: [
         ...cronModule.manifest.provides,
+        ...(deps.skills ? [{ kind: "tool" as const, name: "cron.set_check", version: "1.0.0" }] : []),
         ...(deps.fire
           ? [{ kind: "tool" as const, name: "cron.run", version: "1.0.0" }]
           : []),

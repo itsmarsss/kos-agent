@@ -19,6 +19,10 @@ describe("an item's detail", () => {
     expect(past.schedule!.instructions).toMatch(/^Scan the boards\.\n\nUse key /);
     expect(past.schedule!.instructions).not.toContain("sk-ant-api03");
     expect(past.schedule!.recent.map((r) => r.runId)).toEqual([7, 6, 5, 4, 3]);
+    // Nothing new is told from skipped on a mark too.
+    f.runs.push({ id: 8, kind: "cron", ref: "5", status: "skipped", error: "nothing new", startedAt: f.clock.now, finishedAt: f.clock.now, durationMs: 5, parentId: null });
+    expect(f.calendar.detail("cron:run/8")!.schedule!.recent.map((r) => r.error)).toEqual(["nothing new", undefined, undefined, undefined, undefined]);
+    f.runs.pop();
     expect(past.run).toMatchObject({ runId: 7, state: "error", durationMs: 20_000, error: "line one\nline two\nline three\nline four" });
     // An upcoming run and a folded day name the schedule alone.
     expect(f.calendar.detail("cron:5@2026-12-03T15:07:00Z")).toMatchObject({ schedule: { id: 5 } });

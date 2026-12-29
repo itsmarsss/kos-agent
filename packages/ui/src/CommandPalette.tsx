@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 import { isSearchKind, marksOfLetters, SEARCH_KINDS, type HitKind, type SearchHit, type SearchKind, type SearchTarget, type Snippet } from "@kos/shared";
-import { announce, ease, EmptyState, float, Marked, useFocusTrap, Leaves } from "@kos/kit";
+import { announce, ease, EmptyState, float, Marked, useFocusTrap, Leaves, topGround, useOverHost } from "@kos/kit";
 
 import { api } from "./api.js";
 import { withParams } from "./hashparams.js";
@@ -617,11 +618,13 @@ export function CommandPalette({
         ? "No message, file, memory, run or secret holds it."
         : null;
 
-  return (
+  const host = useOverHost(open);
+  return createPortal(
     <AnimatePresence>
       {open && (
         <Leaves>
           <m.div
+            ref={topGround}
             className="modal-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -629,7 +632,7 @@ export function CommandPalette({
             transition={ease}
             onClick={onClose}
           />
-          <div className="pal-wrap">
+          <div className="pal-wrap" data-phone="">
             <m.div
               ref={box}
               className="pal"
@@ -736,6 +739,7 @@ export function CommandPalette({
           </div>
         </Leaves>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    host,
   );
 }

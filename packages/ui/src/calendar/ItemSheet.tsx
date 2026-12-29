@@ -5,7 +5,7 @@ import { titleWords, type CalendarItem } from "@kos/shared/calendar";
 import { Drawer } from "../Drawer.js";
 import { CommandLine } from "../kit.js";
 import { FactValue, fixedWords, itemFacts, kindLine, RecentRuns, trustWords, useItemMore } from "./facts.js";
-import { accountLink, itemHref, runState } from "./items.js";
+import { accountLink, itemHref, runError, runState } from "./items.js";
 
 /**
  * Something on the calendar KOS does not keep, to read: an account's event, a
@@ -28,7 +28,7 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
   const facts = all.filter((f) => f.label !== "Does" && !(state && f.label === "Outcome"));
   const does = all.find((f) => f.label === "Does")?.value;
   const runId = item?.runId ?? more.detail?.run?.runId;
-  const error = more.detail?.run?.error ?? item?.error;
+  const error = item && runError(item, more.detail?.run);
   const recent = more.detail?.schedule?.recent ?? [];
   // A schedule's run has Open schedule in the foot, which says it.
   const fixed = item && item.source !== "cron" ? fixedWords(item) : undefined;

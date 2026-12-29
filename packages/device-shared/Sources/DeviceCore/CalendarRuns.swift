@@ -35,7 +35,10 @@ public enum CalendarRuns {
 
   /// How a busy day's runs went: "24 runs, all done", "24 runs: 1 failed, 9 done, 14 to come", "520+ runs, all to come".
   public static func words(_ tally: CalendarRunTally) -> String {
-    let counts = order.map { o in (o.words, o.states.reduce(0) { $0 + (tally.states[$1] ?? 0) }) }.filter { $0.1 > 0 }
+    let counts = order.flatMap { o -> [(String, Int)] in
+      let n = o.states.reduce(0) { $0 + (tally.states[$1] ?? 0) }
+      return o.words == "skipped" ? [("with nothing new", tally.nothingNew), (o.words, n - tally.nothingNew)] : [(o.words, n)]
+    }.filter { $0.1 > 0 }
     let total = "\(count(tally)) \(tally.total == 1 && !tally.more ? "run" : "runs")"
     if counts.count == 1 { return "\(total), all \(counts[0].0)" }
     return "\(total): " + counts.map { "\($0.1) \($0.0)" }.joined(separator: ", ")

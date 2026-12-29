@@ -23,6 +23,7 @@ const BOOKKEEPING: ReadonlySet<string> = new Set([
   "tasks.complete",
   "tasks.create_list",
   "cron.schedule",
+  "cron.set_check",
   "cron.remove",
   "notify",
   "discord.react",

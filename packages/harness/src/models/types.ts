@@ -47,6 +47,8 @@ export interface Quote {
   from: string;
   /** A recorded error from KOS's own log (a fix chat's): set only by KOS, never carried in from a surface. */
   log?: true;
+  /** What a schedule's check found before the turn: set only by KOS, never carried in from a surface. */
+  check?: true;
 }
 
 export interface ToolUseBlock {

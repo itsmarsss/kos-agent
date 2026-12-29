@@ -43,6 +43,8 @@ struct AskBody: View {
   let answer: (_ approved: Bool, _ remember: Bool, _ code: String?) -> Void
   /// What is typed in the code's box, for this sheet alone: sent with the yes, then emptied.
   @State private var code = ""
+  /// The ask whose script, or other part a yes waits on, has been opened.
+  @State private var read: String?
 
   private var asksCode: Bool { ask.secret?.asksCode == true }
   private var typed: String? { OneTimeCode.typed(code) }
@@ -59,7 +61,7 @@ struct AskBody: View {
 
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
-          AskSummary(ask)
+          AskSummary(ask, read: $read)
           if ask.args != nil || ask.detail != nil { AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,7 +80,7 @@ struct AskBody: View {
         Text(note).font(.kos(.detail)).foregroundStyle(Theme.faint)
       }
       VStack(alignment: .leading, spacing: 6) {
-        if let always = ask.always, !ask.tooLong, !asksCode {
+        if let always = ask.always, !ask.tooLong, !asksCode, !ask.waits(read: read) {
           AskAlwaysButton(always) { answer(true, true, nil) }
             .accessibilityHint(ask.alwaysTip ?? "Approves, and stops asking for this")
         }
@@ -92,7 +94,7 @@ struct AskBody: View {
           if !ask.tooLong {
             Button("Approve") { approve() }
               .buttonStyle(KOSButtonStyle(.primary, large: true))
-              .disabled(asksCode && typed == nil)
+              .disabled((asksCode && typed == nil) || ask.waits(read: read))
               .accessibilityHint("KOS runs \(ask.tool) once")
           }
         }
@@ -116,7 +118,7 @@ struct AskBody: View {
   /// A yes, with the code for an ask for one; the box emptied as it goes.
   private func approve() {
     let sent = asksCode ? typed : nil
-    guard !asksCode || sent != nil else { return }
+    guard !asksCode || sent != nil, !ask.waits(read: read) else { return }
     code = ""
     answer(true, false, sent)
   }

@@ -387,7 +387,7 @@ export interface CalendarItemDetail {
     /** The whole prompt, masked; null for an actions job. */
     instructions: string | null;
     nextRun: string | null;
-    recent: { runId: number; state: CalendarRunState; start: string; durationMs: number | null }[];
+    recent: { runId: number; state: CalendarRunState; start: string; durationMs: number | null; error?: string }[];
   };
   run?: { runId: number; state: CalendarRunState; start: string; end: string | null; durationMs: number | null; error?: string };
   task?: { list: string; listName: string; due: string; done: boolean; createdAt: string | null };
@@ -531,8 +531,8 @@ export interface AgentDraft {
   name: string;
   description: string;
   brief: string;
-  /** Tool families it may reach; absent is the full toolkit. */
-  tools?: string[];
+  /** Tool families it may reach: none of them for an empty list, all of them for null. */
+  tools: string[] | null;
   memory: "own" | "shared";
   task?: "reasoning" | "cheap";
   /** always: each scheduled run's answer is sent to you, tagged as the blob's. */
@@ -544,7 +544,9 @@ export interface AgentDraft {
   project?: string;
 }
 
-export interface AgentInfo extends AgentDraft {
+export interface AgentInfo extends Omit<AgentDraft, "tools"> {
+  /** Tool families it may reach: an empty list is none; absent is every tool. */
+  tools?: string[];
   /** Workspace-relative path of the file, blobs/<name>/blob.md. */
   path: string;
   /** The blob's own folder, blobs/<name>, where it keeps what it makes. */
@@ -752,6 +754,10 @@ export interface CronJob {
   lastRunAt?: number;
   /** When it fires next, while it is on and the scheduler holds it. */
   nextRunAt?: number;
+  /** The script skill that checks first, when it has one: its runs start the model only when that finds something. */
+  check?: string | null;
+  /** How that has gone: when it last ran and last found something, and how many in a row did. */
+  checked?: { lookedAt: number | null; foundAt: number | null; inARow: number };
   /** Which model class answers a self_prompt. */
   task?: "reasoning" | "cheap";
   /** What its runs have cost, once it has run at all. */
@@ -2269,6 +2275,8 @@ export const api = {
       id,
       enabled,
     }),
+  setCronCheck: (id: number, skill: string | null) =>
+    post<{ id: number; check: string | null }>("/api/crons/check", { id, skill }),
   runCron: (id: number) =>
     post<{ ok: boolean; error?: string }>("/api/crons/run", { id }),
   health: () => get<HealthReport>("/api/health/report"),

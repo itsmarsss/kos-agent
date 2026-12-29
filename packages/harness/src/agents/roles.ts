@@ -203,6 +203,7 @@ function toolsLine(raw: string | undefined): string[] | undefined {
     .map((s) => s.trim())
     .filter(Boolean);
   if (items.length > 1 && items.includes(NO_TOOLS)) throw new Error(`tools is ${NO_TOOLS}, or a list of families, not both`);
+  if (items.includes("all")) throw new Error("for every tool, leave the tools line out");
   return items.filter((t) => t !== NO_TOOLS);
 }
 

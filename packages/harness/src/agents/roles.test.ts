@@ -83,6 +83,7 @@ describe("roles", () => {
     // By hand: a line with nothing on it names nothing.
     for (const line of ["tools:", "tools: []", "tools: ,", "tools: none"]) expect(parseRole(`---\ndescription: d\n${line}\n---\nbody`, "x").tools, line).toEqual([]);
     expect(() => parseRole("---\ndescription: d\ntools: none, browser\n---\nbody", "x")).toThrow(/not both/);
+    expect(() => parseRole("---\ndescription: d\ntools: all\n---\nbody", "x")).toThrow(/leave the tools line out/);
   });
 
   it("lists what is on disk, names what does not parse, and reads an edit at once", () => {

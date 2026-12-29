@@ -64,6 +64,12 @@ describe("askLabel", () => {
     expect(askLabel({ tool: "shell.run", args: { command: `ls ${"a".repeat(80)} && rm -rf ~` } })).toBe("Run a long command");
   });
 
+  it("names the schedule a check is for, so two in a list are told apart", () => {
+    const names = (kind: string, id: string): string | undefined => (kind === "schedule" && id === "3" ? "Price watch (blob)" : undefined);
+    expect(askLabel({ tool: "cron.set_check", args: { id: 3, skill: "look" }, names })).toBe("Set a schedule's check: Price watch (blob)");
+    expect(askLabel({ tool: "cron.set_check", args: { id: 4, skill: "look" }, names })).toBe("Set a schedule's check");
+  });
+
   it("names both ends of a move or a copy", () => {
     expect(askLabel({ tool: "files.mv", args: { from: "draft.md", to: "important.md" } })).toBe("Move draft.md to important.md");
     expect(askLabel({ tool: "files.cp", args: { from: "x.md", to: "notes/keep.md" } })).toBe("Copy x.md to notes/keep.md");

@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 
-import { CloseIcon, EmptyState, IconButton, Markdown, OpenIcon, PinIcon, SendIcon, UnpinIcon, WorkingDots } from "@kos/kit";
+import { CloseIcon, EmptyState, IconButton, Markdown, OpenIcon, PinIcon, SendIcon, UnpinIcon, useRaise, WorkingDots } from "@kos/kit";
 import { api } from "./api.js";
 import { composerKeyDown } from "./composer.js";
 import { EDGES, clampBox, cornerBox, readBox as readStoredBox, resizedBox, saveBox as saveStoredBox, type Box, type Edge, type MinSize } from "./floatbox.js";
@@ -110,6 +110,9 @@ export function QuickAsk({
     return () => clearTimeout(t);
     // Keyed on open alone: shown is this effect's own output.
   }, [open]);
+
+  const root = useRef<HTMLDivElement>(null);
+  useRaise(root, open && shown, shown);
 
   // Stay on screen if the window shrinks underneath it.
   useEffect(() => {
@@ -221,6 +224,7 @@ export function QuickAsk({
 
   return (
     <div
+      ref={root}
       className={`quickask ${closing ? "is-closing" : ""}`}
       role="dialog"
       aria-label="Quick ask"

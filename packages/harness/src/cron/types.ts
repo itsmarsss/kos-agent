@@ -49,6 +49,8 @@ export interface CronJob {
   toolAllow: string[] | null;
   /** The fixed post its runs make with notify({template: true}), when it has one: see cron/posttemplate.ts. */
   postTemplate?: PostTemplate | null;
+  /** The promoted script skill that checks first (skills/check.ts): a self_prompt's scheduled run starts its turn only when that finds something. */
+  check?: string | null;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;

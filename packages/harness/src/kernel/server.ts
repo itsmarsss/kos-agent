@@ -14,6 +14,7 @@ import { parseHomeLayout,
   messageKey,
   MESSAGE_WORDS,
 } from "@kos/shared";
+import { givenScope } from "../agent/toolscope.js";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
 import { KOS_HEADER, anchorOf, askLabel, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, offCardOf, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, type AskCardWire, type AskView, type Must, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
@@ -416,7 +417,7 @@ function pendingView(kernel: Kernel, a: PendingAction, plain = false): PendingCa
     // It places a secret: asked about every time, never remembered.
     ...(req.asksAlways ? { asksAlways: true } : {}),
     ...(req.asker ? { asker: req.asker.name } : {}),
-    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret: a.secret, barred: req.barred }),
+    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret: a.secret, barred: req.barred, names: req.names }),
     expiresAt: req.expiresAt,
     summary: summarizeAction(a.tool, a.args, req.names, req.where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),
@@ -430,7 +431,7 @@ function decidedView(kernel: Kernel, a: PendingAction): Omit<PendingAction, "arg
   return {
     ...rest,
     asker: kernel.askerOf(a.conversationId)?.name,
-    label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret }),
+    label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret, names: (kind, id) => kernel.labelFor(kind, id) }),
     summary: summarizeAction(a.tool, args, (kind, id) => kernel.labelFor(kind, id), kernel.actionHome(a.conversationId)),
   };
 }
@@ -1682,6 +1683,7 @@ export async function handleApiRequest(
          * The nightly backup had run since July and reported "never".
          */
         // When it fires next, from the scheduler that will fire it.
+        const { lookedAt, foundAt, inARow } = kernel.crons.checkState(job.id);
         const [nextRunAt] = job.enabled ? kernel.cronNextRuns(job.id, 1) : [];
         return {
           ...job,
@@ -1690,6 +1692,8 @@ export async function handleApiRequest(
             : {}),
           ...(nextRunAt !== undefined ? { nextRunAt } : {}),
           ...(spend ? { spend } : {}),
+          // When its check last looked and last found something: one long quiet may be broken, one that always finds saves nothing.
+          ...(job.check ? { checked: { lookedAt, foundAt, inARow } } : {}),
           // Its last few runs, newest first, so its sheet says how each went and why.
           lastRuns: kernel.runs.finishedFor("cron", String(job.id), JOB_RUNS_SHOWN),
         };
@@ -1737,6 +1741,18 @@ export async function handleApiRequest(
         status: 400,
         body: { error: err instanceof Error ? err.message : String(err) },
       };
+    }
+  }
+
+  // The script that checks before a job's runs, picked or taken off by the owner; a chat's way is cron.set_check, which asks them.
+  if (method === "POST" && path === "/api/crons/check") {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    if (body.skill !== null && (typeof body.skill !== "string" || !body.skill)) return { status: 400, body: { error: "skill required; null takes the check off" } };
+    try {
+      return ok(kernel.setCheck(id, body.skill));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
 
@@ -2857,10 +2873,14 @@ export async function handleApiRequest(
     if (body.create === true && kernel.roles.exists(parsed.name)) {
       return { status: 409, body: nameRefusal({ problem: "taken", message: `There is already a blob called “${parsed.name}”. Pick another name, or edit that one.` }) };
     }
+    const was = kernel.roles.get(parsed.name);
+    // A page from before None was kept says nothing of the tools for None and for Everything alike: it may not give a limited blob them all.
+    if (was?.tools && body.tools === undefined) {
+      return { status: 409, body: { error: "This page is older than KOS, so its tools can't be saved from here. Reload the page and save again." } };
+    }
     try {
       // Whose it is stays as it was: an edit hands no blob over, whatever the page sent.
       const { project, ...edited } = parsed;
-      const was = kernel.roles.get(parsed.name);
       const owner = was ? was.project : project;
       const record = kernel.roles.write({ ...edited, ...(owner ? { project: owner } : {}) });
       kernel.ensureAgentConversation(parsed.name);
@@ -4631,12 +4651,13 @@ function parseRoleInput(body: Record<string, unknown>): Role | FieldRefusal | st
   if (!description) return "say what it is for";
   const brief = typeof body.brief === "string" ? body.brief.trim() : "";
   if (!brief) return "a brief is required";
-  // None is an empty list; no list at all is every tool.
-  const tools = Array.isArray(body.tools)
-    ? body.tools.filter((t): t is string => typeof t === "string" && t.trim() !== "").map((t) => t.trim())
-    : typeof body.tools === "string" && body.tools.trim() !== ""
-      ? body.tools.split(",").map((t) => t.trim()).filter(Boolean)
-      : undefined;
+  // None is an empty list; null, or nothing said of it, is every tool.
+  let tools: string[] | undefined;
+  try {
+    tools = givenScope(typeof body.tools === "string" ? body.tools.split(",").map((t) => t.trim()).filter(Boolean) : (body.tools ?? undefined));
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
   const schedule = typeof body.schedule === "string" ? body.schedule.trim() : "";
   if (schedule && !cron.validate(schedule)) return BAD_SCHEDULE;
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";

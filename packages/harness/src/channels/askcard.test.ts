@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { DETACHED_WORDS, momentWords } from "@kos/shared";
+import { DETACHED_WORDS, momentWords, READ_WHOLE_MAX, UNHELD } from "@kos/shared";
 
 import { approvalButtons, approvalCard, settledText } from "./askcard.js";
 import { DiscordAdapter } from "./discord.js";
 import { approvalLines, textAsk } from "./imessage.js";
+import { checkGives } from "../skills/check.js";
 import type { ApprovalRequest } from "./types.js";
 
 interface Button {
@@ -156,6 +157,45 @@ describe("an approval card drawn from the ask view", () => {
     expect(approvalButtons(req).components.map((b) => (b.toJSON() as { label?: string }).label)).toEqual(["Deny"]);
     expect(approvalCard(req).content).toContain("Too long to approve here. Open it in the dashboard's Inbox, #74.");
     expect(textAsk(req).approvable).toBe(false);
+  });
+
+  it("takes a yes for a script that must be read only where all of it is shown", () => {
+    const ask = (script: string): ApprovalRequest => ({ id: "75", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script, tables: "none", hash: "ab" }, reason: "Uses the network\nRuns without asking again" });
+    const short = ask("s".repeat(READ_WHOLE_MAX));
+    expect(buttons(short).map((b) => b.label)).toEqual(["Approve", "Deny"]);
+    // Whole, however little room the rest leaves.
+    expect(approvalCard({ ...short, why: "w ".repeat(900), asker: { name: "n".repeat(200), conversationId: "agent:stock" } }).content).toContain("s".repeat(READ_WHOLE_MAX));
+    expect(textAsk(short).approvable).toBe(true);
+    const long = ask("s".repeat(READ_WHOLE_MAX + 1));
+    expect(buttons(long, "https://kos.example").map((b) => b.label)).toEqual(["Decide on the dashboard", "Deny"]);
+    expect(approvalCard(long).content).toContain("Its script is too long to approve here. Open it on the dashboard or a paired device: the Inbox, #75.");
+    expect(textAsk(long).approvable).toBe(false);
+  });
+
+  it("offers no Approve where the message had no room left for the script", () => {
+    // Every line at its longest, and links, which take two characters more once drawn.
+    const long = "http://a ".repeat(80);
+    const tight: ApprovalRequest = {
+      id: "77", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s".repeat(READ_WHOLE_MAX), tables: "none", hash: "ab" }, names: () => long,
+      reason: long, beyondAuto: true, barred: { reason: long, category: "permanent" }, asker: { name: long, conversationId: "c" }, detached: "stopped", againAt: 0, taint: [{ kind: "page", where: long }], heldByTaint: true, expiresAt: 1,
+    };
+    const { content, unread, files } = approvalCard(tight);
+    expect(content).not.toContain("s".repeat(READ_WHOLE_MAX));
+    expect(content.length).toBeLessThanOrEqual(1900);
+    expect(unread).toBe(true);
+    expect(files?.map((f) => f.name)).toContain("call.json");
+    expect(buttons(tight, "https://kos.example").map((b) => b.label)).toEqual(["Decide on the dashboard", "Deny"]);
+  });
+
+  it("keeps what could leave on a cut line, and cuts the tables' names", () => {
+    const reason = checkGives({ tables: ["shop_orders", "shop_customers", "shop_suppliers", "shop_stock_levels"], fetches: true }, true);
+    const { content } = approvalCard({ id: "76", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s", tables: "shop_orders", hash: "ab" }, reason });
+    expect(content).toContain("Uses the network, could send out what it reads · Runs without asking again · Reads ");
+    // The warning is whole though the chat is in Auto, and what kept Auto from it leads.
+    const inAuto = `${UNHELD}\nRuns without asking again; asked though the chat is in Auto: keeps a script that runs unattended`;
+    const held = approvalCard({ id: "76", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s", tables: "none", hash: "ab" }, reason: inAuto, barred: { reason: "keeps a script that runs unattended", category: "permanent" } }).content;
+    expect(held).toMatch(/^⚠ It changes something for good: keeps a script that runs unattended\./);
+    expect(held).toContain(`⚠ ${UNHELD}`);
   });
 
   it("says where a fixed post goes beside the post", () => {

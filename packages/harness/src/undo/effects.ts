@@ -67,7 +67,7 @@ export function effectsOf(tool: string, input: Record<string, unknown>): Effects
   if (tool === "calendar.add" || tool === "calendar.update" || tool === "calendar.remove") return { tables: CALENDAR_TABLES };
   if (tool === "tasks.create_list" || tool === "systems.project_create") return { tables: PROJECT_TABLES, schema: true };
   if (tool === "systems.migrate") return { schema: true };
-  if (tool === "cron.schedule" || tool === "cron.remove") return { tables: SCHEDULE_TABLES };
+  if (tool === "cron.schedule" || tool === "cron.set_check" || tool === "cron.remove") return { tables: SCHEDULE_TABLES };
   if (MEMORY_WRITES.has(tool)) return { tables: MEMORY_TABLES };
   if (tool.startsWith("artifacts.")) return READ_VERBS.has(last(tool)) ? {} : { artifacts: true };
   if (tool === "http.fetch") return isRead(input["method"]) ? {} : { outside: true };

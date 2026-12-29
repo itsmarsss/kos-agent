@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
 import { RoleStore, type Role } from "../agents/roles.js";
+import { MAINTENANCE } from "../kernel/caretaker.js";
 import { ConversationStore } from "../kernel/conversations.js";
 import { ModuleLoader, toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -146,6 +147,15 @@ describe("blobs tools", () => {
     expect(kos.roles.get("beds")).toMatchObject({ brief: "You plan well.", tools: [], project: "garden" });
     await garden.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan.", tools: ["all"], replace: true });
     expect(garden.roles.get("beds")!.tools).toBeUndefined();
+    // Maintenance may rewrite any blob, and takes none for its own by it.
+    const maintenance = await harness(ws, { scope: MAINTENANCE.slug });
+    expect((await maintenance.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan.", replace: true })).isError).toBe(false);
+    expect(garden.roles.get("beds")!.project).toBe("garden");
+    // What is no list is refused, never read as every tool.
+    for (const tools of ["none", "browser", null, ["browser", 3], [""]]) {
+      expect((await garden.call("blobs.create", { name: "odd", description: "d", brief: "b", tools })).content, JSON.stringify(tools)).toMatch(/list of tool families/);
+    }
+    expect(garden.roles.exists("odd")).toBe(false);
   });
 
   it("lists what a chooser needs, with whether each will run on its own", async () => {

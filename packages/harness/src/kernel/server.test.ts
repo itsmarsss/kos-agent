@@ -784,8 +784,13 @@ describe("handleApiRequest", () => {
     expect((await save({ tools: [] })).body).toMatchObject({ agent: { tools: [], project: "garden" } });
     expect(kernel.roles.get("beds")).toMatchObject({ tools: [], project: "garden" });
     expect(kernel.ensureAgentConversation("beds").toolAllow).toEqual([]);
-    // Everything is asked for by no list at all.
-    await save({});
+    // An older page says nothing of the tools, for None and for Everything alike: a limited blob is not widened by it.
+    expect(await save({ brief: "Newer." })).toMatchObject({ status: 409, body: { error: expect.stringMatching(/Reload the page/) } });
+    for (const tools of [{}, 3, ["memory", 3], [""]]) expect(await save({ tools }), JSON.stringify(tools)).toMatchObject({ status: 400, body: { error: expect.stringMatching(/list of tool families/) } });
+    expect(kernel.roles.get("beds")).toMatchObject({ tools: [], brief: "You plan." });
+    expect((await save({ tools: "" })).status).toBe(200);
+    expect(kernel.roles.get("beds")!.tools).toEqual([]);
+    await save({ tools: null });
     expect(kernel.roles.get("beds")!.tools).toBeUndefined();
     expect(kernel.ensureAgentConversation("beds").toolAllow).toBeNull();
   });
@@ -828,7 +833,7 @@ describe("handleApiRequest", () => {
     // Run now fires the agent's job; an agent without one has nothing to run.
     const ran = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/run", body: { name: "price-watch" } });
     expect(ran.status).toBe(200);
-    await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "Watches a listing", brief: "You watch." } });
+    await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "Watches a listing", brief: "You watch.", tools: null } });
     expect(kernel.crons.list().some((j) => j.agent === "price-watch")).toBe(false);
     expect((await handleApiRequest(kernel, { method: "POST", path: "/api/agents/run", body: { name: "price-watch" } })).status).toBe(400);
     const removed = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/delete", body: { name: "price-watch" } });

@@ -67,8 +67,8 @@ function fromDraft(d: Draft): AgentDraft {
     brief: d.brief.trim(),
     memory: d.memory,
     task: d.task,
-    // An empty list is None; only no list at all is Everything.
-    ...(d.tools ? { tools: d.tools } : {}),
+    // An empty list is None, null Everything: said each time, never left out.
+    tools: d.tools,
     ...(d.project ? { project: d.project } : {}),
     ...(d.schedule.trim() ? { schedule: d.schedule.trim() } : {}),
     ...(d.prompt.trim() ? { prompt: d.prompt.trim() } : {}),

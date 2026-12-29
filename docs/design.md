@@ -443,6 +443,23 @@ fingertip does not scale with the density setting.
   the menu's links) it opens no callout and selects nothing; words keep
   both: a field, even one inside a row, and a claim's text in Memory's
   rows. A chat's words open their menu, whose Select text selects them.
+- **The top strip.** What covers the window to its top owns the strip under
+  a phone's status bar, and the colour of the browser's bar with it. Each such
+  element (a dim, a drawer from the side, the menu, the presenter's head) hands
+  itself in, `ref={topGround}` or `useTopGround(ref)` beside a ref of its own
+  (kit `topstrip.ts`), and the strip is what they come to there: their own
+  backgrounds over the page's, by layer, as faded and as far in as they are
+  that frame. No colour is said a second time. It is told by
+  `theme-color`. An app on the Home
+  Screen shows the page itself there, so such a surface is drawn at the body
+  (`createPortal`), `data-phone` on its root: inside a page, a scroller's or a
+  pushed page's layer holds it under the page's own strip, whatever its
+  `z-index`. A picture opened in a chat was, and left the bar in the page's
+  colour. A pushed page
+  is on the page's own ground and hands nothing in. `topstripowners.test.ts`
+  asks every box fixed to the whole window for its ground, and
+  `phonechecks/topstrip.chrome.test.ts` compares what is drawn there with what
+  is said. The colour of the clock and signs is the system's choice.
 - **The page holds still.** No pull to refresh and no rubber band on the
   page (`overscroll-behavior-y: none`): KOS updates live. A phone's page
   never pans or rubber-bands sideways (`overflow-x: clip` and

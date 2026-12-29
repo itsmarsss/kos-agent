@@ -1,3 +1,5 @@
+import { NOTHING_NEW } from "@kos/shared";
+
 import type { CronJob } from "../cron/types.js";
 import type { RunRecord } from "../ops/runs.js";
 import { scrubShapes } from "../secrets/shapes.js";
@@ -86,7 +88,14 @@ export function runDetail(deps: RunDetailDeps, id: string): { schedule?: Schedul
     about: aboutOf(job),
     instructions: instructionsOf(job),
     nextRun: next !== undefined ? isoInstant(next) : null,
-    recent: deps.recent(job.id, RECENT).map((r) => ({ runId: r.id, state: r.status as RunState, start: isoInstant(r.startedAt), durationMs: r.durationMs })),
+    recent: deps.recent(job.id, RECENT).map((r) => ({
+      runId: r.id,
+      state: r.status as RunState,
+      start: isoInstant(r.startedAt),
+      durationMs: r.durationMs,
+      // The one error a mark is told apart by; the rest are read on the run.
+      ...(r.error === NOTHING_NEW ? { error: r.error } : {}),
+    })),
   };
   return { schedule, ...(run ? { run } : {}) };
 }

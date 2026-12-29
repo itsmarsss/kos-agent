@@ -1,5 +1,6 @@
 import cron from "node-cron";
 
+import { givenScope } from "../agent/toolscope.js";
 import { agentConversationId, parseFaceLook, ROLE_NAME, type Role, type RoleRecord, type RoleStore } from "../agents/roles.js";
 import { guestCannot } from "../kernel/caller.js";
 import { reachesAll } from "../kernel/caretaker.js";
@@ -82,8 +83,8 @@ function optional(input: Record<string, unknown>, key: string): string | undefin
 
 /** The families given; an empty list is none, and undefined is every tool. Not given, it is what the blob had. */
 function toolsOf(raw: unknown, was: RoleRecord | undefined): string[] | undefined {
-  if (!Array.isArray(raw)) return was?.tools;
-  const items = raw.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
+  const items = givenScope(raw);
+  if (!items) return was?.tools;
   return items.length === 1 && items[0] === "all" ? undefined : items;
 }
 
@@ -173,6 +174,7 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
         "Make a blob for a responsibility the owner wants kept: a folder of its own (blobs/<name>/, with blob.md in it, which the owner can read and edit) and a thread of its own. " +
         "Give it a brief in the second person saying what it is for, how to do the work, and when to tell the owner. " +
         "A schedule makes it run unattended with the prompt on each run; without one it works only when dispatched or spoken to. " +
+        "One that watches or compares, and mostly finds nothing, should have a script check first, so no model turn is spent on that: once made, a chat with the skills tools gives its job one (cron.set_check). " +
         "Leave tools unset unless the owner asked to limit them. Say what you made afterwards, in a line.",
       inputSchema: {
         type: "object",

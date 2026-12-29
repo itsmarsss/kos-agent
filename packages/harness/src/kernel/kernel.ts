@@ -13,7 +13,8 @@ import { DaemonStore } from "../daemons/store.js";
 import type { HeldPrograms } from "./hostfacts.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
-import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type Cut, type JobTurn } from "../cron/executor.js";
+import { conditionHolds, type CronActionResult, type CronExecutorDeps, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type Cut, type JobTurn } from "../cron/executor.js";
+import { CHECK_STEP, checkNote, UNCHECKED, type CheckState } from "../cron/check.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import { mcpToolName, readMcpConfig, serversAbsentNote, type McpModule, type ServerReach } from "../tools/mcp.js";
@@ -108,7 +109,7 @@ import { isKosState } from "../tools/files.js";
 import { fence, isKernelTable, type Reach } from "../tools/fence.js";
 import { ORCHESTRATOR_BRIEF } from "./orchestration.js";
 export { ORCHESTRATOR_BRIEF } from "./orchestration.js";
-import { CronService, type CronFireResult } from "./cronservice.js";
+import { CronService, type Checked, type CronFireResult } from "./cronservice.js";
 import { MemoryExtractor, STUCK_TRIES, type ExtractionReport } from "../memory/extractor.js";
 import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, type BackfillReport, type BackfillWindow, type ChatPlan, type PlanOptions } from "../memory/backfill.js";
 import { MEMORY_JOB } from "../memory/job.js";
@@ -192,6 +193,9 @@ import { AskTurns } from "../systems/artifactask.js";
 import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
 import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
+import { checkReach, runKeptCheck } from "../skills/check.js";
+import type { KeptSkills } from "../skills/kept.js";
+import type { SkillJail } from "../sandbox/runner.js";
 import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
 import { CHAT_TOOLS, dispatchAsker, followEnd, handOver, readsAnswerIn, type Dispatch, type DispatchAsker, type DispatchWait, type HandedTo, type HandOverOutcome } from "../tools/chats.js";
 import { answerNote, ANSWER_VIA, quoteAnswers, restartLine } from "./answers.js";
@@ -223,12 +227,13 @@ import { ChatTokenMeter } from "./chattokens.js";
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
-import { GO_AHEAD, OWNER_IN_ROOM, originOf, quoteText, SCHEDULE_FIRED } from "./origin.js";
+import { whenWords } from "./when.js";
+import { foundQuote, GO_AHEAD, OWNER_IN_ROOM, originOf, quoteText, SCHEDULE_FIRED } from "./origin.js";
 import { heardMessage, OVERHEARD_BLOCK, OVERHEARD_SHORT, withoutHeard, type HeardWords, type OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage, type OwnerLine, ownWords } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, scheduleName, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage, type OwnerLine, ownWords } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, decodedBytes, readAttachments, sumOf, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -283,6 +288,8 @@ export interface KernelOptions {
   messageKeyPath?: string;
   /** How KOS's Chrome is found and started: another port for a second KOS on the machine; tests point it at none. */
   chrome?: Pick<ChromeOptions, "exists" | "spawn">;
+  /** Where script skills are jailed; the platform's own by default. */
+  skillJail?: SkillJail;
   /** Bytes free on the workspace's disk, as the undo journal reads it before copying; the disk's own when not given (tests give a fixed one). */
   undoFree?: () => number;
   /** Where connected accounts are kept, how their servers install and sign in; tests point them at a folder of their own, record installs and stand in for providers. */
@@ -785,6 +792,8 @@ export class Kernel {
   readonly queue: WorkQueue;
   readonly backup: WorkspaceBackup;
   readonly promoter: SkillPromoter;
+  /** The workspace's skills as the owner left them. */
+  readonly skills: KeptSkills;
   readonly profile: Profile;
   readonly loadReport: LoadReport;
   readonly sessions: SessionStore;
@@ -1021,6 +1030,7 @@ export class Kernel {
     queue: WorkQueue;
     backup: WorkspaceBackup;
     promoter: SkillPromoter;
+    skills: KeptSkills;
     profile: Profile;
     loadReport: LoadReport;
     sessions: SessionStore;
@@ -1193,6 +1203,7 @@ export class Kernel {
     this.queue = args.queue;
     this.backup = args.backup;
     this.promoter = args.promoter;
+    this.skills = args.skills;
     this.profile = args.profile;
     this.loadReport = args.loadReport;
     this.sessions = args.sessions;
@@ -1329,7 +1340,19 @@ export class Kernel {
         if (Number.isInteger(jobId)) this.bus.emit({ kind: "cron:fired", jobId, name: label, ok, error });
       },
       backup: args.backup,
-      run: (job, look) => this.runScheduledJob(job, look),
+      run: (job, look, checked) => this.runScheduledJob(job, look, checked),
+      check: {
+        condition: (job) => conditionHolds(job, this.jobReads(job)),
+        run: async (skill, state) => {
+          try {
+            const answer = await runKeptCheck(this.skills, skill, state);
+            return { ...answer, news: answer.news === null ? null : this.secrets.scrub(answer.news) };
+          } catch (err) {
+            if (err instanceof Error) err.message = this.secrets.scrub(err.message);
+            throw err;
+          }
+        },
+      },
       place: (job) => this.jobPlace(job),
       ready: (job) => this.reach.ready(job.task),
       work: args.upkeepWork,
@@ -2693,6 +2716,17 @@ export class Kernel {
     return id;
   }
 
+  /** What a job's query and condition are read with, and judged by. */
+  private jobReads(job: CronJob): Required<Pick<CronExecutorDeps, "db" | "check">> {
+    return {
+      db: this.workspace.reader,
+      check: (sql) => {
+        const verdict = fence(this.workspace.db, sql, this.jobReach(job));
+        if (!verdict.ok) throw new Error(`the job's query was refused: ${verdict.reason}`);
+      },
+    };
+  }
+
   /** Who a job is to the sql fence: its project, or its blob's thread, and never the owner, as no one watches it run. */
   private jobReach(job: CronJob): Reach {
     return {
@@ -2763,6 +2797,27 @@ export class Kernel {
     const template = parsePostTemplate(raw, { byOwner: true });
     await checkJobPost(this.jobReach(job), template, this.jobPostDeps);
     return this.crons.setPostTemplate(id, template)!;
+  }
+
+  /**
+   * Set or clear the script that checks first for a job, as the owner, from
+   * the dashboard: one they have promoted already. Its next run takes the
+   * first reading; what waits to be told stays.
+   */
+  setCheck(id: number, name: string | null): CronJob {
+    const job = this.crons.get(id);
+    if (!job) throw new Error(`no such job: ${id}`);
+    let state: CheckState | undefined;
+    if (name !== null) {
+      if (job.type !== "self_prompt" || job.name.startsWith("kos.")) throw new Error("only a schedule that asks KOS has a script check first");
+      const skill = this.skills.script(name);
+      this.skills.assertOn(skill);
+      if (!this.skills.isPromoted(skill)) throw new Error(`${name} is not promoted: ask KOS to set it, which shows you the script`);
+      const before = this.crons.checkState(id);
+      // The same one goes on from its last reading, with the tables its code names now.
+      state = { ...(job.check === name ? before : { ...UNCHECKED, waiting: before.waiting }), tables: checkReach(this.workspace, this.workspace.db, skill).tables };
+    }
+    return this.crons.setCheck(id, name, state)!;
   }
 
   /** The marks on a job's fixed post's table that its template reads (kernel/rowmarks.ts), each with what its row shows now. */
@@ -2901,7 +2956,7 @@ export class Kernel {
     this.conversations.touch(id);
   }
 
-  private async runJobTurn(prompt: string, job: CronJob): Promise<JobTurn & { later?: Promise<JobTurn> }> {
+  private async runJobTurn(prompt: string, job: CronJob, checked?: Checked): Promise<JobTurn & { later?: Promise<JobTurn> }> {
     const id = this.jobThread(job);
     /*
      * Each run of a job starts from no history, so one run's reads neither
@@ -2933,6 +2988,9 @@ export class Kernel {
         origin: "system",
         task: job.task,
         ...(allow ? { allow, bare: UPKEEP_SYSTEM } : {}),
+        // What its check found is the turn's to read, as outside text: kept beside the prompt, never in it.
+        ...(checked ? { context: checkNote(checked) } : {}),
+        ...(checked?.found.length ? { quote: foundQuote(checked.skill, checked.found, (at) => whenWords(at, this.profile.timezone)) } : {}),
         via: "schedule",
         from: { kind: "schedule", name: job.name, id: String(job.id) },
       });
@@ -2951,7 +3009,9 @@ export class Kernel {
       this.tellRun(job, id, ran, reported);
       return ran;
     };
-    if (!res.ended) return turn({ reply: res.reply, ...(res.cut ? { cut: res.cut } : {}) });
+    // Halted before the model was asked, it was stopped: nothing it was handed is told.
+    const cut = res.cut ?? (res.halted ? "stopped" : undefined);
+    if (!res.ended) return turn({ reply: res.reply, ...(cut ? { cut } : {}) });
     // Waiting on the owner: what it did so far now, and the rest when the turn ends.
     return { reply: res.reply, ...this.jobTurnCalls(id, mark, since, res.turnId), delivered: 0, quiet: 0, later: res.ended.then(turn) };
   }
@@ -4150,7 +4210,7 @@ export class Kernel {
 
   /**
    * What a reference is called, for a surface that shows a link and cannot
-   * look the thing up: a chat's title, a job's name for its number, a blob's
+   * look the thing up: a chat's title, a job's name as its lists have it, a blob's
    * or a project's name. Nothing when it is not known, and the id stands.
    */
   labelFor(kind: string, id: string): string | undefined {
@@ -4160,7 +4220,8 @@ export class Kernel {
           return this.conversations.get(id)?.title;
         case "schedule": {
           const job = this.crons.list().find((j) => String(j.id) === id || j.name === id);
-          return job?.name;
+          // Beside a schedule of the owner's with the same name.
+          return job && `${scheduleName(job.name)}${job.name.startsWith("blob.") ? " (blob)" : ""}`;
         }
         case "blob":
         case "agent": {
@@ -5427,7 +5488,8 @@ export class Kernel {
     else if (opts.guested) taint.mark({ kind: "guest" });
     if (opts.roomTalk?.trim()) taint.mark({ kind: "guest", where: "people in the room" });
     // A recorded error is marked by what read it (contextTaint: the log), never taken for a page.
-    if (opts.quote && !opts.quote.log) {
+    if (opts.quote?.check) taint.mark({ kind: "program", where: `skill ${opts.quote.from}` });
+    else if (opts.quote && !opts.quote.log) {
       const host = hostOf(opts.quote.from) ?? opts.quote.from;
       taint.mark({ kind: "page", ...(host ? { where: host } : {}) });
     }
@@ -7113,7 +7175,7 @@ export class Kernel {
    * whatever happened: a run where every action failed is the one most
    * worth being able to read afterwards.
    */
-  private async runScheduledJob(job: CronJob, look: Look): Promise<CronExecResult> {
+  private async runScheduledJob(job: CronJob, look: Look, checked?: Checked): Promise<CronExecResult> {
     // A role's schedule with no role behind it: the owner deleted the file by
     // hand. Switched off and said so, rather than run as nobody in a thread
     // of its own.
@@ -7122,6 +7184,17 @@ export class Kernel {
       this.reloadCron();
       this.caretaker.record(`The schedule for the blob "${job.agent}" is switched off: blobs/${job.agent}/blob.md is gone. Make the blob again to bring it back.`);
       return { ran: false, reason: "no-agent" };
+    }
+    // Why the run was woken, as its first step in Runs.
+    if (checked) {
+      const { skill, found, failed } = checked;
+      this.audit.record({
+        tool: CHECK_STEP,
+        args: { skill, ...(found.length ? { found: found.map((f) => f.text).join("\n\n") } : {}) },
+        result: failed ?? (found.length ? "Told to the run." : "Nothing new."),
+        isError: failed !== undefined,
+        riskTier: "safe",
+      });
     }
     const jobSession = job.type === "actions" ? this.jobThread(job) : undefined;
     // The job's thread is the current conversation while it runs, as a
@@ -7141,11 +7214,7 @@ export class Kernel {
         // fence for the job's own project, as its chat's sql call would.
         // Writes belong in the job's actions, which go through the guarded
         // tool path, held to the allow-list of the chat that made the job.
-        db: this.workspace.reader,
-        check: (sql) => {
-          const verdict = fence(this.workspace.db, sql, this.jobReach(job));
-          if (!verdict.ok) throw new Error(`the job's query was refused: ${verdict.reason}`);
-        },
+        ...this.jobReads(job),
         tools: this.guardedTools({
           ...(jobSession ? { conversationId: jobSession } : {}),
           ...(job.toolAllow ? { allow: job.toolAllow } : {}),
@@ -7159,7 +7228,7 @@ export class Kernel {
         buildSystem: (j) => this.cronSystemPrompt(j),
         // In the job's own thread, so a run can be watched while it happens,
         // asked about afterwards, and read back next week.
-        runInConversation: (prompt, j) => this.runJobTurn(prompt, j),
+        runInConversation: (prompt, j) => this.runJobTurn(prompt, j, checked),
         briefOf: (j) => this.jobBrief(j),
       });
       if (jobSession && result.ran && result.type === "actions") {

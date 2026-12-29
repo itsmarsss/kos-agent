@@ -1,4 +1,4 @@
-import { motionStill, springCurve, useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
+import { motionStill, springCurve, useFocusTrap, useRaise, useSheetDrag, useSheetMode } from "@kos/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { useBackCloses } from "./backcloses.js";
@@ -149,5 +149,6 @@ export function usePanelDrawer(root: RefObject<HTMLElement | null>, fits: boolea
   useSheetDrag(panel, open && sheet, close);
   useBackCloses(open, close);
   const drawn = useTravel(panel, open, sheet, fits);
+  useRaise(panel, open, drawn);
   return { open, drawn, toggle: () => setOpen((v) => !v), close };
 }

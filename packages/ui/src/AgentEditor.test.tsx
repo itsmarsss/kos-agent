@@ -68,12 +68,12 @@ describe("the new blob form", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ tools: [], project: "garden" });
     first.unmount();
-    // Opened again it is still None, and Everything is no list at all.
+    // Opened again it is still None, and Everything is said, not left out.
     render(<AgentEditor initial={{ ...beds, tools: [] }} onSaved={() => undefined} onCancel={() => undefined} />);
     expect((await screen.findByRole("button", { name: "None" })).getAttribute("aria-pressed")).toBe("true");
     await press("Everything");
     await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1]).not.toHaveProperty("tools");
+    expect(sent[1]).toMatchObject({ tools: null });
   });
 
   it("shows no tools as none, and only no list as everything", () => {

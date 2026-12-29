@@ -298,6 +298,11 @@ export function Elapsed({ since, still = false }: { since: number; still?: boole
   return <span className="live-elapsed">{formatElapsed(now - since)}</span>;
 }
 
+const DAY_MS = 86_400_000;
+
+/** What is left of a wait: its hours and minutes to two days, then days alone. */
+const leftWords = (ms: number): string => (ms < 2 * DAY_MS ? formatElapsed(ms) : `${Math.round(ms / DAY_MS)}d`);
+
 /**
  * How long an ask has before it expires on its own, ticking each second:
  * "expires in 42s", then "expiring" once its time is up. The approvals and
@@ -306,7 +311,7 @@ export function Elapsed({ since, still = false }: { since: number; still?: boole
 export function Countdown({ until, lead = "expires in" }: { until: number; lead?: string }): ReactElement {
   const now = useNow(true);
   const left = until - now;
-  return <span className="countdown" data-soon={left < 15_000 || undefined}>{left > 0 ? `${lead} ${formatElapsed(left)}` : "expiring"}</span>;
+  return <span className="countdown" data-soon={left < 15_000 || undefined}>{left > 0 ? `${lead} ${leftWords(left)}` : "expiring"}</span>;
 }
 
 /** A small uppercase head over what it labels, with an action at its right. */

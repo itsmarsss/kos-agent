@@ -98,6 +98,13 @@ describe("the feed", () => {
     expect(feed.items[4]).toMatchObject({ tally: { total: 24, states: { scheduled: 24 } } });
   });
 
+  it("counts a busy day's runs that had nothing new within its skipped", async () => {
+    const f = calendarFixture();
+    for (let h = 0; h < 10; h += 1) f.runs.push({ id: 100 + h, kind: "cron", ref: "5", status: h ? "skipped" : "ok", error: h > 1 ? "nothing new" : null, startedAt: Date.parse("2026-12-03T05:07:00Z") + h * 3_600_000, finishedAt: null, durationMs: null, parentId: null });
+    const { items } = await f.calendar.read({ range: { from: Date.parse("2026-12-03T05:00:00Z"), to: Date.parse("2026-12-04T05:00:00Z") }, sources: ["cron"], accounts: true });
+    expect(items).toMatchObject([{ id: "cron:day/5@2026-12-03", state: "ok", tally: { total: 10, states: { ok: 1, skipped: 9 }, nothingNew: 8 } }]);
+  });
+
   it("counts a busy day whole whatever hour a read starts at, so Home and the page fold it the same", async () => {
     const f = calendarFixture();
     f.jobs.push({ id: 5, name: "Hourly scan", schedule: "7 * * * *", type: "self_prompt", query: null, condition: null, actions: null, prompt: "x", projectSlug: null, task: "reasoning", agent: null, toolAllow: null, enabled: true, createdAt: 0, updatedAt: 0 });
