@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useMemo, useState, type ReactElement, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { SECRET_KINDS, type AskCardWire, type AskView, type SecretKind } from "@kos/shared";
@@ -15,6 +15,9 @@ import { NewSecret } from "./NewSecret.js";
 export function pendingView(a: PendingAction): AskView & AskCardWire {
   return { ...a, title: a.title ?? a.summary ?? a.tool };
 }
+
+/** Why the last yes to an ask was not taken, by its number, for whichever of its cards is on screen. */
+export const RefusedAsks = createContext<ReadonlyMap<number, string>>(new Map());
 
 /** What a secrets.request asks the owner to add: its kind and label, from the ask's arguments. */
 function askedSecret(args: string): { kind: SecretKind; label?: string } {
@@ -44,6 +47,7 @@ export function PendingAsk({
   children,
   headless,
   under,
+  onPresses,
   pressRef,
 }: {
   ask: PendingAction;
@@ -57,10 +61,13 @@ export function PendingAsk({
   headless?: boolean;
   /** What the surface's head is titled by: the card's own title is drawn unless it is the same words. */
   under?: string;
+  /** Told what that press does now: a yes, a no. */
+  onPresses?: (yes: boolean, no: boolean) => void;
   /** The card's own press, for the surface's keys. */
   pressRef?: Ref<AskPress | null>;
 }): ReactElement {
   const view = useMemo(() => pendingView(ask), [ask]);
+  const refused = useContext(RefusedAsks).get(ask.id);
   const request = ask.answer?.kind === "add-secret";
   const [adding, setAdding] = useState(false);
   // A sheet closed without saving leaves the card to be pressed again: a new card, with nothing pressed.
@@ -96,6 +103,8 @@ export function PendingAsk({
         {...(bare ? { bare } : {})}
         {...(headless ? { headless } : {})}
         {...(under !== undefined ? { under } : {})}
+        refused={refused}
+        onPresses={onPresses}
         {...(pressRef ? { pressRef } : {})}
         meta={meta}
         extra={extra}

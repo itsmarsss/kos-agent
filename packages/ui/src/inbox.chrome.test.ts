@@ -32,7 +32,7 @@ const now = Date.now();
 // Why each asks, in the host's own words for that tool.
 const REASONS = { "python.run": "Python in the container", "browser.act": "clicks, types or fills on the page", "files.write": "outside this project, in the bakery project", "files.rm": "outside this project, in the bakery project", "secrets.fill": "risky tool" };
 const ask = (id, over) => asSent({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: REASONS[over.tool] ?? "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
-const bar = (text) => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: "Only its button approves it." });
+const bar = (text) => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: "Press Approve to approve." });
 const approvals = [
   // Titles and names as KOS composes them from the arguments, none written by hand.
   location.search.includes("blocks") ? ask(31, { tool: "python.run", args: JSON.stringify({ code: ["import csv, shutil", ...Array.from({ length: 30 }, (_, i) => "total" + i + " = count('till-" + i + ".csv', 'a longer name for the day it was counted on')"), "shutil.rmtree('invoices')"].join("\\n"), why: "x".repeat(900) }) }) : ask(31, {}),
@@ -180,7 +180,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
       await until(`document.querySelector('[data-row-id="${id}"]').classList.contains("is-open")`, `${id} open`);
       await pause(650);
       await key("a");
-      expect(await value<string>(`document.querySelector(".inbox-keys").textContent`)).toMatch(/only its button approves it/i);
+      expect(await value<string>(`document.querySelector(".inbox-keys").textContent`)).toBe("Press Approve to approve.");
     }
     expect(await value<unknown[]>("window.decided")).toEqual([]);
     // A no is the safe direction: d denies the secret's ask the pane shows.

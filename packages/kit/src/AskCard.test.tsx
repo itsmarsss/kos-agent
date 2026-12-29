@@ -46,6 +46,40 @@ function card(onDecide = vi.fn(), extra: Partial<Parameters<typeof AskCard>[0]> 
 }
 
 describe("the approval card", () => {
+  it("warns on the tint only where the host does, and says a yes was not taken: with why, but where the warning has it", () => {
+    const line = (tone: "warn" | "quiet", text: string) => ({ ...view, must: [{ id: "bar", role: "weigh" as const, tone, text }] });
+    const warned = card(vi.fn(), { view: line("warn", "It deletes or cancels something: replaces a file that is there."), refused: "Not approved yet: replaces a file that is there." });
+    expect(warned.container.querySelector(".kos-ask-bar")?.textContent).toMatch(/replaces a file/);
+    expect(warned.container.querySelector(".kos-ask-state")?.textContent).toBe("Not approved yet.");
+    cleanup();
+    const quiet = card(vi.fn(), { view: line("quiet", "KOS can't tell what it changes."), refused: "The kill switch is thrown." });
+    expect(quiet.container.querySelector(".kos-ask-bar")).toBeNull();
+    expect(quiet.container.querySelector(".kos-ask-notice")?.textContent).toBe("KOS can't tell what it changes.");
+    expect(quiet.container.querySelector(".kos-ask-state")?.textContent).toBe("The kill switch is thrown.");
+  });
+
+  it("leaves out a command's title only under a head that names the whole of it", () => {
+    const title = (under: string) => {
+      const shown = card(vi.fn(), { view: { ...view, title: "Run: git status" }, under }).container.querySelector(".kos-ask-title");
+      cleanup();
+      return shown?.textContent;
+    };
+    expect([title("Run git status"), title("Run git"), title("Run a long command")]).toEqual([undefined, "Run: git status", "Run: git status"]);
+  });
+
+  it("says what its press does now: no yes for what only its button approves, neither once it has lapsed", () => {
+    const told = (extra: Partial<Parameters<typeof AskCard>[0]>) => {
+      const onPresses = vi.fn();
+      card(vi.fn(), { onPresses, ...extra });
+      cleanup();
+      return onPresses.mock.lastCall;
+    };
+    expect(told({})).toEqual([true, true]);
+    expect(told({ view: laid })).toEqual([false, true]);
+    expect(told({ view: { ...view, cut: true } })).toEqual([false, true]);
+    expect(told({ expiresAt: Date.now() - 1 })).toEqual([false, false]);
+  });
+
   it("leads with what, where, the steps as keycaps and why", () => {
     const { container } = card();
     expect(container.querySelector(".kos-ask-who")?.textContent).toBe("Docs asks");
@@ -175,9 +209,9 @@ describe("the approval card", () => {
     expect(onDecide).toHaveBeenLastCalledWith(true, false, undefined, true);
   });
 
-  it("takes Enter to the Approve of an ask only its button approves, and says why; held down it is no yes", () => {
+  it("takes Enter to the Approve of an ask only its button approves, and says so; held down it is no yes", () => {
     for (const barred of [{ reason: "may spend money", category: "money" as const }, undefined]) {
-      const { section, onDecide } = card(vi.fn(), { view: { ...laid, ...(barred ? { barred, buttonNote: "It may spend money, so only its button approves it." } : {}) } });
+      const { section, onDecide } = card(vi.fn(), { view: { ...laid, ...(barred ? { barred, buttonNote: "Press Approve to approve." } : {}) } });
       settle();
       section.focus();
       vi.spyOn(section, "matches").mockImplementation((q: string) => q === ":focus-visible");
@@ -185,7 +219,7 @@ describe("the approval card", () => {
       const approve = screen.getByRole("button", { name: "Approve" });
       expect(onDecide).not.toHaveBeenCalled();
       expect(document.activeElement).toBe(approve);
-      expect(screen.getByRole("status").textContent).toMatch(/only its button approves it/i);
+      expect(screen.getByRole("status").textContent).toBe("Press Approve to approve.");
       expect(section.getAttribute("aria-keyshortcuts")).toBe("Meta+Backspace");
       // The browser turns a key held down on a button into presses of it, unless told not to.
       expect(fireEvent.keyDown(approve, { key: "Enter", repeat: true })).toBe(false);

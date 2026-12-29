@@ -8,7 +8,7 @@ import { AgentTerminal } from "./AgentTerminal.js";
 import { api, type BuildRecord, type HomeData, type PendingAction } from "./api.js";
 import { Panel } from "./HomePanels.js";
 import { InboxPage } from "./InboxPage.js";
-import { PendingAsk, pendingView } from "./PendingAsk.js";
+import { PendingAsk, pendingView, RefusedAsks } from "./PendingAsk.js";
 import { secretsApi } from "./secrets.js";
 import { asSent } from "./sentask.fixture.js";
 
@@ -64,12 +64,16 @@ describe("an ask's card", () => {
       { id: "after", role: "after", tone: "warn", text: "After reading: a page" },
       { id: "detached", role: "detached", tone: "warn", text: "The chat that asked has stopped." },
       { id: "scope", role: "scope", tone: "quiet", text: "Running git stops asking." },
-      { id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." },
     ] as const;
     // Its own fields hold some of the same words: the list alone is drawn.
     render(<PendingAsk ask={{ ...ask, must: [...must], always: "Always allow", notice: must[2].text, after: must[3].text, detached: must[4].text }} deciding={new Set()} onDecide={() => {}} />);
     expect([...document.querySelectorAll("[data-must]")].map((el) => [el.getAttribute("data-must"), el.textContent])).toEqual(must.map((l) => [l.id, l.text]));
     expect(document.querySelector("[data-must]")!.closest(".collapse")).toBeNull();
+  });
+
+  it("says the host did not take its last yes", () => {
+    render(<RefusedAsks.Provider value={new Map([[7, "Not approved yet: replaces a file that is there."]])}><PendingAsk ask={ask} deciding={new Set()} onDecide={() => {}} /></RefusedAsks.Provider>);
+    expect(document.querySelector(".kos-ask-state")?.textContent).toBe("Not approved yet: replaces a file that is there.");
   });
 
   it("says a handoff is done or can't be, never kept", () => {

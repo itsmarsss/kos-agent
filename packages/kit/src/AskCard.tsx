@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
 import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, showInvisible, type AskCardWire, type AskSecret, type AskView, type Must, type StepLine } from "@kos/shared";
 
@@ -16,7 +16,7 @@ import { viewerKeys } from "./viewerkeys.js";
  * An approval, as every web surface asks it: who asks and when it lapses,
  * quietly; what KOS wants to do, where, each action of a run with its keys
  * as keycaps and whatever else a yes does in blocks (AskBlocks.tsx), what KOS
- * says of it, why it asks in one plain sentence, then the rule's words and
+ * says of it, why it asks in one plain sentence (none under a line that warns), then the rule's words and
  * the arguments folded under Details; under it all Approve, Deny, and the
  * remembered yes as a quiet text button where one is offered. In a row on a
  * wide card, Deny and Approve side by side under the rest on a narrow one.
@@ -65,6 +65,10 @@ export interface AskCardProps {
    * ("Click the button “Place order”"). A fixed post is still drawn whole.
    */
   under?: string;
+  /** Why KOS did not take the last yes, while the ask still waits: "Not approved yet: replaces a file that is there." */
+  refused?: string | undefined;
+  /** Told what the card's own press does now, for a surface that names its keys: a yes, a no. */
+  onPresses?: ((yes: boolean, no: boolean) => void) | undefined;
   /** Given the card's own press, for a surface's keys: it meets every guard a click on the button meets. */
   pressRef?: Ref<AskPress | null>;
 }
@@ -122,7 +126,7 @@ function handFocusOn(next: HTMLElement | null): void {
   });
 }
 
-export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, under, pressRef }: AskCardProps): ReactElement {
+export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, under, refused, onPresses, pressRef }: AskCardProps): ReactElement {
   const [pressed, setPressed] = useState<"yes" | "always" | "no" | null>(null);
   // Drawn from a read not confirmed yet (Unconfirmed), the card waits: the ask may have been decided since.
   const unconfirmed = useUnconfirmed();
@@ -204,10 +208,18 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
     else if (byKey) onDecide(true, false, undefined, true);
     else onDecide(true);
   };
+  // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
+  const tooLong = view.tooLong === true;
+  // Approved by a key only where the host judged it and found nothing barring.
+  const keyed = view.barred === null;
+  // Waiting on the owner, or past its time: plainly off, and still read.
+  const off = lapsed || unread || (asksCode && !codeReady);
+  const [yesNow, noNow] = [keyed && !tooLong && !off, !lapsed];
+  useLayoutEffect(() => onPresses?.(yesNow, noNow), [onPresses, yesNow, noNow]);
   // A key presses what the buttons would: no yes where none is drawn or it waits on a code.
   useImperativeHandle(pressRef, () => ({
     press: (approved) => {
-      if (approved && (view.tooLong === true || unread || (asksCode && !codeReady))) return;
+      if (approved && (tooLong || unread || (asksCode && !codeReady))) return;
       decide(approved ? "yes" : "no", true);
     },
   }));
@@ -234,11 +246,11 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         setHeld("The next ask. Read it, then Tab to decide.");
         return;
       }
-      // What a yes must weigh is approved by its button: the key goes to it, and says why.
+      // What a yes must weigh is approved by its button: the key goes to it, and says so.
       if (!keyed) {
         yesButton.current?.focus();
         setToButton((n) => n + 1);
-        setHeld(view.buttonNote ?? "Only its button approves it.");
+        setHeld(view.buttonNote ?? "Press Approve to approve.");
         return;
       }
       decide("yes", true);
@@ -248,20 +260,14 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       decide("no");
     }
   };
-  // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
-  const tooLong = view.tooLong === true;
-  // Waiting on the owner, or past its time: plainly off, and still read.
-  const off = lapsed || unread || (asksCode && !codeReady);
   const remembers = !noRemember && view.answer?.remember !== false;
   const always = remembers && !tooLong && !view.cut ? view.always : undefined;
   const yes = labels?.yes ?? view.answer?.yes ?? "Approve";
   const no = labels?.no ?? view.answer?.no ?? "Deny";
-  // Approved by a key only where the host judged it and found nothing barring.
-  const keyed = view.barred === null;
   const must = mustOf(view);
-  const weighed = must.filter((line) => line.id === "bar");
-  const before = must.filter((line) => line.id !== "bar" && line.role !== "scope" && line.role !== "lapse");
-  const lapse = must.find((line) => line.role === "lapse");
+  const weighs = (line: Must): boolean => line.id === "bar" && line.tone === "warn";
+  const weighed = must.filter(weighs);
+  const before = must.filter((line) => !weighs(line) && line.role !== "scope");
   const scope = always ? must.find((line) => line.role === "scope") : undefined;
   const working = (which: "yes" | "always" | "no", words: string): ReactNode =>
     busy && pressed === which ? (
@@ -298,12 +304,12 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         {expiresAt !== undefined && <Countdown until={expiresAt} />}
       </div>
       )}
-      {/* What a yes must weigh comes first, on every surface: money, a delete, a secret. */}
+      {/* What a yes must weigh comes first, on every surface: money, a delete, a secret. One the host only cannot tell is quiet, with the rest. */}
       {weighed.map((line) => (
         <MustLine key={line.id} line={line} className="kos-ask-bar" />
       ))}
       {/* With steps, they are what is approved: the title says only what they act on, quieter. */}
-      {(under !== view.title || view.post) && (
+      {(!sameName(under, view.title) || view.post) && (
         <p className={`kos-ask-title${view.steps ? " kos-ask-title--quiet" : ""}`}>
           <Breakable text={view.post ? "Fixed post" : view.title} />
         </p>
@@ -351,7 +357,8 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       {meta && <p className="kos-ask-meta">{meta}</p>}
       {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
       {scope && <MustLine line={scope} className="kos-ask-meta" />}
-      {lapse && <MustLine line={lapse} className="kos-ask-meta" />}
+      {/* The line that warns has the reason already. */}
+      {refused && !busy && <p className="kos-ask-state" role="status">{weighed.length > 0 ? "Not approved yet." : refused}</p>}
       {/* In the order they are tabbed through: the remembered yes, quiet, then Deny, then Approve, last. */}
       <div className="kos-ask-actions">
         {/* Why there is no remembered yes, beside the buttons where it would have been. */}
@@ -384,6 +391,11 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       </div>
     </section>
   );
+}
+
+/** Whether a head's name for an ask is its title: a command's differs by a colon alone ("Run ls", "Run: ls"). */
+function sameName(head: string | undefined, title: string): boolean {
+  return head === title || head === title.replace(/^Run: /, "Run ");
 }
 
 /** KOS's words longer than this are folded. */

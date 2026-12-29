@@ -42,9 +42,12 @@ function settle(): void {
   later += ASK_SETTLE_MS + 10;
 }
 
+/** The keys the pane names. */
+const keysNamed = (): (string | null)[] => [...document.querySelectorAll(".inbox-keys .keycap")].map((el) => el.textContent);
+
 const at = REAL_NOW();
 const ask = (over: Partial<PendingAction>): PendingAction => asSent({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: at - 60_000, asker: "KOS", barred: null, ...over });
-const bar = (text: string): Pick<PendingAction, "must" | "buttonNote"> => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: `${text.replace(/[:.].*/, "")}, so only its button approves it.` });
+const bar = (text: string): Pick<PendingAction, "must" | "buttonNote"> => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: "Press Approve to approve." });
 const PLAIN = ask({ id: 31, title: "List the menus folder", requestedAt: at - 5 * 60_000 });
 const FILE = ask({ id: 32, tool: "files.write", args: '{"path":"menus/weekend.md"}', title: "Write menus/weekend.md", conversationId: "c2", requestedAt: at - 2 * 60_000 });
 const SECRET = ask({ id: 33, tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login", barred: { reason: "places a secret or shows your private data", category: "secret" }, ...bar("It places a secret or shows your private data."), requestedAt: at - 3 * 60_000 });
@@ -183,9 +186,11 @@ describe("an ask, open", () => {
     render(page(props({ data: inbox({ approvals: [long] }), onDecide })));
     openRow("ask:51");
     settle();
+    expect(keysNamed()).not.toContain("a");
     press("a");
     expect(onDecide).not.toHaveBeenCalled();
     fireEvent.click(within(pane()!).getByRole("button", { name: "Details" }));
+    expect(keysNamed()).toContain("a");
     settle();
     press("a");
     expect(sent(onDecide)).toEqual([[51, true]]);
@@ -255,11 +260,13 @@ describe("an ask, open", () => {
     for (const key of ["ask:33", "ask:34"]) {
       openRow(key);
       settle();
-      expect(within(pane()!).getByRole("status").textContent).toMatch(/only its button approves it/i);
+      // The keys named are the ones that work now.
+      expect(keysNamed()).toEqual(["d", "o", "j", "k"]);
       // What a yes must weigh leads the pane, on every layout, not only beside the keys.
       expect(pane()!.querySelector(".kos-ask-bar")?.textContent).toMatch(/^It (may spend money|places a secret)/);
       press("a");
       expect(onDecide).not.toHaveBeenCalled();
+      expect(within(pane()!).getByRole("status").textContent).toBe("Press Approve to approve.");
     }
     press("d");
     expect(sent(onDecide)).toEqual([[34, false]]);

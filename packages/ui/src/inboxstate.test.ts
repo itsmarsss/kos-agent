@@ -67,14 +67,14 @@ describe("the one state a row, its pane and the page say", () => {
 });
 
 describe("an ask only its button decides", () => {
-  it("is every one the host did not find free of a bar, said in the host's sentence", () => {
-    const note = "It deletes or cancels something, so only its button approves it.";
+  it("is every one the host did not find free of a bar, with what to press instead", () => {
+    const note = "Press Done once you have done it.";
     expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" }, buttonNote: note }))).toBe(note);
     expect(buttonOnly(ask())).toBeNull();
     // Barred with no sentence, or never judged: still the button's.
-    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" } }))).toMatch(/only its button/);
+    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" } }))).toBe("Press Approve to approve.");
     const { barred: _, ...unjudged } = ask();
-    expect(buttonOnly(unjudged)).toMatch(/only its button/);
+    expect(buttonOnly(unjudged)).toBe("Press Approve to approve.");
   });
 });
 

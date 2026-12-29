@@ -147,12 +147,12 @@ export function waitChip(w: Waiting, busy: ReadonlySet<number>, now: number): { 
 }
 
 /**
- * Why a key may not approve an ask, in the host's sentence; null for one it
- * may. The host judges (barOf) and the page only asks: a key approves what
+ * What to press where a key may not approve an ask, in the host's words; null
+ * for one it may. The host judges (barOf) and the page only asks: a key approves what
  * the host found nothing barring (`barred: null`), and nothing else.
  */
 export function buttonOnly(a: PendingAction): string | null {
-  return a.barred === null ? null : (a.buttonNote ?? "KOS did not say what it touches, so only its button approves it.");
+  return a.barred === null ? null : (a.buttonNote ?? "Press Approve to approve.");
 }
 
 /** What a or d does, given where the keys are and what the pane shows. */

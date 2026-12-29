@@ -58,6 +58,7 @@ import { noteCalendarOn, useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
 import { PageCrash } from "./PageCrash.js";
+import { RefusedAsks } from "./PendingAsk.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
 import { Refreshes } from "./refreshes.js";
 import { HostBanner } from "./HostBanner.js";
@@ -123,6 +124,8 @@ export function App(): React.ReactElement {
   const [busy, setBusy] = useState<string | null>(null);
   /** Pending actions being decided right now. */
   const [deciding, setDeciding] = useState<ReadonlySet<number>>(new Set());
+  /** Yeses the host did not take while the ask still waits, with why: said on its card. */
+  const [refusals, setRefusals] = useState<ReadonlyMap<number, string>>(new Map());
   const [activePage, setActivePage] = useState<AnyPagePayload | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
@@ -491,6 +494,7 @@ export function App(): React.ReactElement {
         const said = refusedWords(approved, what, stands, res.message);
         toast.warning(said.title, { description: said.description });
         await refresh();
+        if (approved && !stands) setRefusals((before) => new Map(before).set(id, res.refused ?? res.message));
         return;
       }
       // The agent's continuation shows in the conversation it belongs to,
@@ -846,6 +850,7 @@ export function App(): React.ReactElement {
       <DashboardRefs>
       <KosLook.Provider value={kosLook}>
       <AgentFaces.Provider value={agentFaces}>
+      <RefusedAsks.Provider value={refusals}>
       <MentionNames resolve={mentionName}>
       <div className="app" data-phone="">
       <Sidebar
@@ -1010,6 +1015,7 @@ export function App(): React.ReactElement {
       />
       </div>
       </MentionNames>
+      </RefusedAsks.Provider>
       </AgentFaces.Provider>
       </KosLook.Provider>
       </DashboardRefs>
