@@ -168,7 +168,7 @@ export interface SdkChatOptions {
    */
   attachments?: { mediaType: string; data: string }[];
   system: string;
-  /** `system` is all the model is told: no preset of the engine's before it, nor a call of the engine's to name a session nobody lists. */
+  /** `system` is all the model is told: no preset of the engine's before it. */
   bare?: boolean;
   tools: ToolBox;
   cwd: string;
@@ -730,7 +730,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
         // a full-context copy of the turn is never a helper KOS asked for.
         env: { ...env, ...program.env, ...NO_CLAUDE_AI_MCP, HOME: home, ENABLE_TOOL_SEARCH: "false", CLAUDE_CODE_FORK_SUBAGENT: "0" },
         // The hand-on goes in front of the closing reply rule, which stays the last thing said.
-        ...(options.bare ? { title: "KOS" } : {}),
+        // Named, so the engine asks no model for a name: two calls a turn, for a session that is not kept.
+        title: "KOS",
         systemPrompt: options.bare ? options.system : { type: "preset", preset: "claude_code", append: split.agent ? beforeReply(options.system, SCREEN_HANDOFF) : options.system },
       },
     });

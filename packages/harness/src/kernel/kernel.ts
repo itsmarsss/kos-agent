@@ -598,6 +598,13 @@ export function remembersTurn(opts: { origin?: "owner" | "system"; guest?: unkno
   return opts.origin !== "system" && !opts.guest && !opts.guested && !opts.from;
 }
 
+/** A chat's history without the message that opened the running turn, kept at `openedAt`: the last of the chat's own at that moment. */
+function withoutOpening(history: ModelMessage[], openedAt: number | undefined): ModelMessage[] {
+  if (openedAt === undefined) return history;
+  const opening = history.map((m) => m.role === "user" && m.at === openedAt && !m.content.some((b) => b.type === "tool_result")).lastIndexOf(true);
+  return history.filter((_, i) => i !== opening);
+}
+
 /** How a turn on the SDK engine that failed after taking steps ends in its chat. */
 export const SDK_FAILED = "I hit an error and stopped:";
 
@@ -1924,6 +1931,9 @@ export class Kernel {
         recall.facts = withStanding(standing, recall.facts);
         // An answer given in a chat that read outside text is that chat's to recall, not every chat's: left out here.
         recall.events = recall.events.filter((e) => e.trust !== "external" || e.conversationId === sessionId);
+        // Words this chat's history still carries are not recalled into it as well; ones folded or trimmed out of it are.
+        const carried = recall.events.some((e) => e.conversationId === sessionId) ? this.sessions.get(sessionId).map((m) => saidText(m.content)) : [];
+        recall.events = recall.events.filter((e) => e.conversationId !== sessionId || !carried.some((said) => said.includes(e.text)));
         // A claim kept from outside text steers this turn as that text would: recalled into it, it taints it.
         if (recall.facts.some((f) => f.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
         this.noteRecall(sessionId, conversation?.projectSlug ?? null, recall);
@@ -2249,11 +2259,11 @@ export class Kernel {
             // them. Sent as the bare text, this engine never saw any of
             // it: no memory, no date, no file.
             prompt: priorForSdk(
-              // A bare run starts from no history, and what its chat holds by now is its own words.
-              opts.bare ? [] : (await untilAborted(this.shelved([
+              // Kept before the engine is asked, this turn's own message is in the chat by now: it is said below, not here too.
+              withoutOpening((await untilAborted(this.shelved([
                 ...this.sessions.historyForPrompt(opts.contextFrom ?? sessionId),
                 ...(opts.priorTurns ?? []),
-              ]), stop.signal)) ?? [],
+              ]), stop.signal)) ?? [], openedAt),
               [
                 ...(turnContext ? [turnContext] : []),
                 ...(liveNote ? [liveNote] : []),
@@ -2262,6 +2272,8 @@ export class Kernel {
                 ...(quoted ? [quoted] : []),
                 ...(roomTalk ? [roomTalk] : []),
                 ...userContent.filter((b): b is Extract<ContentBlock, { type: "file" }> => b.type === "file").map((f) => `[${f.name}]\n${f.text}`),
+                // Sent beside the words, which name them.
+                ...userContent.flatMap((b) => (b.type === "image" && b.name ? [`[a picture: ${b.name}]`] : [])),
               ].join("\n\n"),
               { kept: this.behaviour().smartContext },
             ),
