@@ -118,6 +118,8 @@ describe("an ask's notification", () => {
     const garden = { home: { folder: "projects/garden" }, root: "/ws" };
     const status = { ...run, args: { command: "git status" }, reason: undefined };
     expect(aps({ ...status, where: garden })).toMatchObject({ alert: { body: "Run: git status\nIn projects/garden" }, category: ASK_WHOLE_CATEGORY });
+    // Its arguments as the host sends them, a line of JSON.
+    expect(aps({ ...status, args: JSON.stringify(status.args), where: garden }).category).toBe(ASK_WHOLE_CATEGORY);
     expect(aps({ ...status, where: undefined }).category).toBe(ASK_OPEN_CATEGORY);
     // Cut, or scrubbed of anything, they are not.
     expect(aps(ask({ tool: "shell.run", args: { command: `echo ${"x".repeat(400)}` }, barred: null })).category).toBe(ASK_OPEN_CATEGORY);

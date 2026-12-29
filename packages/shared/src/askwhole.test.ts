@@ -17,6 +17,10 @@ describe("an ask said whole in a few short lines", () => {
     expect(whole("shell.run", { command: "git push origin main", cwd: "projects/kos" }, { reason: "runs a command that may write" })).toEqual(["Run: git push origin main", "In projects/kos", "Runs a command that may write."]);
     expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy up" })).toEqual(["Delete notes/old.md", "In notes", "KOS says: “Tidy up”"]);
     expect(whole("chats.list", {})).toEqual(["List conversations"]);
+    // As the host keeps them, a line of JSON; one that does not read says nothing.
+    const kept = askView({ tool: "chats.list", args: "{}" });
+    expect(askWhole(kept, "{}", null, AT_ROOT)).toEqual(["List conversations"]);
+    for (const args of ["{", "[]", ""]) expect(askWhole(kept, args, null, AT_ROOT)).toBeUndefined();
   });
 
   it("is nothing where any of what it would do is unsaid", () => {

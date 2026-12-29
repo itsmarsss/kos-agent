@@ -30,8 +30,9 @@ export function askWhole(view: AskView, args: unknown, barred: AskBar | null | u
   if (!where) return undefined;
   if (barred !== null && barred?.plain !== true) return undefined;
   if (Object.entries(view).some(([key, value]) => value !== undefined && !SAID.has(key))) return undefined;
-  if (typeof args !== "object" || args === null || Array.isArray(args)) return undefined;
-  const { intent, ...act } = args as Record<string, unknown>;
+  const given = typeof args === "string" ? parsed(args) : args;
+  if (typeof given !== "object" || given === null || Array.isArray(given)) return undefined;
+  const { intent, ...act } = given as Record<string, unknown>;
   if (intent !== undefined && !view.said) return undefined;
   const does = [view.title, ...(view.place ? [view.place] : [])];
   if (!says(does.join("\n"), Object.values(act))) return undefined;
@@ -39,6 +40,15 @@ export function askWhole(view: AskView, args: unknown, barred: AskBar | null | u
   const lines = [...does, ...(view.said ? [`KOS says: “${view.said}”`] : []), ...(why ? [why] : [])];
   const text = lines.join("\n");
   return text.length <= ASK_WHOLE_MAX && lines.every((line) => line.trim() !== "" && !/[\t\n\r]|⟨U\+/.test(line) && showInvisible(line) === line) ? lines : undefined;
+}
+
+/** Arguments as an ask keeps them, a line of JSON. */
+function parsed(args: string): unknown {
+  try {
+    return JSON.parse(args) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether every value stands in the words, each in a place of its own. A list is its values; anything but words is not said by its value alone. */

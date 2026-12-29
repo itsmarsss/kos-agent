@@ -476,7 +476,7 @@ function pendingView(kernel: Kernel, a: PendingAction, plain = false): PendingCa
   const barred = barredFor(kernel, a);
   const againAt = a.againOf !== null ? kernel.approvals.firstAskedAt(a.id) : undefined;
   const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.fullAccess ? { fullAccess: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, ...(plain ? { plain } : {}), platform: HOST_KEYS });
-  const whole = askWhole(view, parsedArgs(a.args), barred, where);
+  const whole = askWhole(view, a.args, barred, where);
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
