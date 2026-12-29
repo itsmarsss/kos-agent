@@ -296,6 +296,28 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       expect([...read]).toEqual(expect.arrayContaining(["blame", "stash list"]));
       again();
 
+      // A branch that tracks a file ignored here: going there writes over it, but where git is told not to.
+      const ignored = (line: string): string => {
+        again();
+        git("switch", "-qc", "tracks", "HEAD");
+        writeFileSync(join(real, "kept.log"), "tracked\n");
+        git("add", "kept.log");
+        git("commit", "-qm", "four");
+        git("switch", "-q", "main");
+        writeFileSync(join(real, ".git/info/exclude"), "*.log\n");
+        writeFileSync(join(real, "kept.log"), "ignored\n");
+        run(["/bin/sh"], line);
+        return readFileSync(join(real, "kept.log"), "utf8");
+      };
+      for (const line of ["git switch tracks", "git switch -c y tracks", "git checkout -b y tracks"]) {
+        expect(plain(line), line).toBe(false);
+        expect(ignored(line), line).toBe("tracked\n");
+        const kept = line.replace(/^git \w+/, "$& --no-overwrite-ignore");
+        expect(plain(kept), kept).toBe(true);
+        expect(ignored(kept), kept).toBe("ignored\n");
+      }
+      again();
+
       const seen = new Set<string>();
       const harmed: string[] = [];
       for (let n = 0; n < GIT_LINES_MADE; n++) {

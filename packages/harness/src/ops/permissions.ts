@@ -1,9 +1,14 @@
+import { realpathSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+
 import { foldName, placePath, type FileHome } from "@kos/shared";
 
 import type { AuditEntry } from "./audit.js";
 import type { Db } from "../store/db.js";
-import { hostOf, isSqlWrite, programOf, writtenTables } from "../risk/rules.js";
+import type { Place } from "../risk/argv.js";
+import { hostOf, isSqlWrite, programOf, rememberable, writtenTables } from "../risk/rules.js";
 import { parseMentions } from "../kernel/mentions.js";
+import { outsideScratch } from "../tools/files.js";
 import { placeOnDisk } from "../tools/home.js";
 import { parseTarget } from "../tools/notify.js";
 
@@ -42,8 +47,9 @@ function cleanDir(path: string): string {
 
 /**
  * Whether any call could match a kept rule. A rule for the workspace's root
- * (`dir:`), a directory spelled as calls never name one (`dir:./x`), or a
- * yes to skills.commit, which asks every time, matches nothing.
+ * (`dir:`), a directory spelled as calls never name one (`dir:./x`), a yes
+ * to skills.commit, which asks every time, or one to a program no yes is
+ * kept for (`cmd:env`) matches nothing.
  */
 export function ruleMatches(rule: { tool: string; scope: string | null }): boolean {
   if (rule.tool === "skills.commit") return false;
@@ -51,6 +57,7 @@ export function ruleMatches(rule: { tool: string; scope: string | null }): boole
     const dir = rule.scope.slice(4);
     return dir !== "" && cleanDir(dir) === dir;
   }
+  if (rule.scope?.startsWith("cmd:")) return rememberable(rule.scope.slice(4));
   return true;
 }
 
@@ -152,6 +159,22 @@ function reaches(tool: string, input: Record<string, unknown>, context?: Permiss
   return home !== undefined && tool.startsWith("files.") && filePaths(input).some((p) => (context?.root ? placeOnDisk(context.root, home, p) : placePath(home, p)).outside);
 }
 
+/** Where a shell call runs, and what is there outside scratch, from the workspace root: nothing said where no workspace is known. */
+function shellPlace(input: Record<string, unknown>, context?: PermissionContext): Place | undefined {
+  const { home, root } = context ?? {};
+  if (!home || !root) return undefined;
+  const there = (path: string, is: "isFile" | "isDirectory"): boolean => {
+    try {
+      const real = realpathSync(join(root, path));
+      return (outsideScratch(path) || outsideScratch(relative(realpathSync(root), real))) && statSync(real)[is]();
+    } catch {
+      return false;
+    }
+  };
+  const asked = typeof input["cwd"] === "string" ? input["cwd"].trim() : "";
+  return { cwd: placePath(home, asked || ".", root).path || ".", file: (path) => there(path, "isFile"), folder: (path) => there(path, "isDirectory") };
+}
+
 function browserTool(tool: string, context?: PermissionContext): boolean {
   const browser = context?.browser;
   return browser !== undefined && tool.startsWith(browser.prefix);
@@ -198,13 +221,13 @@ export function scopeOf(tool: string, input: Record<string, unknown>, context?: 
     return table ? `table:${table}` : undefined;
   }
   if (tool === "shell.run") {
-    // One plain command is named by its program, as Claude Code does with
-    // Bash(git:*). A chain or a pipeline is not: a remembered "git" must not
-    // let "git status && rm -rf ." through on the strength of its first word.
+    // One plain command that loses and sends nothing is named by its program
+    // (programOf): a remembered "git" must not let "git status && rm -rf ."
+    // through on the strength of its first word, nor "git push --force".
     // A command allowed to write the whole workspace is asked about every time: no rule names it, so none is made from it.
     // So is one allowed to reach programs outside the sandbox.
     if (input["writes"] === "workspace" || input["sockets"] === "outside") return undefined;
-    const program = typeof input["command"] === "string" ? programOf(input["command"]) : undefined;
+    const program = typeof input["command"] === "string" ? programOf(input["command"], shellPlace(input, context)) : undefined;
     return program ? `cmd:${program}` : undefined;
   }
   if (tool === "chats.handoff") {

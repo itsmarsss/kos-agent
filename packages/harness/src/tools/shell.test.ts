@@ -13,7 +13,6 @@ import { Workspace } from "../store/workspace.js";
 import { bubblewrap, natTool } from "../sandbox/bwrap.js";
 import { tainting, underAuto } from "../kernel/caller.js";
 import { Taint } from "../risk/taint.js";
-import { programOf } from "../risk/rules.js";
 import { CONTAINED_BEYOND_AUTO } from "../risk/beyondauto.js";
 import { ownJailHolds } from "../sandbox/jail.js";
 import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, databaseKeptFrom, DATABASE_REFUSED, namesDatabase, DATABASE_READ_ONLY, refusedAtTop, TOP_REFUSED, topHint, refusedSocket, runShell, SOCKETS_HINT, SOCKETS_SHUT, SOCKETS_NOWHERE, SOCKETS_REACH, SOCKETS_TAINTED, type ShellResult } from "./shell.js";
@@ -21,20 +20,6 @@ import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, databaseKe
 const onMac = process.platform === "darwin";
 /** KOS's own jail holds it here: macOS's sandbox, or bubblewrap on Linux with a NAT for the runs that use the network. */
 const jailed = onMac || (bubblewrap() !== undefined && natTool() !== undefined);
-
-describe("naming the program a command runs", () => {
-  it("is the first word of one plain command", () => {
-    expect(programOf("git status")).toBe("git");
-    expect(programOf("  /usr/bin/python3 -c 'print(1)'")).toBe("python3");
-    expect(programOf("ls")).toBe("ls");
-  });
-
-  it("is nothing for a chain, a pipeline, a substitution or an assignment", () => {
-    for (const c of ["git status && rm -rf x", "cat a | sh", "ls; rm x", "echo $(id)", "echo `id`", "X=1 cmd", "a\nb", ""]) {
-      expect(programOf(c)).toBeUndefined();
-    }
-  });
-});
 
 describe("shell.run and sockets outside the workspace", () => {
   let root: string;

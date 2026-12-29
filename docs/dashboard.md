@@ -661,7 +661,9 @@ since is refused rather than written back over it.
   and tells you which lines changed, with no model turn), **Run a script**
   (a promoted script skill, picked from a list under the job; no model
   turn, no ask) or **Run a command** (a shell line in the workspace; it
-  asks the first time, and Always on that ask remembers the program). A
+  asks the first time, and Always on that ask remembers the program, but
+  for a line that deletes, writes over a file or sends: that asks each
+  run). A
   fixed-calls job of any kind has the script pick: chosen, it is the first
   call, and the calls after it stay. The brief
   reads your calendar and mail once those servers are added under Settings

@@ -7,6 +7,8 @@ import {
   isSqlWrite,
   migrationEscalation,
   pathOutsideScratchEscalation,
+  programOf,
+  rememberable,
   sqlWriteEscalation,
 } from "./rules.js";
 
@@ -169,5 +171,43 @@ describe("migrationEscalation", () => {
     expect(migrationEscalation({})).toBe(true);
     expect(migrationEscalation({ project: "budget", spec: "create_table" })).toBe(true);
     expect(migrationEscalation({ project: "budget", spec: { op: "wat" } })).toBe(true);
+  });
+});
+
+describe("the program a remembered yes names", () => {
+  const place = { file: (path: string) => path === "a" || path === "important", folder: (path: string) => path === "notes", cwd: "." };
+
+  it("is the first word of one plain command that loses and sends nothing", () => {
+    for (const line of ["cat a", "cat a 2>&1", "cat a 2>/dev/null", "ls", "sort a", "git status", "git commit -m 'a > b; c'", "pnpm test", "cp a new", "mkdir -p x", "ffmpeg -i a.mov b.mp4", "ffmpeg -i *.mov b.mp4", "python3 tools/x.py --all"]) {
+      expect(programOf(line, place), line).toBe(line.split(" ")[0]);
+    }
+  });
+
+  it("is nothing for a line that is more than that, or cannot be read", () => {
+    for (const line of ["", "git status && rm -rf x", "cat a | sh", "ls; rm x", "a\nb", "echo $(id)", "echo `id`", 'echo "$(id)"', "cat <(rm a)", "tee >(rm a)", "(rm a)", "{ rm a; }", "X=1 cmd", "cat a > important", "cat a >> ~/.profile", "cat a >new", "cat a &> important", "cat < a", "cat <<E\na\nE", "ffmpeg $X", "ffmpeg 'a", "ca\\\nt a", "$X a", "c* a", "'my cat' a"]) {
+      expect(programOf(line, place), JSON.stringify(line)).toBeUndefined();
+    }
+  });
+
+  it("is nothing for a program by its path, or one that runs another", () => {
+    for (const line of ["./cat a", "bin/cat a", "/usr/bin/python3 x.py", "env rm a", "ENV rm a", "sudo ls", "xargs rm", "sh -c 'rm a'", "bash5.2 x", "nohup rm a", "time rm a", "npx x", "ssh host ls", "exec rm a", ". a", "! rm a", "perl5.36 -e x", "find . -exec rm {} +", "find . -delete", "python3 -c 'print(1)'", "python3.12 -c x", "node -e x", "rg --pre=./x a", "npm exec x", "pnpm dlx x"]) {
+      expect(programOf(line, place), line).toBeUndefined();
+    }
+  });
+
+  it("is nothing for a line that deletes, writes over what is there or sends", () => {
+    for (const line of ["rm new", "RM a", "unlink a", "truncate -s0 a", "cp a important", "CP a important", "cp -t notes *", "mv a new", "tee important", "sort -o important a", "sort --outp=important a", "sed -i s/a/b/ a", "git reset --hard", "git clean -fd", "git push", "git push -f", "git switch main", "git stash drop", "git -c alias.x='!rm a' x", "chmod -R 700 x", "curl https://example.com", "gh pr create", "npm publish"]) {
+      expect(programOf(line, place), line).toBeUndefined();
+    }
+  });
+
+  it("takes every name for one that is there where no workspace is known", () => {
+    expect(programOf("cp a new")).toBeUndefined();
+    expect(programOf("cat new")).toBe("cat");
+  });
+
+  it("may not be kept for a program that runs another, loses or sends", () => {
+    for (const program of ["git", "cat", "ffmpeg", "python3"]) expect(rememberable(program), program).toBe(true);
+    for (const program of ["env", "Sudo", "sh", "npx", "rm", "curl", "bash5", "./cat", ".", ""]) expect(rememberable(program), program).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { asksFor, done, has, options, parse, type Grammar, type Program, type Verdict } from "./argv.js";
+import { asksFor, done, has, options, parse, type Grammar, type Parsed, type Program, type Verdict } from "./argv.js";
 import { callsOf, namesVariable, shown, varies } from "./shellwords.js";
 
 /**
@@ -109,6 +109,11 @@ const log: Program = { grammar: grammar(LOG) };
 
 const LISTS = "--sort=text --format=text --contains~text --no-contains~text --merged~text --no-merged~text --points-at=text";
 
+/** Without it git writes the branch's file over an ignored one of that name, and says nothing. */
+const KEEPS_IGNORED = "--no-overwrite-ignore";
+/** A new branch where HEAD is changes no file; on any other, git keeps what is not committed, and an ignored file only when told to. */
+const staysHere = (parsed: Parsed, ...made: string[]): boolean => (has(parsed, ...made) && parsed.operands.length === 0) || has(parsed, KEEPS_IGNORED);
+
 /** What of git reads. `acts` in a verdict is a branch made, which is work Auto may do and a read is not. */
 export const GIT: Readonly<Record<string, Program>> = {
   status: { grammar: grammar("-sbvz -u? --short --branch --verbose --long --show-stash --porcelain? --ignored? --untracked-files? --no-renames --ahead-behind --no-ahead-behind") },
@@ -157,8 +162,16 @@ export const GIT: Readonly<Record<string, Program>> = {
   stash: { own: ([action = "", ...rest], place) => (action === "list" || action === "show" ? done("git stash", log, rest, place) : asksFor("git stash that moves changes")) },
   add: { grammar: grammar("-AunvfN --all --no-all --update --dry-run --verbose --force --intent-to-add --renormalize --refresh --ignore-errors --chmod=text", { dotted: true }), acts: true },
   commit: { grammar: grammar("-aqsvn -m=text -F=read --all --quiet --signoff --verbose --no-verify --allow-empty --only --include --message=text --file=read --author=text --date=text"), acts: true },
-  switch: { grammar: grammar("-qdt -c=text --quiet --detach --track? --no-track --guess --no-guess --progress --no-progress --create=text"), acts: true },
-  checkout: { grammar: grammar("-qt -b=text --quiet --track? --no-track"), judge: (parsed) => (has(parsed, "-b") ? {} : "git checkout, which can throw work away"), acts: true },
+  switch: {
+    grammar: grammar(`-qdt -c=text --quiet --detach --track? --no-track --guess --no-guess --progress --no-progress --create=text ${KEEPS_IGNORED}`),
+    judge: (parsed) => (staysHere(parsed, "-c", "--create") ? {} : asksFor("git switch, which can write over an ignored file")),
+    acts: true,
+  },
+  checkout: {
+    grammar: grammar(`-qt -b=text --quiet --track? --no-track ${KEEPS_IGNORED}`),
+    judge: (parsed) => (has(parsed, "-b") && staysHere(parsed, "-b") ? {} : "git checkout, which can throw work away"),
+    acts: true,
+  },
 };
 
 /** Git that reaches out: under Auto a line runs with no network, so these ask, saying why. */
