@@ -225,23 +225,18 @@ export function ModelsTab(): ReactElement {
         <TextRow label="Classifier" about="A small model of your own that says whether a message is worth remembering. Without one, the cheap model decides." placeholder="https://…/classify" mono control={read ? classifier : null} />
         <TextRow label="Speech to text" {...(read?.transcribeFromEnvironment ? { description: "Set by the host's KOS_TRANSCRIBE_MODEL." } : {})} about="A provider and its transcription model, for talking to KOS in Chrome. Blank turns it off; the Mac and the iPhone transcribe on the device." placeholder="provider:model" mono control={read ? transcribe : null} pills={read?.transcribeEnvironment && !read.transcribeFromEnvironment ? <button type="button" className="btn btn--sm" onClick={followEnvironment}>Use the environment's route</button> : undefined} />
       </details>
-      {editing && read && (
-        <TaskSheet
-          task={TASKS.find((t) => t.key === editing)!}
-          setting={tasks.value[editing] ?? {}}
-          route={read.routes?.[editing]}
-          providers={read.providers ?? []}
-          efforts={read.efforts}
-          models={models}
-          names={names}
-          onClose={() => setEditing(null)}
-          onSave={(next) => {
-            const all = { ...tasks.value, [editing]: next };
-            tasks.set(all);
-            setEditing(null);
-          }}
-        />
-      )}
+      <TaskSheet
+        task={editing && read ? { ...TASKS.find((t) => t.key === editing)!, setting: tasks.value[editing] ?? {}, route: read.routes?.[editing] } : null}
+        providers={read?.providers ?? []}
+        efforts={read?.efforts ?? []}
+        models={models}
+        names={names}
+        onClose={() => setEditing(null)}
+        onSave={(next) => {
+          if (editing) tasks.set({ ...tasks.value, [editing]: next });
+          setEditing(null);
+        }}
+      />
     </>
   );
 }

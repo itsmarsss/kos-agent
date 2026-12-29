@@ -1,6 +1,7 @@
 import { Skeleton, toast } from "@kos/kit";
 import { COLOURS, RADII, TYPE, anchorOf, artifactAssets, fontById, fontFaceCss, fontStackVars, type HtmlPage, type PartAnchor } from "@kos/shared";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref, type RefObject } from "react";
+import { AnimatePresence } from "motion/react";
 
 import { SaveConflict, api, type ArtifactVersionEvent, type PageSummary } from "../api.js";
 import { socket } from "../socket.js";
@@ -141,25 +142,33 @@ const ASK_ARM_MS = 700;
 /**
  * A page's ask to message the chat, over the page in a dialog, so it shifts
  * nothing under the pointer, with the words in full and Send held off for a
- * moment after it opens.
+ * moment after it opens. Each ask is answered once, and Send is armed for
+ * the ask it was held off for, never for one that takes its place.
  */
-function AskDialog({ asked, onAnswer }: { asked: Asked; onAnswer: (sent: boolean) => void }): ReactElement {
-  const [armed, setArmed] = useState(false);
+function AskDialog({ asked, onAnswer }: { asked: Asked | undefined; onAnswer: (asked: Asked, sent: boolean) => void }): ReactElement {
+  const [armed, setArmed] = useState<Asked>();
+  // The ask itself, not its id: a page loaded again counts its calls from the start.
+  const answered = useRef<Asked>(undefined);
   useEffect(() => {
-    setArmed(false);
-    const later = setTimeout(() => setArmed(true), ASK_ARM_MS);
+    if (!asked) return undefined;
+    const later = setTimeout(() => setArmed(asked), ASK_ARM_MS);
     return () => clearTimeout(later);
-  }, [asked.id, asked.text]);
+  }, [asked]);
+  const answer = (sent: boolean): void => {
+    if (!asked || answered.current === asked) return;
+    answered.current = asked;
+    onAnswer(asked, sent);
+  };
   return (
-    <Modal open title="The page asks to message the chat" size="sm" onClose={() => onAnswer(false)}>
+    <Modal open={asked !== undefined} title="The page asks to message the chat" size="sm" onClose={() => answer(false)}>
       <div className="artifact-ask">
         <p>This page wants to send this to the project's chat:</p>
-        <blockquote>{asked.text}</blockquote>
+        <blockquote>{asked?.text}</blockquote>
         <div className="artifact-ask-acts">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => onAnswer(false)}>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => answer(false)}>
             Don't send
           </button>
-          <button type="button" className="btn btn--primary btn--sm" disabled={!armed} onClick={() => onAnswer(true)}>
+          <button type="button" className="btn btn--primary btn--sm" disabled={!asked || armed !== asked} onClick={() => answer(true)}>
             Send
           </button>
         </div>
@@ -1004,16 +1013,14 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
 
   return (
     <div className="artifact" data-layout={layout} ref={box} {...(notesShown ? { "data-notes": "" } : {})}>
-      {asked && (
-        <AskDialog
-          asked={asked}
-          onAnswer={(sent) => {
-            if (sent) send(asked.text);
-            asked.answer(sent);
-            setAsked(undefined);
-          }}
-        />
-      )}
+      <AskDialog
+        asked={asked}
+        onAnswer={(ask, sent) => {
+          if (sent) send(ask.text);
+          ask.answer(sent);
+          setAsked(undefined);
+        }}
+      />
       {trouble && !presenting && (
         <div className="ops-alert ops-alert--err artifact-error" role="alert">
           <span>{trouble}</span>
@@ -1026,21 +1033,19 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
           </button>
         </div>
       )}
-      {leaving && (
-        <Modal open title="Leave without your edit?" size="sm" onClose={() => leaving(false)}>
-          <div className="artifact-ask">
-            <p>Your last edit was not saved, because the artifact changed where you edited. Leaving lets it go.</p>
-            <div className="artifact-ask-acts">
-              <button type="button" className="btn btn--ghost btn--sm" onClick={() => leaving(true)}>
-                Leave
-              </button>
-              <button type="button" className="btn btn--primary btn--sm" onClick={() => leaving(false)}>
-                Stay
-              </button>
-            </div>
+      <Modal open={leaving !== undefined} title="Leave without your edit?" size="sm" onClose={() => leaving?.(false)}>
+        <div className="artifact-ask">
+          <p>Your last edit was not saved, because the artifact changed where you edited. Leaving lets it go.</p>
+          <div className="artifact-ask-acts">
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => leaving?.(true)}>
+              Leave
+            </button>
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => leaving?.(false)}>
+              Stay
+            </button>
           </div>
-        </Modal>
-      )}
+        </div>
+      </Modal>
       {conflict && (
         <div className="ops-alert ops-alert--err artifact-error" role="alert">
           <span>
@@ -1065,14 +1070,11 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
         </div>
       )}
       {told && <p className="hint">{told}</p>}
-      {mention && (
-        <MentionPicker
-          at={mention}
-          exclude={record.id}
-          onPick={(a) => answerMention({ id: a.id, title: a.title })}
-          onClose={(refocus) => answerMention(null, refocus)}
-        />
-      )}
+      <AnimatePresence>
+        {mention && (
+          <MentionPicker at={mention} exclude={record.id} onPick={(a) => answerMention({ id: a.id, title: a.title })} onClose={(refocus) => answerMention(null, refocus)} />
+        )}
+      </AnimatePresence>
       {!left && (
         <div className="artifact-stage" data-layout={layout} data-shown={shown ? "" : undefined}>
           {covered && !error && <Skeleton className={`artifact-skeleton artifact-skeleton--${layout}`} {...(layout === "fit" && height !== undefined ? { height } : {})} radius="var(--r-md)" />}

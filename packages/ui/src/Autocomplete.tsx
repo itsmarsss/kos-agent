@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, m } from "motion/react";
-import { ease } from "@kos/kit";
+import { ease, Leaves } from "@kos/kit";
 import { MENTION_KINDS, writeRef } from "@kos/shared";
 
 import { api } from "./api.js";
@@ -287,34 +287,36 @@ export function AutocompleteMenu({
   return (
     <AnimatePresence>
       {suggestions.length > 0 && (
-        <m.ul
-          className="ac"
-          ref={listRef}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 4 }}
-          transition={ease}
-        >
-          {suggestions.map((s, i) => (
-            <li key={s.insert}>
-              <button
-                type="button"
-                className={`ac-item ${i === cursor ? "is-cursor" : ""}`}
-                data-kind={s.kind}
-                // Mouse down rather than click: the textarea must not lose the
-                // caret before the insertion is worked out.
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  onPick(s);
-                }}
-              >
-                <span className="ac-kind">{KIND_LABEL[s.kind] ?? s.kind}</span>
-                <span className="ac-label">{s.label}</span>
-                {s.hint && <span className="ac-hint">{s.hint}</span>}
-              </button>
-            </li>
-          ))}
-        </m.ul>
+        <Leaves back={false}>
+          <m.ul
+            className="ac"
+            ref={listRef}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            transition={ease}
+          >
+            {suggestions.map((s, i) => (
+              <li key={s.insert}>
+                <button
+                  type="button"
+                  className={`ac-item ${i === cursor ? "is-cursor" : ""}`}
+                  data-kind={s.kind}
+                  // Mouse down rather than click: the textarea must not lose the
+                  // caret before the insertion is worked out.
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onPick(s);
+                  }}
+                >
+                  <span className="ac-kind">{KIND_LABEL[s.kind] ?? s.kind}</span>
+                  <span className="ac-label">{s.label}</span>
+                  {s.hint && <span className="ac-hint">{s.hint}</span>}
+                </button>
+              </li>
+            ))}
+          </m.ul>
+        </Leaves>
       )}
     </AnimatePresence>
   );

@@ -18,15 +18,11 @@ const FORM_ID = "mcp-server-form";
 
 /** One MCP server's settings: its token, whether what it says is outside text, whether it runs outside the sandbox, what it printed when it will not start, and which of its tools are off or run without asking. */
 export function McpServerSheet({ server, state, onClose, onSaved }: { server: McpServerInfo | undefined; state: string; onClose: () => void; onSaved: () => void }): ReactElement {
-  // The one it was open on is drawn while it slides away.
-  const last = useRef<McpServerInfo | undefined>(server);
-  if (server) last.current = server;
-  const shown = server ?? last.current;
   const [busy, setBusy] = useState(false);
   return (
     <Drawer
       open={server !== undefined}
-      title={shown?.name ?? ""}
+      title={server?.name ?? ""}
       {...(server ? { subtitle: state } : {})}
       onClose={onClose}
       footer={
@@ -40,7 +36,7 @@ export function McpServerSheet({ server, state, onClose, onSaved }: { server: Mc
         />
       }
     >
-      {shown && <ServerForm key={shown.name} server={shown} onBusy={setBusy} onDone={() => {
+      {server && <ServerForm key={server.name} server={server} onBusy={setBusy} onDone={() => {
             onSaved();
             onClose();
           }} />}

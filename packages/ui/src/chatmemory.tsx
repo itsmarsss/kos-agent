@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement, type RefObject } from "react";
+import { AnimatePresence } from "motion/react";
 
 import type { MenuItem, MessageBoxProps } from "@kos/kit";
 
@@ -53,7 +54,7 @@ export interface ChatMemory {
   items: MenuItem[];
   note?: MessageBoxProps["plusNote"];
   /** What was remembered, while it is open. */
-  panel: ReactElement | null;
+  panel: ReactElement;
 }
 
 /** `refreshKey` is bumped when a turn finishes, so the figures keep up; `compact` puts /compact in the box, or is absent while the box holds something. */
@@ -93,19 +94,22 @@ export function useChatMemory({ conversationId, refreshKey, anchor, back, compac
   return {
     items,
     ...(memory?.level ? { note: { words: FULL[memory.level], tone: memory.level === "full" ? "warn" : "muted" } } : {}),
-    panel:
-      recalled && counts && openAt === recalled.at ? (
-        <RecallPanel
-          recalled={recalled}
-          counts={counts}
-          kept={memory?.kept}
-          anchor={anchor}
-          onLeave={() => setOpenAt(null)}
-          onClose={() => {
-            setOpenAt(null);
-            (isCoarse() ? anchor : back).current?.focus();
-          }}
-        />
-      ) : null,
+    panel: (
+      <AnimatePresence>
+        {recalled && counts && openAt === recalled.at && (
+          <RecallPanel
+            recalled={recalled}
+            counts={counts}
+            kept={memory?.kept}
+            anchor={anchor}
+            onLeave={() => setOpenAt(null)}
+            onClose={() => {
+              setOpenAt(null);
+              (isCoarse() ? anchor : back).current?.focus();
+            }}
+          />
+        )}
+      </AnimatePresence>
+    ),
   };
 }

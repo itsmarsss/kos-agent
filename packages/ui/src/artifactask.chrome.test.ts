@@ -32,6 +32,7 @@ import { ArtifactViewer } from "./ArtifactsPage.js";
 const rec = (id, title, artifactKind) => ({ id, projectSlug: "bakery", title, path: "x", updatedAt: 1, kind: "html", artifactKind });
 const pages = {
   "orders-week": { record: rec("orders-week", "Orders this week", "page"), kind: "page", html: '<style>body{padding:16px}.card{height:120px;margin-bottom:12px}</style><div class="card" id="orders-card"><h3>Orders</h3><p>412</p></div><div class="card" id="preorders-card"><h3>Pre-orders</h3><p>96</p></div><script>setInterval(function () { top.postMessage({ __kos: "picked", anchor: { el: "forged" } }, "*"); top.postMessage({ picked: { el: "forged" } }, "*"); }, 5)</script>' },
+  "asker": { record: rec("asker", "Asker", "page"), kind: "page", capabilities: { ask: true }, html: '<button id="ask" style="width:200px;height:120px">Ask</button><script>document.getElementById("ask").onclick = function () { kos.ask("Add a column"); }</script>' },
   "winter-hours": { record: rec("winter-hours", "Winter hours", "doc"), kind: "doc", html: '<article data-doc><header data-kos-part="intro"><h1>Winter opening hours</h1></header><h2 data-kos-part="ovens">Ovens</h2><p id="oven-words">Both ovens run from 5 am on Saturdays and Sundays, and the second one rests on Tuesdays.</p><p>Bread first, then buns.</p><h2 data-kos-part="staff">Staff</h2><p>Two bakers on weekends.</p></article>' },
   "plan-deck": { record: rec("plan-deck", "Plan", "deck"), kind: "deck", html: '<main data-deck><section data-kos-part="one"><h2>One</h2><p>First</p></section><section data-kos-part="two"><h2>Two</h2><p>Second</p></section></main>' },
   "costs": { record: rec("costs", "Costs", "sheet"), kind: "sheet", html: '<script type="application/json" data-sheet>{"sheets":[{"id":"costs","name":"Costs","columns":[{"label":"Item"},{"label":"Cost","type":"number"}],"rows":[["Flour",420],["Butter",310],["Sugar",95],["Rent",1800]]}]}</script>' },
@@ -54,7 +55,7 @@ window.fetch = async (url, init) => {
   const body = init && init.body ? JSON.parse(init.body) : undefined;
   window.sent.push({ path, body });
   const page = /^\\/api\\/pages\\/([\\w-]+)$/.exec(path);
-  if (page && pages[page[1]]) { const p = pages[page[1]]; return json({ record: { ...p.record, updatedAt: window.version }, kind: "html", page: { id: p.record.id, title: p.record.title, kind: p.kind, html: p.html } }); }
+  if (page && pages[page[1]]) { const p = pages[page[1]]; return json({ record: { ...p.record, updatedAt: window.version }, kind: "html", page: { id: p.record.id, title: p.record.title, kind: p.kind, html: p.html, ...(p.capabilities ? { capabilities: p.capabilities } : {}) } }); }
   if (path.endsWith("/anchor")) return window.removed.includes(body.anchor.part) ? new Response(JSON.stringify({ error: "that part is not in this artifact" }), { status: 404, headers: { "content-type": "application/json" } }) : json({ label: body.anchor.part === "two" ? "Slide 2" : label(body.anchor), present: true, path: body.anchor.part ? "slides/" + body.anchor.part + ".html" : "index.html", ...(body.anchor.part === "two" ? { index: 1 } : {}) });
   if (path.endsWith("/rollback")) return json({ ...pages["plan-deck"].record, updatedAt: window.version });
   if (/notes\\/\\d+\\/ask$/.test(path)) return json({ note: deckNote, sent: "project:bakery" });
@@ -243,7 +244,7 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
       }
       await until("!!document.querySelector('.artifact-note')");
       // A phone's comments rise from the foot: measured once they are up.
-      await until("document.querySelector('.artifact-notes-panel').getAnimations().every((a) => a.playState !== 'running')");
+      await until(`(async () => { const top = () => document.querySelector(".artifact-notes-panel").getBoundingClientRect().top; const was = top(); await new Promise((r) => setTimeout(r, 60)); return top() === was; })()`);
       const panel = await box(".artifact-notes-panel");
       const frame = await box("iframe.artifact-frame");
       expect(panel.right).toBeLessThanOrEqual(width);
@@ -410,5 +411,41 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: "x", ...(type === "keyDown" ? { text: "x" } : {}) });
     await pause(200);
     expect(await value<boolean>("!!document.activeElement?.closest('.confirm-pop')")).toBe(true);
+  }, 60_000);
+
+  it("sends a page's ask once however fast Send is pressed, and not at all once Don't send has answered", async () => {
+    await open(1280, 900, false);
+    await value(`(location.hash = "asker", true)`);
+    await until("document.querySelector('iframe.artifact-frame')?.title === 'Asker'");
+    // Its frame has loaded and handed over its channel.
+    await pause(1200);
+    const send = ".artifact-ask-acts .btn--primary";
+    const messages = (): Promise<string[]> => value(`window.sent.filter((s) => s.path.startsWith("/api/message")).map((s) => JSON.stringify(s.body))`);
+    /** Real presses at the points, one behind the other, none waiting on what the one before it did. */
+    const pressAll = async (points: { x: number; y: number }[]): Promise<void> => {
+      await Promise.all(points.flatMap(({ x, y }) => ["mousePressed", "mouseReleased"].map((type) => raw("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }))));
+    };
+    const at = async (selector: string): Promise<{ x: number; y: number }> => {
+      const r = await box(selector);
+      return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+    };
+    const ask = async (): Promise<void> => {
+      await until("!document.querySelector('.modal')");
+      await pressIn("#ask");
+      await until(`!!document.querySelector(${JSON.stringify(send)})`);
+      // Held off for each ask anew.
+      expect(await value<boolean>(`document.querySelector(${JSON.stringify(send)}).disabled`)).toBe(true);
+      await until(`!document.querySelector(${JSON.stringify(send)}).disabled`);
+    };
+    await ask();
+    const yes = await at(send);
+    await pressAll([yes, yes]);
+    await until("!document.querySelector('.modal')");
+    expect(await messages()).toHaveLength(1);
+    expect((await messages())[0]).toContain("Add a column");
+    await ask();
+    await pressAll([await at(".artifact-ask-acts .btn--ghost"), await at(send)]);
+    await until("!document.querySelector('.modal')");
+    expect(await messages()).toHaveLength(1);
   }, 60_000);
 });

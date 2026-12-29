@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement, typ
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, m } from "motion/react";
-import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown, openLayer, Skeleton, spring, useSheetDrag, useSheetMode } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown, openLayer, Skeleton, spring, useSheetDrag, useSheetMode, Leaves } from "@kos/kit";
 import { bytesWords, errorWords, timeWords } from "@kos/shared";
 
 import { api, type FileContent, type FileText } from "./api.js";
@@ -435,7 +435,7 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
   return createPortal(
     <AnimatePresence>
       {path && (
-        <>
+        <Leaves>
           <m.div ref={dim} className="preview-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} />
           <div className="preview-wrap">
             <m.div
@@ -500,7 +500,7 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
               </div>
             </m.div>
           </div>
-        </>
+        </Leaves>
       )}
     </AnimatePresence>,
     document.body,

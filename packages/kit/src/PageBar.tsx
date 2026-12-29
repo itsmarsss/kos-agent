@@ -7,6 +7,7 @@ import { Count, IconButton, type DotState } from "./kit.js";
 import { Menu, menuPlace, type MenuItem } from "./Menu.js";
 import { ease, float } from "./motion.js";
 import { SearchField } from "./PageParts.js";
+import { Leaves } from "./Leaves.js";
 import { Tooltip, type TooltipAnchorProps } from "./Tooltip.js";
 import { useDismiss } from "./useDismiss.js";
 
@@ -385,7 +386,7 @@ function Title({ title, mark, count, hint, details, open, setOpen, onRename }: {
  * focus goes back to the title.
  */
 export function DetailsCard({ id, open, onClose, anchor, title, details }: { id?: string; open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
-  return createPortal(<AnimatePresence>{open && <DetailsBox id={id} onClose={onClose} anchor={anchor} title={title} details={details} />}</AnimatePresence>, document.body);
+  return createPortal(<AnimatePresence>{open && <Leaves><DetailsBox id={id} onClose={onClose} anchor={anchor} title={title} details={details} /></Leaves>}</AnimatePresence>, document.body);
 }
 
 function DetailsBox({ id, onClose, anchor, title, details }: { id: string | undefined; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
 import { hexOfHsv, hsvOfHex, type Hsv } from "@kos/shared";
-import { ease } from "@kos/kit";
+import { ease, Leaves } from "@kos/kit";
 import { useAnchoredPop } from "./kit.js";
 
 /**
@@ -167,17 +167,19 @@ export function ColourChoice({ value, swatchHue, fillOfHue, onSwatch, onPick, pi
         {createPortal(
           <AnimatePresence>
             {at && (
-              <m.div
-                className="kos-pop cpick-pop"
-                ref={pop}
-                style={{ top: at.top, left: at.left }}
-                initial={{ opacity: 0, scale: 0.96, y: -4 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: -3 }}
-                transition={ease}
-              >
-                <ColourPicker value={value} onChange={onPick} />
-              </m.div>
+              <Leaves>
+                <m.div
+                  className="kos-pop cpick-pop"
+                  ref={pop}
+                  style={{ top: at.top, left: at.left }}
+                  initial={{ opacity: 0, scale: 0.96, y: -4 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.97, y: -3 }}
+                  transition={ease}
+                >
+                  <ColourPicker value={value} onChange={onPick} />
+                </m.div>
+              </Leaves>
             )}
           </AnimatePresence>,
           document.body,

@@ -1,7 +1,7 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, float, SheetHead, useFocusTrap } from "@kos/kit";
+import { ease, float, Leaves, SheetHead, useFocusTrap } from "@kos/kit";
 
 
 /**
@@ -37,7 +37,7 @@ export function Modal({
   return (
     <AnimatePresence>
       {open && (
-        <>
+        <Leaves>
           <m.div
             className="modal-backdrop"
             onClick={onClose}
@@ -72,7 +72,7 @@ export function Modal({
             {footer}
           </m.div>
           </div>
-        </>
+        </Leaves>
       )}
     </AnimatePresence>
   );

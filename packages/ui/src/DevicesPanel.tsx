@@ -475,14 +475,10 @@ interface VaultKeyLeft {
 
 /** After unpairing a Mac that opens the vault at login: its key taken away too, with the passphrase, or left as it is. */
 function EndVaultKey({ left, onVault, onClose }: { left: VaultKeyLeft | null; onVault: () => void; onClose: () => void }): ReactElement {
-  // The one it was open on is drawn while it slides away.
-  const last = useRef(left);
-  if (left) last.current = left;
-  const shown = left ?? last.current;
-  const words = shown && `${shown.name} keeps a key to the vault.`;
+  const words = left && `${left.name} keeps a key to the vault.`;
   return (
     <Drawer open={left !== null} title="Unlock at login" onClose={onClose}>
-      {shown && words && <LoginOff key={shown.slot} slot={shown.slot} locked={shown.locked} hint={words} onChanged={onVault} onClose={onClose} />}
+      {left && words && <LoginOff key={left.slot} slot={left.slot} locked={left.locked} hint={words} onChanged={onVault} onClose={onClose} />}
     </Drawer>
   );
 }
