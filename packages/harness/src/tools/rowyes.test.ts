@@ -43,6 +43,7 @@ describe.runIf(jailed)("a yes for a command, from the press to the jail", () => 
     kernel = await Kernel.boot({ rootDir: base, secrets: new SecretsRegistry(), inference: model, chrome: { exists: () => false } });
     chat = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Garden", type: "tracker" }).slug).id;
     folder = join(kernel.workspace.root, kernel.fileHome(chat).folder);
+    mkdirSync(folder, { recursive: true });
     // A repository whose hook leaves a mark when it runs: Auto's jail keeps hooks out, an allowed command's does not.
     execFileSync("git", ["init", "-q"], { cwd: folder });
     const hook = join(folder, ".git/hooks/post-index-change");

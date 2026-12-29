@@ -191,7 +191,9 @@ describe("handleApiRequest", () => {
       "git push origin main", "git commit -am done", "npm publish", "dd if=a.img of=b.img", "truncate -s 0 old.md", "git status", "ls",
     ];
     // In the project's folder one file is there: what would lose or change it is the card's, and a new one is a row's.
-    writeFileSync(join(kernel.workspace.root, kernel.fileHome(garden.id).folder, "old.md"), "kept");
+    const shed = join(kernel.workspace.root, kernel.fileHome(garden.id).folder);
+    mkdirSync(shed, { recursive: true });
+    writeFileSync(join(shed, "old.md"), "kept");
     for (const command of commands) {
       // Judged as the asking turn judges it (GuardedTools), in its chat.
       const said = caller.run(garden.id, () => kernel.registry.classify("shell.run", { command }));

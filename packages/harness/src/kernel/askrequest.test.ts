@@ -11,6 +11,7 @@ import { approvalLines } from "../channels/imessage.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { approvalRequest, barredFor } from "./askrequest.js";
 import { Kernel } from "./kernel.js";
+import { cronSessionId } from "./session.js";
 import { handleApiRequest } from "./server.js";
 
 let dir: string;
@@ -130,6 +131,24 @@ describe("a yes given off the card: a row, a menu, a notification", () => {
         expect(await waiting).toBe("approved");
         // The turn that waits runs it held, and reads that once.
         expect([kernel.approvals.takeHeld(id), kernel.approvals.takeHeld(id)]).toEqual([true, false]);
+      }
+    }
+  });
+
+  it("is not taken for a command onto a file that came to be there in the asking chat's own folder", async () => {
+    const folder = join(kernel.workspace.root, kernel.fileHome(chat).folder);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "rye.txt"), "rye");
+    // From the project's chat, and from the thread a job of that project runs in.
+    const thread = kernel.conversations.create({ id: cronSessionId(7), userId: kernel.profile.ownerId, title: "Morning count", projectSlug: kernel.conversations.get(chat)!.projectSlug! }).id;
+    for (const [n, more] of [{}, { conversationId: thread, job: 7 }].entries()) {
+      for (const [command, from] of [[`cp rye.txt copy-${n}.md`, "row"], [`echo hello > out-${n}.md`, "push"]] as const) {
+        const a = ask("shell.run", { command }, more);
+        expect(barredFor(kernel, a)?.plain, command).toBe(true);
+        const onto = command.split(" ").at(-1)!;
+        writeFileSync(join(folder, onto), "kept");
+        expect((await post(a.id, from)).body, command).toMatchObject({ ok: false, refused: `Not approved yet: overwrites “${onto}”.` });
+        expect(kernel.approvals.get(a.id)?.status).toBe("pending");
       }
     }
   });

@@ -6,6 +6,7 @@ import { cardOf, viewOf, type ToolRequest } from "../channels/askview.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { barOf, NAMES_A_PAYMENT, paysInWords } from "../risk/beyondauto.js";
+import { caller } from "./caller.js";
 import { detachedAs } from "./decisions.js";
 import type { Kernel } from "./kernel.js";
 
@@ -75,7 +76,9 @@ function judgedFor(kernel: Kernel, a: PendingAction): AskBar | null {
   if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, facts) ?? { reason: "a tool KOS does not know now", category: "unknown" };
   let beyond: string | undefined;
   try {
-    beyond = kernel.registry.classify(a.tool, input).beyondAuto;
+    // In the asking chat, as its turn was judged: a command's files are looked for in its folder.
+    const judge = (): string | undefined => kernel.registry.classify(a.tool, input).beyondAuto;
+    beyond = a.conversationId ? caller.run(a.conversationId, judge) : judge();
   } catch {
     return { reason: "its rules could not be read for this ask", category: "unknown" };
   }
