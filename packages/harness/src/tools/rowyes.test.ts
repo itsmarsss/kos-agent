@@ -93,9 +93,10 @@ describe.runIf(jailed)("a yes for a command, from the press to the jail", () => 
   });
 
   it("does not write over one that came between a row's yes and the run, which the card's own yes does", { timeout: 60_000 }, async () => {
-    for (const [from, kept] of [["row", "kept"], ["card", "hi\n"]] as const) {
+    for (const [from, kept] of [["row", "kept"], ["card", "one.md"]] as const) {
       const file = join(folder, `late-${from}.md`);
-      const id = await asked(`echo hi > late-${from}.md`);
+      // Not echo: the card's yes above holds for more of it a short while.
+      const id = await asked(`cat one.md > late-${from}.md`);
       // Judged and taken, its run not begun.
       const given = kernel.approve(id, undefined, { surface: "dashboard", ...(from === "row" ? { from } : {}) });
       writeFileSync(file, "kept");
