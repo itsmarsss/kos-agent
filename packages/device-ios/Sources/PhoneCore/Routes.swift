@@ -57,12 +57,14 @@ public enum Routes {
     public let barred: AskBarred
     /// What a yes does that the title cannot hold, each whole.
     public let blocks: [AskBlock]?
+    /// Only its head was sent, so its card offers no yes: the dashboard's does.
+    public let cut: Bool?
 
     public init(
       id: Int, tool: String, args: String? = nil, reason: String? = nil, summary: String? = nil, mechanics: String? = nil, title: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, risk: String? = nil, why: String? = nil,
       notice: String? = nil, detail: String? = nil, warns: Bool? = nil, conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
-      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, barred: AskBarred = .unsaid, blocks: [AskBlock]? = nil
+      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, barred: AskBarred = .unsaid, blocks: [AskBlock]? = nil, cut: Bool? = nil
     ) {
       self.id = id
       self.secret = secret
@@ -71,6 +73,7 @@ public enum Routes {
       self.whole = whole
       self.barred = barred
       self.blocks = blocks
+      self.cut = cut
       self.tool = tool
       self.args = args
       self.reason = reason
@@ -102,7 +105,7 @@ public enum Routes {
     /// `onCard` for one whose yes is given only there.
     public func rowYes(onCard: Bool = false) -> (label: String, symbol: String, opens: Bool) {
       if asksCode { return ("Type code", "key", true) }
-      return onCard || (whole ?? []).isEmpty || blocks?.isEmpty == false ? ("Open to approve", "doc.text", true) : ("Approve", "checkmark", false)
+      return onCard || cut == true || (whole ?? []).isEmpty || blocks?.isEmpty == false ? ("Open to approve", "doc.text", true) : ("Approve", "checkmark", false)
     }
   }
 

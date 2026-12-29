@@ -228,7 +228,7 @@ extension Routes.Pending {
   /// The ask as the chat's card holds it, to decide in the same sheet.
   func card(refused: String? = nil) -> ChatModel.Ask {
     .init(
-      id: String(id), tool: tool, summary: summary, title: title, args: args, mechanics: mechanics, steps: steps, said: said, place: place,
+      id: String(id), tool: tool, summary: summary, title: title, args: args, mechanics: mechanics, steps: steps, said: said, place: place, tooLong: cut ?? false,
       risk: risk, why: why, reason: reason, notice: notice, warns: warns ?? false, detail: detail, always: always, alwaysTip: alwaysTip, alwaysNote: alwaysNote, asker: asker, expires: expiresAt?.at, chat: conversationId,
       secret: secret, detached: detached, after: after, whole: whole, blocks: blocks ?? [], refused: refused)
   }
