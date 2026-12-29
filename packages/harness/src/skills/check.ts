@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { FINDING_MAX, type CheckAnswer, type CheckState } from "../cron/check.js";
+import { CheckSaid, FINDING_MAX, type CheckAnswer, type CheckState } from "../cron/check.js";
 import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import type { Db } from "../store/db.js";
 import type { Workspace } from "../store/workspace.js";
@@ -84,13 +84,16 @@ export async function runKeptCheck(skills: KeptSkills, name: string, { seen, tab
 
 function answerOf(ran: Pick<SandboxResult, "ok" | "timedOut" | "exitCode" | "stdout" | "stderr">): CheckAnswer {
   if (ran.timedOut) throw new Error("it took too long");
-  if (!ran.ok) throw new Error(whyOf(ran.stderr) ?? `it ended with ${ran.exitCode === null ? "an error" : `code ${ran.exitCode}`}`);
+  if (!ran.ok) {
+    const why = whyOf(ran.stderr);
+    throw why === undefined ? new Error(`it ended with ${ran.exitCode === null ? "an error" : `code ${ran.exitCode}`}`) : new CheckSaid(why);
+  }
   const line = ran.stdout.trimEnd().split("\n").at(-1) ?? "";
   let answer: unknown;
   try {
     answer = JSON.parse(line);
   } catch {
-    throw new Error(`its last line is not JSON${said(line)}`);
+    throw new CheckSaid(`its last line is not JSON${said(line)}`);
   }
   const { news, seen } = (typeof answer === "object" && answer !== null ? answer : {}) as { news?: unknown; seen?: unknown };
   if (news !== null && typeof news !== "string") throw new Error('its last line must be {"news": text or null, "seen": its reading}: news is missing');
@@ -108,7 +111,7 @@ function answerOf(ran: Pick<SandboxResult, "ok" | "timedOut" | "exitCode" | "std
 function whyOf(stderr: string): string | undefined {
   const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean);
   const at = lines.findIndex((line) => /^(?:Uncaught )?[\w.]*(?:Error|Exception)\b/.test(line));
-  const thrown = at < 0 ? lines.at(-1) : lines[at];
+  const thrown = at < 0 ? lines.at(-1) : lines[at]?.replace(/^(?:Uncaught )?Error: /, "");
   const cause = at < 0 ? undefined : /^\[cause\]: (.+)$/.exec(lines.slice(at).find((line) => line.startsWith("[cause]:")) ?? "")?.[1];
   const words = [thrown, cause && `(${cause})`].filter(Boolean).join(" ");
   return words ? words.slice(0, SAID_MAX) : undefined;

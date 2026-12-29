@@ -190,11 +190,15 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     shown = 503;
     await tick(id);
     // The same words each time, with no path of the run in them, so one failure is told once.
-    expect(lastRun(id)).toMatchObject({ status: "error", error: "Its check failed: Error: the page answered 503" });
+    expect(lastRun(id)).toMatchObject({ status: "error", error: "Its check failed, saying: the page answered 503" });
     shown = "kettles: 3";
     writeFileSync(join(kernel.workspace.root, "skills", name, "run.mjs"), 'console.log(JSON.stringify({ news: "wake up", seen: 1 }));');
+    const notice = () => kernel.health.failing()[0]!.error;
+    expect(notice()).toBe("Its check failed");
     await tick(id);
     expect(lastRun(id)).toMatchObject({ status: "error", error: expect.stringContaining("is not as you approved it") });
+    // KOS's own reason is told to the owner, whatever the script said before.
+    expect(notice()).toContain("is not as you approved it");
     kernel.settings.set("skills", { disabled: [name], promoted: kernel.skills.rules.promoted() });
     await tick(id);
     expect(lastRun(id)).toMatchObject({ status: "error", error: expect.stringContaining("switched off") });
@@ -249,6 +253,9 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     await tick(id);
     expect(kernel.crons.checkState(id)).toMatchObject({ seen: [4, 1], tables: ["shop_orders"] });
     expect(lastRun(id)).toMatchObject({ status: "skipped", error: "nothing new" });
+    // Set again by the owner, it has that one too, and goes on from its last reading.
+    kernel.setCheck(id, "both");
+    expect(kernel.crons.checkState(id)).toMatchObject({ seen: [4, 1], tables: ["prepare", "shop_orders"] });
     promoted('console.log(JSON.stringify({ news: null, seen: 1 })); // shop_orders', "still");
     expect(kernel.registry.classify("cron.set_check", await kernel.registry.stamp("cron.set_check", { id, skill: "still" })).reason).not.toContain("can send");
   }, 60_000);

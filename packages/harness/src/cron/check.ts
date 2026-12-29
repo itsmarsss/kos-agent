@@ -59,19 +59,26 @@ export function told(state: CheckState, handed: readonly Finding[]): CheckState 
 }
 
 const FAILED = "Its check failed";
+const SAYING = `${FAILED}, saying: `;
 
-/** How a run whose check failed says so, with why. */
-export const checkFailure = (why: string): string => `${FAILED}: ${why}`;
+/** A check that failed in its script's own words, which may be those of a page it read. */
+export class CheckSaid extends Error {}
 
-/** Whether words hold such a failure, whose why may be a page's. */
-export const saysCheckFailed = (text: string): boolean => text.includes(`${FAILED}: `);
+/** How a run whose check failed says so, with why: KOS's reason, or the script's words, told apart. */
+export function checkFailure(err: unknown): string {
+  const why = err instanceof Error ? err.message : String(err);
+  return err instanceof CheckSaid ? `${SAYING}${why}` : `${FAILED}: ${why}`;
+}
+
+/** Whether words hold what a failed check's script said. */
+export const saysCheckSaid = (text: string): boolean => text.includes(SAYING);
 
 /**
- * A run's error with a check's reason left out: for a reader that takes no
- * outside text, and for telling one failure from the next, as the reason
- * may differ each time.
+ * A run's error without what its check's script said: for a reader that
+ * takes no outside text, and for telling one failure from the next, as a
+ * script's words may differ each time. KOS's own reasons stay.
  */
-export const withoutReason = (error: string): string => (error.startsWith(`${FAILED}: `) ? FAILED : error);
+export const withoutSaid = (error: string): string => (error.startsWith(SAYING) ? FAILED : error);
 
 /** What a run's check is called among its steps in Runs: a step of KOS's own, not a tool. */
 export const CHECK_STEP = "cron.check";

@@ -1335,7 +1335,8 @@ export class Kernel {
             const answer = await runKeptCheck(this.skills, skill, state);
             return { ...answer, news: answer.news === null ? null : this.secrets.scrub(answer.news) };
           } catch (err) {
-            throw new Error(this.secrets.scrub(err instanceof Error ? err.message : String(err)));
+            if (err instanceof Error) err.message = this.secrets.scrub(err.message);
+            throw err;
           }
         },
       },
@@ -2809,8 +2810,9 @@ export class Kernel {
       const skill = this.skills.script(name);
       this.skills.assertOn(skill);
       if (!this.skills.isPromoted(skill)) throw new Error(`${name} is not promoted: ask KOS to set it, which shows you the script`);
-      if (job.check === name) return job;
-      state = { ...UNCHECKED, waiting: this.crons.checkState(id).waiting, tables: checkReach(this.workspace, this.workspace.db, skill).tables };
+      const before = this.crons.checkState(id);
+      // The same one goes on from its last reading, with the tables its code names now.
+      state = { ...(job.check === name ? before : { ...UNCHECKED, waiting: before.waiting }), tables: checkReach(this.workspace, this.workspace.db, skill).tables };
     }
     return this.crons.setCheck(id, name, state)!;
   }

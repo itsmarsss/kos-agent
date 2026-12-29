@@ -1,4 +1,4 @@
-import { checkFailure, told, withAnswer, withoutReason, type CheckAnswer, type CheckState, type Finding } from "../cron/check.js";
+import { checkFailure, told, withAnswer, withoutSaid, type CheckAnswer, type CheckState, type Finding } from "../cron/check.js";
 import { cronDeferred, cronFailure, cronOutcome, endedWell, type CronExecResult } from "../cron/executor.js";
 import { CronScheduler, type FireOutcome, type KillSwitch, type Looked } from "../cron/scheduler.js";
 import { atLimit, due, Look, ranOut } from "../cron/look.js";
@@ -237,7 +237,7 @@ export class CronService {
       const answer = await this.deps.check!.run(skill, this.deps.crons.checkState(job.id));
       this.deps.crons.setCheckState(job.id, skill, withAnswer(this.deps.crons.checkState(job.id), answer, Date.now()));
     } catch (err) {
-      failed = checkFailure(err instanceof Error ? err.message : String(err));
+      failed = checkFailure(err);
     }
     if (scheduled && this.findings(job).length === 0) return end(failed === undefined ? { ran: false, reason: "unchanged" } : { ran: false, reason: "check", error: failed });
     return failed === undefined ? {} : { failed };
@@ -337,7 +337,7 @@ export class CronService {
       return;
     }
     if (result.ran && result.type === "self_prompt") this.deps.reached?.(job);
-    const problem = outcome.status === "error" ? withoutReason(outcome.error) : null;
+    const problem = outcome.status === "error" ? withoutSaid(outcome.error) : null;
     this.deps.report(`cron:${job.id}`, job.name, problem === null, problem);
   }
 

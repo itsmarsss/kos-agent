@@ -534,8 +534,8 @@ runs once for real, is kept as promoted, and its first reading is the start.
 The script reads its last reading (JSON, `null` the first time) from the
 file `KOS_CHECK` names, looks, and prints one line of JSON last:
 `{"news": "what changed" or null, "seen": <its reading>}`. It runs in the jail
-with the network and a copy of the tables its code names, and keeps nothing
-it writes: KOS keeps the reading, in one write with the news (8,000
+with the network and a copy of the tables its code named when you said yes,
+and keeps nothing it writes: KOS keeps the reading, in one write with the news (8,000
 characters of news, 64 KB of reading). It must fail when it cannot read what it looks at,
 since `null` means nothing new.
 
@@ -545,8 +545,9 @@ since `null` means nothing new.
   restarts; later news is added to it.
 - A check that fails, runs out of its 30 seconds, was changed since your yes,
   or is switched off or gone fails the run, which says why and reaches you as
-  any failed job does. News already waiting still goes to its turn.
-- Run now runs the check, and then the turn whatever it said.
+  any failed job does; what the script itself said is on the run alone. News
+  already waiting still goes to its turn.
+- Run now, a hook too, runs the check, and then the turn whatever it said.
 - A condition is read before the check, and again before the turn.
 
 A KOS from before this ignores the check and starts the model every run. A

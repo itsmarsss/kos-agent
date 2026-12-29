@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkFailure, checkNote, FINDING_MAX, saysCheckFailed, told, UNCHECKED, WAITING_MAX, withAnswer, withoutReason } from "./check.js";
+import { checkFailure, CheckSaid, checkNote, FINDING_MAX, saysCheckSaid, told, UNCHECKED, WAITING_MAX, withAnswer, withoutSaid } from "./check.js";
 
 describe("what a check found, kept until told", () => {
   it("keeps the reading and the finding together, and adds a later one behind it", () => {
@@ -25,11 +25,11 @@ describe("what a check found, kept until told", () => {
     expect(withAnswer(told(full, full.waiting), { news: "one more", seen: 99 }, 60)).toMatchObject({ seen: 99, waiting: [{ text: "one more" }] });
   });
 
-  it("names a failed check without its reason, where the reason may be a page's words", () => {
-    const failed = checkFailure("Error: it says 12:01");
-    expect(withoutReason(failed)).toBe(withoutReason(checkFailure("Error: it says 12:02")));
-    expect(withoutReason("notify: no channel")).toBe("notify: no channel");
-    expect([saysCheckFailed(`stock did not succeed: ${failed}`), saysCheckFailed("ran stock")]).toEqual([true, false]);
+  it("names a failed check without its script's words, which may be a page's, and with KOS's own reason", () => {
+    const failed = checkFailure(new CheckSaid("it is 12:01"));
+    expect(failed).toBe("Its check failed, saying: it is 12:01");
+    expect([failed, checkFailure(new Error("it took too long")), "notify: no channel"].map(withoutSaid)).toEqual(["Its check failed", "Its check failed: it took too long", "notify: no channel"]);
+    expect([`stock did not succeed: ${failed}`, checkFailure(new Error("it took too long"))].map(saysCheckSaid)).toEqual([true, false]);
   });
 
   it("tells the turn what became of it, and never why it failed, which may be a page's words", () => {

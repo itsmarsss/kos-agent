@@ -4,7 +4,7 @@ import cron from "node-cron";
 import { conditionSql } from "../cron/conditions.js";
 import { parsePostTemplate, TRUST_ROWS_OWNER_ONLY } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
-import { saysCheckFailed, UNCHECKED, withAnswer } from "../cron/check.js";
+import { saysCheckSaid, UNCHECKED, withAnswer } from "../cron/check.js";
 import type { CreateCronInput, CronJob, ToolCall } from "../cron/types.js";
 import { reachesAll } from "../kernel/caretaker.js";
 import { CHECK_HOW, checkReach, runCheck, skillText } from "../skills/check.js";
@@ -464,7 +464,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
       floor: "safe",
       refuse: () => guestCannot("Running a schedule"),
       // Why a check failed may be the words of the page it read.
-      untrusted: (input, { content }) => (saysCheckFailed(content) ? { kind: "program", where: `skill ${store.get(Number(input.id))?.check ?? "gone"}` } : undefined),
+      untrusted: (input, { content }) => (saysCheckSaid(content) ? { kind: "program", where: `skill ${store.get(Number(input.id))?.check ?? "gone"}` } : undefined),
     },
   );
 }
