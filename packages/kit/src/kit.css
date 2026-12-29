@@ -505,7 +505,8 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 .pane-head-titles h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.25; overflow-wrap: break-word; }
 .pane-head-sub { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-head-top .pill { flex: none; }
-.pane-head-tools { display: inline-flex; align-items: center; flex: none; gap: 2px; margin: -4px 0 0 auto; }
+/* As high as the title's line, so its buttons, whatever their size, stand level with the state beside them. */
+.pane-head-tools { display: inline-flex; align-items: center; flex: none; gap: 2px; height: 22px; margin: 0 0 0 auto; }
 .pane-head-tools:has(> .pane-head-close) { margin-right: -4px; }
 .pane-head-desc { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; }
 
@@ -897,7 +898,7 @@ p.list-loading { padding: 4px 0; }
 /* —— an approval (AskCard.tsx): what, where, the steps, why, Details, then Deny, Always, Approve at one height —— */
 .kos-ask { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--r-md); background: var(--panel); outline: none; }
 .kos-ask:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.kos-ask--bare { padding: 0; border: 0; background: transparent; }
+.kos-ask--bare { padding: 0; border: 0; background: transparent; --warn-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 20h18.4zM12 10v4M12 17.2v.1'/%3E%3C/svg%3E"); }
 .kos-ask--bare:focus-visible { outline-offset: 4px; border-radius: var(--r-xs); }
 .kos-ask-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 /* Who asks, in sentence case at the small size (uppercase is for section titles): one line, cut, whole in its tooltip. */
@@ -1631,8 +1632,12 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 
 /* —— lists (List.tsx, DetailPane.tsx): one row, one group, one bar under the page bar, one pane —— */
 /* A row: lead, title over a faint meta line, one status and the time; 56 px two-line, 40 one-line, 34 compact; 60 on a phone. */
-.list-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 56px; padding: 0 14px; box-sizing: border-box; list-style: none; transition: background var(--hover); }
-.list-row + .list-row { border-top: 1px solid var(--line); }
+.list-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 56px; padding: 0 14px; box-sizing: border-box; list-style: none; transition: background var(--hover), border-color var(--hover); }
+.list-row + .list-row { border-top: 1px solid var(--rule); }
+/* No hairline on either side of a filled row, its fill its only edge: open, chosen, being edited, held or pressed. Each row says its own, so a list inside a filled one keeps its lines. */
+.list-row { --rule: var(--line); --rule-h: 1px; }
+.list-row:is(.is-open, .is-chosen, .is-editing, .is-held, :has(> .list-row-main:not(.list-row-main--still):active)),
+.list-row:is(.is-open, .is-chosen, .is-editing, .is-held, :has(> .list-row-main:not(.list-row-main--still):active)) + .list-row { --rule: transparent; --rule-h: 0px; }
 .list-row:not(:has(> .list-row-lead)) { grid-template-columns: minmax(0, 1fr) auto; }
 .list-row--one { min-height: 40px; }
 .list-row--compact { min-height: 34px; column-gap: 8px; }
@@ -1686,6 +1691,16 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-acts .icon-btn { width: 26px; height: 26px; }
 /* A row's one standing action: the trail's last, at the row's edge, shown on touch and at a phone's width too. */
 .list-row-action { display: flex; align-items: center; }
+/* A phone's two lines (Row), each ending in its own thing: the time and the state are never what a long line cuts. */
+.list-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
+.list-row-line > :is(.list-row-title, .list-row-meta) { flex: 1; }
+.list-row-line > .list-row-time { flex: none; color: var(--faint); font-size: var(--text-sm); }
+.unread-dot { display: inline-block; flex: none; width: 0.45em; height: 0.45em; margin-left: 0.4em; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.list-row-state { display: flex; align-items: center; gap: 4px; flex: none; }
+/* Nothing at the row's end: its words take the width. */
+.list-row > .list-row-trail:empty { display: none; }
+.list-row:has(> .list-row-trail:empty) { grid-template-columns: auto minmax(0, 1fr); }
+.list-row:not(:has(> .list-row-lead)):has(> .list-row-trail:empty) { grid-template-columns: minmax(0, 1fr); }
 /* Only where a pointer hovers, and only when there are actions to show: a row with none keeps its time, never a blank right side. A finger's tap leaves a row hovered and focused, and took its time away until the next tap elsewhere. */
 @media (hover: hover) and (min-width: 641px) {
   .list-row:is(:hover, :focus-within) .list-row-acts { visibility: visible; }
@@ -1713,13 +1728,15 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-rows--bare { border: 0; border-radius: 0; background: none; }
 /* Rows in a pane or a card: inside its content box, their highlight that box and rounded, their text and time 8 px in from both sides. */
 .list-rows--bare > .list-row { padding-inline: 8px; margin-inline: 0; }
-.list-rows--bare > .list-row:has(> button.list-row-main) { border-radius: var(--r-sm); }
+.list-rows--bare > .list-row:has(> .list-row-main:not(.list-row-main--still)) { border-radius: var(--r-sm); }
 /* Their hairlines straight across, not bent round the highlight's corners: drawn apart from the row's border. */
 .list-rows--bare > .list-row + .list-row { border-top: 0; }
-.list-rows--bare:not(.list-rows--fold) > .list-row + .list-row::after { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
+.list-rows--bare:not(.list-rows--fold) > .list-row + .list-row::after { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid var(--rule); pointer-events: none; transition: border-color var(--hover); }
+/* Rows none of which opens have no highlight to stand in: their words start where the card's own do. */
+.list-rows--bare:not(:has(> .list-row > .list-row-main:not(.list-row-main--still))) > .list-row { padding-inline: 0; }
 .list-rows--bare .list-row-tile { width: 20px; height: 20px; background: none; }
 .list-rows--bare > .list-row.is-open::before { display: none; }
-.list-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.list-col { position: relative; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 @media (max-width: 640px) { .list-col { gap: var(--stack-gap, 14px); } }
 
 /* The one row under the page bar: filters with counts and a quiet tail; the BulkBar in its place at its height. */
@@ -1774,8 +1791,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-pane--page { flex: 1; background: none; }
 .list-pane--page:has(> .list-pane-bottom) { padding-bottom: calc(88px + var(--safe-bottom, 0px)); }
 .list-pane--page .list-pane-body { overflow: visible; }
-/* The page bar's own gap is above it: 4px more keeps its buttons' 44px boxes off the bar's. */
-.list-pane--page .list-pane-body > .pane-head { padding-inline: 0; padding-top: 4px; }
+/* The card's own padding above it keeps its buttons' 44px boxes off the bar's. */
+.list-pane--page .list-pane-body > .pane-head { padding-inline: 0; }
 .list-pane--page .list-pane-section { padding-inline: 0; }
 .list-pane--page .list-pane-danger { padding-inline: 0; margin-top: auto; }
 .list-pane-bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 8px; padding: 10px var(--page-gutter, 12px) calc(10px + var(--safe-bottom, 0px)); border-top: 1px solid var(--line); background: var(--panel); }
@@ -1824,6 +1841,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .list-page[aria-current="page"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
 @media (max-width: 640px) {
+  /* A finger across the page is the pager's; up and down, the page's own scroll. */
+  .sub-pager { touch-action: pan-y pinch-zoom; }
   /* The tabs at the bar's top whatever is under them, so a tab with no filters (Builds) does not sit lower than one with them. */
   .list-filter-bar--pages { flex-wrap: wrap; row-gap: var(--filter-row-gap, 8px); align-content: flex-start; }
   .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }
@@ -1831,6 +1850,15 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* Under the sub-pages, the filters stay one row that scrolls sideways, not a second and third row of boxes. */
   .list-filter-bar--pages .chips--scroll { flex-wrap: nowrap; overflow-x: auto; }
 }
+/* A row that has just left, over the others for the moment it fades (rowMoves.ts). */
+.list-rows--leaving { position: absolute; left: 0; pointer-events: none; }
+/* The bar over chosen rows comes in as the filters it stands for go. */
+.list-bulk { animation: kos-wait-in 140ms ease-out; }
+/* Sub-pages moving past each other (SubPager.tsx): the one coming is over the page at rest, its bar and its tabs drawn by that one. Clipped at the window's edges, never a second scroller. Only a phone's pages move: elsewhere the one changes at once. */
+.sub-pager, .sub-page { min-width: 0; }
+.sub-pager.is-moving { position: relative; margin-inline: calc(-1 * var(--page-gutter, 0px)); padding-inline: var(--page-gutter, 0px); overflow-x: clip; }
+.sub-page.is-over { position: absolute; top: 0; left: var(--page-gutter, 0px); right: var(--page-gutter, 0px); }
+.sub-page.is-over .page-bar, .sub-pager:not([data-tabs-away]) .sub-page.is-over .list-pages { visibility: hidden; }
 /* A toast never lies over the pane beside a list, where its verbs are: it sits to the pane's left, and moves there and back as the pane comes and goes. At the lowest weight, so
    a drawer's or a dialog's own place for toasts (the app's sheet) wins whenever one is open over the page. */
 :where(body:has(.list-layout--beside)) .kos-toasts { transition: right 180ms cubic-bezier(0.4, 0, 0.2, 1); }
@@ -1896,106 +1924,145 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .tile > :not(.tile-lead, .tile-words, .hold-more) { position: relative; z-index: 1; }
 /* Drawn only on a phone, where a row keeps one thing at its end: its time, after its meta. */
 @media (max-width: 640px) {
-  :where([data-phone]) :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card:not(.kblock, .tile), .empty):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border: 0; border-radius: 0; background: none; box-shadow: none; }
-  :where([data-phone]) :is(.settings-card, .status-strip):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { overflow: visible; }
+  :where([data-phone]) :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card:not(.kblock, .tile), .empty):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border: 0; border-radius: 0; background: none; box-shadow: none; }
+  :where([data-phone]) :is(.settings-card, .status-strip):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { overflow: visible; }
 
   /* A row: past the column by the gutter, so its state's fill can reach past its words, with the gutter as its inset. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-inline: calc(-1 * var(--page-gutter, 0px)); overflow: visible; }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { --rule-from: var(--page-gutter, 0px); min-height: var(--row-h, 64px); padding-inline: var(--page-gutter, 16px); isolation: isolate; background-color: transparent; }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row--one:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { min-height: var(--row-h-one, 52px); }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row--compact:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { min-height: 34px; }
-  /* Past the lead, however wide a list draws it and however far from its words (--lead-w, --lead-gap: Calendar's list leads with its times, Memory's with a small mark). */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-lead):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { --rule-from: calc(var(--page-gutter, 0px) + var(--lead-w, 32px) + var(--lead-gap, 12px)); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-inline: calc(-1 * var(--page-gutter, 0px)); overflow: visible; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { --rule-from: var(--page-gutter, 0px); min-height: var(--row-h, 64px); padding-inline: var(--page-gutter, 16px); isolation: isolate; background-color: transparent; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row--one:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { min-height: var(--row-h-one, 52px); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row--compact:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { min-height: 34px; }
+  /* Past the lead, however wide a list draws it and however far from its words (--lead-w, --lead-gap: Calendar's list leads with its times). */
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-lead):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { --rule-from: calc(var(--page-gutter, 0px) + var(--lead-w, 32px) + var(--lead-gap, 12px)); }
   /* The one hairline between two rows, from the words to the gutter, drawn as the row's ground image: never a border too. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row + .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) {
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row + .list-row:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) {
     border-top: 0;
     background-image: linear-gradient(var(--line), var(--line));
     background-repeat: no-repeat;
-    background-size: calc(100% - var(--rule-from) - var(--page-gutter, 0px)) 1px;
+    background-size: calc(100% - var(--rule-from) - var(--page-gutter, 0px)) var(--rule-h);
     background-position: right var(--page-gutter, 0px) top;
   }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row-fold + .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border-top: 0; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row-fold + .list-row:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border-top: 0; }
   /* A state's fill: rounded, inset from the window's edges, behind the words. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { content: ""; position: absolute; inset: 2px var(--fill-inset, 8px); z-index: -1; width: auto; border-radius: var(--r-md); background: transparent; pointer-events: none; transition: background var(--hover); }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:is(.is-open, .is-chosen, .is-editing, .is-held, :hover):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background-color: transparent; }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> button.list-row-main:active):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before,
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row.is-held:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: var(--panel-2); }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:is(.is-open, .is-editing):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: var(--accent-dim); }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row.is-chosen:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: color-mix(in srgb, var(--accent-dim) 70%, transparent); }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:focus-visible):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { box-shadow: none; }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:focus-visible):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { box-shadow: inset 0 0 0 2px var(--accent); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { content: ""; position: absolute; inset: 2px var(--fill-inset, 8px); z-index: -1; width: auto; border-radius: var(--r-md); background: transparent; pointer-events: none; transition: background var(--hover); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:is(.is-open, .is-chosen, .is-editing, .is-held, :hover):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background-color: transparent; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:not(.list-row-main--still):active):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before,
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row.is-held:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: var(--panel-2); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:is(.is-open, .is-editing):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: var(--accent-dim); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row.is-chosen:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: color-mix(in srgb, var(--accent-dim) 70%, transparent); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:focus-visible):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { box-shadow: none; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:focus-visible):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { box-shadow: inset 0 0 0 2px var(--accent); }
   /* What a row unfolds to is set in under its words, on no fill. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row-fold:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: calc(var(--page-gutter, 16px) + var(--lead-w, 32px) + var(--lead-gap, 12px)) var(--page-gutter, 16px); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row-fold:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: calc(var(--page-gutter, 16px) + var(--lead-w, 32px) + var(--lead-gap, 12px)) var(--page-gutter, 16px); }
 
   /* A row's words: the title a step up, the meta at the floor a phone reads at. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(.list-row--compact) .list-row-title:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { font-size: var(--text-lg); }
-  /* Unread is the title's weight: a row's one mark of state is at its end, never a second dot beside its name. */
-  :where([data-phone]) .list-row-title:has(> .unread-dot) { font-weight: 700; }
-  :where([data-phone]) .list-row-title > .unread-dot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); background: none; }
-  /* A row's end is one stack, centred on the row: its state, and its time under it. Alone, either sits on the row's middle. The time is never what a long line cuts: the words give way. A row that opens says so by opening, not with a chevron; its one standing action is in its menu. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex: none; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px; align-self: center; }
-  :where([data-phone]) .list-row[data-row-hold] .list-row-action { display: none; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(.list-row--compact) .list-row-title:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { font-size: var(--text-lg); }
+  /* Unread is the title's weight, and a dot before the time: a row's marks of state are at its end, never beside its name. */
+  :where([data-phone]) .list-row.is-unread .list-row-title { font-weight: 700; }
+  :where([data-phone]) .list-row-time > .unread-dot { width: 7px; height: 7px; margin: 0 6px 1px 0; }
+  :where([data-phone]) .list-row-time > .unread-dot:only-child { margin-right: 0; }
+  /* A row of one line: the name, the state as its dot and word, the time in a column of its own with the unread dot at its start, so each is in one place down the list. The name gives way first, but not to nothing. */
+  :where([data-phone]) .list-row--one > .list-row-main { min-width: 5.75rem; }
+  :where([data-phone]) .list-row--one > .list-row-trail { min-width: 0; }
+  :where([data-phone]) .list-row--one > .list-row-trail > .status-chip { flex: 0 1 auto; min-width: 0; height: auto; padding: 0; border: 0; background: none; }
+  :where([data-phone]) .list-row--one > .list-row-trail .list-row-time { display: flex; align-items: center; justify-content: flex-end; min-width: var(--time-w, 40px); }
+  :where([data-phone]) .list-row--one .list-row-time > .unread-dot { margin: 0 auto 0 0; }
+  /* A row that opens says so by opening, not with a chevron. */
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> button.list-row-main) .list-row-fold-btn:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
-  :where([data-phone]) .list-rows:not(.list-rows--bare):has(> .list-row .list-row-fold-btn) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::after { content: none; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-trail > .list-row-fold-btn:only-child) > .list-row-main:not(.list-row-main--still):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-right: -12px; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare):has(> .list-row .list-row-fold-btn) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::after { content: none; }
 
   /* A group: its head a small caps line at the page's edge, 8 over its rows. */
-  :where([data-phone]) .list-rows-section:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { gap: 8px; }
-  :where([data-phone]) .list-rows-section > .group-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
-  :where([data-phone]) :is(.settings-card-title, .card:not(.kblock, .tile) .card-title, .group-head .group-title):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  :where([data-phone]) .list-rows-section:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { gap: 8px; }
+  :where([data-phone]) .list-rows-section > .group-head:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
+  :where([data-phone]) :is(.settings-card-title, .card:not(.kblock, .tile) .card-title, .group-head .group-title):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 
   /* A tile: something rich, on the surface a step off the ground, rounded, its own inset, no rule inside it. A list of them (.tiles) keeps them apart. */
-  :where([data-phone]) .tile:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin: 0; padding: var(--tile-pad, 14px); border: 0; border-radius: var(--r-lg); background: var(--panel); box-shadow: none; transition: background var(--hover); }
-  :root[data-theme="light"] :where([data-phone]) .tile:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { box-shadow: inset 0 0 0 1px var(--line); }
-  :where([data-phone]) .tile:has(> a:active, > button:active, .tile-open:active):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *), :where([data-phone]) .tile.is-held:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background: var(--panel-2); }
-  :where([data-phone]) .tiles:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: flex; flex-direction: column; gap: var(--tile-gap, 12px); margin: 0; padding: 0; list-style: none; }
+  :where([data-phone]) .tile:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin: 0; padding: var(--tile-pad, 14px); border: 0; border-radius: var(--r-lg); background: var(--panel); box-shadow: none; transition: background var(--hover); }
+  :root[data-theme="light"] :where([data-phone]) .tile:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { box-shadow: inset 0 0 0 1px var(--line); }
+  :where([data-phone]) .tile:has(> a:active, > button:active, .tile-open:active):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *), :where([data-phone]) .tile.is-held:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background: var(--panel-2); }
+  :where([data-phone]) .tiles:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: flex; flex-direction: column; gap: var(--tile-gap, 12px); margin: 0; padding: 0; list-style: none; }
 
   /* An ask is a tile: one fill. Why it asks and what a yes sets off are lines of words in their tone on that fill, not boxes inside it. */
   :where([data-phone]) .kos-ask:not(.kos-ask--bare) { gap: 8px; padding: var(--tile-pad, 14px); border-radius: var(--r-lg); }
   :where([data-phone]) .kos-ask :is(.kos-ask-notice, .kos-ask-detached) { padding: 0; border-radius: 0; background: none; }
 
+  /*
+   * An ask open as the page: flush, in reading order. What a yes does; each
+   * line to be weighed on its own row between hairlines, its mark in the
+   * lead's column; the details; Always and what it covers; then Deny and
+   * Approve, side by side, a thumb's height, and when it lapses.
+   */
+  :where([data-phone]) .list-pane--page .list-pane-body > .pane-head:not(:has(.pane-head-mark)) { padding-block: 0; border-bottom: 0; }
+  :where([data-phone]) .list-pane--page .pane-head:not(:has(.pane-head-mark)) .pane-head-top { align-items: center; min-height: 44px; }
+  :where([data-phone]) .list-pane--page .pane-head:not(:has(.pane-head-mark)) .pane-head-tools { margin-top: 0; }
+  :where([data-phone]) .list-pane--page .pane-head:not(:has(.pane-head-mark)) + .list-pane-section { padding-top: 4px; }
+  :where([data-phone]) .list-pane--page .list-pane-section:last-child:has(.kos-ask) { border-bottom: 0; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; --mark: 20px; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare > *,   :where([data-phone]) .list-pane--page .kos-ask--bare > .kos-ask-actions > * { grid-column: 1 / -1; min-width: 0; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare > .kos-ask-bar:first-child { padding-top: 4px; border-top: 0; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare > .kos-ask-bar:first-child::before { top: 6px; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-title:not(.kos-ask-title--quiet) { font-size: var(--text-xl, 17px); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare :is(.kos-ask-place, .kos-ask-said, .kos-ask-why) { font-size: var(--text-base); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare :is(.kos-ask-bar, .kos-ask-detached, .kos-ask-notice) { position: relative; margin: 0 0 -8px; padding: 11px 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--text); font-size: var(--text-base); line-height: 1.45; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare :is(.kos-ask-bar, .kos-ask-detached) { padding-left: calc(var(--mark) + 8px); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-bar { font-weight: 600; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare :is(.kos-ask-bar, .kos-ask-detached)::before { content: ""; position: absolute; left: 2px; top: 13px; width: 16px; height: 16px; background: var(--warn); mask: var(--warn-mark) center / contain no-repeat; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .ask-details { margin-top: 8px; border-top: 1px solid var(--line); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .ask-details-toggle { display: grid; grid-template-columns: var(--mark) 1fr; gap: 8px; align-self: stretch; align-items: center; min-height: 44px; font-size: var(--text-base); text-align: left; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .ask-details-toggle svg { justify-self: center; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare > .kos-ask-actions { display: contents; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-always { order: 1; justify-self: start; min-height: 44px; margin: -8px 0; padding: 0; color: var(--accent); font-size: var(--text-base); font-weight: 500; text-decoration: none; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-note { order: 1; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare [data-must="scope"] { order: 2; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-held { order: 3; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-actions > .btn { order: 4; height: 44px; font-size: var(--text-md); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-actions > :is(.kos-ask-no, .kos-ask-yes) { grid-column: auto; order: 5; margin-top: 6px; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare [data-must="lapse"] { order: 6; }
+
   /* A settings card's words at the page's edge, its head a small caps line, its rows apart by hairlines. */
-  :where([data-phone]) .settings-card > *:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *),
-  :where([data-phone]) :is(.settings-card-head, .settings-card-body, .settings-card-note, .settings-card-foot, .setting-row):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
-  :where([data-phone]) .settings-card-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { min-height: 0; padding-block: 0.75rem 0.5rem; border-bottom: 0; }
-  :where([data-phone]) .settings-card--danger .settings-card-title:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
-  :where([data-phone]) :is(.settings-card-note, .settings-card-foot):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background: none; }
-  :where([data-phone]) .status-tile:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
+  :where([data-phone]) .settings-card > *:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *),
+  :where([data-phone]) :is(.settings-card-head, .settings-card-body, .settings-card-note, .settings-card-foot, .setting-row):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
+  :where([data-phone]) .settings-card-head:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { min-height: 0; padding-block: 0.75rem 0.5rem; border-bottom: 0; }
+  :where([data-phone]) .settings-card--danger .settings-card-title:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
+  :where([data-phone]) :is(.settings-card-note, .settings-card-foot):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background: none; }
+  :where([data-phone]) .status-tile:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
 
   /* A card in a page's flow (a panel's section): its words at the page's edge, a hairline between it and the next. */
-  :where([data-phone]) .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
-  :where([data-phone]) .card:not(.kblock, .tile) + .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border-top: 1px solid var(--line); }
-  :where([data-phone]) .empty:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
+  :where([data-phone]) .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
+  :where([data-phone]) .card:not(.kblock, .tile) + .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border-top: 1px solid var(--line); }
+  :where([data-phone]) .empty:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
   /* A count is state and shows: a group's, a tab's, a chip's. Only one its page says is the very figure beside the page's title (Count's `said`) is left out, by what the page knows, never by where the count sits. */
   :where([data-phone]) .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   /* A group's head is as tall with its count as without, so one coming back moves nothing under it. */
-  :where([data-phone]) .group-head .group-title > .count:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-block: -0.25rem; }
+  :where([data-phone]) .group-head .group-title > .count:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-block: -0.25rem; }
   /* While rows are chosen the bulk bar has the chips' place, and with them the figure: a group says its own again. */
-  :where([data-phone]) .list-under:has(> .list-bulk, > * > .list-bulk) .group-title > .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: inline-block; }
+  :where([data-phone]) .list-under:has(> .list-bulk, > * > .list-bulk) .group-title > .count[data-said]:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: inline-block; }
   /* Compact: a chip's and a tab's count is a bare figure after the word, not a pill in a pill. */
-  :where([data-phone]) :is(.list-filter-bar .chips > button > .count, .list-pages .list-page .count):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; background: none; }
+  :where([data-phone]) :is(.list-filter-bar .chips > button > .count, .list-pages .list-page .count):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; background: none; }
   :where([data-phone]) .list-filter-bar .chips > button { gap: 0.3rem; }
   :where([data-phone]) .list-filter-bar .chips > button > .count { margin-left: 0; }
   /* The strip keeps the facts that wait on the owner (a warn or a danger tone): what follows from a state is never a desk's alone. */
   /* A tab being read draws no strip on a phone, and still says Loading to a screen reader. */
-  :where([data-phone]) dl.status-strip[role="status"]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  :where([data-phone]) dl.status-strip[role="status"]:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   /* What is kept opens to its height and closes from it (Settings.tsx), the room under it part of that height: the cards under it travel, never jump. */
   :where([data-phone]) .status-kept { margin-bottom: calc(-1 * var(--stack-gap, 1rem)); }
   :where([data-phone]) .status-kept > dl.status-strip { margin-bottom: var(--stack-gap, 1rem); }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile:not(.status-tile--waits) { display: none; }
-  :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile { grid-template-columns: auto minmax(0, 1fr); column-gap: 0.6rem; row-gap: 0.1rem; border-top: 0; padding-block: 0.5rem; }
-  :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-label { grid-row: 1; }
-  :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-detail { grid-column: 1 / -1; font-size: var(--text-base); white-space: normal; }
+  :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile { grid-template-columns: auto minmax(0, 1fr); column-gap: 0.6rem; row-gap: 0.1rem; border-top: 0; padding-block: 0.5rem; }
+  :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-label { grid-row: 1; }
+  :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-detail { grid-column: 1 / -1; font-size: var(--text-base); white-space: normal; }
   /* A setting with more words than fit beside its control: its name and its control share the first line, and the words run the row's whole width under them, never a column squeezed beside a field. */
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text { display: contents; }
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { grid-column: 1; grid-row: 1; }
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-column: 2; grid-row: 1; }
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > :is(.setting-desc, .collapse) { grid-column: 1 / -1; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text { display: contents; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { grid-column: 1; grid-row: 1; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-column: 2; grid-row: 1; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > :is(.setting-desc, .collapse) { grid-column: 1 / -1; }
   /* A line that does fit (data-beside, linebeside.ts) is one block with the name, the control centred beside the two. */
-  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { align-self: end; }
-  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-desc:not(.setting-desc--about) { grid-column: 1; align-self: start; }
-  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-row: 1 / span 2; }
+  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { align-self: end; }
+  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-desc:not(.setting-desc--about) { grid-column: 1; align-self: start; }
+  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-row: 1 / span 2; }
   /* The name has the line first: the control is as wide as itself and no wider. */
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { column-gap: 0.75rem; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { column-gap: 0.75rem; }
   /* A number field is one box that ends on the gutter, its unit inside it at the box's end: fields with a unit and without share that edge down the page. The box is as wide as its number and its unit's word, so the name keeps the line. What sits beside it (Reset) comes before it. */
   :where([data-phone]) .setting-ctl .setting-numbox { display: inline-flex; align-items: center; flex: none; order: 1; box-sizing: border-box; height: 2.5rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); cursor: text; transition: border-color var(--hover), box-shadow var(--hover); }
   :where([data-phone]) .setting-ctl .setting-numbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
@@ -2003,20 +2070,20 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   :where([data-phone]) .setting-ctl .setting-numbox > .setting-unit { min-width: 0; padding-inline-end: 0.65rem; }
   :where([data-phone]) .setting-ctl .setting-numbox > .setting-unit:empty { padding-inline-end: 0.35rem; }
   /* A borderless button that ends a row ends its word on the gutter, where the boxed controls end their boxes. */
-  :where([data-phone]) .setting-ctl > .btn--ghost:last-child:not(.setting-numbox ~ *):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-inline-end: calc(-0.6rem - 1px); }
+  :where([data-phone]) .setting-ctl > .btn--ghost:last-child:not(.setting-numbox ~ *):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-inline-end: calc(-0.6rem - 1px); }
   /* A thing in settings (a device, an account): its name and state, two lines about it at most, and what it can be told on a row of their own under them. */
-  :where([data-phone]) .setting-row--item:has(> .setting-ctl > :nth-child(2)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-template-columns: auto minmax(0, 1fr); }
-  :where([data-phone]) .setting-row--item > .setting-ctl:has(> :nth-child(2)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-column: 2; justify-self: start; }
-  :where([data-phone]) .setting-row--item .setting-desc:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  :where([data-phone]) .setting-row--item:has(> .setting-ctl > :nth-child(2)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-template-columns: auto minmax(0, 1fr); }
+  :where([data-phone]) .setting-row--item > .setting-ctl:has(> :nth-child(2)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-column: 2; justify-self: start; }
+  :where([data-phone]) .setting-row--item .setting-desc:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   /* A card's state (a pill) ends its heading's line; its buttons take a row of their own under the title, never beside a wrapping line. */
-  :where([data-phone]) .settings-card-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex-wrap: nowrap; }
-  :where([data-phone]) .settings-card-words:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex: 1 1 0; }
-  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex-direction: column; align-items: stretch; }
-  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-words { flex: none; }
-  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action { margin-left: 0; }
+  :where([data-phone]) .settings-card-head:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex-wrap: nowrap; }
+  :where([data-phone]) .settings-card-words:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex: 1 1 0; }
+  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex-direction: column; align-items: stretch; }
+  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-words { flex: none; }
+  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action { margin-left: 0; }
   /* They share the row where each has room for its words; else they stand under one another. */
-  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action { flex-wrap: wrap; }
-  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action > .btn { flex: 1 1 0; min-width: max-content; justify-content: center; }
+  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action { flex-wrap: wrap; }
+  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action > .btn { flex: 1 1 0; min-width: max-content; justify-content: center; }
   /* A page's tabs, then its filters, each a row with room of its own: a finger's box on one never reaches the other. */
   :where([data-phone]) { --filter-row-gap: 16px; }
   /* Nothing in a row or a tile is read under 13: a state's pill and a key in code are the meta line's size. */
@@ -2027,7 +2094,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   :where([data-phone]) .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"], :first-child) { display: none; }
 
   /* The BulkBar: a bar the window's width under the page bar, on the page's ground with a hairline under it, not a box floating over the rows. */
-  :where([data-phone]) .list-bulk:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) {
+  :where([data-phone]) .list-bulk:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) {
     margin-inline: calc(-1 * var(--page-gutter, 0px));
     padding-inline: var(--page-gutter, 16px) max(calc(var(--page-gutter, 16px) - 4px), 13px);
     border: 0;

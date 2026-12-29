@@ -39,10 +39,10 @@ const GEOMETRY = `(() => {
     for (let i = 1; i < tiles.length; i++) gaps.push(Math.round(tiles[i].top - tiles[i - 1].bottom));
   }
   const tiles = all(".tile").map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), parseFloat(getComputedStyle(e).borderTopLeftRadius)].join("/"); });
-  // A row's end is one stack: a state, a time under it, never two things side by side and never a third.
+  // A row's end is one thing, or in a row of one line its state and its time side by side; never a third.
   const trailing = all(".list-rows > .list-row").filter((row) => {
     const ends = [...row.querySelectorAll(":scope > .list-row-trail > *")].filter(seen).map((e) => e.getBoundingClientRect());
-    return ends.length > 2 || (ends.length === 2 && ends[1].top < ends[0].bottom - 1);
+    return ends.length > (row.matches(".list-row--one") ? 2 : 1);
   }).map((row) => row.dataset.rowId);
   const more = all(":is(.list-row, .tile, .chats-row) button").filter((b) => !b.matches("[data-row-main], .list-row-lead, .list-row-fold-btn, .tile-open") && !b.closest(".list-row-edit, .list-row-fold, .kos-ask")).map((b) => b.getAttribute("aria-label") || b.textContent);
   const small = [];
@@ -103,7 +103,7 @@ const HELD: Array<[string, string, string, boolean]> = [
   ["a file", "/files/.", ".finder .list-row", true],
   ["a claim", "/memory", ".mem-rows .list-row", true],
   ["a blob", "/blobs", ".list-rows > .list-row", true],
-  ["a chat", "/chats", ".chats-row[data-hold-id]", false],
+  ["a chat", "/chats", ".chats-list .list-row[data-row-hold]", false],
 ];
 
 describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
@@ -173,18 +173,16 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   // A count is state: a phone shows it, and leaves out only one the page already says, beside its title or on the chosen chip.
   const counts = (selector: string): Promise<{ text: string; shown: boolean }[]> =>
     value(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((c) => ({ text: c.textContent.trim(), shown: c.getBoundingClientRect().width > 0 }))`);
-  it("/inbox: each group says how many it holds, and what waits is counted from the Decided tab too", async () => {
+  it("/inbox: its one list has no head of its own, and what waits is counted once, and from the Decided tab too", async () => {
     await show("/inbox");
     const bar = await counts(".page-bar-title .count");
     expect(bar.map((c) => c.shown)).toEqual([true]);
-    const groups = await counts(".group-head .group-title > .count");
-    expect(groups.length).toBeGreaterThan(0);
-    // Said beside the title, so not again on the group that is the whole list, nor on the tab that is the page, nor on All while it is that same figure: the page says
+    expect(await counts(".group-head .group-title > .count")).toEqual([]);
+    // Said beside the title, so not again on the tab that is the page, nor on All while it is that same figure: the page says
     // which (Count's said), and a count it has not marked shows wherever it sits.
     expect((await counts('.list-pages .list-page[aria-current="page"] .count')).map((c) => c.shown)).toEqual([false]);
     expect(await counts(".list-filter-bar .chips > button:first-child > .count")).toEqual([{ text: bar[0]!.text, shown: false }]);
-    expect((await counts(".count[data-said]")).length).toBe(3);
-    expect(groups).toEqual([{ text: bar[0]!.text, shown: false }]);
+    expect((await counts(".count[data-said]")).length).toBe(2);
     expect((await counts(".count:not([data-said])")).filter((c) => !c.shown)).toEqual([]);
     await show("/inbox/decided");
     expect(await counts(".page-bar-title .count")).toEqual([]);
@@ -209,7 +207,9 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       await until(`!!document.querySelector(".list-bulk")`);
       expect(await value<boolean>(`!!document.querySelector(".list-bulk")`)).toBe(true);
       const groups = await counts(".group-head .group-title > .count");
-      expect(groups.length).toBeGreaterThan(0);
+      // The Inbox is one list, with no group's head to count under.
+      if (route === "/inbox") expect(groups).toEqual([]);
+      else expect(groups.length).toBeGreaterThan(0);
       expect(groups.filter((c) => !c.shown)).toEqual([]);
     });
   }
@@ -333,7 +333,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   });
 
   for (const [what, route, tiled] of LISTS) {
-    it(`${what}: one gutter, no square slab, one stack at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
+    it(`${what}: one gutter, no square slab, nothing piled at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
       await show(route);
       const g = await value<Geometry>(GEOMETRY);
       expect(g.rows).toBeGreaterThan(0);
@@ -408,4 +408,59 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).not.toBe(`${before}|0`);
     }, 60_000);
   }
+
+  it("/chats: a filled row has no hairline on either side, open, chosen or held, and the rest keep theirs", async () => {
+    await go("/chats");
+    await until(`document.querySelectorAll(".list-rows > .list-row").length > 1`);
+    const lines = (cls: string) => value<string[]>(`(() => { const rows = [...document.querySelectorAll(".list-rows")].map((l) => [...l.children]).sort((a, b) => b.length - a.length)[0]; const add = rows.length > 3 ? [] : [1, 2, 3].map(() => rows[0].parentElement.appendChild(rows[0].cloneNode(true))); const all = [...rows, ...add]; if (${JSON.stringify(cls)}) all[1].classList.add(${JSON.stringify(cls)}); for (const r of all) r.style.transition = "none"; const said = all.slice(1, 4).map((r) => getComputedStyle(r).backgroundSize.split(" ").at(-1)); if (${JSON.stringify(cls)}) all[1].classList.remove(${JSON.stringify(cls)}); add.forEach((r) => r.remove()); return said; })()`);
+    expect(await lines("")).toEqual(["1px", "1px", "1px"]);
+    for (const cls of ["is-open", "is-chosen", "is-held", "is-editing"]) expect(await lines(cls), cls).toEqual(["0px", "0px", "1px"]);
+  });
+
+  /** Chats in every state at once, in the list and in a project: what the fixture's quiet ones never show. */
+  const BUSY = `{ let kept; Object.defineProperty(window, "ANSWERS", { configurable: true, get: () => kept, set: (a) => {
+    kept = a;
+    const list = a["/api/conversations"], one = list.find((c) => c.id === "bakery:weekend-menu"), T = one.updatedAt;
+    const states = [{ activity: "needs-you", unread: true }, { activity: "working", queued: 2 }, { activity: "error", unread: true, title: "A very long name for a chat that no phone can fit on a line" }, { activity: "working", updatedAt: T - 9e5 }, { unread: true }];
+    // A blob with a run that failed among ones that did not, and one never timed; and chats asked of it.
+    const run = (id, status, error, durationMs) => ({ id, kind: "cron", status, error, startedAt: T - id * 864e5, durationMs });
+    a["/api/crons"].find((c) => c.agent === "recap").lastRuns = [run(1, "ok", null, 42000), run(2, "error", "The supplier's page did not answer", 9000), run(3, "ok", null, null)];
+    states.slice(0, 3).forEach((s, i) => list.push({ ...one, id: "asked-" + i, title: "Asked " + i, blob: "recap", projectSlug: "bakery", activity: s.activity, unread: !!s.unread }));
+    states.forEach((s, i) => list.push({ ...one, id: "busy-" + i, title: "Chat " + i, projectSlug: null, ...s }, { ...one, id: "bakery:busy-" + i, title: "Chat " + i, ...s }));
+  } }); }`;
+  for (const width of [390, 320])
+    it(`at ${width} px, rows of one list are of one height, each name on the same line, its state and its time each in one place`, async () => {
+      await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+      const { identifier } = (await raw("Page.addScriptToEvaluateOnNewDocument", { source: BUSY })) as { identifier: string };
+      try {
+        for (const route of ["/chats", "/project/bakery", "/history", "/schedule", "/inbox", "/inbox/decided", "/blobs", "/memory", "/secrets", "/files", "/blobs?open=recap", "/blobs/recap"]) {
+          await go(route);
+          if (route === "/blobs/recap") {
+            await until(`!!document.querySelector('[aria-label="Show the workspace panel"]')`);
+            await value(`document.querySelector('[aria-label="Show the workspace panel"]').click()`);
+          }
+          await until(`document.querySelectorAll(".list-row[data-row-id]").length > 1`);
+          await pass(400);
+          if (route === "/blobs?open=recap") expect(await value(`[...document.querySelectorAll(".list-pane .list-row-title")].map((e) => Math.round(e.getBoundingClientRect().left - document.querySelector(".list-pane-section").getBoundingClientRect().left - parseFloat(getComputedStyle(document.querySelector(".list-pane-section")).paddingLeft)))`), "runs start on the pane's edge").toEqual([0, 0, 0]);
+          const uneven = await value<string[]>(`[...document.querySelectorAll("ul.list-rows")].flatMap((list) => {
+            const rows = [...list.children].filter((r) => r.matches(".list-row") && r.getBoundingClientRect().height > 1);
+            // Half a pixel is the hairline over every row but the first, where a list draws it as a border.
+            const at = (what, of, give = 0) => { const seen = [...new Set(rows.map(of).filter((x) => x !== null))]; return Math.max(...seen) - Math.min(...seen) > give ? [what + " " + seen.join(", ") + " in " + rows.map((r) => r.dataset.rowId).join(" ")] : []; };
+            const box = (r, sel) => { const e = r.querySelector(sel); return e && e.textContent.trim() ? e.getBoundingClientRect() : null; };
+            const half = (n) => Math.round(n * 2) / 2;
+            return [
+              ...at("heights", (r) => half(r.getBoundingClientRect().height)),
+              ...at("names", (r) => { const b = box(r, ".list-row-title"); return b && half(b.top + b.height / 2 - r.getBoundingClientRect().top); }, 0.5),
+              ...at("times", (r) => { const b = box(r, ".list-row-time .when"); return b && Math.round(b.right); }),
+              ...at("states", (r) => { const b = box(r, ":is(.list-row-state, .list-row-trail) > .status-chip"); return b && Math.round(b.right); }),
+              ...rows.filter((r) => r.querySelector(".list-row-title").getBoundingClientRect().width < 80 && r.querySelector(".list-row-title").scrollWidth > r.querySelector(".list-row-title").clientWidth).map((r) => "a name cut short in " + r.dataset.rowId),
+            ];
+          })`);
+          expect(uneven, route).toEqual([]);
+        }
+      } finally {
+        await raw("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+        await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      }
+    }, 120_000);
 });

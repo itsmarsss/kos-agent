@@ -570,7 +570,7 @@ const LooseRow = memo(function LooseRow({ view: v, open, folded, current, narrow
       label={`${label}, outside a run, ${stepsWords(v.n, v.failed)}`}
       lead={<LooseLead origin={v.origin} size={15} />}
       tone="muted"
-      meta={narrow ? [] : ["Outside a run", stepsWords(v.n, v.failed)]}
+      meta={[!narrow && "Outside a run", stepsWords(v.n, v.failed)]}
       size="two"
       {...(state ? { status: <StatusPill state={state} /> } : {})}
       time={<When at={v.last} say="clock" />}

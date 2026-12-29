@@ -1,6 +1,7 @@
 import { EASE } from "@kos/shared";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
+import { PHONE_WIDTH } from "./formfactor.js";
 import { ChevronDown, CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
 import { GroupHead } from "./PageParts.js";
@@ -17,6 +18,9 @@ import { motionStill } from "./still.js";
  * pointer or the focus the row's actions take the time's place, in the
  * same box, so nothing moves. A row that asks for something (a failure)
  * ends with its one action, always there, the trail's gap after the time.
+ *
+ * On a phone the row is two lines, each with its own end: the title and the
+ * time, then what it is and its state.
  */
 
 /** The lead's tone: the tint its icon sits on. */
@@ -38,10 +42,12 @@ export interface RowProps {
   bareLead?: boolean;
   /** The faint line under the title, its bits joined by dots. */
   meta?: readonly ReactNode[];
-  /** The one state at the right. */
+  /** The one state at the right; on a phone, the end of the line under the title. Something to read: a phone draws it inside the row's own press, so what is pressed goes in `action`. */
   status?: ReactNode;
-  /** When, right-aligned at one width. */
+  /** When, right-aligned at one width; on a phone, the end of the title's line. */
   time?: ReactNode;
+  /** Something in it is newer than the owner has seen: a dot after its name, or on a phone before its time, the name heavier. */
+  unread?: boolean;
   /** In the time's place under the pointer or the focus. */
   actions?: ReactNode;
   /** The one thing to do about the row (a failure's Fix), always there, last in the trail: after the time, at the row's edge. */
@@ -68,6 +74,8 @@ export interface RowProps {
   /** The row took the focus (a press, a Tab): the keys move here, so j and Shift+j go on from it. */
   onFocus?: (id: string) => void;
   onOpen?: (id: string) => void;
+  /** Where it opens, as a link of its own: a new tab or window is the browser's, a plain press is `onOpen`'s. */
+  href?: string;
   /** A press on the lead chooses; `extend` with Shift held. On touch a tap on the lead opens, and a long press chooses only where the row has no menu (`onHold`), whose Select does it. */
   onChoose?: (id: string, extend: boolean) => void;
   /** The list is choosing (rows are chosen, or it was asked to Select): a finger's tap anywhere on the row chooses it rather than opening it. */
@@ -94,8 +102,6 @@ export interface RowFoldControl {
 /** How long a finger rests on a row before its menu opens, and how far it may wander meanwhile. */
 export const LONG_PRESS_MS = 500;
 export const LONG_PRESS_SLOP = 10;
-/** The width under which a list is a phone's (the dashboard's `data-phone` layout, kit.css). */
-export const PHONE_WIDTH = "(max-width: 640px)";
 
 /**
  * A long press by a finger: `act` once it has rested long enough without
@@ -175,17 +181,60 @@ export function Row(props: RowProps): ReactElement {
   const phone = useSheetMode();
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
-  const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
+  const said = [props.unread && "unread", chosen && "chosen"].filter(Boolean);
+  const name = said.length > 0 && plainName !== undefined ? [plainName, ...said].join(", ") : props.label;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
-  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", props.unread && "is-unread", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
     <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
       {props.lead}
     </span>
   );
-  const words = (
+  /*
+   * A phone's row of two lines gives each its own end: the title and when,
+   * what it is and its state. Each line cuts only its own words. A row of one
+   * line keeps the state and the time at its end, each in its own place. What
+   * a row has to say never changes how many lines it is: the list's rows are
+   * all of one kind (docs/components.md, Row).
+   */
+  const has = (n: ReactNode): boolean => n !== undefined && n !== null && n !== false && n !== "";
+  const dot = props.unread && <span className="unread-dot" aria-hidden="true" />;
+  const time = phone && dot ? <>{dot}{props.time}</> : props.time;
+  const lined = phone && size === "two";
+  const endsId = useId();
+  const atEnd = phone && size === "one" && props.action === undefined && (has(props.time) || has(props.status));
+  const ends = lined ? [has(time) && `${endsId}t`, has(props.status) && `${endsId}s`].filter(Boolean).join(" ") : atEnd ? `${endsId}e` : "";
+  const titleLine = <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}{!phone && dot}</span>;
+  const words = lined ? (
     <>
-      <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}</span>
+      <span className="list-row-line">
+        {titleLine}
+        {has(time) && (
+          <span id={`${endsId}t`} className="list-row-time">
+            {time}
+          </span>
+        )}
+      </span>
+      {(shown.length > 0 || has(props.status)) && (
+        <span className="list-row-line">
+          <span className="list-row-meta">
+            {shown.map((bit, i) => (
+              <span key={i} className="list-row-bit">
+                {bit}
+              </span>
+            ))}
+          </span>
+          {has(props.status) && (
+            <span id={`${endsId}s`} className="list-row-state">
+              {props.status}
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  ) : (
+    <>
+      {titleLine}
       {size !== "compact" && shown.length > 0 && (
         <span className="list-row-meta">
           {shown.map((bit, i) => (
@@ -197,6 +246,8 @@ export function Row(props: RowProps): ReactElement {
       )}
     </>
   );
+  // One of the two, typed as the button: what it is given is the same but for where it goes.
+  const Main = (props.href === undefined ? "button" : "a") as "button";
   return (
     <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...(props.onHold ? { "data-row-hold": "" } : {})} onPointerDown={onPointerDown} onContextMenu={onContextMenu} {...longPress}>
       {props.onChoose ? (
@@ -221,13 +272,14 @@ export function Row(props: RowProps): ReactElement {
       {props.edit !== undefined ? (
         <div className="list-row-edit">{props.edit}</div>
       ) : props.onOpen ? (
-        <button
-          type="button"
+        <Main
+          {...(props.href === undefined ? { type: "button" as const } : { href: props.href })}
           className="list-row-main"
           data-row-main=""
           tabIndex={props.current === false ? -1 : 0}
           {...(open ? { "aria-current": "true" as const } : {})}
           {...(name !== undefined ? { "aria-label": name } : {})}
+          {...(ends ? { "aria-describedby": ends } : {})}
           onFocus={() => props.onFocus?.(id)}
           onClick={(e) => {
             // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen; while the list is choosing, a finger's tap does.
@@ -236,11 +288,15 @@ export function Row(props: RowProps): ReactElement {
               props.onChoose(id, e.shiftKey);
               return;
             }
+            if (props.href !== undefined) {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+            }
             props.onOpen?.(id);
           }}
         >
           {words}
-        </button>
+        </Main>
       ) : (
         <span className="list-row-main list-row-main--still">{words}</span>
       )}
@@ -260,15 +316,16 @@ export function Row(props: RowProps): ReactElement {
         />
       )}
       {props.edit === undefined && (
-        <span className="list-row-trail">
-          {props.status}
-          {(props.time !== undefined || props.actions !== undefined) && (
+        <span className="list-row-trail" {...(atEnd ? { id: `${endsId}e` } : {})}>
+          {!lined && props.status}
+          {((!lined && time !== undefined) || (!phone && props.actions !== undefined)) && (
             <span className="list-row-end">
-              {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
-              {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
+              {time !== undefined && <span className="list-row-time">{time}</span>}
+              {!phone && props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
             </span>
           )}
-          {props.action !== undefined && <span className="list-row-action">{props.action}</span>}
+          {/* A phone's row that has a menu keeps its action there. */}
+          {props.action !== undefined && !(phone && props.onHold) && <span className="list-row-action">{props.action}</span>}
           {props.fold && (
             <button
               type="button"

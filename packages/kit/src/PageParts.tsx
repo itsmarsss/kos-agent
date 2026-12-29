@@ -119,11 +119,11 @@ export function NotFound({ what, name, back }: { what: string; name: string; bac
  * right, what it is for under them, then whatever the pane adds (how much it
  * holds, its buttons). Over the chat, as a drawer, it has an × to close.
  */
-export function PaneHead({ mark, title, sub, pill, tools, desc, onClose, children }: { mark: ReactNode; title: string; sub?: ReactNode; pill?: ReactNode; tools?: ReactNode; desc?: ReactNode; onClose?: () => void; children?: ReactNode }): ReactElement {
+export function PaneHead({ mark, title, sub, pill, tools, desc, onClose, children }: { mark?: ReactNode; title: string; sub?: ReactNode; pill?: ReactNode; tools?: ReactNode; desc?: ReactNode; onClose?: () => void; children?: ReactNode }): ReactElement {
   return (
     <header className="pane-head" data-heads="">
       <div className="pane-head-top">
-        <span className="pane-head-mark">{mark}</span>
+        {mark && <span className="pane-head-mark">{mark}</span>}
         <div className="pane-head-titles">
           {title && <h2>{title}</h2>}
           {sub && <span className="pane-head-sub">{sub}</span>}

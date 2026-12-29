@@ -106,7 +106,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("an installed app's left edge under a long press: the row's menu stays open as the finger lifts, and nothing in it is chosen", async () => {
     await frame(PHONE, SAFE);
-    await open("/home", ".panel .list-rows--bare > .list-row .list-row-action", "light", true);
+    await open("/home", ".panel .list-rows--bare > .list-row", "light", true);
     const at = await value<{ x: number; y: number; left: number }>(`(() => { const row = document.querySelectorAll(".panel .list-rows--bare > .list-row")[1]; row.scrollIntoView({ block: "center" }); const r = row.getBoundingClientRect(); return { x: Math.max(r.left + 2, 20), y: r.top + r.height / 2, left: r.left }; })()`);
     // The row's left end is in the strip.
     expect(at.x).toBeLessThanOrEqual(24);
@@ -123,19 +123,19 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("a phone in a tab: a swipe across a list, a chat, the calendar's grid or a strip of chips is never the browser's Back; from the edge it opens the menu", async () => {
     await frame({ width: 375, height: 812 }, 0);
-    // Each route, what says it is drawn, what is swiped where that is not the middle of the window, and whether it is pushed over its list.
-    const PAGES: Array<{ route: string; ready: string; on?: string; pushed?: true }> = [
+    // Each route, what says it is drawn, what is swiped where that is not the middle of the window, whether it is pushed over its list, and the page a swipe left turns to.
+    const PAGES: Array<{ route: string; ready: string; on?: string; pushed?: true; turns?: string }> = [
       { route: "/home", ready: ".panel" },
       { route: "/chats", ready: ".chats-foot-btn" },
       { route: "/chats/primary%3Aowner", ready: ".composer-box", pushed: true },
       { route: "/project/bakery", ready: ".project-ov-ask" },
-      { route: "/inbox", ready: ".list-row" },
+      { route: "/inbox", ready: ".list-row", turns: "/inbox/decided" },
       { route: "/settings/general", ready: ".settings-card", pushed: true },
       { route: "/files", ready: ".finder .list-row" },
       { route: "/calendar?view=week", ready: ".cal-grid-scroll", on: ".cal-grid-scroll" },
       { route: "/inbox", ready: ".list-filter-bar .chips", on: ".list-filter-bar .chips" },
     ];
-    for (const { route, ready, on, pushed } of PAGES) {
+    for (const { route, ready, on, pushed, turns } of PAGES) {
       // A page before it to go Back to.
       await open("/usage", ".page-bar");
       await open(route, ready);
@@ -146,7 +146,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       for (const [x0, x1, fall] of [[150, 370, 0], [300, 10, 0], [150, 370, 60], ...(pushed ? [] : [[5, 370, 0]])] as Array<[number, number, number]>) {
         const swiped = await drag(x0, x1, "touchEnd", at, fall);
         const which = `${route}, ${x0} to ${x1}, ${fall} down`;
-        expect(swiped.after.page, which).toBe(page);
+        // The page's own tab beside it (SubPager), and by the swipe the other way back again: never the entry before.
+        expect(swiped.after.page, which).toBe(turns && x1 < x0 ? page.replace(route, turns) : page);
         expect(swiped.after.ended, which).toBe("touchend");
         expect(swiped.after.open, which).toBe(x0 === 5);
       }

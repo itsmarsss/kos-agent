@@ -1,4 +1,4 @@
-import { PHONE_DENSITY } from "./touch.js";
+import { PHONE_WIDTH } from "@kos/kit";
 
 /**
  * Where a floating panel goes.
@@ -47,7 +47,7 @@ export function place(button: DOMRect, wanted = 0): Placement {
 
 /** A panel's margin from the window's edge: on a phone, the page's gutter (--page-gutter, set by the same 640px block); else the desk's 8. */
 export function panelMargin(win: Window = window): number {
-  if (typeof win.matchMedia !== "function" || !win.matchMedia(PHONE_DENSITY).matches) return MARGIN;
+  if (typeof win.matchMedia !== "function" || !win.matchMedia(PHONE_WIDTH).matches) return MARGIN;
   const root = win.getComputedStyle(win.document.documentElement);
   const gutter = root.getPropertyValue("--page-gutter").trim();
   const px = gutter.endsWith("rem") ? parseFloat(gutter) * parseFloat(root.fontSize) : parseFloat(gutter);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
+import { useCallback, useImperativeHandle, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
 
 import {
   AlertIcon,
@@ -21,19 +21,21 @@ import {
   ServerIcon,
   StatusChip,
   StepPicture,
-  toast,
   useSteadyPress,
   When,
   WindowIcon,
   WrenchIcon,
   type AskPress,
+  type MenuItem,
   type PaneMode,
   type RowTone,
 } from "@kos/kit";
 import { errorWords, kindWord, usesSecret } from "@kos/shared";
 
-import { api, type FailingJob, type PendingAction, type Suggestion } from "./api.js";
+import type { PendingAction, Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
+import type { Action } from "./inbox/actions.js";
+import type { AskKeyPress } from "./inbox/model.js";
 import { buttonOnly, waitTitle, type WaitChip, type Waiting } from "./inboxstate.js";
 import { PictureGallery } from "./Lightbox.js";
 import { MemoryDecision } from "./MemoryPage.js";
@@ -106,8 +108,22 @@ export function RowChat({ title, onOpen }: { title: string; onOpen: () => void }
 interface PaneBase {
   mode: PaneMode;
   chip: WaitChip | null;
+  /** What can be done to it (inbox/actions.ts). */
+  actions: Action[];
   onClose: () => void;
-  onOpenChat: (id: string) => void;
+}
+
+/** A pane's own buttons: the one it leads with, the rest beside it, and those again in a phone's menu. */
+function buttonsOf(actions: Action[]): { primary?: ReactNode; actions?: ReactNode; menu?: MenuItem[] } {
+  const lead = actions.find((a) => a.tone === "primary") ?? actions[0];
+  if (!lead) return {};
+  const rest = actions.filter((a) => a !== lead);
+  const button = (a: Action): ReactElement => (
+    <button key={a.id} type="button" className={`btn${a.tone === "primary" ? " btn--primary" : a.tone === "danger" ? " btn--ghost" : ""}`} onClick={a.run}>
+      {a.label}
+    </button>
+  );
+  return { primary: button(lead), ...(rest.length ? { actions: <>{rest.map(button)}</>, menu: rest.map((a) => ({ label: a.label, act: a.run })) } : {}) };
 }
 
 /** A pane's state, once: under its title, where a long title keeps its line, or in a phone's bar. */
@@ -130,16 +146,10 @@ function KeyHint({ keys, children }: { keys: readonly string[]; children: ReactN
   );
 }
 
-/** The pane's press for a key: it decides only the ask it names. */
-export interface AskKeyPress {
-  press: (id: number, approved: boolean) => void;
-}
-
 export interface AskPaneProps extends PaneBase {
   w: Extract<Waiting, { kind: "ask" }>;
   deciding: ReadonlySet<number>;
   onDecide: (id: number, approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
-  onOpenBrowser?: (() => void) | undefined;
   /** The open ask's press, named by the ask it decides, for the page's keys. */
   pressRef: Ref<AskKeyPress | null>;
   /** What the last key pressed here came to, when it did not decide. */
@@ -153,9 +163,10 @@ export interface AskPaneProps extends PaneBase {
  * says how long is left. As the page, on a phone, the card draws its title
  * even where the bar has the same words, since the bar cuts a long one.
  */
-export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide, onOpenBrowser, pressRef, keyNote }: AskPaneProps): ReactElement {
+export function AskPane({ w, mode, chip, actions, onClose, deciding, onDecide, pressRef, keyNote }: AskPaneProps): ReactElement {
   const a = w.ask;
   const title = waitTitle(w);
+  const chat = actions.find((x) => x.id === "ask.chat"), browser = actions.find((x) => x.id === "ask.browser");
   // What the card's press does now: a cut ask has no yes until its Details are open.
   const [works, setWorks] = useState({ yes: false, no: false });
   const onPresses = useCallback((yes: boolean, no: boolean) => setWorks({ yes, no }), []);
@@ -170,7 +181,8 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
   return (
     <DetailPane
       title={title}
-      mark={<Mark w={w} />}
+      // The page's bar has the title and the state: the head says who asks, and no more.
+      {...(mode === "page" ? {} : { mark: <Mark w={w} /> })}
       sub={
         <>
           {capWords(a.asker ?? "KOS", 60)} asks · #{a.id} · <When at={a.requestedAt} />
@@ -180,10 +192,10 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}
-      {...(a.conversationId
+      {...(chat
         ? {
             headActs: (
-              <IconButton tone="bare" label="Open the chat" onClick={() => onOpenChat(a.conversationId!)}>
+              <IconButton tone="bare" label={chat.label} onClick={chat.run}>
                 <ChatIcon size={14} />
               </IconButton>
             ),
@@ -202,10 +214,9 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
             pressRef={card}
             onPresses={onPresses}
             extra={
-              /* A handoff in the owner's Chrome is theirs already: KOS's window has nothing of it to show. */
-              a.tool === "browser.handoff" && !a.yours && onOpenBrowser ? (
-                <button type="button" className="btn" onClick={onOpenBrowser}>
-                  Open the browser
+              browser ? (
+                <button type="button" className="btn" onClick={browser.run}>
+                  {browser.label}
                 </button>
               ) : undefined
             }
@@ -222,7 +233,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
               <>
                 {works.yes && <KeyHint keys={["a"]}>approve</KeyHint>}
                 {works.no && <KeyHint keys={["d"]}>deny</KeyHint>}
-                {a.conversationId && <KeyHint keys={["o"]}>open the chat</KeyHint>}
+                {chat && <KeyHint keys={["o"]}>open the chat</KeyHint>}
                 <KeyHint keys={["j", "k"]}>move</KeyHint>
               </>
             )}
@@ -263,16 +274,8 @@ export function MemoryPane({ w, mode, chip, onClose, onResolved }: PaneBase & { 
   );
 }
 
-export interface FailurePaneProps extends PaneBase {
-  w: Extract<Waiting, { kind: "failure" }>;
-  onFix: (f: FailingJob) => void;
-  onShow: (key: string) => void;
-  onDismiss: (key: string) => void;
-}
-
-export function FailurePane({ w, mode, chip, onClose, onOpenChat, onFix, onShow, onDismiss }: FailurePaneProps): ReactElement {
+export function FailurePane({ w, mode, chip, actions, onClose }: PaneBase & { w: Extract<Waiting, { kind: "failure" }> }): ReactElement {
   const f = w.failure;
-  const fixing = f.fixing;
   return (
     <DetailPane
       title={waitTitle(w)}
@@ -286,31 +289,7 @@ export function FailurePane({ w, mode, chip, onClose, onOpenChat, onFix, onShow,
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}
-      primary={
-        fixing ? (
-          <button type="button" className="btn btn--primary" onClick={() => onOpenChat(fixing.conversationId)}>
-            Open the chat
-          </button>
-        ) : (
-          <button type="button" className="btn btn--primary" onClick={() => onFix(f)}>
-            Put KOS on it
-          </button>
-        )
-      }
-      actions={
-        <>
-          <button type="button" className="btn" onClick={() => onShow(f.key)}>
-            {f.key.startsWith("cron:") ? "Open the schedule" : "Open the runs"}
-          </button>
-          <button type="button" className="btn btn--ghost" onClick={() => onDismiss(f.key)}>
-            Dismiss
-          </button>
-        </>
-      }
-      menu={[
-        { label: f.key.startsWith("cron:") ? "Open the schedule" : "Open the runs", act: () => onShow(f.key) },
-        { label: "Dismiss", act: () => onDismiss(f.key) },
-      ]}
+      {...buttonsOf(actions)}
     >
       <PaneSection label="What went wrong">
         <p className="inbox-pane-text">{capWords(f.error ? errorWords(f.error) : "It failed and said nothing more.", 600)}</p>
@@ -328,42 +307,9 @@ export function FailurePane({ w, mode, chip, onClose, onOpenChat, onFix, onShow,
   );
 }
 
-export interface IdeaPaneProps extends PaneBase {
-  w: Extract<Waiting, { kind: "idea" }>;
-  onSettled: () => void;
-}
-
-/** A suggestion: what a yes runs, in full, before it is pressed. Each press says how it went. */
-export function IdeaPane({ w, mode, chip, onClose, onOpenChat, onSettled }: IdeaPaneProps): ReactElement {
+/** A suggestion: what a yes runs, in full, before it is pressed. */
+export function IdeaPane({ w, mode, chip, actions, onClose }: PaneBase & { w: Extract<Waiting, { kind: "idea" }> }): ReactElement {
   const s: Suggestion = w.suggestion;
-  const busy = useRef(false);
-  const live = useRef(true);
-  useEffect(
-    () => () => {
-      live.current = false;
-    },
-    [],
-  );
-  const resolve = (action: "accept" | "dismiss"): void => {
-    if (busy.current) return;
-    busy.current = true;
-    void api
-      .resolveImprovement(s.id, action)
-      .then((r) => {
-        onSettled();
-        if (action === "dismiss") toast.info(`Dismissed: ${waitTitle(w)}`);
-        else if (r.conversationId) onOpenChat(r.conversationId);
-      })
-      .catch((err: unknown) => toast.error(err))
-      .finally(() => {
-        if (live.current) busy.current = false;
-      });
-  };
-  const dismiss = (
-    <button type="button" className="btn btn--ghost" onClick={() => resolve("dismiss")}>
-      Dismiss
-    </button>
-  );
   return (
     <DetailPane
       title={waitTitle(w)}
@@ -378,17 +324,7 @@ export function IdeaPane({ w, mode, chip, onClose, onOpenChat, onSettled }: Idea
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}
-      {...(s.kind === "news"
-        ? { primary: dismiss }
-        : {
-            primary: (
-              <button type="button" className="btn btn--primary" onClick={() => resolve("accept")}>
-                Do it
-              </button>
-            ),
-            actions: dismiss,
-            menu: [{ label: "Dismiss", act: () => resolve("dismiss") }],
-          })}
+      {...buttonsOf(actions)}
     >
       <PaneSection>
         <p className="inbox-pane-text">{capWords(s.detail, 1000)}</p>
