@@ -41,7 +41,7 @@ describe.skipIf(!CHROME)("the probe, in a real Chrome", () => {
   it("tells what slides in from what its reads lay out again as they land", async () => {
     // Each answer to the press: three reads 150 ms apart, a transition, a script's own steps.
     const answers = {
-      reads: `for (const n of [1, 2, 3]) setTimeout(() => box.insertAdjacentHTML("beforeend", '<p style="height:60px;margin:0">Read</p>'), n * 150);`,
+      reads: `for (const n of [1, 2, 3]) setTimeout(() => box.insertAdjacentHTML("beforeend", '<p style="height:160px;margin:0">Read</p>'), n * 150);`,
       transition: `box.style.transform = "translateX(300px)"; box.offsetWidth; box.style.transition = "transform 300ms"; box.style.transform = "none";`,
       script: `let at = 160; const step = () => { box.style.marginLeft = at + "px"; if ((at -= 2) >= 0) requestAnimationFrame(step); }; step();`,
     };
@@ -51,7 +51,7 @@ describe.skipIf(!CHROME)("the probe, in a real Chrome", () => {
       told[how] = await driver.evaluate(`(async () => {
         while (!window.phoneProbe) await new Promise((r) => setTimeout(r, 40));
         document.body.innerHTML = '<main><button style="width:100px;height:44px">Go</button></main>';
-        document.querySelector("button").onclick = () => { const box = document.createElement("section"); box.style.cssText = "width:300px;min-height:60px"; box.textContent = "Here"; document.querySelector("main").append(box); ${answer} };
+        document.querySelector("button").onclick = () => { const box = document.createElement("section"); box.style.cssText = "width:300px;min-height:300px"; box.textContent = "Here"; document.querySelector("main").append(box); ${answer} };
         const { kind, moved, slid } = await window.phoneProbe.act("main button");
         return { kind, moved, slid };
       })()`);
