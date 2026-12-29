@@ -1898,7 +1898,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { --rule-from: var(--page-gutter, 0px); min-height: var(--row-h, 64px); padding-inline: var(--page-gutter, 16px); isolation: isolate; background-color: transparent; }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row--one:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { min-height: var(--row-h-one, 52px); }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row--compact:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { min-height: 34px; }
-  /* Past the lead, however wide a list draws it and however far from its words (--lead-w, --lead-gap: Calendar's list leads with its times, Memory's with a small mark). */
+  /* Past the lead, however wide a list draws it and however far from its words (--lead-w, --lead-gap: Calendar's list leads with its times). */
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-lead):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { --rule-from: calc(var(--page-gutter, 0px) + var(--lead-w, 32px) + var(--lead-gap, 12px)); }
   /* The one hairline between two rows, from the words to the gutter, drawn as the row's ground image: never a border too. */
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row + .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) {

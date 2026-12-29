@@ -31,7 +31,7 @@ export interface SubPagerProps {
 const UNDER_TABS = ".list-filter-bar--pages > :not(.list-pages), .list-split";
 const WITH_TABS = ".list-filter-bar--pages, .list-split";
 const TABS = ".list-pages";
-const NOT_FROM = "input, textarea, select, [contenteditable='true'], [role='slider']";
+const NOT_FROM = ".chips, input, textarea, select, [contenteditable='true'], [role='slider']";
 /** Past the last page the finger pulls against it. */
 const RESIST = 0.3;
 const FADE_MS = 140;

@@ -4813,11 +4813,9 @@ a.health {
   /* Groups as far apart as every phone list's. */
   .mem-rows { gap: var(--stack-gap, 14px); }
   /* The kind as a small mark, not a tile: the claim keeps the row. */
-  .mem-rows { --lead-gap: 8px; }
   .mem-rows .list-row-tile { width: 20px; height: 20px; background: none; }
   /* The mark at the page's edge, under its group's head, not centred in its lead: the lead keeps its 32, room for a finger's box clear of the words. */
   .mem-rows .list-row-lead { justify-items: start; }
-  .mem-rows .list-row { column-gap: var(--lead-gap); }
 }
 .mem-subject .sel-button { height: var(--control-h-sm, 30px); box-sizing: border-box; max-width: 12rem; }
 .mem-rows .list-row.is-shadowed .list-row-main { opacity: 0.6; }
@@ -7409,7 +7407,6 @@ img.ov-shape { object-fit: fill; }
   /* Groups as far apart as every phone list's; the kind a small mark, not a tile, so the label keeps the row. */
   .secret-rows { gap: var(--stack-gap, 14px); }
   .secret-rows .list-row-tile { width: 20px; height: 20px; background: none; }
-  .secret-rows .list-row { column-gap: 8px; }
 }
 
 /* The token prompt: the one thing a tab without KOS's token can see. */
