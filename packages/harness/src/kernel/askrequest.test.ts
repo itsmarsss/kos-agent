@@ -121,7 +121,7 @@ describe("a yes given off the card: a row, a menu, a notification", () => {
       for (const { id } of barred) {
         const res = (await post(id, from)).body as { ok: boolean; refused?: string };
         expect(res.ok, `${from} #${id}`).toBe(false);
-        expect(res.refused).toMatch(/^It .+, so approve it on its card\.$/);
+        expect(res.refused).toMatch(/^Not approved yet: .+[^.]\.$/);
         expect(kernel.approvals.get(id)?.status).toBe("pending");
       }
       for (const { id } of [ask("shell.run", { command: "ls" }), ask("files.mkdir", { path: `menus/${from.length}` })]) {
@@ -159,7 +159,7 @@ describe("a yes given off the card: a row, a menu, a notification", () => {
     kernel.approvals.noteStopped(first.id);
     const again = ask("shell.run", { command: "npm test", timeoutSeconds: 120 });
     expect(barredFor(kernel, again)?.plain).toBeUndefined();
-    expect(((await post(again.id, "row")).body as { refused?: string }).refused).toMatch(/^It was stopped before/);
+    expect(((await post(again.id, "row")).body as { refused?: string }).refused).toMatch(/^Not approved yet: was stopped before/);
     expect(barredFor(kernel, ask("shell.run", { command: "npm run lint" }))?.plain).toBe(true);
   });
 });

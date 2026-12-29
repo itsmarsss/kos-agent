@@ -4375,7 +4375,7 @@ export class Kernel {
       const action = this.approvals.get(id);
       const late = action !== undefined && Date.now() >= approvalExpiry(action, this.behaviour(), this.approvals.isAwaited(action.id));
       const why = action?.status === "pending" && !late ? cardOnly(this, action) : null;
-      if (why !== null) return { ok: false, message: `#${id} was not approved: it ${why}. Decide it on its card.`, refused: `It ${why}, so approve it on its card.` };
+      if (why !== null) return { ok: false, message: `#${id} is not approved yet: ${why}. Decide it on its card.`, refused: `Not approved yet: ${why}.` };
     }
     if (keyed || unmarked) {
       const action = this.approvals.get(id);

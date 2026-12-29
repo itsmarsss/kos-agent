@@ -1479,7 +1479,7 @@ describe("a Chrome's side panel", () => {
     setChat({ id: "chrome:owner", title: "Chrome" });
     for (const id of ["3", "7"]) await panel.requestApproval("owner", { id, text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
     const decided: unknown[] = [];
-    panel.onApproval((d) => (decided.push(d), d.id === "7" ? { refused: "It deletes a file, so approve it on its card." } : { outcome: "approved" }));
+    panel.onApproval((d) => (decided.push(d), d.id === "7" ? { refused: "Not approved yet: deletes a file." } : { outcome: "approved" }));
     const asks = () => chrome.calls.filter((c) => c.method === "chat.ask");
     const before = asks().length;
     chrome.event("chat.decide", { approval: "3", approved: true, from: "menu" });
@@ -1489,7 +1489,7 @@ describe("a Chrome's side panel", () => {
     chrome.event("chat.decide", { approval: "7", approved: true, from: "elsewhere" });
     await flush();
     expect(asks()).toHaveLength(before + 1);
-    expect(asks().at(-1)?.params).toMatchObject({ chat: "c_garden", approval: { id: "7", refused: "It deletes a file, so approve it on its card." } });
+    expect(asks().at(-1)?.params).toMatchObject({ chat: "c_garden", approval: { id: "7", refused: "Not approved yet: deletes a file." } });
     expect(decided).toEqual([
       { id: "3", approved: true, deciderId: chrome.id, from: "menu" },
       { id: "3", approved: false, deciderId: chrome.id },

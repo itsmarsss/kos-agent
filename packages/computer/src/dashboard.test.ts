@@ -322,10 +322,10 @@ describe("a phone's yes given off its card", () => {
   it("goes on with where it was given, and is answered with why where only the card may give it", async () => {
     const decided: ApprovalDecision[] = [];
     const replies: Record<string, unknown>[] = [];
-    const door = new DashboardRelay({ ask: async () => ({ status: 200, body: {} }), decide: (d) => Promise.resolve(void decided.push(d)).then(() => ({ refused: "It deletes a file, so approve it on its card." })) });
+    const door = new DashboardRelay({ ask: async () => ({ status: 200, body: {} }), decide: (d) => Promise.resolve(void decided.push(d)).then(() => ({ refused: "Not approved yet: deletes a file." })) });
     await door.answer("dev_phone", { call: 1, method: "POST", path: "/api/approve", body: { id: 41, from: "row" } }, async (r) => void replies.push(r));
     expect(decided).toEqual([{ id: "41", approved: true, deciderId: "dev_phone", from: "row" }]);
-    expect(replies).toMatchObject([{ call: 1, error: "It deletes a file, so approve it on its card." }]);
+    expect(replies).toMatchObject([{ call: 1, error: "Not approved yet: deletes a file." }]);
   });
 });
 
