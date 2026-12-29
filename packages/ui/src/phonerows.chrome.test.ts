@@ -103,7 +103,7 @@ const HELD: Array<[string, string, string, boolean]> = [
   ["a file", "/files/.", ".finder .list-row", true],
   ["a claim", "/memory", ".mem-rows .list-row", true],
   ["a blob", "/blobs", ".list-rows > .list-row", true],
-  ["a chat", "/chats", ".chats-row[data-hold-id]", false],
+  ["a chat", "/chats", ".chats-list .list-row[data-row-hold]", false],
 ];
 
 describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
@@ -173,18 +173,16 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   // A count is state: a phone shows it, and leaves out only one the page already says, beside its title or on the chosen chip.
   const counts = (selector: string): Promise<{ text: string; shown: boolean }[]> =>
     value(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((c) => ({ text: c.textContent.trim(), shown: c.getBoundingClientRect().width > 0 }))`);
-  it("/inbox: each group says how many it holds, and what waits is counted from the Decided tab too", async () => {
+  it("/inbox: its one list has no head of its own, and what waits is counted once, and from the Decided tab too", async () => {
     await show("/inbox");
     const bar = await counts(".page-bar-title .count");
     expect(bar.map((c) => c.shown)).toEqual([true]);
-    const groups = await counts(".group-head .group-title > .count");
-    expect(groups.length).toBeGreaterThan(0);
-    // Said beside the title, so not again on the group that is the whole list, nor on the tab that is the page, nor on All while it is that same figure: the page says
+    expect(await counts(".group-head .group-title > .count")).toEqual([]);
+    // Said beside the title, so not again on the tab that is the page, nor on All while it is that same figure: the page says
     // which (Count's said), and a count it has not marked shows wherever it sits.
     expect((await counts('.list-pages .list-page[aria-current="page"] .count')).map((c) => c.shown)).toEqual([false]);
     expect(await counts(".list-filter-bar .chips > button:first-child > .count")).toEqual([{ text: bar[0]!.text, shown: false }]);
-    expect((await counts(".count[data-said]")).length).toBe(3);
-    expect(groups).toEqual([{ text: bar[0]!.text, shown: false }]);
+    expect((await counts(".count[data-said]")).length).toBe(2);
     expect((await counts(".count:not([data-said])")).filter((c) => !c.shown)).toEqual([]);
     await show("/inbox/decided");
     expect(await counts(".page-bar-title .count")).toEqual([]);
@@ -209,7 +207,9 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       await until(`!!document.querySelector(".list-bulk")`);
       expect(await value<boolean>(`!!document.querySelector(".list-bulk")`)).toBe(true);
       const groups = await counts(".group-head .group-title > .count");
-      expect(groups.length).toBeGreaterThan(0);
+      // The Inbox is one list, with no group's head to count under.
+      if (route === "/inbox") expect(groups).toEqual([]);
+      else expect(groups.length).toBeGreaterThan(0);
       expect(groups.filter((c) => !c.shown)).toEqual([]);
     });
   }

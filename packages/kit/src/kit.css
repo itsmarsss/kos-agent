@@ -1663,6 +1663,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
 .list-row-line > :is(.list-row-title, .list-row-meta) { flex: 1; }
 .list-row-line > .list-row-time { flex: none; color: var(--faint); font-size: var(--text-sm); }
+.unread-dot { display: inline-block; flex: none; width: 0.45em; height: 0.45em; margin-left: 0.4em; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .list-row-state { display: flex; align-items: center; gap: 4px; flex: none; }
 /* Nothing at the row's end: its words take the width. */
 .list-row > .list-row-trail:empty { display: none; }
@@ -1695,7 +1696,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-rows--bare { border: 0; border-radius: 0; background: none; }
 /* Rows in a pane or a card: inside its content box, their highlight that box and rounded, their text and time 8 px in from both sides. */
 .list-rows--bare > .list-row { padding-inline: 8px; margin-inline: 0; }
-.list-rows--bare > .list-row:has(> button.list-row-main) { border-radius: var(--r-sm); }
+.list-rows--bare > .list-row:has(> .list-row-main:not(.list-row-main--still)) { border-radius: var(--r-sm); }
 /* Their hairlines straight across, not bent round the highlight's corners: drawn apart from the row's border. */
 .list-rows--bare > .list-row + .list-row { border-top: 0; }
 .list-rows--bare:not(.list-rows--fold) > .list-row + .list-row::after { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
@@ -1899,7 +1900,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* A state's fill: rounded, inset from the window's edges, behind the words. */
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { content: ""; position: absolute; inset: 2px var(--fill-inset, 8px); z-index: -1; width: auto; border-radius: var(--r-md); background: transparent; pointer-events: none; transition: background var(--hover); }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:is(.is-open, .is-chosen, .is-editing, .is-held, :hover):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background-color: transparent; }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> button.list-row-main:active):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before,
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:not(.list-row-main--still):active):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before,
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row.is-held:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: var(--panel-2); }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:is(.is-open, .is-editing):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: var(--accent-dim); }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row.is-chosen:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: color-mix(in srgb, var(--accent-dim) 70%, transparent); }
@@ -1910,12 +1911,13 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 
   /* A row's words: the title a step up, the meta at the floor a phone reads at. */
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(.list-row--compact) .list-row-title:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { font-size: var(--text-lg); }
-  /* Unread is the title's weight: a row's one mark of state is at its end, never a second dot beside its name. */
-  :where([data-phone]) .list-row-title:has(> .unread-dot) { font-weight: 700; }
-  :where([data-phone]) .list-row-title > .unread-dot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); background: none; }
+  /* Unread is the title's weight, and a dot before the time: a row's marks of state are at its end, never beside its name. */
+  :where([data-phone]) .list-row.is-unread .list-row-title { font-weight: 700; }
+  :where([data-phone]) .list-row-time > .unread-dot { width: 7px; height: 7px; margin: 0 6px 1px 0; }
+  :where([data-phone]) .list-row-time > .unread-dot:only-child { margin-right: 0; }
   /* A row that opens says so by opening, not with a chevron. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> button.list-row-main) .list-row-fold-btn:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-trail > .list-row-fold-btn:only-child) > button.list-row-main:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-right: -12px; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:not(.list-row-main--still)) .list-row-fold-btn:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-trail > .list-row-fold-btn:only-child) > .list-row-main:not(.list-row-main--still):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-right: -12px; }
   :where([data-phone]) .list-rows:not(.list-rows--bare):has(> .list-row .list-row-fold-btn) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::after { content: none; }
 
   /* A group: its head a small caps line at the page's edge, 8 over its rows. */

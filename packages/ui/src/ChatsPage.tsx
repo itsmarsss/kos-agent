@@ -15,10 +15,10 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
-import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, ChatIcon, Chips, ClockIcon, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -95,6 +95,7 @@ import {
   type Live,
 } from "./progress.js";
 import { LiveFoot, LiveTurn } from "./LiveTurn.js";
+import { ChatRow } from "./ChatRow.js";
 import { ActivityDot, buildDot, QueuedMark } from "./StatusDot.js";
 import { Signed } from "./signed.js";
 import { isTurnItem, stretchesOf, TurnSteps } from "./TurnSteps.js";
@@ -2320,9 +2321,31 @@ export function ChatsPage({
     window.location.hash = hrefFor({ name: "chats", compose: true });
   };
 
+  /** What a chat's row on a phone says of it: a phone's list has the kit's rows, a desk's column its own. */
+  const phoneRow = (c: Conversation): Pick<Parameters<typeof ChatRow>[0], "chat" | "waiting" | "working" | "here" | "onOpen"> => ({
+    chat: c,
+    waiting: waitingOn.has(c.id),
+    working: progress[c.id] !== undefined && !progress[c.id]!.ended,
+    here: c.id === activeId,
+    onOpen: () => onOpen(c.id),
+  });
+  /** A list's class: a phone's holds the kit's rows. */
+  const rowsIn = (desk: string): string => (phoneRows ? "list-rows" : desk);
+
   /** One chat in the list, at the root or under its project. */
   /** A row for a chat; `label` says what to call it where its own title would not tell rows apart. */
-  const renderChat = (c: Conversation, label?: string, live = true): ReactElement => (
+  const renderChat = (c: Conversation, label?: string, live = true): ReactElement => phoneRows ? (
+      <ChatRow
+        key={c.id}
+        id={c.id}
+        name={label ?? c.title}
+        href={hrefOf(c)}
+        {...(c.role ? { lead: <Face seed={c.role} look={c.face ?? {}} size={28} mood={moodOf(c.activity)} label="" /> } : { lead: <ChatIcon size={15} />, tone: "accent" as const })}
+        held={live && heldChat.held === c.id}
+        onHold={heldChat.onHold}
+        {...phoneRow(c)}
+      />
+    ) : (
       <li key={c.id}>
         {/* Hover reveals what can be done with a chat, so the list is
             a list until you need it to be more. */}
@@ -2379,8 +2402,6 @@ export function ChatsPage({
           {/* Title and state only. The brief and the tool list made every
               row a paragraph; a chat's details are one click away. */}
           </a>
-          {/* A phone's row draws no ⋯: its menu's door for a keyboard and a screen reader. */}
-          {phoneRows && <HoldMore id={c.id} name={c.title} menu={heldChat} />}
         </div>
       </li>
   );
@@ -2445,7 +2466,7 @@ export function ChatsPage({
             +
           </button>
         </div>
-        <ul className="chats-flat">
+        <ul className={rowsIn("chats-flat")}>
           {shownAgents.map((c) => renderChat(c, undefined, live))}
           {shownAgents.length === 0 && (
             <li>
@@ -2491,7 +2512,7 @@ export function ChatsPage({
                   {shownArchived.length > 0 && <Count n={shownArchived.length} />}
                 </span>
               </div>
-              <ul className="chats-flat">
+              <ul className={rowsIn("chats-flat")}>
                 {shownArchived.map((c) => renderChat(c, undefined, live))}
                 {shownArchived.length === 0 && <li>{q ? <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} /> : <EmptyState variant="inline" className="chats-empty">Nothing archived.</EmptyState>}</li>}
               </ul>
@@ -2506,8 +2527,10 @@ export function ChatsPage({
                   one continuous thread. Ways in rather than threads being
                   worked in, so they lead and do not fold. */}
               {(shownKos || shownSurfaces.length > 0) && (
-                <ul className="chats-streams">
-                  {orchestrator && shownKos && (
+                <ul className={rowsIn("chats-streams")}>
+                  {orchestrator && shownKos && (phoneRows ? (
+                    <ChatRow id={orchestrator.id} name={orchestrator.title} href={hrefFor({ name: "chats", id: orchestrator.id })} lead={<Face seed={KOS_SEED} look={faceLookOf(kos)} size={28} mood={moodOf(orchestrator.activity)} label="" />} {...phoneRow(orchestrator)} />
+                  ) : (
                     <li>
                       <a
                         className={`chats-item ${orchestrator.id === activeId ? "is-active" : ""}`}
@@ -2530,8 +2553,10 @@ export function ChatsPage({
                         </span>
                       </a>
                     </li>
-                  )}
-                  {shownSurfaces.map((c) => (
+                  ))}
+                  {shownSurfaces.map((c) => phoneRows ? (
+                    <ChatRow key={c.id} id={c.id} name={surfaceName(c.channel ?? c.title)} href={hrefFor({ name: "chats", id: c.id })} lead={<HashIcon size={15} title="" />} tone="muted" {...phoneRow(c)} />
+                  ) : (
                     <li key={c.id}>
                       <a
                         className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
@@ -2587,13 +2612,14 @@ export function ChatsPage({
                   ) : (
                     /* A row is the project. It opens as its own page, with
                        its orchestrator and agents; nothing unfolds here. */
-                    <ul className="chats-projects">
+                    <ul className={rowsIn("chats-projects")}>
                       {shownProjects.map((p) => {
                         // Keyed apart from the chats' menus: a project's own
                         // thread is a conversation with an id of its own.
                         const menuKey = `proj:${p.slug}`;
                         // One with no thread yet is never the open chat, not even where none is open.
                         const here = p.thread !== undefined && p.thread.id === activeId;
+                        if (phoneRows) return <ChatRow key={p.slug} id={menuKey} name={p.name} href={hrefFor({ name: "project", slug: p.slug })} lead={<ProjectMark slug={p.slug} name={p.name} colour={p.colour} />} working={p.busy} here={here} onOpen={() => onOpenProject(p.slug)} />;
                         return (
                           <li key={p.slug}>
                             <div className="chats-row">
@@ -2667,8 +2693,10 @@ export function ChatsPage({
                   open={q !== "" || folds.isOpen("scheduled") || scheduled.some((c) => c.id === activeId)}
                   {...(q ? {} : { onToggle: () => folds.toggle("scheduled") })}
                 >
-                  <ul className="chats-jobs">
-                    {scheduled.map((c) => (
+                  <ul className={rowsIn("chats-jobs")}>
+                    {scheduled.map((c) => phoneRows ? (
+                      <ChatRow key={c.id} id={c.id} name={c.title} href={hrefFor({ name: "chats", id: c.id })} lead={<ClockIcon size={15} />} tone="violet" {...phoneRow(c)} />
+                    ) : (
                       <li key={c.id}>
                         <a
                           className={`chats-item chats-item--job ${c.id === activeId ? "is-active" : ""}`}
@@ -2703,7 +2731,7 @@ export function ChatsPage({
                   open={q !== "" || folds.isOpen("chats")}
                   {...(q ? {} : { onToggle: () => folds.toggle("chats") })}
                 >
-                  <ul className="chats-flat">
+                  <ul className={rowsIn("chats-flat")}>
                     {filtered.slice(0, chatRows.shown).map((c) => renderChat(c, undefined, live))}
                     {chatRows.more && <GrowMore onMore={chatRows.more} />}
                     {filtered.length === 0 && (

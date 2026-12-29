@@ -270,10 +270,10 @@ for (const width of [375, 390]) {
       await open("/chats/primary%3Aowner");
       await until(`!!document.querySelector(".chat-head-open")`);
       await tap(".chat-head-open");
-      await until(`!!document.querySelector(".chats-sheet .chats-flat .chats-row")`);
+      await until(`!!document.querySelector(".chats-sheet .list-row[data-row-hold]")`);
       await pause(400);
       // A phone's row draws no ⋯: a long press holds its menu.
-      const row = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chats-sheet .chats-flat .chats-row .chats-item").getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
+      const row = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chats-sheet .list-row[data-row-hold]").getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
       await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [row] });
       await pause(700);
       await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });

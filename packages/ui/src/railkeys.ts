@@ -6,7 +6,8 @@ import type { KeyboardEvent } from "react";
  * the rows (a chat, a project, KOS's own row) and the up arrow from the first
  * goes back to the search. Each row's ⋯ stays a Tab stop of its own.
  */
-const ROW = "a.chats-item, a.chats-root";
+const CHAT = "a.chats-item, a.list-row-main";
+const ROW = `${CHAT}, a.chats-root`;
 const RAIL = ".chats-list";
 
 function rowsOf(from: Element): HTMLElement[] {
@@ -23,7 +24,7 @@ export function railSearchKeys(e: KeyboardEvent<HTMLInputElement>): void {
     first.focus();
   } else if (e.key === "Enter" && e.currentTarget.value.trim() !== "") {
     // The first chat found, not KOS's own row, which the search leaves standing.
-    const hit = rowsOf(e.currentTarget).find((r) => r.matches("a.chats-item"));
+    const hit = rowsOf(e.currentTarget).find((r) => r.matches(CHAT));
     if (!hit) return;
     e.preventDefault();
     hit.click();

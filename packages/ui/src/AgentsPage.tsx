@@ -584,13 +584,9 @@ const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, cu
   return (
     <Row
       id={a.name}
+      title={title}
       label={title}
-      title={
-        <>
-          <span className="list-row-title-text">{title}</span>
-          {a.thread?.unread && <span className="unread-dot" aria-label="unread" />}
-        </>
-      }
+      unread={a.thread?.unread ?? false}
       lead={<Face seed={a.name} look={a.face ?? {}} size={30} mood={moodOf(a.thread?.activity, { paused })} label="" />}
       bareLead
       // A phone's line is too short for both: when it runs is what tells one blob's row from another's; what it is for is in its page, paused in its pill.

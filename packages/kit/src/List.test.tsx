@@ -685,6 +685,27 @@ function Pane({ mode, onClose = () => undefined }: { mode: PaneMode; onClose?: (
   );
 }
 
+describe("a row that is a link, or unread", () => {
+  it("opens in the app on a plain press, and leaves any other to the browser", () => {
+    const onOpen = vi.fn();
+    render(<ul><Row id="c1" title="Weekend menu" href="#/chats/c1" onOpen={onOpen} /></ul>);
+    const link = screen.getByRole("link", { name: "Weekend menu" });
+    expect(link.getAttribute("href")).toBe("#/chats/c1");
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onOpen).toHaveBeenCalledWith("c1");
+  });
+
+  it("says unread with its name, and draws it before the time on a phone", () => {
+    render(<ul><Row id="c1" title="Weekend menu" unread time="6h" onOpen={vi.fn()} /></ul>);
+    expect(screen.getByRole("button", { name: "Weekend menu, unread" })).not.toBeNull();
+    const time = document.querySelector(".list-row-time")!;
+    expect(time.firstElementChild?.className).toBe("unread-dot");
+    expect(time.textContent).toBe("6h");
+  });
+});
+
 describe("DetailPane", () => {
 
   it("beside, sits after the list under the bar and the filters, with its actions and danger line", () => {

@@ -46,6 +46,8 @@ export interface RowProps {
   status?: ReactNode;
   /** When, right-aligned at one width; on a phone, the end of the title's line. */
   time?: ReactNode;
+  /** Something in it is newer than the owner has seen: a dot after its name, or on a phone before its time, the name heavier. */
+  unread?: boolean;
   /** In the time's place under the pointer or the focus. */
   actions?: ReactNode;
   /** The one thing to do about the row (a failure's Fix), always there, last in the trail: after the time, at the row's edge. */
@@ -72,6 +74,8 @@ export interface RowProps {
   /** The row took the focus (a press, a Tab): the keys move here, so j and Shift+j go on from it. */
   onFocus?: (id: string) => void;
   onOpen?: (id: string) => void;
+  /** Where it opens, as a link of its own: a new tab or window is the browser's, a plain press is `onOpen`'s. */
+  href?: string;
   /** A press on the lead chooses; `extend` with Shift held. On touch a tap on the lead opens, and a long press chooses only where the row has no menu (`onHold`), whose Select does it. */
   onChoose?: (id: string, extend: boolean) => void;
   /** The list is choosing (rows are chosen, or it was asked to Select): a finger's tap anywhere on the row chooses it rather than opening it. */
@@ -177,9 +181,10 @@ export function Row(props: RowProps): ReactElement {
   const phone = useSheetMode();
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
-  const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
+  const said = [props.unread && "unread", chosen && "chosen"].filter(Boolean);
+  const name = said.length > 0 && plainName !== undefined ? [plainName, ...said].join(", ") : props.label;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
-  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", props.unread && "is-unread", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
     <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
       {props.lead}
@@ -191,17 +196,19 @@ export function Row(props: RowProps): ReactElement {
    * of one line, and a compact one, keep both at the row's end.
    */
   const has = (n: ReactNode): boolean => n !== undefined && n !== null && n !== false && n !== "";
+  const dot = props.unread && <span className="unread-dot" aria-hidden="true" />;
+  const time = phone && dot ? <>{dot}{props.time}</> : props.time;
   const lined = phone && size !== "compact" && (size === "two" || (has(props.time) && has(props.status)));
   const endsId = useId();
-  const ends = lined ? [has(props.time) && `${endsId}t`, has(props.status) && `${endsId}s`].filter(Boolean).join(" ") : "";
-  const titleLine = <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}</span>;
+  const ends = lined ? [has(time) && `${endsId}t`, has(props.status) && `${endsId}s`].filter(Boolean).join(" ") : "";
+  const titleLine = <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}{!phone && dot}</span>;
   const words = lined ? (
     <>
       <span className="list-row-line">
         {titleLine}
-        {has(props.time) && (
+        {has(time) && (
           <span id={`${endsId}t`} className="list-row-time">
-            {props.time}
+            {time}
           </span>
         )}
       </span>
@@ -236,6 +243,8 @@ export function Row(props: RowProps): ReactElement {
       )}
     </>
   );
+  // One of the two, typed as the button: what it is given is the same but for where it goes.
+  const Main = (props.href === undefined ? "button" : "a") as "button";
   return (
     <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...(props.onHold ? { "data-row-hold": "" } : {})} onPointerDown={onPointerDown} onContextMenu={onContextMenu} {...longPress}>
       {props.onChoose ? (
@@ -260,8 +269,8 @@ export function Row(props: RowProps): ReactElement {
       {props.edit !== undefined ? (
         <div className="list-row-edit">{props.edit}</div>
       ) : props.onOpen ? (
-        <button
-          type="button"
+        <Main
+          {...(props.href === undefined ? { type: "button" as const } : { href: props.href })}
           className="list-row-main"
           data-row-main=""
           tabIndex={props.current === false ? -1 : 0}
@@ -276,11 +285,15 @@ export function Row(props: RowProps): ReactElement {
               props.onChoose(id, e.shiftKey);
               return;
             }
+            if (props.href !== undefined) {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+            }
             props.onOpen?.(id);
           }}
         >
           {words}
-        </button>
+        </Main>
       ) : (
         <span className="list-row-main list-row-main--still">{words}</span>
       )}
@@ -302,9 +315,9 @@ export function Row(props: RowProps): ReactElement {
       {props.edit === undefined && (
         <span className="list-row-trail">
           {!lined && props.status}
-          {((!lined && props.time !== undefined) || (!phone && props.actions !== undefined)) && (
+          {((!lined && time !== undefined) || (!phone && props.actions !== undefined)) && (
             <span className="list-row-end">
-              {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
+              {time !== undefined && <span className="list-row-time">{time}</span>}
               {!phone && props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
             </span>
           )}
