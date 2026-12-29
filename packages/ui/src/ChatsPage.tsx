@@ -104,6 +104,7 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
+import { stillThere } from "./gonepages.js";
 import { goBack, goTo, openRoot } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
@@ -897,7 +898,13 @@ export function ChatsPage({
   const configuring = editing ? conversations.find((c) => c.id === editing.id) : undefined;
   // A chat the address names that is in no list, archived included: said so, not the landing in its place.
   const strayKey = activeId && !active && !loading && !project && !agent ? `chat:${activeId}` : null;
-  const stray = useFound(strayKey, () => api.conversations(true).then((all) => all.some((c) => c.id === activeId)));
+  const stray = useFound(strayKey, () =>
+    api.conversations(true).then((all) => {
+      const found = all.some((c) => c.id === activeId);
+      if (found) stillThere("chat", activeId!);
+      return found;
+    }),
+  );
   // Opening a chat puts the cursor in its box: that is what you came to do. Keyed on the chat being drawn, not
   // on its id alone: the box is not there until the list has the chat, and focus was left on the page. Not over
   // something else that has the focus (a dialog, a field), and not on a phone, where it would raise the keyboard.

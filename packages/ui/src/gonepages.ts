@@ -21,6 +21,11 @@ export function listRead(kind: Kind, ids: readonly string[]): void {
   lists.set(kind, now);
 }
 
+/** Opened, though its list has it no more: an archived chat. */
+export function stillThere(kind: Kind, id: string): void {
+  gone.delete(`${kind}:${id}`);
+}
+
 /** A file or a folder moved to the trash, or put back. Nothing lists them all. */
 export function fileGone(path: string, is = true): void {
   if (is) gone.add(`file:${path}`);

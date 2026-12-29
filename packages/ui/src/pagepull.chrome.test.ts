@@ -153,6 +153,24 @@ describe.skipIf(!CHROME)("the pull back to the page before, in a real Chrome", (
     expect(await value(`window.asked`)).toBe(1);
   }, 60_000);
 
+  it.each(["the pull", "the bar"])("does nothing on a late yes once another page is shown, asked by %s", async (by) => {
+    await link("#/guarded");
+    if (by === "the pull") {
+      await pull();
+      await finger("touchEnd");
+    } else await value(`(document.querySelector(".page-bar-back").click(), true)`);
+    await until(`window.asked === 1`);
+    await pause(700);
+    await link("#/next");
+    await value(`(window.answer(true), true)`);
+    await pause(900);
+    expect([await value("location.hash"), await x(), await value(`!!document.querySelector(".page-under, .is-pulled")`)]).toEqual(["#/next", 0, false]);
+    // And the pull is the new page's.
+    await pull();
+    await finger("touchEnd");
+    await until(`location.hash === "#/guarded"`);
+  }, 60_000);
+
   it("stays on a page whose owner stays, whenever that is said, and asks again the next time", async () => {
     await link("#/guarded");
     for (const [n, wait] of [[1, 0], [2, 1000]] as const) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fileGone, listRead, passed } from "./gonepages.js";
+import { fileGone, listRead, passed, stillThere } from "./gonepages.js";
 
 const HERE = "#/home";
 
@@ -18,6 +18,15 @@ describe("pages Back goes past", () => {
     expect(pages.filter((p) => passed(p, HERE))).toEqual(pages);
     listRead("chat", ["a"]);
     expect(passed("#/chats/a", HERE)).toBe(false);
+  });
+
+  it("not an archived chat that was opened again", () => {
+    listRead("chat", ["b"]);
+    listRead("chat", []);
+    expect(passed("#/chats/b", HERE)).toBe(true);
+    stillThere("chat", "b");
+    listRead("chat", []);
+    expect(passed("#/chats/b", HERE)).toBe(false);
   });
 
   it("a file in the trash, and what is in a folder there", () => {

@@ -97,13 +97,28 @@ export interface BarPress {
  */
 export const PageBarShell = createContext<{ menu?: ReactNode; sender?: (Omit<PageBack, "leave"> & { always: boolean }) | undefined; press?: RefObject<BarPress[]> }>({});
 
+/** A page's `leave`, for as long as the page is shown: a late answer (a slow save) never takes away the page the owner has gone on to. */
+function whileHere(leave: NonNullable<PageBack["leave"]>): NonNullable<PageBack["leave"]> {
+  return async (go) => {
+    const asked = window.location.hash;
+    let went = false;
+    await leave(() => {
+      if (window.location.hash !== asked) return;
+      went = true;
+      go();
+    });
+    return went;
+  };
+}
+
 /** The Back a bar shows: to the page that sent you here, else the page's own. */
 export function useBarBack(own: PageBack | undefined): PageBack | undefined {
   const { sender, press } = useContext(PageBarShell);
   const toSender = sender !== undefined && (own !== undefined || sender.always);
   const to = toSender ? sender : own;
   const latest = useRef<Omit<BarPress, "toSender"> | undefined>(undefined);
-  latest.current = to && { go: to.onBack, ask: own?.leave };
+  const ask = own?.leave && whileHere(own.leave);
+  latest.current = to && { go: to.onBack, ask };
   const has = to !== undefined;
   useEffect(() => {
     if (!press || !has) return undefined;
@@ -119,7 +134,7 @@ export function useBarBack(own: PageBack | undefined): PageBack | undefined {
       press.current = press.current.filter((p) => p !== mine);
     };
   }, [press, has, toSender]);
-  return to && { label: to.label, onBack: () => (own?.leave ? void own.leave(to.onBack) : to.onBack()) };
+  return to && { label: to.label, onBack: () => (ask ? void ask(to.onBack) : to.onBack()) };
 }
 
 /**
