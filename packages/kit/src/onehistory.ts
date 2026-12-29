@@ -15,11 +15,16 @@
  * to one, here as in a tab. A link on the page to one of KOS's addresses is
  * taken as it is pressed. An entry that comes about all the same (a frame's,
  * a page KOS was left for) is taken up as the browser says it.
+ *
+ * A browser puts the window's scroll back on Back and Forward, a place kept
+ * with each entry. With one entry it keeps none, so that is done here too.
  */
 
 interface Entry {
   url: string;
   state: unknown;
+  /** How far down the window was as it was left. */
+  scroll?: number;
 }
 
 /** The entries and which is shown, kept for the app across a reload. */
@@ -37,7 +42,7 @@ function read(w: Window): { entries: Entry[]; at: number } | undefined {
   try {
     const { entries, at } = JSON.parse(w.sessionStorage.getItem(KEPT_KEY) ?? "") as { entries: Entry[]; at: number };
     const sound = Array.isArray(entries) && entries.length <= ENTRIES_MAX && entries.every((e) => new URL(e.url).origin === w.location.origin) && Number.isInteger(at) && at >= 0 && at < entries.length;
-    return sound ? { entries: entries.map(({ url, state }) => ({ url, state: state ?? null })), at } : undefined;
+    return sound ? { entries: entries.map(({ url, state, scroll }) => ({ url, state: state ?? null, scroll: Number(scroll) || 0 })), at } : undefined;
   } catch {
     return undefined;
   }
@@ -89,6 +94,10 @@ export function keepOneEntry(w: Window = window): { more: () => boolean; stop: (
       // Kept for this page's life only.
     }
   };
+  /** Marks how far down the entry shown is, as it is left. */
+  const leave = (): void => {
+    entries[at]!.scroll = w.scrollY;
+  };
   /** The entry shown, as a new one after the last; those ahead of it are gone. */
   const add = (): void => {
     entries = [...entries.slice(0, at + 1), shown()].slice(-ENTRIES_MAX);
@@ -137,11 +146,17 @@ export function keepOneEntry(w: Window = window): { more: () => boolean; stop: (
         done();
         throw err;
       }
+      leave();
       at = to;
       save();
       // Set going first: a step asked for as the popstate is heard comes after it.
       hashed(from, done);
       popped();
+      // As a browser does, once the popstate is heard and what it drew is drawn, before the hashchange and any frame.
+      queueMicrotask(() => {
+        const y = entry.scroll ?? 0;
+        if (at === to && w.scrollY !== y) w.scrollTo(0, y);
+      });
     });
   };
   const go = (by = 0): void => {
@@ -155,6 +170,7 @@ export function keepOneEntry(w: Window = window): { more: () => boolean; stop: (
     const from = w.location.href;
     const url = new URL(href.startsWith("#") ? href : `#${href}`, from).href;
     if (url === from) return;
+    leave();
     replace(null, "", url);
     add();
     // As a browser goes to a fragment: its popstate at once, its hashchange after.
@@ -180,6 +196,7 @@ export function keepOneEntry(w: Window = window): { more: () => boolean; stop: (
     Object.create(theirs, {
       length: { get: () => entries.length },
       pushState: method((state: unknown, unused: string, url?: string | URL | null): void => {
+        leave();
         replace(state, unused, url);
         add();
       }),

@@ -67,8 +67,11 @@ browser's, and nothing above it knows. In a tab and on a desk it never starts.
   `touch.ts`): a touch that starts in a strip 24 px wide is prevented, a tap
   there is clicked by the page, and a drag down scrolls with no glide after
   it lifts. A touch that starts inside a frame is not covered, nor the right
-  edge. An artifact's page makes none (`HISTORY_GUARD`), and a PDF shown
-  after another is a frame of its own.
+  edge. An artifact's pushes stay in its frame (`HISTORY_GUARD`), but one
+  that sets its own `location.hash`, or a link followed inside a PDF, still
+  makes an entry. A frame given another document is a frame of its own.
+- The browser puts no scroll back with one entry, so each entry's is kept
+  with it and put back as a browser would, before `keepScroll`.
 
 **The service worker** (`packages/ui/sw/worker.ts`, its routing in
 `src/swroute.ts`) keeps one thing: the dashboard's own built files of one

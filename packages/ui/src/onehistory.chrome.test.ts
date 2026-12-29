@@ -18,10 +18,11 @@ import { stopChrome } from "./chrometest.js";
 
 const ENTRY = `
 import { goTo, keepOneEntry, startHistory } from "./navhistory.js";
+import { keepScroll } from "./scrollmemory.js";
 const plain = Object.getOwnPropertyDescriptor(History.prototype, "length").get;
 const one = new URLSearchParams(location.search).has("app") ? keepOneEntry() : undefined;
 if (!new URLSearchParams(location.search).has("bare")) startHistory();
-Object.assign(window, { goTo, one, held: () => plain.call(history) });
+Object.assign(window, { goTo, one, keepScroll, held: () => plain.call(history) });
 window.heard = [];
 const say = (what) => heard.push([what, location.hash, history.state && history.state.n !== undefined ? history.state.n : null].join(" "));
 addEventListener("popstate", (e) => { say("popstate " + (e.hasUAVisualTransition === true)); if (window.onceOnPop) { const f = window.onceOnPop; window.onceOnPop = null; f(); } });
@@ -74,7 +75,7 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
     const app = (await build({ stdin: { contents: ENTRY, resolveDir: import.meta.dirname, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", logLevel: "silent", define: { "process.env.NODE_ENV": '"production"' } })).outputFiles[0]!.text;
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><a id="link" href="#/files"><b>Files</b></a><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><a id="link" href="#/files"><b>Files</b></a><div style="height:4000px"></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -123,6 +124,27 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
     const [tab, app] = heard.map((h) => (name === "two Backs at once" ? { ...h, events: [h.events.filter((e) => e.startsWith("popstate")), h.events.filter((e) => e.startsWith("hashchange")).map((e) => e.split(" ").slice(0, 4).join(" "))] } : h));
     expect(app).toEqual(tab);
     expect(await value<number>("held()")).toBe(1);
+  });
+
+  it.each(["tab", "app"])("puts the window back where each entry was left, its top too, on Back and Forward: %s", async (query) => {
+    await open(query);
+    // As the app does, for a page that has yet to grow (scrollmemory.ts).
+    await value("(keepScroll(), true)");
+    const at = async (act: string): Promise<unknown> => (await hear(act), value("[location.hash, scrollY]"));
+    expect(await at(`goTo("#/b")`)).toEqual(["#/b", 0]);
+    await at("scrollTo(0, 600)");
+    expect(await at("history.back()")).toEqual(["#/chats", 0]);
+    expect(await at("history.forward()")).toEqual(["#/b", 600]);
+    // A link lands where the page is; the page it left keeps its place, over a Back of two and a reload.
+    await at(`goTo("#/c")`);
+    await at("scrollTo(0, 300)");
+    expect(await at("history.go(-2)")).toEqual(["#/chats", 0]);
+    expect(await at("history.go(2)")).toEqual(["#/c", 300]);
+    await raw("Page.reload");
+    await pause(200);
+    await ready();
+    expect(await at("history.back()")).toEqual(["#/b", 600]);
+    expect(await at("history.back()")).toEqual(["#/chats", 0]);
   });
 
   it("holds one entry through links, Back and Forward, and says so", async () => {
@@ -207,10 +229,13 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
 
   it("holds one entry though a frame shows one file after another, as a frame of its own each", async () => {
     await open("app");
-    const drawn = (fresh: boolean): Promise<number> => value(`(async () => { let f; for (const p of ["/?one", "/?two", "/?three"]) { if (!f || ${fresh}) { f?.remove(); f = document.createElement("iframe"); f.src = p; document.body.append(f); } else f.src = p; await new Promise((r) => (f.onload = () => setTimeout(r, 100))); } return held(); })()`);
-    expect(await drawn(true)).toBe(1);
+    const drawn = (fresh: boolean, by: "src" | "srcdoc"): Promise<number> => value(`(async () => { let f; for (const p of ["/?one", "/?two", "/?three"]) { if (!f || ${fresh}) { f?.remove(); f = document.createElement("iframe"); f.${by} = p; document.body.append(f); } else f.${by} = p; await new Promise((r) => (f.onload = () => setTimeout(r, 100))); } return held(); })()`);
+    expect(await drawn(true, "src")).toBe(1);
+    expect(await drawn(true, "srcdoc")).toBe(1);
     // Sent on once its load is over: during it the browser puts the next in its place.
-    // What the key on a PDF's frame is for (FilePreview, FilePane).
-    expect(await drawn(false)).toBeGreaterThan(1);
+    // What the key on each of those frames is for (FilePreview, FilePane, OfficeView, CustomHtml).
+    const srcs = await drawn(false, "src");
+    expect(srcs).toBeGreaterThan(1);
+    expect(await drawn(false, "srcdoc")).toBeGreaterThan(srcs);
   });
 });

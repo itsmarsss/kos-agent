@@ -69,6 +69,21 @@ describe("the file preview", () => {
     expect(frame.getAttribute("srcdoc")).toContain("<p>Resume of Kenny</p>");
   });
 
+  it("draws another theme's document in a frame of its own, which sent on would be an entry in the browser's history", async () => {
+    vi.spyOn(api, "officeView").mockResolvedValue({ kind: "doc", format: "docx", html: "<p>Resume of Kenny</p>", notes: [] });
+    const { container } = render(<FileBody file={{ path: "cv.docx", size: 9, modifiedAt: 0, text: "Resume of Kenny", language: "", extracted: "docx, 1 paragraph" }} />);
+    const first = await waitFor(() => container.querySelector("iframe.office-doc") ?? Promise.reject(new Error("no document yet")));
+    document.documentElement.style.setProperty("--bg", "#123456");
+    act(() => void (document.documentElement.dataset["theme"] = "light"));
+    try {
+      await waitFor(() => expect(container.querySelector("iframe.office-doc")!.getAttribute("srcdoc")).toContain("#123456"));
+      expect(container.querySelector("iframe.office-doc")).not.toBe(first);
+    } finally {
+      document.documentElement.style.removeProperty("--bg");
+      delete document.documentElement.dataset["theme"];
+    }
+  });
+
   it("says what happens to an attachment once, for a moment, and never again", () => {
     vi.useFakeTimers();
     try {
