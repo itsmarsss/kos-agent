@@ -535,6 +535,15 @@ struct ChatModelTests {
     #expect(from == [.menu, .card])
   }
 
+  @Test func aKOSThatReadsNoPlaceIsGivenAYesOnTheCardAlone() {
+    let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    model.ask(.init(id: "1", tool: "shell.run", whole: ["Run: git status"]))
+    #expect(!model.opensToApprove("1", keyed: false))
+    model.places = { false }
+    #expect(model.opensToApprove("1", keyed: false))
+  }
+
   @Test func aKeysYesGoesMarkedAndOnlyWhereKOSSaysAKeyMay() {
     let model = ChatModel()
     var decided: [(id: String, keyed: Bool)] = []

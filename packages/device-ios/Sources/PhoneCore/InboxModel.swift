@@ -34,6 +34,9 @@ public final class InboxModel: ObservableObject {
   /// Told when one is decided here, so the chat's card and the glance's row go too.
   public var settled: (String) -> Void = { _ in }
 
+  /// Whether KOS reads where a yes was given: one that does not is told nothing of it, and is given a yes on the card alone.
+  public var places: () -> Bool = { false }
+
   /// How many decided a page reads, as the dashboard's Inbox does.
   public static let pageSize = 25
 
@@ -129,6 +132,7 @@ public final class InboxModel: ObservableObject {
   public func decide(_ ask: Routes.Pending, approved: Bool, remember: Bool = false, code: String? = nil, from: DecidedFrom) async -> Bool {
     let typed = code.flatMap(OneTimeCode.typed)
     guard !deciding.contains(ask.id), !(approved && ask.asksCode && typed == nil) else { return true }
+    if approved, from != .card, !places() { return false }
     deciding.insert(ask.id)
     defer { deciding.remove(ask.id) }
     if approved { haptics.done() } else { haptics.tap() }
@@ -136,7 +140,7 @@ public final class InboxModel: ObservableObject {
       var body: [String: JSONValue] = ["id": .number(Double(ask.id))]
       if approved && remember { body["remember"] = .bool(true) }
       if approved, let typed { body["code"] = .string(typed) }
-      if approved { body["from"] = .string(from.rawValue) }
+      if approved, places() { body["from"] = .string(from.rawValue) }
       try await dashboard.post(approved ? "/api/approve" : "/api/deny", body: .object(body))
       waiting.edit { $0 = $0.without(ask.id) }
       refused[ask.id] = nil

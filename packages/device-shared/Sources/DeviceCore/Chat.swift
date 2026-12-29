@@ -588,8 +588,8 @@ public enum ChatEvent: Sendable {
   /// What an @ may name, by the start of it.
   case mentions(String)
   /// `code` is the one-time code typed on the card of an ask for one; it goes only with a yes.
-  /// `keyed` (a key gave it) and `from` (where) go only with a yes too.
-  case decide(approval: String, approved: Bool, remember: Bool, code: String? = nil, keyed: Bool = false, from: DecidedFrom)
+  /// `keyed` (a key gave it) and `from` (where) go only with a yes too; no `from` to a KOS that does not read one.
+  case decide(approval: String, approved: Bool, remember: Bool, code: String? = nil, keyed: Bool = false, from: DecidedFrom?)
   case list
   case switchTo(conversation: String)
   case models

@@ -225,6 +225,24 @@ struct InboxTests {
     #expect(ask.rowYes(onCard: true).opens)
   }
 
+  /// A KOS from before `from` refuses a body that has it: its card's yes is sent as it knows it, and a row's opens the card.
+  @Test func anOlderKOSIsToldNoPlaceAndARowOpensTheCard() async throws {
+    let rig = try await Rig.online()
+    rig.line.places = false
+    let kos = Routed(rig: rig)
+    let inbox = rig.phone.board.inbox
+    let ask = Routes.Pending(id: 41, tool: "shell.run", requestedAt: 1, whole: ["Run: git status"])
+    #expect(await inbox.decide(ask, approved: true, from: .row) == false)
+    #expect(kos.request("/api/approve") == nil && inbox.refused.isEmpty)
+    let decide = Task { await inbox.decide(ask, approved: true, from: .card) }
+    await kos.await(1)
+    #expect(kos.request("/api/approve")?["body"] as? NSDictionary == ["id": 41])
+    try await kos.refuse("/api/approve", "No.")
+    _ = await decide.value
+    #expect(await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) == .refused("Not approved yet: the notification may not show all of it."))
+    #expect(!rig.line.events.contains("chat.decide"))
+  }
+
   @Test func decidedInTheChatTheRowGoesHereToo() async throws {
     let rig = try await Rig.online()
     let kos = Routed(rig: rig)

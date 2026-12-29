@@ -142,6 +142,8 @@ export interface Welcome {
   signature: string;
   /** This KOS shows devices its chats: one that has not shown a device its chat yet is only slow to, as while it starts. */
   chat: true;
+  /** This KOS reads where a yes was given (`from`): to one that does not say so a device names none, and takes its yes on the card alone. */
+  places: 1;
   /** To a Mac that proved it is here: KOS's proof that it is the KOS on this computer (keys.ts, hostHereProof). */
   here?: string;
 }

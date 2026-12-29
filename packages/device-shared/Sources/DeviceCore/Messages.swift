@@ -74,7 +74,8 @@ public enum Inbound: Equatable {
   case challenge(protocol: Int, nonce: String)
   /// `here`: KOS's proof it runs on this computer, sent to a Mac that proved the same (HereProof.verifyHost).
   /// `chat`: KOS shows devices its chats, so one it has not shown yet is only slow to come.
-  case welcome(name: String, signature: String, here: String?, chat: Bool = false)
+  /// `places`: KOS reads where a yes was given (`DecidedFrom`).
+  case welcome(name: String, signature: String, here: String?, chat: Bool = false, places: Bool = false)
   case call(Call)
   case face(FaceDrawing)
   /// The dashboard's theme and the palette it is drawn in, after the welcome and whenever either changes.
@@ -91,7 +92,7 @@ public enum Inbound: Equatable {
       return .challenge(protocol: m.protocolVersion, nonce: m.nonce)
     case "welcome":
       let m = try decoder.decode(WelcomeBody.self, from: data)
-      return .welcome(name: m.name, signature: m.signature, here: m.here, chat: m.chat ?? false)
+      return .welcome(name: m.name, signature: m.signature, here: m.here, chat: m.chat ?? false, places: (m.places ?? 0) >= 1)
     case "call":
       let m = try decoder.decode(CallHeader.self, from: data)
       return .call(Call(id: m.id, method: m.method, raw: data))
@@ -133,6 +134,7 @@ public enum Inbound: Equatable {
     let signature: String
     let here: String?
     let chat: Bool?
+    let places: Int?
   }
 
   private struct FaceBody: Decodable {

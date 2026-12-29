@@ -666,6 +666,8 @@ public final class ChatModel: ObservableObject {
   /// `code` is the one-time code typed on the card of an ask for one.
   /// `keyed` for a yes a key gave, `from` where it was given.
   public var decide: (_ approval: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool, _ from: DecidedFrom) -> Void = { _, _, _, _, _, _ in }
+  /// Whether KOS reads where a yes was given: one that does not is given it on the card alone.
+  public var places: () -> Bool = { true }
   public var list: () -> Void = {}
   public var switchTo: (String) -> Void = { _ in }
   public var chooseModel: (String) -> Void = { _ in }
@@ -835,6 +837,12 @@ public final class ChatModel: ObservableObject {
   private func quoted(_ quote: Quote?, beside: Quote?) -> String {
     guard let quote, let beside, quote.text != beside.text else { return "" }
     return "> \(quote.text.replacingOccurrences(of: "\n", with: "\n> "))\n\n"
+  }
+
+  /// Whether a yes to this ask, given off its card, opens the card instead.
+  public func opensToApprove(_ id: String, keyed: Bool) -> Bool {
+    guard let ask = asks.first(where: { $0.id == id }) else { return false }
+    return !places() || ask.opensToApprove(keyed: keyed)
   }
 
   /// An approval answered: its card goes at once, and a yes goes on working. A yes to an ask for a one-time code

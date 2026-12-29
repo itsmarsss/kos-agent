@@ -556,6 +556,8 @@ A yes says where it was given: `from`, `"card"`, `"row"`, `"menu"` or
 `"push"`, here and on `chat.decide`. Off the card, KOS judges that ask again
 then, and takes the yes only where it has a `whole` ([below](#push)) and nothing
 bars it, or `barred.plain` says it is a command the chat's Auto would have run.
+A KOS that reads `from` says `places` in its welcome; to any other an app
+sends none, and takes its yes on the card alone.
 A place KOS does not know is a row's, and so is none named by an app whose
 hello says `places`. Else the ask waits: `/api/approve` answers
 `error` with why, a sentence, and `chat.decide` gets that ask again as
@@ -1038,7 +1040,7 @@ with a pin.
 }
 ```
 
-3. KOS: `{ "t": "welcome", "name": "<device name>", "signature": "<Ed25519 over 'kos-device/1|host|<device nonce>|<device id>'>", "chat": true, "here"?: "<HMAC-SHA256 under the local secret over 'kos-device/1|host-here|<device nonce>|<device id>'>" }`.
+3. KOS: `{ "t": "welcome", "name": "<device name>", "signature": "<Ed25519 over 'kos-device/1|host|<device nonce>|<device id>'>", "chat": true, "places": 1, "here"?: "<HMAC-SHA256 under the local secret over 'kos-device/1|host-here|<device nonce>|<device id>'>" }`.
    `chat` says this KOS shows devices its chats, so one whose chat has not
    come in 6 seconds is still starting ("Connecting"), not one that cannot
    talk there.

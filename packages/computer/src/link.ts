@@ -233,7 +233,7 @@ export class DeviceLink {
       const signature = signText(this.deps.hostKey.privateKey, hostProof(frame.nonce, device.id));
       // A Mac proved here is told KOS is here too, with the same secret: it opens the vault only for this KOS.
       const here = mac && this.here && this.deps.localKey ? { here: hostHereProof(this.deps.localKey, frame.nonce, device.id) } : {};
-      this.socket.send(JSON.stringify({ t: "welcome", name: device.name, signature, chat: true, ...here }));
+      this.socket.send(JSON.stringify({ t: "welcome", name: device.name, signature, chat: true, places: 1, ...here }));
       this.deps.onReady(this);
       return;
     }

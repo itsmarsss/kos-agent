@@ -16,6 +16,7 @@ final class FakeLine: Line {
   var onUpdate: ((UpdateNotice) -> Void)?
   var state: () -> DeviceState = { .phone }
   var chats = false
+  var places = true
 
   private(set) var started: Pairing?
   private(set) var sent: [[String: Any]] = []

@@ -435,13 +435,14 @@ public final class Phone: ObservableObject {
     chat.decide = { [weak self] id, approved, remember, code, keyed, from in
       self?.glance.settled(id)
       self?.board.inbox.settledElsewhere(id)
-      self?.decided(.decide(approval: id, approved: approved, remember: remember, code: code, keyed: keyed, from: from), id)
+      self?.decided(.decide(approval: id, approved: approved, remember: remember, code: code, keyed: keyed, from: self?.place(from)), id)
     }
     glance.decide = { [weak self] id, approved, remember, code, from in
       self?.chat.settled(id)
       self?.board.inbox.settledElsewhere(id)
-      self?.decided(.decide(approval: id, approved: approved, remember: remember, code: code, from: from), id)
+      self?.decided(.decide(approval: id, approved: approved, remember: remember, code: code, from: self?.place(from)), id)
     }
+    board.inbox.places = { [weak self] in self?.line?.places == true }
     board.inbox.settled = { [weak self] id in
       self?.chat.settled(id)
       self?.glance.settled(id)
@@ -546,11 +547,16 @@ public final class Phone: ObservableObject {
 
   // MARK: Notifications
 
+  private static let notShownWhole = "Not approved yet: the notification may not show all of it."
+
+  /// Where a yes was given, for a KOS that reads it; nothing for one that does not.
+  private func place(_ from: DecidedFrom) -> DecidedFrom? { line?.places == true ? from : nil }
+
   /// Approve or Deny pressed on an ask's notification, the app perhaps not open: the line is dialled if it is
   /// down, the decision goes over it as any of the phone's does, and the line is closed again once KOS has
   /// settled the ask, if the app is still off screen. A yes counts only from a notification that held the whole ask.
   public func decide(fromNotification id: String, category: String, approved: Bool) async -> PushDecision {
-    if approved && !PushNote.approves(category) { return .refused("Not approved yet: the notification may not show all of it.") }
+    if approved && !PushNote.approves(category) { return .refused(Self.notShownWhole) }
     load()
     guard let paired else { return .unreached }
     defer {
@@ -560,6 +566,7 @@ public final class Phone: ObservableObject {
       if line == nil { dial(paired) } else { line?.redialNow() }
     }
     guard await waits.until(within: timing.wakeWithin, sleep: timing.sleep, { [weak self] in self?.chat.online == true }) else { return .unreached }
+    if approved, line?.places != true { return .refused(Self.notShownWhole) }
     settledByKOS.remove(id)
     refusedByKOS[id] = nil
     chat.settled(id)

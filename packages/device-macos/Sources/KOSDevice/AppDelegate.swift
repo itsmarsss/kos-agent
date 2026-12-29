@@ -156,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.send = { [unowned self] origin, message in lines[origin]?.send(message) }
     chat.target = { [unowned self] in chatTarget() }
     chat.shows = { [unowned self] in lines[$0]?.chats == true }
+    chat.readsPlaces = { [unowned self] in lines[$0]?.places == true }
     chat.faceOf = { origin in Self.face(of: origin) }
     chat.isHidden = { [unowned self] bundle in settings.isHidden(bundle) }
     chat.typedFields = { [unowned self] in controller.typedFields }
@@ -244,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
     // A yes that needs the card (the menu does not say all of it, there is a code to type, or a key gave it and only a button may) opens the window to it.
     menu.onDecide = { [unowned self] id, approved, keyed in
-      if approved, chat.model.asks.first(where: { $0.id == id })?.opensToApprove(keyed: keyed) == true { chat.open(to: id) } else { chat.model.answer(id, approved: approved, keyed: keyed, from: .menu) }
+      if approved, chat.model.opensToApprove(id, keyed: keyed) { chat.open(to: id) } else { chat.model.answer(id, approved: approved, keyed: keyed, from: .menu) }
     }
     chat.model.onRefused = { [unowned self] id in chat.open(to: id) }
     // Every status KOS tells the window moves the menu bar, the window and whether the Mac stays awake for it.
