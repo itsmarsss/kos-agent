@@ -606,7 +606,7 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
 /* A list's pane beside the list: toasts in the corner left of it, never over its verbs; with a sheet, at the top left, over the dimmed list. */
 body:has(.finder-body .list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
 body:has(.list-layout--beside.has-pane) .kos-toasts { right: calc(var(--page-side) + 380px + 0.5rem); }
-body:has(.list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
+body:has(.kos-leaves:not([data-leaving]) .list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
 body:has(:where(.drawer)) .kos-toasts {
   top: auto;
   bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + var(--control-h) + 2rem);

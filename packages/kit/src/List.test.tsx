@@ -740,6 +740,35 @@ describe("DetailPane", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
+  it("as a sheet, stays while it leaves and takes nothing by then, and is not kept beside the list's room", () => {
+    vi.useFakeTimers();
+    try {
+      const onClose = vi.fn();
+      const at = (open: boolean): ReactElement => (
+        <ListLayout bar={null} mode="sheet" pane={open && <DetailPane title="Recap" onClose={onClose} backLabel="Blobs" />}>
+          <p>The list</p>
+        </ListLayout>
+      );
+      const { rerender } = render(at(true));
+      rerender(at(false));
+      const sheet = document.querySelector(".list-pane--sheet")!;
+      expect(sheet.closest("[inert][data-leaving]")).not.toBeNull();
+      fireEvent.click(document.querySelector(".list-pane-backdrop")!);
+      fireEvent.click(within(sheet as HTMLElement).getByRole("button", { name: "Close", hidden: true }));
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(onClose).not.toHaveBeenCalled();
+      // Opened again before it had gone: the same one, taking presses again.
+      rerender(at(true));
+      expect(document.querySelector(".list-pane--sheet")).toBe(sheet);
+      expect(sheet.closest("[inert]")).toBeNull();
+      rerender(at(false));
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(document.querySelector(".list-pane")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("on a phone, is the page: its own bar with back, the primary pair at the thumb, the list gone", () => {
     const onClose = vi.fn();
     const { container } = render(<Pane mode="page" onClose={onClose} />);

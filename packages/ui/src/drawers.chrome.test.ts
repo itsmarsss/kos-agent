@@ -51,6 +51,8 @@ interface Over {
 
 const CLOSE = (box: string): string => `document.querySelector(${JSON.stringify(box)}).querySelector('button[aria-label^="Close"]')`;
 const DRAWER = ".drawer";
+/** Get Info by its keys, once the folder is read. */
+const INFO = `document.querySelector(".finder-main [data-path], .finder-main [data-row-id]") && ({ click: () => document.querySelector(".finder-main").dispatchEvent(new KeyboardEvent("keydown", { key: "i", metaKey: true, bubbles: true, cancelable: true })) })`;
 const EVERY: Over[] = [
   { name: "a task's model, in Settings", width: 1280, page: "/settings/models", opens: press("Edit"), box: DRAWER, shuts: CLOSE(DRAWER), way: "x" },
   { name: "a task's model, on a phone", width: 375, page: "/settings/models", opens: press("Edit"), box: DRAWER, shuts: CLOSE(DRAWER), way: "y" },
@@ -60,6 +62,8 @@ const EVERY: Over[] = [
   { name: "a build's log", width: 1280, page: "/builds", opens: `document.querySelector("main .agent")`, box: ".term", shuts: `document.querySelector(".term-close")`, way: "x" },
   { name: "a project's panel over its chat", width: 820, page: "/project/bakery/project%3Abakery", opens: `document.querySelector(".chats-panel-toggle")`, box: PANEL, shuts: `document.querySelector(".chats-panel-backdrop")`, way: "x" },
   { name: "a project's panel, on a phone", width: 390, page: "/project/bakery/project%3Abakery", opens: `document.querySelector(".chats-panel-toggle")`, box: PANEL, shuts: `document.querySelector(".chats-panel-backdrop")`, way: "y" },
+  { name: "a blob's own pane, over its list", width: 820, page: "/blobs", opens: `document.querySelector("main [data-row-id] .list-row-main")`, box: ".list-pane--sheet", shuts: CLOSE(".list-pane--sheet"), way: "x" },
+  { name: "a file's own pane, over its folder", width: 820, page: "/files", opens: INFO, box: ".list-pane--sheet", shuts: CLOSE(".list-pane--sheet"), way: "x" },
   { name: "a new folder's name", width: 1280, page: "/files", opens: press("New folder"), box: ".modal", shuts: CLOSE(".modal"), way: "fade" },
 ];
 
