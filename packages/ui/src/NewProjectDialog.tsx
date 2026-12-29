@@ -5,7 +5,7 @@ import { Field, SheetFoot, toast } from "@kos/kit";
 
 import { fieldErrorOf } from "./api.js";
 import { Drawer } from "./Drawer.js";
-import { offOwnLayer } from "./navhistory.js";
+import { goTo, offOwnLayer } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { Select } from "./Select.js";
 import { isCoarse } from "./touch.js";
@@ -82,7 +82,7 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
         toast.success(`Made ${made.name}`);
         onClose();
         // The form's own entry goes first: a step back off it that landed after the project would leave the project.
-        offOwnLayer(() => (window.location.hash = href));
+        offOwnLayer(() => goTo(href));
       })
       .catch((err: unknown) => {
         if (opening.current !== mine) return void toast.error(`Could not make “${name}”`, { description: errorWords(err instanceof Error ? err.message : String(err)) });

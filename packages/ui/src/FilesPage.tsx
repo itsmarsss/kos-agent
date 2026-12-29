@@ -8,7 +8,7 @@ import { Finder } from "./finder/Finder.js";
 import { hashParam, useHashParam } from "./hashparams.js";
 import { openedFileHref } from "./finder/open.js";
 import { parentOf } from "./finder/model.js";
-import { previousHash, replaceHash } from "./navhistory.js";
+import { goTo, previousHash, replaceHash } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 
 /**
@@ -125,7 +125,7 @@ export function FilesPage({ path: named, onOpen, onAsk }: FilesPageProps): React
         {...(at.focus && Number.isInteger(shown) && shown > 0 ? { focusLine: shown } : {})}
         onNavigate={(to, opening) => {
           if (to === null) onOpen();
-          else if (opening) window.location.hash = openedFileHref(to);
+          else if (opening) goTo(openedFileHref(to));
           // The file view put away: back to the folder it was opened over, never a new entry that Back would open it again from.
           else if (opened) shutFile(to);
           else onOpen(to);

@@ -69,7 +69,7 @@ import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
-import { closeTo, goBack, openRoot, replaceHash, sender } from "./navhistory.js";
+import { closeTo, goBack, goTo, openRoot, replaceHash, sender } from "./navhistory.js";
 import { usePagePull, useSender } from "./pagepull.js";
 import { jobTitle } from "./schedulewords.js";
 
@@ -465,7 +465,7 @@ export function App(): React.ReactElement {
   }, [pages]);
 
   const go = (r: Route): void => {
-    window.location.hash = hrefFor(r);
+    goTo(hrefFor(r));
   };
   /** A page as Back names it: a chat and a project by their own names, the rest by their page's. */
   const placeNamed = (hash: string): string => {
@@ -722,7 +722,7 @@ export function App(): React.ReactElement {
     openTarget: (target) => {
       const href = targetHref(target, (id) => placeOf(id, conversations.find((c) => c.id === id)));
       if (href) {
-        window.location.hash = href;
+        goTo(href);
         return;
       }
       // A run or a call: its record, over Runs, as a row there opens it.
@@ -938,7 +938,7 @@ export function App(): React.ReactElement {
           {...arrives}
           transition={ease}
         >
-          <PageCrash title={pageName(route, named)} onBack={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = hrefFor({ name: "home" })))}>
+          <PageCrash title={pageName(route, named)} onBack={() => (window.history.length > 1 ? window.history.back() : goTo(hrefFor({ name: "home" })))}>
             {body}
           </PageCrash>
         </m.div>
@@ -1435,7 +1435,7 @@ export function App(): React.ReactElement {
         onOpen={(job) => {
           // Opened by its address, as a link to it is: Back and its × go back to the list through it.
           setEditingCron({ job, fromRoute: true });
-          window.location.hash = hrefFor({ name: "crons", job: String(job.id) });
+          goTo(hrefFor({ name: "crons", job: String(job.id) }));
         }}
         onNew={() => setEditingCron({})}
         onRunNow={(job) => void runCronNow(job.id, jobTitle(job.name))}

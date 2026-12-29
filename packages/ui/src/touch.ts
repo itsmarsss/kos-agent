@@ -130,16 +130,18 @@ function scrollUnder(from: Element | null, by: number, win: Window): number {
  * is clicked here, on what was pressed, and a drag down scrolls what is
  * under it by the finger's travel (no glide after it lifts). A drag across
  * is the menu's (watchEdgeSwipe) or a pushed page's (kit, PagePush), which
- * hear the touch's moves as before. Heard as the touch is captured: a pushed
+ * hear the touch's moves as before. `wanted` says whether there is anything
+ * for iOS to slide to: with nothing (keepOneEntry), the edge is the page's
+ * like any other of it. Heard as the touch is captured: a pushed
  * page keeps its edge's touchstart from going further up.
  */
-export function takeEdges(win: Window = window): () => void {
+export function takeEdges(wanted: () => boolean, win: Window = window): () => void {
   const doc = win.document;
   let at: { x: number; y: number; target: Element | null; moved: boolean; down: boolean; went: number } | null = null;
   const down = (e: TouchEvent): void => {
     const t = e.touches[0];
     at = null;
-    if (!t || e.touches.length !== 1 || !e.cancelable || t.clientX > EDGE || !win.matchMedia(PHONE).matches) return;
+    if (!t || e.touches.length !== 1 || !e.cancelable || t.clientX > EDGE || !win.matchMedia(PHONE).matches || !wanted()) return;
     // preventDefault on the edge's touchstart blocks iOS's navigation swipe since 13.4: pqina.nl/blog/blocking-navigation-gestures-on-ios-13-4
     e.preventDefault();
     at = { x: t.clientX, y: t.clientY, target: e.target instanceof Element ? e.target : null, moved: false, down: false, went: 0 };

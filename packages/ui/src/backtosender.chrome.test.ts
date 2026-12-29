@@ -26,7 +26,7 @@ const hash = (): Promise<string> => value("location.hash");
 const at = (to: string): Promise<void> => until(`location.hash.split("?")[0] === ${JSON.stringify(to)}`);
 /** To a page by a link on this one. */
 const link = async (to: string): Promise<void> => {
-  await value(`(location.hash = ${JSON.stringify(to)}, true)`);
+  await value(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(to)}; document.body.append(a); a.click(); a.remove(); return true; })()`);
   await at(to);
   await drawn();
 };

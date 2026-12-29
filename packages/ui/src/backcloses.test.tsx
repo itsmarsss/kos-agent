@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useBackCloses } from "./backcloses.js";
 import { useStickToBottom } from "./composer.js";
-import { position, replaceHash, startHistory } from "./navhistory.js";
+import { goTo, position, replaceHash, startHistory } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange, a let-go) run. */
 const settle = (): Promise<void> => act(() => new Promise<void>((r) => setTimeout(r, 30)));
@@ -79,7 +79,7 @@ describe("an overlay Back closes", () => {
     const start = position();
     const view = render(<Look />);
     expect(position()).toBe(start + 1);
-    window.location.hash = "#/files/a.md?open=1";
+    goTo("#/files/a.md?open=1");
     await settle();
     expect(view.getByText("shut")).toBeTruthy();
     // A busy browser: the step past lands some time after it is asked for.
@@ -194,7 +194,7 @@ describe("a thread, on Back", () => {
     // The reader scrolls up: row 7 is at the top, 30 of it above the edge.
     box.scrollTop = 730;
     box.dispatchEvent(new Event("scroll"));
-    window.location.hash = "#/artifacts/x";
+    goTo("#/artifacts/x");
     await settle();
     view.unmount();
     history.back();
@@ -211,9 +211,9 @@ describe("a thread, on Back", () => {
     expect(back.scrollTop).toBe(830);
     again.unmount();
     // A link to the same chat is a new entry: the newest.
-    window.location.hash = "#/inbox";
+    goTo("#/inbox");
     await settle();
-    window.location.hash = "#/chats/a";
+    goTo("#/chats/a");
     await settle();
     const fresh = render(<Thread chat="a" heights={heights} />);
     const box3 = fresh.getByTestId("box");
@@ -227,7 +227,7 @@ describe("a thread, on Back", () => {
     // 20 px above the bottom: close, but not there, so its place is kept, not "the newest"; two replies come in while away.
     box.scrollTop = 1880;
     box.dispatchEvent(new Event("scroll"));
-    window.location.hash = "#/artifacts/y";
+    goTo("#/artifacts/y");
     await settle();
     view.unmount();
     history.back();
@@ -279,7 +279,7 @@ describe("a thread, on Back", () => {
     // Picture 7 at the top, 30 of it above the edge.
     box.scrollTop = 730;
     box.dispatchEvent(new Event("scroll"));
-    window.location.hash = "#/artifacts/z";
+    goTo("#/artifacts/z");
     await settle();
     view.unmount();
     history.back();
@@ -311,7 +311,7 @@ describe("an overlay with an address of its own", () => {
     await settle();
     expect(position()).toBe(start + 1);
     // A link away: the address moves on, the page goes with it, and its overlay's entry is kept.
-    window.location.hash = "#/chats/b";
+    goTo("#/chats/b");
     await settle();
     view.unmount();
     await settle();

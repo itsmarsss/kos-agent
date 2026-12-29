@@ -147,7 +147,7 @@ function PeekArt({ entry, paused }: { entry: Shown; paused: boolean }): ReactEle
   const drawn = drawnAs(entry);
   const artifact = useArtifactAt(drawn === "artifact" ? entry.path : null);
   if (drawn === "picture") return <Thumb path={entry.path} name={entry.name} edge={512} iconSize={56} version={entry.modifiedAt} />;
-  if (drawn === "pdf") return <Signed url={pdfViewUrl(entry.path)} renew={false}>{(src) => <iframe className="finder-peek-frame" src={`${src}#toolbar=0&navpanes=0&view=FitH`} title={entry.name} tabIndex={-1} />}</Signed>;
+  if (drawn === "pdf") return <Signed url={pdfViewUrl(entry.path)} renew={false}>{(src) => <iframe key={src} className="finder-peek-frame" src={`${src}#toolbar=0&navpanes=0&view=FitH`} title={entry.name} tabIndex={-1} />}</Signed>;
   if (drawn === "artifact" && artifact === undefined) return <Skeleton className="finder-peek-skeleton" />;
   if (artifact) return <ArtifactShot artifact={artifact} entry={entry} />;
   return <Contents entry={entry} paused={paused} />;

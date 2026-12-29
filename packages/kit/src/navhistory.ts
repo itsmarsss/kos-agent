@@ -26,6 +26,8 @@
  * then read as a new page.
  */
 
+import { goTo } from "./onehistory.js";
+
 interface Stamp {
   kosPos: number;
   /**
@@ -381,7 +383,7 @@ export function openRoot(href: string): void {
   const w = win ?? window;
   // The page shown already is not opened again, and makes no entry to mark.
   rootNext = w.location.hash !== href;
-  w.location.hash = href;
+  goTo(href);
 }
 
 /** The entry's name, for what is kept of a page by the entry it was left on (`at`: this one). */

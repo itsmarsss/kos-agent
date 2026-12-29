@@ -10,6 +10,7 @@ import { hrefFor } from "./routes.js";
 import { useSignedUrl } from "./signed.js";
 import { socket } from "./socket.js";
 import { Thinking, ThoughtLines, thoughtPeek } from "./Thinking.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * A step's summary with the file it names openable: "Read blobs/verity/blob.md"
@@ -30,12 +31,12 @@ function Summary({ text }: { text: string }): ReactElement {
             title={`Open ${run.path}`}
             onClick={(e) => {
               e.stopPropagation();
-              window.location.hash = hrefFor({ name: "files", path: run.path! });
+              goTo(hrefFor({ name: "files", path: run.path! }));
             }}
             onKeyDown={(e) => {
               if (e.key !== "Enter") return;
               e.stopPropagation();
-              window.location.hash = hrefFor({ name: "files", path: run.path! });
+              goTo(hrefFor({ name: "files", path: run.path! }));
             }}
           >
             {run.text}

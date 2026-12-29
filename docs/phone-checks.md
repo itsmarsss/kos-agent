@@ -184,6 +184,14 @@ on the step, and a decision on what a disagreement fails.
   a transition looks right, are not seen: only that one ran.
 - Nothing of the phone itself: safe areas, the home bar, the edge swipe,
   the keyboard, the standalone display mode.
+- iOS's own page swipe, which needs a history entry to slide to
+  (docs/pwa.md). `onehistory.chrome.test.ts` holds that the browser has one
+  entry and that Back is heard as in a tab; `packages/ui/src/oneentry/` runs
+  the history, overlay, phone stack, pushed page and scroll suites again in
+  that mode. The swipe itself is tried on a phone, in the Home Screen app:
+  in from each edge on a chat, after a Back, while a list still glides, with
+  a second finger down, over an open artifact and a PDF, and with the phone
+  on its side.
 - Chrome on a desk drawing 390 px is not a phone's Chrome, and the static
   checks read what is written, not what a script builds (a width read from
   a `ResizeObserver`, a class set by code).

@@ -13,6 +13,7 @@ import { MentionPicker } from "./MentionPicker.js";
 import { inSentence } from "../ArtifactAsk.js";
 import { Modal } from "../Modal.js";
 import { heightBucket, heightGate, ownerIn, rememberHeight, rememberedHeight, revealAllowed, revealInDashboard, saveAllowed, type EditTold, type HeightGate, type Reveal } from "./frameheight.js";
+import { goTo } from "../navhistory.js";
 
 /**
  * An HTML page, the way a Claude artifact is shown: the agent's document in a
@@ -791,7 +792,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
             const ids = had.has(String(args.id)) ? had : await refetchIds(press, had);
             const no = openRefusal(state, args.id, (id) => ids.has(id));
             if (no) return reply(m.id, { error: no });
-            window.location.hash = hrefFor({ name: "artifacts", id: String(args.id) });
+            goTo(hrefFor({ name: "artifacts", id: String(args.id) }));
             reply(m.id, { result: { opened: true } });
           });
           return;
