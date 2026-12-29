@@ -30,6 +30,7 @@ export function pendingView(a: PendingAction): AskView {
     ...(a.after ? { after: a.after } : {}),
     // The host's plain sentence, which reads what the turn read; and the rule's own words under Details.
     ...(a.notice ? { notice: a.notice } : {}),
+    ...(a.warns ? { warns: true } : {}),
     ...(a.detail ? { detail: a.detail } : {}),
   };
 }

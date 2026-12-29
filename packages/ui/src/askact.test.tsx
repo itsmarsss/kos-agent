@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { askLabel, askView, type AskBar, type AskSecret, type AskTargets } from "@kos/shared";
+import { askLabel, askView, type AskBar, type AskSecret, type AskTargets, type TaintSource } from "@kos/shared";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -29,13 +29,18 @@ interface Kind {
   targets?: AskTargets;
   secret?: AskSecret;
   barred?: AskBar;
+  /** What the asking turn had read, for the asks it alone held. */
+  taint?: TaintSource[];
 }
+
+/** No turn waits on any of them, and each was asked for a reason: said on every surface with the act. */
+const DETACHED = "stopped" as const;
 
 const mill: AskSecret = { handle: "mill-login", label: "Mill portal", kind: "login", fields: ["password"], origin: "https://portal.example.com", frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] };
 const money: AskBar = { reason: "acts on a checkout or payment page", category: "money" };
 
 const KINDS: Record<string, Kind> = {
-  "one click": { tool: "browser.act", args: { actions: [{ click: "@e12" }], url: "https://portal.example.com/checkout" }, targets: { e12: { role: "button", name: "Place order" } }, barred: money, act: ["Click the button “Place order”"] },
+  "one click": { tool: "browser.act", args: { actions: [{ click: "@e12" }], url: "https://portal.example.com/checkout" }, targets: { e12: { role: "button", name: "Place order" } }, barred: money, taint: [{ kind: "page", name: "portal.example.com" }], act: ["Click the button “Place order”"] },
   "a run of steps": { tool: "browser.act", args: { actions: [{ click: "@e1" }, { open: "https://portal.example.com/pay" }] }, act: ["Click", "portal.example.com/pay"] },
   "script in a page": { tool: "browser.eval", args: { code: "document.forms[0].submit()" }, act: ["document.forms[0].submit()"] },
   "a handoff": { tool: "browser.handoff", args: { reason: "sign in to the portal" }, act: ["sign in to the portal"] },
@@ -59,8 +64,8 @@ const KINDS: Record<string, Kind> = {
 };
 
 /** The ask as the host sends it: laid out, and named for a list. */
-function sent({ tool, args, targets, secret, barred }: Kind): PendingAction {
-  const { title, notice, after } = askView({ tool, args, reason: "a risky step", ...(targets ? { targets } : {}), ...(secret ? { secret } : {}) });
+function sent({ tool, args, targets, secret, barred, taint }: Kind): PendingAction {
+  const { title, notice, warns, after, detached, detail } = askView({ tool, args, reason: "a risky step", detached: DETACHED, ...(taint ? { taint, heldByTaint: true } : {}), ...(targets ? { targets } : {}), ...(secret ? { secret } : {}) });
   return {
     id: 7,
     tool,
@@ -72,7 +77,11 @@ function sent({ tool, args, targets, secret, barred }: Kind): PendingAction {
     label: askLabel({ tool, args: JSON.stringify(args), rule: null, secret: secret ?? null, barred: barred ?? null }),
     barred: barred ?? { reason: "a risky step", category: "other" },
     ...(notice ? { notice } : {}),
+    ...(warns ? { warns } : {}),
     ...(after ? { after } : {}),
+    ...(detached ? { detached } : {}),
+    ...(detail ? { detail } : {}),
+    ...(taint ? { heldByTaint: true } : {}),
     ...(targets ? { targets } : {}),
     ...(secret ? { secret } : {}),
   };
@@ -113,7 +122,16 @@ const SURFACES: Record<string, (ask: PendingAction) => Promise<Element>> = {
 
 describe.each(Object.entries(SURFACES))("what a yes does, read in %s", (_, open) => {
   it.each(Object.entries(KINDS))("%s", async (_name, kind) => {
-    const words = read(await open(sent(kind)));
+    const ask = sent(kind);
+    const root = await open(ask);
+    const words = read(root);
     for (const act of kind.act) expect(words).toContain(act);
+    // What it warns of is read beside it, not folded away: why it asks, what was read first, that no turn waits.
+    for (const line of [ask.notice, ask.after, ask.detached]) if (line) expect(words).toContain(line);
+    expect(ask.detached).toBeTruthy();
+    if (kind.taint) {
+      expect(ask.after).toMatch(/^After reading/);
+      expect(root.querySelector(".kos-ask-notice")?.classList.contains("kos-ask-detached")).toBe(ask.warns === true);
+    }
   });
 });
