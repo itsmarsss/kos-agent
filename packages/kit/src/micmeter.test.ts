@@ -197,7 +197,7 @@ describe("the level beside the browser's recognizer", () => {
     ["a quiet room", () => 0.002],
     ["a loud fan", () => at(-25 + 1.5 * Math.sin(Date.now() / 90))],
     ["steady music", () => at(-30 + 4 * Math.sin(Date.now() / 160))],
-    ["a cough now and then", () => (Date.now() % 15_000 < 300 ? 0.1 : 0.001)],
+    ["a knock now and then", () => (Date.now() % 15_000 < 150 ? 0.1 : 0.001)],
   ])("is kept through %s with nobody speaking, however many listenings it lasts", async (_, level) => {
     vi.useFakeTimers();
     const worst: number[] = [];
@@ -216,6 +216,22 @@ describe("the level beside the browser's recognizer", () => {
       worst.push(r.beside.costly ? 2 : (r.beside.wordless ?? 0));
     }
     expect(worst).toEqual(CLOCKS.map(() => 0));
+  });
+
+  it("is kept through two minutes of coughs, each as long as a word", async () => {
+    vi.useFakeTimers();
+    for (const clock of CLOCKS) {
+      vi.setSystemTime(clock);
+      const r = rig(async () => meter(() => (Date.now() % 15_000 < 300 ? 0.1 : 0.001)));
+      await r.listen();
+      r.engine().onaudiostart?.();
+      for (let ended = 0; ended < 13; ended++) {
+        await lasts(9_000);
+        r.engine().onend?.();
+      }
+      r.recognizer.cancel();
+      expect(r.beside.costly).toBeUndefined();
+    }
   });
 
   it("is kept through a loud fan though each time it says nothing for its first half second", async () => {
@@ -261,6 +277,32 @@ describe("the level beside the browser's recognizer", () => {
         const nth = await letGoIn(clock, () => false);
         expect(nth).toBeGreaterThan(2);
         expect(nth).toBeLessThan(12);
+      }
+    });
+
+    it.each([
+      [500, 20_000],
+      [500, 30_000],
+      [1_000, 30_000],
+    ])("add up, %i ms said at a time with %i ms of quiet between", async (said, quiet) => {
+      vi.useFakeTimers();
+      for (const clock of CLOCKS) {
+        vi.setSystemTime(clock);
+        const mic = heard();
+        const r = rig(async () => meter(() => mic.level()));
+        await r.listen();
+        r.engine().onaudiostart?.();
+        let times = 0;
+        while (!r.beside.costly && times < 40) {
+          mic.level = () => 0.002;
+          await lasts(quiet);
+          mic.level = voice;
+          await lasts(said);
+          r.engine().onend?.();
+          times += 1;
+        }
+        r.recognizer.cancel();
+        expect(times).toBeLessThan(25);
       }
     });
 
