@@ -1,5 +1,6 @@
 import { cronDeferred, cronFailure, cronOutcome, type CronExecResult } from "../cron/executor.js";
 import { CronScheduler, type FireOutcome, type KillSwitch } from "../cron/scheduler.js";
+import { atLimit, due, Look, ranOut } from "../cron/look.js";
 import type { CronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
 import { unreadableNote } from "../ops/backup.js";
@@ -50,8 +51,8 @@ export interface CronServiceDeps {
   /** Tell the caretaker how the job did, so a failure is noticed and told. */
   report: (key: string, label: string, ok: boolean, error: string | null) => void;
   backup: { ensureRepo: () => Promise<void>; take: (message: string) => Promise<{ skipped: string[] }> };
-  /** Run the job in its own thread with the guarded toolbox. The kernel's. */
-  run: (job: CronJob) => Promise<CronExecResult>;
+  /** Run the job in its own thread with the guarded toolbox. The kernel's. `look`: what its tools hand over. */
+  run: (job: CronJob, look: Look) => Promise<CronExecResult>;
   /**
    * The conversation a job's runs speak in, which is the lane it queues on:
    * a blob's thread for a blob's job, so it waits behind the owner's turn
@@ -60,6 +61,12 @@ export interface CronServiceDeps {
   place?: (job: CronJob) => string;
   /** Why a scheduled run should wait now (the model out of reach, a dark wake), or null when it may start. */
   ready?: (job: CronJob) => Promise<string | null>;
+  /**
+   * What there is for this job to do, one key a thing, read without a
+   * model; undefined when KOS cannot tell, and such a job always runs. A
+   * scheduled run with nothing due to be handed to it is not started.
+   */
+  work?: (job: CronJob) => string[] | undefined;
   /** Told that a run fired and never reached the model, so the outage is watched from then. */
   unreachable?: (job: CronJob, detail: string) => void;
   /** Told that a run reached the model, which ends any outage its route had. */
@@ -81,7 +88,7 @@ export class CronService {
   start(): void {
     this.scheduler = new CronScheduler(
       this.deps.crons,
-      (job) => this.deps.enqueue(() => this.runLogged(job), this.deps.place?.(job) ?? cronSessionId(job.id)),
+      (job, { scheduled }) => this.deps.enqueue(() => this.runLogged(job, scheduled), this.deps.place?.(job) ?? cronSessionId(job.id)),
       {
         killSwitch: this.deps.killSwitch,
         maxSelfPromptsPerHour: () => this.deps.selfPromptsPerHour(),
@@ -89,6 +96,8 @@ export class CronService {
         catchUpLimitHours: () => this.deps.catchUpHours(),
         onSkip: (job, missedAt, reason) => this.skipped(job, missedAt, reason),
         ...(this.deps.ready ? { ready: this.deps.ready } : {}),
+        idle: (job) => this.idle(job),
+        onIdle: (job) => this.settle(this.deps.runs.start("cron", String(job.id)), job, this.idled(job)),
         deferredBy: (result) => cronDeferred(result as CronExecResult),
         onDefer: (job, _slot, reason) => this.deferred(job, reason),
       },
@@ -154,8 +163,33 @@ export class CronService {
     return failure ? { outcome, ok: false, error: failure } : { outcome, ok: true };
   }
 
+  /** What there is for a job to do. A check that fails says nothing, and the job runs. */
+  private workOf(job: CronJob): string[] | undefined {
+    try {
+      return this.deps.work?.(job);
+    } catch (err) {
+      console.error(`[cron] ${job.name}: could not tell what there is to do: ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
+  }
+
+  /** How a run not started for that goes on the record. */
+  private idled(job: CronJob): CronExecResult {
+    const looks = this.deps.crons.looks(job.id);
+    const work = this.workOf(job) ?? [];
+    return { ran: false, reason: "idle", left: work.length, ...(looks.limit && atLimit(looks, work, Date.now()) ? { limit: looks.limit.runs } : {}) };
+  }
+
+  /** Whether nothing a job has to do is due to be handed to a run now. */
+  private idle(job: CronJob): boolean {
+    const looks = this.deps.crons.looks(job.id);
+    const now = Date.now();
+    const work = this.workOf(job);
+    return work !== undefined && (atLimit(looks, work, now) || work.every((key) => !due(looks.things, key, now)));
+  }
+
   /** One run, on the record: the run log and the health report both hear how it went. */
-  private async runLogged(job: CronJob): Promise<CronExecResult> {
+  private async runLogged(job: CronJob, scheduled: boolean): Promise<CronExecResult> {
     const runId = this.deps.runs.start("cron", String(job.id));
     const key = `cron:${job.id}`;
     try {
@@ -169,8 +203,10 @@ export class CronService {
         this.deps.report(key, job.name, short === null, short);
         return { ran: true, type: "actions", results: [] };
       }
+      // Run now is handed everything again.
+      const look = new Look(scheduled ? this.deps.crons.looks(job.id).things : {}, Date.now(), this.workOf(job) !== undefined);
       // The turn or the steps it runs are this run's: kept on each, so they nest under it.
-      const result = await ranIn.run(runId, () => this.deps.run(job));
+      const result = await ranIn.run(runId, () => this.deps.run(job, look));
       if (result.ran && result.type === "self_prompt" && result.later) {
         /*
          * Its turn is waiting on the owner, and its run with it.
@@ -181,14 +217,14 @@ export class CronService {
          */
         void result.later
           .then(
-            (ended) => this.settle(runId, job, ended),
+            (ended) => this.settle(runId, job, ended, look),
             (err: unknown) => this.fail(runId, job, err),
           )
           // A store closed under it keeps nothing more; the next boot closes the row.
           .catch(() => undefined);
         return result;
       }
-      this.settle(runId, job, result);
+      this.settle(runId, job, result, look);
       return result;
     } catch (err) {
       this.fail(runId, job, err);
@@ -222,8 +258,14 @@ export class CronService {
    * happened; one that ran is judged by its steps, so "Done." over failed
    * steps is not Done.
    */
-  private settle(runId: number, job: CronJob, result: CronExecResult): void {
+  private settle(runId: number, job: CronJob, result: CronExecResult, look?: Look): void {
     const outcome = cronOutcome(result);
+    if (look && result.ran && result.type === "self_prompt") {
+      const work = this.workOf(job);
+      if (work && result.cut === "steps") this.deps.crons.setLooks(job.id, ranOut(this.deps.crons.looks(job.id), work, Date.now()));
+      // Only a run that ended by itself was handed anything for good.
+      else if (work && outcome.status !== "error" && !result.cut && !result.unreachable) this.deps.crons.setLooks(job.id, { things: look.after(work, Date.now()) });
+    }
     this.deps.runs.finish(runId, outcome.status, outcome.error);
     // The model was out of reach: the machine's state, not the job's. It is tried again, and health hears nothing.
     const unreachable = cronDeferred(result);

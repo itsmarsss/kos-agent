@@ -31,6 +31,8 @@ export interface JobTurn {
   stopped?: string;
   /** The model was never reached and the turn did nothing: what the engine threw. */
   unreachable?: string;
+  /** Stopped, or out of steps, before it ended by itself, whatever its reply. */
+  cut?: Cut;
 }
 
 export interface SelfPromptResult {
@@ -44,12 +46,25 @@ export interface SelfPromptResult {
   undelivered?: string;
   /** The model was never reached, so the job did nothing: what the engine said. Not the job's failure; it is tried again. */
   unreachable?: string;
+  /** Stopped, or out of steps, before it ended by itself. */
+  cut?: Cut;
   /** The turn is waiting on the owner: how it ends, once it does. The run is judged on that, not on this. */
   later?: Promise<SelfPromptResult>;
 }
 
+/** How a turn ended short of its own end: the owner's Stop, or its steps used up. */
+export type Cut = "stopped" | "steps";
+
+/** Why a scheduled run was not started when KOS could tell it had nothing new to do, as Runs says it: never "nothing to do" where something waits. */
+export function idleWords(left: number, limit?: number): string {
+  if (left === 0) return "nothing to do";
+  return limit ? `stopped at the step limit ${limit} runs in a row; ${left} left` : `nothing new; ${left} left as ${left === 1 ? "it was" : "they were"}`;
+}
+
 export type CronExecResult =
   | { ran: false; reason: "condition" | "no-agent" }
+  /** Nothing due to hand over; `left`, how many things wait that its runs were handed and left. `limit`: it rests after this many runs in a row that ran out of steps. */
+  | { ran: false; reason: "idle"; left: number; limit?: number }
   | { ran: true; type: "actions"; results: CronActionResult[] }
   | SelfPromptResult;
 
@@ -187,6 +202,7 @@ export function selfPromptResult(job: WrittenJob, turn: JobTurn): SelfPromptResu
     type: "self_prompt",
     finalText: turn.reply,
     steps: turn.steps,
+    ...(turn.cut ? { cut: turn.cut } : {}),
     ...(turn.stopped ? { stopped: turn.stopped } : {}),
     ...(turn.stopped ? {} : undeliveredBy(job, turn)),
   };
@@ -217,7 +233,7 @@ function undeliveredBy(job: WrittenJob, turn: JobTurn): { undelivered?: string }
  * run-it-now path must agree on what "failed" means, and they did not.
  */
 export function cronOutcome(result: CronExecResult): RunOutcome | { status: "skipped"; error: string | null } {
-  if (!result.ran) return { status: "skipped", error: null };
+  if (!result.ran) return { status: "skipped", error: result.reason === "idle" ? idleWords(result.left, result.limit) : null };
   if (result.type === "self_prompt") {
     if (result.unreachable) return { status: "skipped", error: `${UNREACHABLE_REASON}: ${result.unreachable}` };
     if (result.stopped) return { status: "error", error: `Stopped before it finished: ${result.stopped}` };

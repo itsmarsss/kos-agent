@@ -1,25 +1,32 @@
+import { Look } from "../cron/look.js";
 import type { EmbeddingProvider } from "../memory/embeddings.js";
-import type { EventLog } from "../memory/events.js";
+import type { EventLog, MemoryEvent } from "../memory/events.js";
 import { BATCH_CHARS, relatedClaims, takeBatch, trustOf } from "../memory/extractor.js";
-import { GLOBAL_SCOPE, normalizeKey, projectScope, RECALL_MIN_SCORE, tokenize, type FactsStore } from "../memory/facts.js";
+import { GLOBAL_SCOPE, normalizeKey, projectScope, RECALL_MIN_SCORE, tokenize, type Fact, type FactsStore } from "../memory/facts.js";
 import { groundedIn } from "../memory/grounded.js";
-import { importPage, listPages, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
+import { importPage, listPages, pageGaps, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
 import { applyResolution, parseLean } from "../memory/resolve.js";
 import type { ReviewQueue } from "../memory/review.js";
-import type { ObservationStore } from "../memory/observations.js";
+import { clipped, fit, inParts, KEEP_EXCHANGES, LOOK_CHARS, onlyNoted, readThrough, threadParts, threadsToNote, tidyList, unreadKey, type ThreadPart, type UpkeepThreads } from "../memory/upkeep.js";
 import { heardWith, ownerLines } from "../models/heard.js";
 import type { ModelMessage } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
 import { COMPACTED_PREFIX } from "../kernel/compact.js";
-import { historySize, toExchanges } from "../kernel/session.js";
+import { toExchanges } from "../kernel/session.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
-import { isUpkeepRun, turnTaint } from "../kernel/caller.js";
+import { isOwnerTurn, isUpkeepRun, scheduledJob, turnTaint } from "../kernel/caller.js";
 import { maintains } from "./fence.js";
 import { reachOf } from "./sql.js";
 
 /** A scope already qualified by its kind: a project's, a caller's, an agent's own. */
 const QUALIFIED = /^(project|caller|agent):./;
+
+/** The first of these, and how many more. */
+const listed = (items: string[], by = ", "): string => `${items.slice(0, 60).join(by)}${items.length > 60 ? `${by}and ${items.length - 60} more` : ""}`;
+
+/** The most of one event an answer holds, as JSON; more than anything a person types. */
+const EVENT_MAX = 20_000;
 
 /** The most a claim may say; what needs more is a page. */
 const CLAIM_MAX = 600;
@@ -93,13 +100,10 @@ export interface MemoryToolDeps {
   pages?: PageLog;
   /** Days without use before a claim counts as stale. */
   staleDays?: number;
+  /** In a job's run, what it is handed: its lists give what is due and are kept whole. A chat has none, and is given everything. */
+  look?: () => Look | undefined;
   /** Threads, for observations: the transcripts, the conversations, where notes go, and who is busy. */
-  threads?: {
-    sessions: { get: (id: string) => ModelMessage[]; fold: (id: string, part: ModelMessage[], summary: ModelMessage[]) => boolean; retention: () => { maxChars: number } };
-    conversations: { list: (userId: string) => { id: string; title: string; projectSlug: string | null }[] };
-    observations: ObservationStore;
-    busy: () => string[];
-  };
+  threads?: UpkeepThreads & { sessions: { fold: (id: string, part: ModelMessage[], summary: ModelMessage[]) => boolean } };
 }
 
 function str(input: Record<string, unknown>, key: string): string {
@@ -137,6 +141,26 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     for (const id of ids) set.add(id);
     shown.set(source(), set);
   };
+  /*
+   * What was handed over to act on: a job's within its run, a chat's within
+   * the chat. The log is marked read, and a conversation folded, only as far
+   * as that goes, whatever the caller asks: what was not handed over was not
+   * read.
+   */
+  const byChat = new Map<string, Look>();
+  const handed = (): Look => {
+    const run = deps.look?.();
+    if (run) return run;
+    const chat = byChat.get(source()) ?? new Look({}, 0, false);
+    byChat.set(source(), chat);
+    return chat;
+  };
+  /** The current claims a page is a view of. */
+  const claimsOf = (page: string): Fact[] => {
+    const claims = facts.all(ownerId, [pageScope(page)]);
+    return deps.pages?.wanted(page, claims) ?? claims;
+  };
+
   /**
    * "global", "project" (this one), or a project slug; otherwise the scope in
    * play: a blob's own, the project the chat is in, or global.
@@ -315,10 +339,24 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
           tags: { type: "array", items: { type: "string" } },
           limit: { type: "number" },
           history: { type: "boolean", description: "also search everything that was said, by words and meaning, with when and where" },
+          page: { type: "string", description: "alone: all the current claims of this page (profile, or a project's slug), to write it from" },
+          part: { type: "number", description: "with page: the part, as next gives it" },
         },
       },
     },
     async (input) => {
+      if (typeof input.page === "string" && input.page.trim()) {
+        const page = input.page.trim();
+        const parts = inParts(
+          claimsOf(page).map((f) => ({ key: f.key, value: f.value, ...(f.trust === "external" ? { trust: "external" } : {}) })),
+          LOOK_CHARS - 300,
+        );
+        const at = typeof input.part === "number" ? Math.floor(input.part) : 1;
+        if (at !== 1 && !parts[at - 1]) throw new Error(`${page} has ${parts.length} part${parts.length === 1 ? "" : "s"}`);
+        const wanted = new Set(claimsOf(page).map((f) => f.key));
+        const off = facts.all(ownerId, [pageScope(page)]).filter((f) => !wanted.has(f.key)).map((f) => f.key);
+        return JSON.stringify({ page, claims: parts[at - 1] ?? [], ...(off.length ? { off: listed(off) } : {}), ...(at < parts.length ? { part: at, of: parts.length, next: at + 1 } : {}) });
+      }
       const limit =
         typeof input.limit === "number" && input.limit > 0
           ? Math.min(100, Math.floor(input.limit))
@@ -327,12 +365,15 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       const query = typeof input.query === "string" ? input.query : "";
       // A query of several words is held to what per-turn recall is held to: one key hit, the phrase, or two words of a value.
       // One common word ("list") brought seventeen claims into a book search, two of them kept from outside text.
-      const hits = facts.search(ownerId, query, limit, {
+      const run = deps.look?.()?.sized === true;
+      const all = facts.search(ownerId, query, run ? Infinity : limit, {
         ...(tags.length ? { tags } : {}),
         ...(tokenize(query).length > 1 ? { minScore: RECALL_MIN_SCORE } : {}),
       });
+      const hits = all.slice(0, limit);
       const found = hits.map((f) => ({
         key: f.key,
+        ...(run ? { scope: f.scope } : {}),
         value: f.value,
         kind: f.kind,
         tags: f.tags,
@@ -377,6 +418,11 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
           hint:
             "Nothing matched those words. Search again with a single plain noun, or list a tag.",
         });
+      }
+      // In a job's run, what is found is handed over whole too.
+      if (run) {
+        const whole = fit(found, LOOK_CHARS - 300).items;
+        if (whole.length < all.length) return JSON.stringify({ found: whole, more: all.length - whole.length, hint: "Not all: search by a word of a key or by tag, or give page for all of a page's claims." });
       }
       return JSON.stringify(found);
     },
@@ -439,21 +485,36 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     (input) => {
       if (!deps.events || !deps.watermark) throw new Error("memory.unread needs the events log");
       readsTheLog("memory.unread");
-      const chars = typeof input.chars === "number" && input.chars > 500 ? Math.min(input.chars, 40_000) : BATCH_CHARS;
+      const chars = typeof input.chars === "number" && input.chars > 500 ? Math.min(input.chars, LOOK_CHARS) : BATCH_CHARS;
       const fresh = deps.events.since(ownerId, deps.watermark.get(), 500);
-      const batch = takeBatch(fresh, chars);
+      // All of it, but for one no answer could hold: that says how much of it is not here.
+      const whole = (text: string): string => {
+        const shown = clipped(text, EVENT_MAX);
+        return shown.length < text.length ? `${shown}\n[${text.length - shown.length} more characters are not shown]` : text;
+      };
+      const told = (e: MemoryEvent): Record<string, unknown> => ({
+        id: e.id,
+        when: new Date(e.ts).toISOString(),
+        who: e.role,
+        ...(e.projectSlug ? { project: e.projectSlug } : {}),
+        ...(e.trust === "external" ? { via: e.caller, trust: "external" } : {}),
+        text: whole(e.text),
+      });
+      const room = LOOK_CHARS - 500;
+      const batch = fit(takeBatch(fresh, chars), room, told).items;
       show(batch.map((e) => e.id));
-      const related = relatedClaims(facts, ownerId, batch);
+      const events = batch.map(told);
+      const related = fit(
+        relatedClaims(facts, ownerId, batch).map((f) => ({ key: f.key, scope: f.scope, kind: f.kind, value: f.value })),
+        Math.max(0, room - JSON.stringify(events).length),
+      ).items;
+      const look = handed();
+      look.lastEvent = Math.max(look.lastEvent, batch.at(-1)?.id ?? 0);
+      const unread = unreadKey(deps.events, ownerId, deps.watermark.get());
+      if (unread) look.hand([unread]);
       return JSON.stringify({
-        events: batch.map((e) => ({
-          id: e.id,
-          when: new Date(e.ts).toISOString(),
-          who: e.role,
-          ...(e.projectSlug ? { project: e.projectSlug } : {}),
-          ...(e.trust === "external" ? { via: e.caller, trust: "external" } : {}),
-          text: e.text.slice(0, 1500),
-        })),
-        related: related.map((f) => ({ key: f.key, scope: f.scope, kind: f.kind, value: f.value })),
+        events,
+        related,
         cursor: batch.length ? batch[batch.length - 1]!.id : deps.watermark.get(),
         remaining: Math.max(0, fresh.length - batch.length),
       });
@@ -474,6 +535,9 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       const cursor = typeof input.cursor === "number" ? Math.floor(input.cursor) : NaN;
       if (!Number.isFinite(cursor)) throw new Error("cursor must be an event id from memory.unread");
       const current = deps.watermark.get();
+      // Outside text in a batch could ask for a mark past everything, and nothing after would ever be read.
+      const { lastEvent } = handed();
+      if (cursor > current && cursor > lastEvent) throw new Error(lastEvent > current ? `memory.unread gave you events up to ${lastEvent}: mark no further than that` : "nothing was given to you to mark: call memory.unread first");
       if (cursor > current) deps.watermark.set(cursor);
       return JSON.stringify({ readThrough: Math.max(cursor, current) });
     },
@@ -502,20 +566,26 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     {
       name: "memory.review",
       description:
-        "What memory tidying has to look at: pairs of claims that may be one thing or may disagree, claims nobody has used for a long time, and the pages that exist. For the dream job; decide with memory.merge, memory.archive, memory.flag and memory.page.",
-      inputSchema: { type: "object", properties: {} },
+        "What memory tidying has to look at: pairs of claims that may be one thing or may disagree, claims nobody has used for a long time, and the pages that exist. A scheduled run is given what is due, with pagesToWrite naming the pages that are missing or whose claims changed since they were written; when it says more, that many did not fit: decide on these, then call it with the part next gives. For the dream job; decide with memory.merge, memory.archive, memory.flag and memory.page.",
+      inputSchema: { type: "object", properties: { part: { type: "number", description: "as next gives it, for what did not fit before" } } },
     },
-    () => {
+    (input) => {
       const ws = requireServices(ctx).workspace;
-      const staleMs = (deps.staleDays ?? 60) * 86_400_000;
-      return JSON.stringify({
-        pairs: facts.pairs(ownerId).map((p) => ({ why: p.why, a: brief(p.a), b: brief(p.b) })),
-        stale: facts.stale(ownerId, staleMs).slice(0, 50).map(brief),
+      const pair = (p: { why: string; a: Fact; b: Fact }) => ({ why: p.why, a: brief(p.a), b: brief(p.b) });
+      const rest = {
         pages: listPages(ws).map((p) => ({ name: p.name, updated: new Date(p.updatedAt).toISOString().slice(0, 10) })),
-        // The owner edited these since they were written: read them back first.
-        editedPages: deps.pages ? deps.pages.edited(ws) : [],
         projects: [...new Set(facts.all(ownerId).map((f) => f.scope).filter((s) => s.startsWith("project:")))],
         pending: deps.review?.pending().length ?? 0,
+      };
+      const { pairs, stale, edited, toWrite, more } = tidyList({ ownerId, facts, workspace: ws, pages: deps.pages, staleDays: deps.staleDays }, deps.look?.(), { pair, claim: brief }, LOOK_CHARS - JSON.stringify(rest).length - 300);
+      return JSON.stringify({
+        pairs: pairs.map(pair),
+        stale: stale.map(brief),
+        // The owner edited these since they were written: read them back first.
+        editedPages: edited,
+        ...(toWrite ? { pagesToWrite: toWrite } : {}),
+        ...(more ? { more, next: (typeof input.part === "number" ? Math.floor(input.part) : 1) + 1 } : {}),
+        ...rest,
       });
     },
     { floor: "safe" },
@@ -623,16 +693,37 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
   ctx.registerTool(
     {
       name: "memory.page",
-      description: "Write a page the owner can read: memory/<name>.md, rendered from current claims. profile for the owner everywhere, a project slug for that project.",
-      inputSchema: { type: "object", properties: { name: { type: "string" }, markdown: { type: "string" } }, required: ["name", "markdown"] },
+      description: "Write a page the owner can read: memory/<name>.md, rendered from current claims. profile for the owner everywhere, a project slug for that project. Read all its claims first with memory.recall's page, and an existing page with memory.pages: each claim is a line \"- key: value\", and what the page says that is no claim stays, word for word. The answer names what came off it and the claims still missing from it.",
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string" }, markdown: { type: "string" }, off: { type: "array", items: { type: "string" }, description: "only what the owner asked in this chat to have off the page: the claims' keys, or a line that is no claim word for word" } },
+        required: ["name", "markdown"],
+      },
     },
     (input) => {
       if (heldUpkeep()) throw new Error(PAGES_WAIT);
       const ws = requireServices(ctx).workspace;
       const markdown = str(input, "markdown");
-      const page = writePage(ws, str(input, "name"), markdown);
-      deps.pages?.record(page.name, markdown);
-      return JSON.stringify({ wrote: page.path, bytes: page.bytes });
+      const name = str(input, "name");
+      const now = readPage(ws, name);
+      const claims = claimsOf(name);
+      const notOurs = deps.pages?.notOurs(ws, name) ?? [];
+      const off = stringList(input, "off");
+      if (off.length && !(isOwnerTurn() && scheduledJob() === undefined)) throw new Error("only the owner, asking in a chat, has something taken off a page");
+      const gaps = pageGaps(claims, now ?? "", markdown, notOurs);
+      const named = (item: string): boolean => off.includes(item);
+      const dropped = gaps.dropped.filter((key) => !named(key));
+      const lines = gaps.lines.filter((line) => !named(line));
+      // A page is never made smaller than it was by a writer that was not given all of it.
+      if (now !== undefined && deps.pages?.edited(ws).includes(name)) throw new Error(`${name} was edited since it was written: read it back with memory.import_page first`);
+      if (dropped.length) throw new Error(`not written: these are on the page and still stand, so each keeps its line: ${listed(dropped)}`);
+      if (lines.length) throw new Error(`not written: these lines of the page are no claim's, so they stay as they are:\n${listed(lines, "\n")}`);
+      const taken = gaps.missing.filter(named);
+      const gone = [...taken, ...gaps.lines];
+      const missing = gaps.missing.filter((key) => !named(key));
+      const page = writePage(ws, name, markdown);
+      deps.pages?.wrote(name, markdown, facts.all(ownerId, [pageScope(name)]), taken, notOurs.filter((line) => !gaps.lines.includes(line)));
+      return JSON.stringify({ wrote: page.path, bytes: page.bytes, ...(gone.length ? { off: gone } : {}), ...(missing.length ? { missing: listed(missing), note: "each needs its line \"- key: value\", the value as it stands; the page is not up to date until then" } : {}) });
     },
     { floor: "safe" },
     { tags: ["memory"] },
@@ -675,7 +766,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     { tags: ["memory"] },
   );
 
-  const KEEP_EXCHANGES = 4;
+  const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}…` : text);
   const turnText = (m: ModelMessage): string =>
     m.content
       .map((b) =>
@@ -684,41 +775,37 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
             ? ""
             : b.text
           : b.type === "tool_use"
-            ? `[called ${b.name} ${JSON.stringify(b.input).slice(0, 200)}]`
+            ? `[called ${b.name} ${clip(JSON.stringify(b.input), 200)}]`
             : b.type === "tool_result"
               ? // The owner's words heard with a result are theirs, whole after the cut: what they corrected is worth observing.
-                [`[result${b.isError ? " (error)" : ""}: ${heardWith(b).content.slice(0, 300)}]`, ...ownerLines(b)].join("\n")
+                [`[result${b.isError ? " (error)" : ""}: ${clip(heardWith(b).content, 300)}]`, ...ownerLines(b)].join("\n")
               : "",
       )
       .filter(Boolean)
       .join("\n");
+
+  /** A conversation's older exchanges, the ones that stay, and the parts the older are handed over in. */
+  const older = (id: string): { covered: ModelMessage[][]; kept: ModelMessage[][]; parts: ThreadPart[] } => {
+    const exchanges = toExchanges(deps.threads!.sessions.get(id));
+    const covered = exchanges.slice(0, Math.max(0, exchanges.length - KEEP_EXCHANGES));
+    // Another chat's answer is quoted as that chat's, so a note standing in for it keeps it apart from KOS's own words.
+    const told = (m: ModelMessage) => (isAnswer(m) ? { who: "another chat", text: quoteAnswer(turnText(m)) } : { who: m.role === "user" ? "owner" : "kos", text: turnText(m) });
+    return { covered, kept: exchanges.slice(covered.length), parts: threadParts(covered.map((x) => x.map(told).filter((turn) => turn.text))) };
+  };
 
   ctx.registerTool(
     {
       name: "memory.threads",
       description:
         "Conversations whose transcript has grown past the budget and are not busy right now: candidates for an observation. For the observe job.",
-      // No knobs: a reader that could pass a number could talk itself out of
-      // the work. Long is 40% of the history budget, decided here.
+      // No knobs: a reader that could pass a number could talk itself out of the work.
       inputSchema: { type: "object", properties: {} },
     },
     () => {
       const t = deps.threads;
       if (!t) throw new Error("memory.threads needs the conversations");
-      const budget = t.sessions.retention().maxChars;
-      const minChars = Math.round((budget > 0 ? budget : 60_000) * 0.4);
-      const busy = new Set(t.busy());
-      const out = [];
       const who = caller();
-      for (const c of t.conversations.list(ownerId)) {
-        if (busy.has(c.id)) continue;
-        if (!who.everywhere && (who.guest || c.projectSlug !== (who.project ?? null))) continue;
-        const history = t.sessions.get(c.id);
-        const chars = historySize(history);
-        if (chars < minChars || toExchanges(history).length <= KEEP_EXCHANGES) continue;
-        out.push({ id: c.id, title: c.title, ...(c.projectSlug ? { project: c.projectSlug } : {}), messages: history.length, chars, observations: t.observations.count(c.id) });
-      }
-      return JSON.stringify({ threads: out.sort((a, b) => b.chars - a.chars).slice(0, 10), minChars });
+      return JSON.stringify(threadsToNote(t, ownerId, (project) => who.everywhere || (!who.guest && project === (who.project ?? null)), deps.look?.()));
     },
     { floor: "safe" },
     { tags: ["memory"] },
@@ -727,26 +814,29 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
   ctx.registerTool(
     {
       name: "memory.thread",
-      description: "The older part of a conversation, the exchanges an observation would stand in for; the most recent few are left out because they stay.",
-      inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      description: "The older part of a conversation, the exchanges an observation would stand in for; the most recent few are left out because they stay. A long one comes in parts: when it says next, call it for each next part before memory.observe, which stands in only for what you were given.",
+      inputSchema: { type: "object", properties: { id: { type: "string" }, part: { type: "number", description: "the part, as next gives it" } }, required: ["id"] },
     },
     (input) => {
       const t = deps.threads;
       if (!t) throw new Error("memory.thread needs the conversations");
       const id = str(input, "id");
       if (!reachesThread(id, () => t.conversations.list(ownerId))) throw new Error(`${id} is not a conversation of this chat's project`);
-      const exchanges = toExchanges(t.sessions.get(id));
-      const covered = exchanges.slice(0, Math.max(0, exchanges.length - KEEP_EXCHANGES));
+      const { covered, kept, parts } = older(id);
+      const look = handed();
+      const given = look.parts.get(id) ?? new Set<string>();
+      look.parts.set(id, given);
+      // The one asked for, else the first not given yet; all given, from the start again.
+      const at = typeof input.part === "number" ? Math.floor(input.part) : Math.max(0, parts.findIndex((p) => !given.has(p.key))) + 1;
+      const part = parts[at - 1];
+      if (!part) throw new Error(`${id} has ${parts.length} part${parts.length === 1 ? "" : "s"}`);
+      given.add(part.key);
       return JSON.stringify({
         id,
         covering: covered.length,
-        keeping: exchanges.length - covered.length,
-        earlier: t.observations.list(id).map((o) => ({ when: new Date(o.createdAt).toISOString().slice(0, 10), text: o.text })),
-        // Another chat's answer is quoted as that chat's, so a note standing in for it keeps it apart from KOS's own words.
-        turns: covered
-          .flat()
-          .map((m) => (isAnswer(m) ? { who: "another chat", text: quoteAnswer(turnText(m).slice(0, 1500)) } : { who: m.role === "user" ? "owner" : "kos", text: turnText(m).slice(0, 1500) }))
-          .filter((x) => x.text),
+        keeping: kept.length,
+        ...(parts.length > 1 ? { part: at, of: parts.length, ...(at < parts.length ? { next: at + 1 } : {}) } : {}),
+        turns: part.turns,
       });
     },
     { floor: "safe" },
@@ -768,16 +858,21 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       // Rewritten mid-turn, a transcript would lose what the turn is adding to it.
       if (t.busy().includes(id)) throw new Error(`${id} is busy: observe it when its turn has ended`);
       const note = str(input, "note");
-      const history = t.sessions.get(id);
-      const exchanges = toExchanges(history);
-      const covered = exchanges.slice(0, Math.max(0, exchanges.length - KEEP_EXCHANGES));
-      if (covered.length === 0) throw new Error("nothing to cover: the conversation is short enough as it is");
-      const kept = exchanges.slice(covered.length).flat();
+      const { covered: all, kept: recent, parts } = older(id);
+      if (all.length === 0) throw new Error("nothing to cover: the conversation is short enough as it is");
+      const look = handed();
+      const read = readThrough(parts, look.parts.get(id));
+      if (read === 0) throw new Error(`the older part of ${id} was not given to you, or not a whole exchange of it: read it with memory.thread first`);
+      const covered = all.slice(0, read);
+      // Noted again alone, a note only grows, and the chat is long as it was.
+      if (onlyNoted(covered)) throw new Error(read < all.length ? "what you were given is only the note already standing: read the next part first" : "nothing to cover but the note already standing");
+      const kept = [...all.slice(read), ...recent].flat();
       const when = new Date().toISOString().slice(0, 10);
       const earlier = t.observations.list(id);
       const stood = earlier.map((o) => `${new Date(o.createdAt).toISOString().slice(0, 10)}: ${o.text}`).concat(`${when}: ${note}`).join("\n\n");
       // What it covers stays above a line for the owner, as after /compact.
       t.sessions.fold(id, covered.flat(), [{ role: "user", content: [{ type: "text", text: `${COMPACTED_PREFIX}\n\n${stood}` }] }]);
+      look.parts.delete(id);
       const observation = t.observations.add(id, note, covered.flat().length);
       // The log keeps the words; they leave the model's context, not the record.
       if (deps.events) {
@@ -786,7 +881,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
         const toShadow = recent.slice(0, Math.max(0, recent.length - keepEvents)).filter((e) => !e.shadowed).map((e) => e.id);
         deps.events.shadow(toShadow);
       }
-      return JSON.stringify({ observed: id, seq: observation.seq, covered: observation.covered, kept: kept.length });
+      return JSON.stringify({ observed: id, seq: observation.seq, covered: observation.covered, kept: kept.length, ...(read < all.length ? { left: all.length - read } : {}) });
     },
     { floor: "safe" },
     { tags: ["memory"] },

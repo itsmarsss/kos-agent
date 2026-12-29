@@ -72,6 +72,14 @@ export interface AssembledPrompt {
  */
 export const TURN_CONTEXT_HEADER = "## Recalled for this turn";
 
+/** The moment of a turn, as it opens: the owner's clock. */
+const clock = (now: number, timezone: string): string => `Now: ${clockLine(now, timezone)}. Say times in this timezone, in words, as tool results give them.`;
+
+/** A turn's own context when the time is all of it. */
+export function turnClock(now: number, timezone: string): string {
+  return [TURN_CONTEXT_HEADER, clock(now, timezone)].join("\n\n");
+}
+
 /** Build the system prompt block for one agent turn. */
 export function assembleSystemPrompt(parts: ContextParts): AssembledPrompt {
   // The voice, how KOS acts for the owner, where it acts and how it writes a
@@ -127,7 +135,7 @@ export function assembleSystemPrompt(parts: ContextParts): AssembledPrompt {
   // The clock rides with the turn rather than in the system prompt: to the
   // minute it would end the cache match at the very front every turn.
   if (parts.now !== undefined) {
-    volatile.push(`Now: ${clockLine(parts.now, parts.profile.timezone)}. Say times in this timezone, in words, as tool results give them.`);
+    volatile.push(clock(parts.now, parts.profile.timezone));
   }
   if (parts.turnExtra?.trim()) volatile.push(parts.turnExtra.trim());
   const { facts, events } = parts.recall;

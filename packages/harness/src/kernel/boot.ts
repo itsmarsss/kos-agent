@@ -90,6 +90,7 @@ import { ObservationStore } from "../memory/observations.js";
 import { CallerStore } from "../memory/callers.js";
 import { SecretUses } from "../ops/secretuses.js";
 import { PageLog } from "../memory/pages.js";
+import { upkeepWork } from "../memory/upkeep.js";
 import { ReviewQueue } from "../memory/review.js";
 import { agentConversationId, RoleStore } from "../agents/roles.js";
 import { fileHomeOf } from "./home.js";
@@ -364,6 +365,12 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const callers = new CallerStore(workspace.db);
   const secretUses = new SecretUses(workspace.db);
   const pageLog = new PageLog(workspace.db);
+  const threads = { sessions, conversations, observations, busy: () => kernelRef?.chatsAtWork() ?? [] };
+  // One watermark for both readers: the fixed extractor and the memory job.
+  const watermark = {
+    get: () => settings.get<{ lastEventId?: number }>(EXTRACTOR_KEY)?.lastEventId ?? 0,
+    set: (lastEventId: number) => settings.set(EXTRACTOR_KEY, { lastEventId }),
+  };
   const embedder = liveEmbedder(secrets);
   const events = new EventLog(workspace.db, embedder.dimension, Date.now, () => embedder.name);
   const memoryRetriever = new MemoryRetriever(facts, events, embedder);
@@ -749,17 +756,9 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       review,
       decideAbove: () => kernelRef?.behaviour().memoryDecideAbove ?? BEHAVIOUR_DEFAULTS.memoryDecideAbove,
       pages: pageLog,
-      threads: {
-        sessions,
-        conversations,
-        observations,
-        busy: () => kernelRef?.chatsAtWork() ?? [],
-      },
-      // One watermark for both readers: the fixed extractor and the memory job.
-      watermark: {
-        get: () => settings.get<{ lastEventId?: number }>(EXTRACTOR_KEY)?.lastEventId ?? 0,
-        set: (lastEventId) => settings.set(EXTRACTOR_KEY, { lastEventId }),
-      },
+      threads,
+      look: () => kernelRef?.lookOfRun(),
+      watermark,
       // Attributed to the conversation that wrote it, so the owner can see
       // which agent believed what.
       currentSource: () => kernelRef?.callerConversationId ?? "agent",
@@ -1005,6 +1004,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     callers,
     secretUses,
     pageLog,
+    upkeepWork: (job) => upkeepWork({ ownerId: profile.ownerId, facts, events, watermark, pages: pageLog, threads, workspace }, job),
     permissions,
     workspace,
     secrets,

@@ -266,6 +266,14 @@ export class EventLog {
     return rows.map(toEvent);
   }
 
+  /** The last event of that feed after a watermark, however many there are; none when all is read. */
+  lastSince(userId: string, afterId: number): number | undefined {
+    const row = this.db
+      .prepare(`SELECT max(id) AS last FROM memory_log WHERE user_id = ? AND id > ? AND ${readable()} AND id NOT IN (SELECT event_id FROM memory_log_held)`)
+      .get(userId, afterId) as { last: number | null };
+    return row.last ?? undefined;
+  }
+
   /**
    * Set events aside for one reader, out of the shared unread feed: turns
    * logged after the fact are read by the backfill, dated as they were said,

@@ -11,7 +11,7 @@ export interface KillSwitch {
 }
 
 /** Runs a fired job (typically wraps runCronJob with its deps). */
-export type CronRunner = (job: CronJob) => Promise<unknown>;
+export type CronRunner = (job: CronJob, how: { scheduled: boolean }) => Promise<unknown>;
 
 export interface SchedulerOptions {
   killSwitch?: KillSwitch;
@@ -39,6 +39,14 @@ export interface SchedulerOptions {
    * scheduled run, never before Run now, which the owner is there to see.
    */
   ready?: (job: CronJob) => Promise<string | null>;
+  /**
+   * Whether a scheduled run would be handed nothing, so it is not started
+   * and takes none of the hour's runs. Asked first, since that needs no
+   * model, and never before Run now.
+   */
+  idle?: (job: CronJob) => boolean;
+  /** Told of a scheduled run not started for that. */
+  onIdle?: (job: CronJob) => void;
   /** Why a run that fired was left for later (it never reached the model), or null when it ran. */
   deferredBy?: (result: unknown) => string | null;
   /** A scheduled run left for later without starting, and why: noted, never judged. */
@@ -49,7 +57,7 @@ export interface SchedulerOptions {
 
 export type FireOutcome =
   | { fired: true; result: unknown; deferred?: string }
-  | { fired: false; reason: "halted" | "rate_limited" | "deferred" | "error"; error?: string };
+  | { fired: false; reason: "halted" | "rate_limited" | "deferred" | "idle" | "error"; error?: string };
 
 const DEFAULT_MAX_SELF_PROMPTS_PER_HOUR = 10;
 const DEFAULT_CATCH_UP_GAP_MS = 5_000;
@@ -282,6 +290,13 @@ export class CronScheduler {
    */
   private async fireScheduled(job: CronJob, slot: number, retry = false): Promise<FireOutcome> {
     if (this.options.killSwitch?.halted) return { fired: false, reason: "halted" };
+    if (!this.firing.has(job.id) && this.options.idle?.(job)) {
+      this.deferred.delete(job.id);
+      // Looked at, so it is not missed: a restart does not find it again.
+      this.store.markRun(job.id, this.now());
+      this.options.onIdle?.(job);
+      return { fired: false, reason: "idle" };
+    }
     // Stored actions call no model: the backup and the like run whatever the model's state.
     const wait = job.type === "self_prompt" ? ((await this.options.ready?.(job)) ?? null) : null;
     if (wait) {
@@ -289,7 +304,7 @@ export class CronScheduler {
       this.defer(job, slot, false);
       return { fired: false, reason: "deferred", error: wait };
     }
-    const outcome = await this.fire(job);
+    const outcome = await this.fire(job, true);
     if (outcome.fired && outcome.deferred) this.defer(job, slot, retry);
     return outcome;
   }
@@ -383,7 +398,7 @@ export class CronScheduler {
   private readonly firing = new Set<number>();
 
   /** Run a job now, applying the kill switch, the rate limit, and the one-at-a-time guard. */
-  async fire(job: CronJob): Promise<FireOutcome> {
+  async fire(job: CronJob, scheduled = false): Promise<FireOutcome> {
     if (this.options.killSwitch?.halted) {
       return { fired: false, reason: "halted" };
     }
@@ -405,7 +420,7 @@ export class CronScheduler {
     this.firing.add(job.id);
     try {
       if (job.type === "self_prompt") this.selfPromptFires.push(this.now());
-      const result = await this.run(job);
+      const result = await this.run(job, { scheduled });
       // A run that never reached the model did not run: it is not marked, so it is still missed.
       const deferred = this.options.deferredBy?.(result) ?? null;
       if (deferred) return { fired: true, result, deferred };

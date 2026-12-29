@@ -777,7 +777,7 @@ export class FactsStore {
         if ([...words(b)].some((w) => wa.has(w))) out.push({ a, b, why: "shared_word" });
       }
     }
-    return out.slice(0, 200);
+    return out;
   }
 
   /**
