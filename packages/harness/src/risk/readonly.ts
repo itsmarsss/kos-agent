@@ -108,7 +108,8 @@ function branchLists(args: string[]): boolean {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (BRANCH_VALUES.has(a)) {
-      i++;
+      // A glob may come to two words, and the second is a branch it makes.
+      if (/[*?[]/.test(args[++i] ?? "")) return false;
       continue;
     }
     if (a.startsWith("-") ? !BRANCH_LISTS.test(a) : !listing) return false;

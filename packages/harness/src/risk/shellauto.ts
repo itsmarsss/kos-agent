@@ -88,10 +88,12 @@ const valuesOf = (parsed: Parsed, ...names: string[]): string[] => parsed.option
 
 const asksFor = (what: string): string => `runs ${what}, which a chat's Auto does not run unasked`;
 
-/** Judges by the call's options, once every one is known. */
+/** Judges by the call's options, once every one is known. A value that may come to several words moves the rest along, so a file read may be one written: it asks. */
 const withOptions = (program: string, known: Options, judge: (parsed: Parsed) => Verdict) => (args: readonly string[]): Verdict => {
   const parsed = parse(args, known);
-  return "unknown" in parsed ? asksFor(`${program} ${shown(parsed.unknown)}`) : judge(parsed);
+  if ("unknown" in parsed) return asksFor(`${program} ${shown(parsed.unknown)}`);
+  const spread = parsed.options.find((o) => varies(o.value ?? ""));
+  return spread ? asksFor(`${program} ${spread.name} with a value only the shell knows`) : judge(parsed);
 };
 
 /**
@@ -262,7 +264,7 @@ function tsc(args: readonly string[]): Verdict {
     const name = arg.replace(/^--?/, "").toLowerCase();
     if (["clean", "init", "w", "watch"].includes(name)) return asksFor(`tsc ${arg}`);
     const value = args[i + 1] ?? "";
-    if (["outdir", "declarationdir", "generatetrace"].includes(name) && !inWorkspace(value)) return `tsc writing to ${shown(value)}, outside the workspace`;
+    if (["outdir", "declarationdir", "generatetrace"].includes(name) && (varies(value) || !inWorkspace(value))) return `tsc writing to ${shown(value)}, which may be outside the workspace`;
     if (["outfile", "out", "tsbuildinfofile", "generatecpuprofile"].includes(name)) writes.push(value);
   }
   return { writes };
@@ -316,6 +318,7 @@ function go(args: readonly string[]): Verdict {
     const given = args[i]!;
     if (GO_FLAGS.has(name)) continue;
     const value = m[2] ?? args[++i] ?? "";
+    if (varies(value)) return asksFor(`go ${args[0]} ${shown(given)} with a value only the shell knows`);
     if (name === "exec" || name === "toolexec") {
       // go splits it into words, so a space would make it a program and its arguments.
       if (!/^[\w./-]+$/.test(value) || !value.includes("/") || !inWorkspace(value)) return `go running ${shown(value)}, a program outside the workspace`;
