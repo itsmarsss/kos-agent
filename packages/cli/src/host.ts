@@ -1064,9 +1064,11 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   let siteServer: Server | undefined;
 
   /*
-   * Shutting down, once however many signals come: daemons first, so none
-   * outlives the host to be started twice by the next one, then each
-   * surface, computer use and Chrome, within SHUTDOWN_MS (lifecycle.ts).
+   * Shutting down, once however many signals come: the ports first, then
+   * daemons, surfaces, computer use and Chrome side by side within
+   * SHUTDOWN_MS (lifecycle.ts), so one that hangs does not cost Chrome the
+   * time to write its sign-ins, and the database last. A panel lets go of
+   * its devices before computer use drops them, so it is named before it.
    * What did not stop in time is named in the log, and the host exits anyway.
    */
   let stopping: Promise<string[]> | undefined;

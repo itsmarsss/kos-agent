@@ -18,5 +18,8 @@
     "@kos/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@kos/browser": "workspace:*"
   }
 }

@@ -171,16 +171,54 @@ describe("finding and starting Chrome", () => {
     expect(host.state).toBe("running");
   });
 
-  it("stops one it lost its line to before it starts another", async () => {
+  /** A host that lost its line to a Chrome still running, asked for another. */
+  const lostTouch = async () => {
     const [first, second] = [new FakeChild(), new FakeChild()];
     const children = [first, second];
     const host = launched(() => children.shift());
     await host.ensure();
     first.stdio[4].destroy();
     await vi.waitFor(() => expect(host.state).toBe("stopped"), WAIT);
+    return { first, second, children, host };
+  };
+
+  it("lets one it lost its line to finish closing by itself before it starts another", async () => {
+    const { first, children, host } = await lostTouch();
+    const starting = host.ensure();
+    await new Promise((r) => setImmediate(r));
+    expect(first.killed).toBe(false);
+    expect(children).toHaveLength(1);
+    first.exitCode = 0;
+    first.emit("exit", 0);
+    await starting;
+    expect(first.killed).toBe(false);
+    expect(host.state).toBe("running");
+  });
+
+  it("stops one it lost its line to that does not go by itself, then starts another", async () => {
+    const { first, second, host } = await lostTouch();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const starting = host.ensure();
+      await vi.advanceTimersByTimeAsync(5_500);
+      expect(first.killed).toBe(true);
+      await starting;
+      expect(second.killed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts none once told to stop, however far the start had come", async () => {
+    const spawn = vi.fn(() => new FakeChild());
+    const host = launched(spawn);
+    const refused = expect(host.ensure()).rejects.toThrow("stopped as it started");
+    await host.stop();
+    await refused;
+    expect(spawn).not.toHaveBeenCalled();
+    // Only that start: the next is a start like any other.
     await host.ensure();
-    expect(first.killed).toBe(true);
-    expect(second.killed).toBe(false);
+    expect(spawn).toHaveBeenCalledTimes(1);
   });
 });
 

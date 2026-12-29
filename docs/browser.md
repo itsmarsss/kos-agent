@@ -36,7 +36,9 @@ quits, and KOS's Chrome quits whenever KOS does, so every minute, and
 before Chrome is closed, KOS gives each such cookie an expiry thirty days
 out (`cookies.ts`). Chrome then keeps it with its other cookies, encrypted,
 in the profile. When KOS stops, Chrome is closed properly rather than left
-to be killed.
+to be killed, from the start of the 8 s a host has to stop and beside
+whatever else is stopping, so a surface that hangs does not cost a sign-in
+(`cli/src/stopsignedin.chrome.test.ts`).
 
 Unpacked extensions named in Settings > Devices > Browser are loaded over the
 protocol at each start (`Extensions.loadUnpacked`), since Google Chrome 137
