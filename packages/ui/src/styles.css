@@ -4606,8 +4606,6 @@ a.health {
   z-index: 60;
   display: flex;
   justify-content: flex-end;
-  /* What of the drawer is past the window's edge as it travels is cut there, and nothing scrolls to it. */
-  overflow: clip;
 }
 /* The dim, a layer of its own under the sheet: what fades it (a pull, its own fade) leaves the sheet whole. */
 .drawer-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }

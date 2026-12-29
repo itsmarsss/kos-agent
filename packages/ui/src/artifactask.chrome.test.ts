@@ -243,7 +243,7 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
       }
       await until("!!document.querySelector('.artifact-note')");
       // A phone's comments rise from the foot: measured once they are up.
-      await until("document.querySelector('.artifact-notes-panel').getAnimations().every((a) => a.playState !== 'running')");
+      await until(`(async () => { const top = () => document.querySelector(".artifact-notes-panel").getBoundingClientRect().top; const was = top(); await new Promise((r) => setTimeout(r, 60)); return top() === was; })()`);
       const panel = await box(".artifact-notes-panel");
       const frame = await box("iframe.artifact-frame");
       expect(panel.right).toBeLessThanOrEqual(width);
