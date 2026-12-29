@@ -5,8 +5,10 @@
  * KOS for Chrome, KOS for Mac and KOS for iPhone, which cannot.
  */
 
+import { askBlock, askBlocks, type AskBlock } from "./askblocks.js";
 import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle, listWords } from "./browsegrant.js";
 import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
+import { httpAct, httpVerb, namedAsRead, sqlChanges } from "./callact.js";
 import { placePath } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
 import { usesSecret } from "./secretref.js";
@@ -86,7 +88,12 @@ export interface AskView {
    * row's swipe or menu, a menu bar, or a typed /approve.
    */
   openFirst?: boolean;
-  /** A job's fixed post, exactly as a yes sends it: drawn whole in a block under the title. */
+  /**
+   * What the yes does that the title and the steps do not hold, each part
+   * whole: drawn on the card's face under them, before what KOS says of it.
+   */
+  blocks?: AskBlock[];
+  /** A job's fixed post, exactly as a yes sends it, for a surface that draws no `blocks`; one that does has it there. */
   post?: string;
 }
 
@@ -406,14 +413,19 @@ function doingWords(tool: string, a: Record<string, unknown>): string {
   if (tool === "browser.eval") return "running script in the page";
   if (tool.startsWith("browser.") || tool.startsWith("chrome.")) return "using the browser";
   if (tool.startsWith("computer.")) return "using your Mac";
-  if (tool === "http.fetch") return hostOf(a.url) ? `reaching ${hostOf(a.url)}` : "going online";
+  if (tool === "http.fetch") {
+    const host = hostOf(a.url);
+    if (!host) return "going online";
+    const { does } = httpAct(a);
+    return does === "send" ? `sending to ${host}` : does === "delete" ? `deleting on ${host}` : `reaching ${host}`;
+  }
   if (tool === "notify" || tool.startsWith("discord.")) return "posting";
   if (tool === "shell.run" || tool === "python.run") return "running a program";
   if (tool === "skills.run" || tool === "skills.test") return "running a skill";
   if (tool.startsWith("files.")) return "changing files";
   if (tool.startsWith("memory.")) return "changing what it remembers";
   if (tool.startsWith("calendar.")) return "changing your calendar";
-  if (tool === "sql") return "changing KOS's tables";
+  if (tool === "sql") return sqlChanges(a.sql) ? "changing KOS's tables" : "reading KOS's tables";
   if (tool.startsWith("secrets.")) return "using a secret";
   const mcp = /^mcp\.([^.]+)\./.exec(tool);
   if (mcp) return `using ${mcp[1]}`;
@@ -466,7 +478,12 @@ function softName(targets: AskTargets | null | undefined): string | undefined {
 export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets" | "fullAccess">): { words: string; warns: boolean } | undefined {
   const a = argsOf(input.args);
   const soft = softName(input.targets);
-  const caution = soft ? ` The page calls it “${soft}”; that name is the page's own, so check what it does.` : "";
+  const served = /^mcp\.[^.]+\.(.+)$/.exec(input.tool)?.[1];
+  const caution = soft
+    ? ` The page calls it “${soft}”; that name is the page's own, so check what it does.`
+    : served && namedAsRead(served)
+      ? ` “${quotedName(served)}” is the server's name for it; it may do more than read.`
+      : "";
   if (input.heldByTaint) {
     const site = input.tool.startsWith("browser.") ? browserPlace(input.rule, input.yours, a).site : undefined;
     return { words: `KOS read ${readWords(input.taint, site)}, so it asks before ${doingWords(input.tool, a)}, even in Auto.${caution}`, warns: true };
@@ -518,9 +535,47 @@ function grantView(a: Record<string, unknown>, input: AskInput): AskView {
   };
 }
 
+/**
+ * A call's title where a block beside it holds the thing itself: what is
+ * done, without the start and end of a command or a message, which would
+ * read as all of it.
+ */
+function headAlone(tool: string, title: string): string {
+  const at = title.indexOf(": ");
+  const head = at === -1 ? title : title.slice(0, at);
+  return tool === "shell.run" ? head.replace(/^Run/, "Run a command") : head;
+}
+
+/** The tools whose title ends with the thing itself after a colon. */
+const ENDS_WITH_IT: ReadonlySet<string> = new Set(["shell.run", "python.run", "browser.eval", "sql", "notify", "chats.handoff", "builds.run"]);
+
+/** A call's title and the blocks that hold what it does not. */
+function titleAndBlocks(input: AskInput, a: Record<string, unknown>, place: string | undefined): { title: string; blocks: AskBlock[] } {
+  const { tool, names, where, platform } = input;
+  // Arguments that are not a list of them are shown as they came.
+  if (typeof input.args === "string" && input.args.trim() && !Object.keys(a).length && !/^\{\s*\}$/.test(input.args.trim())) return { title: summarizeAction(tool, a, names, where, platform), blocks: [askBlock("Given", input.args, true)] };
+  // A shell command's folder is its place line, so its title is the command alone.
+  const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
+  const whole =
+    tool === "http.fetch"
+      ? `${httpVerb(a)} ${summarizeAction(tool, { url: a.url }).slice("Fetch ".length)}`
+      : tool.startsWith("mcp.")
+        ? summarizeAction(tool, titled, names, where, platform, input.targets ?? undefined).replace(/^((?:Use )?[^\s:]+ on [^\s:]+): .*$/s, "$1")
+        : summarizeAction(tool, titled, names, where, platform, input.targets ?? undefined);
+  const said = (title: string): string => `${title}\n${place ?? ""}`;
+  const blocks = askBlocks(tool, a, said(whole));
+  // A fixed post is its own title, as a phone's notice carries that alone.
+  if (!ENDS_WITH_IT.has(tool) || a.template === true || !blocks.some((b) => HOLDS_IT.has(b.label))) return { title: whole, blocks };
+  const title = headAlone(tool, whole);
+  return { title, blocks: askBlocks(tool, a, said(title)) };
+}
+
+/** What the blocks that hold the thing itself are called. */
+const HOLDS_IT: ReadonlySet<string> = new Set(["Command", "Python", "Script", "SQL", "Message", "Brief", "Task"]);
+
 /** An ask, as every card lays it out. */
 export function askView(input: AskInput): AskView {
-  const { tool, args, reason, rule, names, where, platform } = input;
+  const { tool, args, reason, rule, names, platform } = input;
   const a = argsOf(args);
   if (tool === BROWSE_GRANT_TOOL) return grantView(a, input);
   const risk = askRisk(reason);
@@ -535,9 +590,7 @@ export function askView(input: AskInput): AskView {
   const alone = one !== undefined && one.length <= TITLE_STEP_MAX ? one : undefined;
   const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : tool === SERVER_TRUST ? serverLines(a) : undefined));
   const place = askPlace(input);
-  // A shell command's folder is its place line, so its title is the command alone.
-  const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
-  const title = alone ?? (acting ? (tool === "computer.act" ? "Use your Mac" : "Act on the page") : summarizeAction(tool, titled, names, where, platform, input.targets ?? undefined));
+  const { title, blocks } = acting ? { title: alone ?? (tool === "computer.act" ? "Use your Mac" : "Act on the page"), blocks: [] } : titleAndBlocks(input, a, place?.words);
   // A fixed post asked about carries the post: what the owner reads is what is sent.
   const post = tool === "notify" && a.template === true && typeof a.post === "string" && a.post ? a.post : undefined;
   const always = !(input.asksAlways ?? usesSecret(tool, a));
@@ -552,6 +605,7 @@ export function askView(input: AskInput): AskView {
   const site = secret?.remember.includes("site") ? (secret.app ? `in ${secret.app.name}${host ? ` on ${host}` : ""}` : host ? `on ${host}` : undefined) : undefined;
   return {
     title,
+    ...(blocks.length ? { blocks } : {}),
     ...(post ? { post } : {}),
     ...(intent ? { said: showInvisible(intent) } : {}),
     ...(place ? { place: place.words } : {}),

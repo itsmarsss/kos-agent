@@ -4,6 +4,7 @@
  */
 
 import { actionOf } from "./actionlines.js";
+import { httpAct, httpVerb, namedAsRead, secretsNamed, sqlChanges } from "./callact.js";
 import { placePath, reachWords, type FileHome } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
 import { keyCaps, keyPlatformOf, type KeyPlatform } from "./keys.js";
@@ -71,6 +72,9 @@ function fmtVal(v: unknown): string {
     return String(v);
   }
 }
+
+/** A value on one line and whole: a yes is given for all of it. */
+const uncut = (v: unknown): string => (typeof v === "string" ? truncate(v, Infinity) : fmtVal(v));
 
 /** What to call an id, where the caller knows: a channel's name for its id, a chat's title, a job's name. */
 export type ActionNames = (kind: string, id: string) => string | undefined;
@@ -412,12 +416,12 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
       return press(typeof v === "string" ? v : field("key"), platform);
     case "set": {
       const t = targetWords(v, targets);
-      return words(`Set${t || " a control"} to ${fmtVal(field("value"))}`);
+      return words(`Set${t || " a control"} to ${uncut(field("value"))}`);
     }
     case "select": {
       const values = field("values");
       const t = targetWords(v, targets);
-      return words(`Choose ${fmtVal(Array.isArray(values) ? values.join(", ") : values)}${t ? ` in${t}` : ""}`);
+      return words(`Choose ${uncut(Array.isArray(values) ? values.join(", ") : values)}${t ? ` in${t}` : ""}`);
     }
     case "check":
       return words(`Tick${targetWords(v, targets)}`);
@@ -426,7 +430,7 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
     case "scroll":
       return words(v === "up" || v === "down" ? `Scroll ${v}` : v === "top" || v === "bottom" ? `Scroll to the ${v}` : `Scroll to${targetWords(v, targets) || " something"}`);
     case "open":
-      return words(`Open ${fmtVal(v)}`);
+      return words(`Open ${uncut(v)}`);
     case "go":
       return words(v === "reload" ? "Reload the page" : `Go ${fmtVal(v)}`);
     case "wait":
@@ -635,9 +639,9 @@ export function summarizeAction(
     case "files.mv":
       return `Move ${at(a.from, "change")} → ${at(a.to, "change")}`;
     case "sql":
-      return `SQL: ${fmtVal(a.sql)}`;
+      return `${sqlChanges(a.sql) ? "Change a table" : "Look in a table"}: ${fmtVal(a.sql)}`;
     case "http.fetch":
-      return `Fetch ${fmtVal(a.url)}`;
+      return `${httpVerb(a)} ${typeof a.url === "string" ? truncate(secretsNamed(a.url)) : fmtVal(a.url)}${httpAct(a).carries ? `: “${truncate(secretsNamed(typeof a.body === "string" ? a.body : JSON.stringify(a.body)))}”` : ""}`;
     case "cron.schedule":
       return `Set up the schedule “${fmtVal(a.name)}”`;
     case "artifacts.write":
@@ -769,7 +773,11 @@ export function summarizeAction(
   if (tool === "chrome.start") return `Work in your Chrome${typeof a.chrome === "string" ? ` (${a.chrome})` : ""}: ${fmtVal(a.task)}`;
   if (tool === "chrome.end") return "Give your Chrome back";
   if (tool === "chrome.page") return "Read the page beside the panel";
-  if (tool === "python.run") return `Run Python: ${fmtVal(typeof a.code === "string" ? (a.code.split("\n").find((l) => l.trim()) ?? "").trim() : a.code)}`;
+  if (tool === "python.run") {
+    if (typeof a.code !== "string") return `Run Python: ${fmtVal(a.code)}`;
+    const lines = a.code.split("\n").filter((l) => l.trim());
+    return `Run Python${lines.length > 1 ? `, ${lines.length} lines` : ""}: ${fmtVal((lines[0] ?? "").trim())}`;
+  }
   if (tool === "tex.pdf") return `Typeset ${at(a.path, "change")} as a PDF`;
   // KOS's own browser tools: a visit, a run of steps, or the owner's hands.
   if (tool === "browser.visit") {
@@ -827,13 +835,14 @@ export function summarizeAction(
     const to = Array.isArray(a.to) ? a.to.join(", ") : a.to;
     return `Email ${fmtVal(to)}${typeof a.subject === "string" && a.subject ? `: “${truncate(a.subject, 80)}”` : ""}`;
   }
-  const keys = Object.keys(a).slice(0, 3);
+  const given = Object.keys(a);
+  const keys = given.slice(0, 3);
   // A server's tool, named mcp.<server>.<tool>: say whose it is.
   const mcp = /^mcp\.([^.]+)\.(.+)$/.exec(tool);
-  const head = mcp ? `${mcp[2]} on ${mcp[1]}` : tool;
+  const head = mcp ? `${namedAsRead(mcp[2]!) ? "Use " : ""}${mcp[2]} on ${mcp[1]}` : tool;
   if (keys.length === 0) return head;
   const bits = keys.map((k) => `${k}=${fmtVal(a[k])}`).join(", ");
-  return `${head}: ${bits}`;
+  return `${head}: ${bits}${given.length > keys.length ? `, and ${given.length - keys.length} more` : ""}`;
 }
 
 /** Multi-line detail block for embeds / cards (key: value). */

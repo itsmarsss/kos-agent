@@ -138,6 +138,7 @@ export {
   type AskRule,
   type AskView,
 } from "./ask.js";
+export type { AskBlock } from "./askblocks.js";
 export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js";
 
 export {
