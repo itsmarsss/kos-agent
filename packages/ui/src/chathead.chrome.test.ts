@@ -322,8 +322,8 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
         await show("rest", width, as);
         await press(".chat-head-open");
         expect(await value(phone)).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.finger.height, CHAT_ROW_LOOK.finger.name, CHAT_ROW_LOOK.age.finger]));
-        // A hairline between two rows, and no box round them: the sheet is one.
-        expect(await value(`[...document.querySelectorAll(".chats-sheet .list-row[data-row-hold]")].map((r) => parseFloat(getComputedStyle(r).borderTopWidth))`)).toEqual([0, 1, 1, 1]);
+        // The page's own rows: one hairline between two, drawn from the words, and no box round them.
+        expect(await value(`[...document.querySelectorAll(".chats-sheet .list-row[data-row-hold]")].map((r) => getComputedStyle(r).borderTopWidth + " " + /gradient/.test(getComputedStyle(r).backgroundImage))`)).toEqual(["0px false", "0px true", "0px true", "0px true"]);
         expect(await value(`getComputedStyle(document.querySelector(".chats-sheet .list-rows")).borderLeftWidth`)).toBe("0px");
       }
   }, 120_000);

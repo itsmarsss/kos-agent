@@ -3006,12 +3006,11 @@ li:hover .chats-more,
   flex-direction: column;
   /* As tall as its chats, up to the header they were opened from. */
   max-height: calc(var(--window-h) - var(--safe-top, 0px) - 4rem);
-  padding-inline: 0.5rem;
   background: var(--panel);
   border-top: 1px solid var(--line-strong);
   outline: none;
 }
-.chats-sheet > .chats-list { flex: 0 1 auto; min-height: 0; padding: 0; border-right: 0; }
+.chats-sheet > .chats-list { flex: 0 1 auto; min-height: 0; padding: 0 var(--page-gutter); border-right: 0; }
 /* A sticky head over rows scrolled under it paints the sheet's surface, not the page's. */
 .chats-sheet .rail-group-head { background: var(--panel); }
 .chats-backdrop {
@@ -4186,13 +4185,13 @@ body.is-arranging { user-select: none; }
 .panel--bad { border-color: var(--danger); }
 /* A phone: the Overview's panels are sections on the page's ground (kit.css, a phone), a caps head over rows, apart by room and not by boxes. */
 @media (max-width: 640px) {
-  :where([data-phone]) .panel:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; border: 0; border-radius: 0; background: none; }
+  :where([data-phone]) .panel:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; border: 0; border-radius: 0; background: none; }
   /* The head a small caps line, its All's finger box wholly in the head's own padding: clear of the first row under it. */
-  :where([data-phone]) .panel .panel-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-block: 12px 8px; margin: 0; }
+  :where([data-phone]) .panel .panel-head:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-block: 12px 8px; margin: 0; }
   /* The map is a desk's picture: at a phone's width its words cannot be read, and the projects are a list a tap away. */
   .home-cell:has(> .panel--map) { display: none; }
   /* With no border to turn red, a failing panel says so in its head. */
-  :where([data-phone]) .panel--bad .panel-head .group-title:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
+  :where([data-phone]) .panel--bad .panel-head .group-title:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
 }
 .panel-head { margin-bottom: 0.6rem; }
 .panel-more { font-size: var(--text-sm); }
@@ -8029,10 +8028,6 @@ img.ov-shape { object-fit: fill; }
   .chats-list--root > .chats-rail-bar { padding-inline: var(--fill-inset, 8px); }
   /* A head's press reaches a little past its words; the words start where the rows do, and the foot's too. */
   .chats-list--root :is(.rail-group-head, .chats-foot) { margin-inline: -8px; }
-  /* Over a chat the list is in a sheet, which is its box already. */
-  .chats-sheet .list-rows { border: 0; border-radius: 0; background: none; }
-  .chats-sheet .list-row { min-height: var(--row-h-one, 52px); padding-inline: 0; }
-  .chats-sheet .list-row-title { font-size: var(--text-lg); }
   .chats-list .project-mark { width: 28px; height: 28px; border-radius: var(--r-sm); font-size: var(--text-md); }
 }
 

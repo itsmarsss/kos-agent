@@ -2834,6 +2834,7 @@ export function ChatsPage({
                   ref={sheetBox}
                   tabIndex={-1}
                   className="chats-sheet kos-sheet"
+                  data-phone=""
                   role="dialog"
                   aria-modal="true"
                   aria-label="Chats"
