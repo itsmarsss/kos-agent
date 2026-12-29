@@ -19,7 +19,7 @@ import { Printed } from "./printed.js";
 import type { McpGate } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
 import { isKeyName } from "./mcpmask.js";
-import { NoSecret, patientFetch, Stopped, TooManyRequests, wasCut, whyNot } from "./mcphttp.js";
+import { NoSecret, NotUp, patientFetch, Stopped, TooManyRequests, wasCut, whyNot } from "./mcphttp.js";
 import { walledServer, type ServerJail } from "./mcpwall.js";
 import { callOn, closeLink, comesBack, exitOf, isGone, listAgain, lostSession, mayBeDone, openLink, sameTool, sessionGone, ToolChanged, waitBefore, WAITS, type Link, type Waits } from "./mcplink.js";
 import { childEnv } from "../sandbox/env.js";
@@ -419,6 +419,10 @@ function failure(name: string, server: McpServerConfig, err: unknown): string {
 async function orStopped<T>(work: Promise<T>): Promise<T> {
   const stop = turnStop.getStore();
   if (!stop) return work;
+  if (stop.aborted) {
+    work.catch(() => undefined);
+    throw new Error("stopped");
+  }
   const over = new AbortController();
   try {
     return await Promise.race([work, new Promise<never>((_, reject) => stop.addEventListener("abort", () => reject(new Error("stopped")), { signal: over.signal }))]);
@@ -574,6 +578,8 @@ const RELIST_MS = 1_000;
 /** The longest work that wants the servers waits for them as KOS starts. */
 const READY_MS = 60_000;
 const READY_LOOK_MS = 50;
+/** So soon after a failed start that KOS tries again by itself, a call is told of it rather than starting the server once more. */
+const JUST_FAILED_MS = 15_000;
 
 /** Where the owner lets a server out of the sandbox. */
 const SERVER_SETTINGS = "see Settings, Extensions, MCP servers";
@@ -597,6 +603,8 @@ interface Slot {
   /** The tries that failed since it was last up for a while, and the next one. */
   tries: number;
   retry?: NodeJS.Timeout | undefined;
+  /** The last start, where it failed: when, and why. */
+  failed?: { at: number; why: NotUp } | undefined;
   /** Its tools changed and are to be looked at; and that look, which a call waits for. */
   due: boolean;
   look?: Promise<void>;
@@ -641,6 +649,13 @@ export interface McpModule extends KosModule {
   printed(name: string): string | undefined;
   /** No server is connecting, and the vault their tokens are in is not locked; a minute at most. */
   ready(): Promise<void>;
+  /**
+   * Done once a server that is wanted is up, started if need be: one start,
+   * whoever asks, and none just after one that failed. Throws NotUp, why it
+   * did not start or that it took over a minute, when the start goes on for
+   * the next to ask; the server's own words are in its status alone.
+   */
+  up(name: string): Promise<void>;
   /** The servers that are wanted and have no tools here, as they never were up: by name, and whether for the vault. KOS's own are not among them. */
   absent(): { name: string; locked: boolean }[];
   /** The servers a chat may use, or could were they up; none that is off, nor one KOS reads for its own tools. */
@@ -775,7 +790,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         throw new Error(`${name} was changed or turned off`);
       }
       const old = slot.link;
-      Object.assign(slot, { link, since: Date.now() });
+      Object.assign(slot, { link, since: Date.now(), failed: undefined });
       if (old) void closeLink(old, false);
       link.client.onclose = () => down(name, slot, link, new Stopped(exit()));
       if (link.client.transport === undefined) throw new Stopped(exit());
@@ -784,6 +799,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     } catch (failed) {
       const err = slot.server.command && wasCut(failed) ? new Stopped(exit()) : failed;
       if (!made) prints.delete(name);
+      slot.failed = { at: Date.now(), why: NotUp.from(err) };
       if (!slot.end.signal.aborted) down(name, slot, slot.link, err, err instanceof WallUnsure || (made && comesBack(err)));
       if (err instanceof PlaceMoved) options.gate?.again();
       // What the server said of it is cut for the call that asked too, which was not sent.
@@ -1014,6 +1030,40 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     while (Date.now() < until && (vaultDue || locked() || [...slots.values()].some((slot) => slot.coming))) await sleep(READY_LOOK_MS, undefined, { ref: false });
   }
 
+  async function up(name: string): Promise<void> {
+    const over = new AbortController();
+    const late = sleep(options.readyMs ?? READY_MS, undefined, { ref: false, signal: over.signal }).then(() => {
+      throw new NotUp("it did not start in time; it may be up on another try");
+    });
+    late.catch(() => undefined);
+    const waited = <T>(work: Promise<T>): Promise<T> => orStopped(Promise.race([work, late]));
+    try {
+      while (!stopping) {
+        // An unlock has just told of it, and its entry is not read yet.
+        if (vaultDue) {
+          await waited(sleep(READY_LOOK_MS, undefined, { ref: false }));
+          continue;
+        }
+        const slot = slots.get(name);
+        if (!slot) throw new NotUp("it is not set up to run");
+        if (slot.link) return;
+        const { failed } = slot;
+        if (!slot.coming && failed && Date.now() - failed.at < JUST_FAILED_MS && (status[name]?.retryAt ?? 0) > Date.now()) throw failed.why;
+        try {
+          await waited(comeUp(name, slot));
+          return;
+        } catch (err) {
+          // Its entry changed as it started: the new one is what is waited for.
+          if (!slots.has(name)) throw new NotUp("it was turned off");
+          if (slots.get(name) === slot) throw slot.coming ? err : (slot.failed?.why ?? err);
+        }
+      }
+      throw new NotUp("KOS is stopping");
+    } finally {
+      over.abort();
+    }
+  }
+
   return {
     manifest: {
       name: "mcp",
@@ -1058,6 +1108,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
           ...(slot.server.untrusted ? { outside: true } : {}),
         })),
     ready,
+    up,
     absent: () =>
       [...slots]
         .filter(([, slot]) => !slot.link && slot.offered === undefined && !slot.server.module && !slot.server.hidden)
