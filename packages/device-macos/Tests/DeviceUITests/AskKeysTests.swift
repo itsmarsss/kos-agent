@@ -56,6 +56,7 @@ struct AskKeysTests {
   @MainActor private final class Card: ObservableObject {
     @Published var summons: Int?
     var yeses: [Bool] = []
+    var announced: [String] = []
     var drawn: Drawn!
 
     init(_ ask: ChatModel.Ask) async {
@@ -79,7 +80,7 @@ struct AskKeysTests {
       @ObservedObject var card: Card
       let ask: ChatModel.Ask
       var body: some View {
-        AskCard(ask: ask, summons: card.summons, tabbed: { true }) { [weak card] _, approved, _, _, keyed in if approved { card?.yeses.append(keyed) } }
+        AskCard(ask: ask, summons: card.summons, tabbed: { true }, announce: { [weak card] in card?.announced.append($0) }) { [weak card] _, approved, _, _, keyed in if approved { card?.yeses.append(keyed) } }
       }
     }
   }
@@ -87,6 +88,7 @@ struct AskKeysTests {
   @Test @MainActor func returnOnACardAKeyMayApproveIsAMarkedYes() async throws {
     let card = await Card(.init(id: "1", tool: "files.write", keyApproves: true))
     try card.press(36, "\r")
+    #expect(card.announced.isEmpty)
     #expect(card.yeses == [true], "the keys are with \(card.drawn.keysWith)")
   }
 
@@ -97,6 +99,8 @@ struct AskKeysTests {
     try card.press(36, "\r")
     try card.press(49, " ")
     #expect(card.yeses.isEmpty)
+    // The ring is on Approve, the focus is not: said once.
+    #expect(card.announced == ["Press Approve to approve"])
     try await Task.sleep(for: .seconds(Settle.time))
     try card.press(49, " ")
     #expect(card.yeses == [false], "the keys are with \(card.drawn.keysWith)")

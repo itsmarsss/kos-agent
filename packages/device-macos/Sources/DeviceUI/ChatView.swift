@@ -611,6 +611,8 @@ struct AskCard: View {
   var returns: () -> Bool = { true }
   /// Whether the focus just now came by the Tab key.
   var tabbed: () -> Bool = { AskKeys.cameByTab(NSApp.currentEvent) }
+  /// Says to VoiceOver what only the ring shows.
+  var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
   let answer: (_ id: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool) -> Void
   /// What is typed in the code's box, for this card alone: sent with the yes, then emptied.
   @State private var code = ""
@@ -688,7 +690,10 @@ struct AskCard: View {
       case .press: decide(approved: true, remember: false)
       case .deny: decide(approved: false, remember: false)
       // Too soon, the wait begins again: a key pressed over and over never comes to be a yes.
-      case .goToButton, .wait: onButton = Date()
+      case .goToButton:
+        onButton = Date()
+        announce("Press Approve to approve")
+      case .wait: onButton = Date()
       case nil: return .ignored
       }
       return .handled
