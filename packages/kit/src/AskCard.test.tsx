@@ -204,11 +204,14 @@ describe("the approval card", () => {
     settle();
     const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });
     expect(approve().disabled).toBe(true);
+    // Said on the toggle's own line, so it moves nothing as it goes.
+    expect(screen.getByText("Open Details to approve.").parentElement).toBe(screen.getByRole("button", { name: "Details" }).parentElement);
     expect(screen.queryByRole("button", { name: /Always/ })).toBeNull();
     act(() => pressRef.current!.press(true));
     expect(onDecide).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(approve().disabled).toBe(false);
+    expect(screen.queryByText("Open Details to approve.")).toBeNull();
     // Another ask in its place is not read by the first's being open.
     rerender(<AskCard view={{ ...view, cut: true }} tool="shell.run" args="{}" onDecide={onDecide} pressRef={pressRef} />);
     expect(approve().disabled).toBe(true);

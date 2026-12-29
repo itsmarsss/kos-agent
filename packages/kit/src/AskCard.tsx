@@ -223,6 +223,8 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   };
   // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
   const tooLong = view.tooLong === true;
+  // Waiting on the owner, or past its time: plainly off, and still read.
+  const off = lapsed || unread || (asksCode && !codeReady);
   const always = noRemember || tooLong || view.cut ? undefined : view.always;
   const working = (which: "yes" | "always" | "no", words: string): ReactNode =>
     busy && pressed === which ? (
@@ -318,9 +320,8 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           />
         </form>
       )}
-      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} />}
+      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} first={unread && !tooLong} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
-      {unread && !tooLong && <p className="kos-ask-meta">Open Details to approve.</p>}
       {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
       {/* In the order they are tabbed through: the remembered yes, quiet, then Deny, then Approve, last. */}
       <div className="kos-ask-actions">
@@ -347,7 +348,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           {working("no", labels?.no ?? "Deny")}
         </button>
         {!tooLong && (
-          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || unconfirmed || unread || (asksCode && !codeReady)} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : "Approve (Enter)"} onClick={() => decide("yes")}>
+          <button type="button" className={`btn btn--primary kos-ask-yes${off ? " kos-ask-yes--off" : ""}`} disabled={busy || unconfirmed || off} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : "Approve (Enter)"} onClick={() => decide("yes")}>
             {lapsed ? "Lapsed" : working("yes", labels?.yes ?? "Approve")}
           </button>
         )}
@@ -568,7 +569,7 @@ function parsed(args: string | Record<string, unknown>): { value: unknown; json:
 /** About how long the details take to open, the spring settling. */
 const DETAILS_OPEN_MS = 320;
 
-export function AskDetails({ tool, args, detail, onOpen }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined; onOpen?: () => void }): ReactElement {
+export function AskDetails({ tool, args, detail, first = false, onOpen }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined; first?: boolean; onOpen?: () => void }): ReactElement {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const scroll = useOverlayScroll<HTMLDivElement>();
@@ -592,6 +593,7 @@ export function AskDetails({ tool, args, detail, onOpen }: { tool: string; args?
   };
   return (
     <div className="ask-details" ref={box}>
+      <div className="ask-details-row">
       <button type="button" className="ask-details-toggle" aria-expanded={open} onClick={() => {
         if (!open) onOpen?.();
         setOpen(!open);
@@ -599,6 +601,9 @@ export function AskDetails({ tool, args, detail, onOpen }: { tool: string; args?
         {open ? <ChevronDown size={12} title="" /> : <ChevronRight size={12} title="" />}
         Details
       </button>
+      {/* On the toggle's own line, over Approve: gone as it opens, it moves nothing. */}
+      {first && <span className="kos-ask-meta">Open Details to approve.</span>}
+      </div>
       <Collapse open={open}>
         <div className="ask-details-body">
           {/* Why it asks in the rule's own words, which the card's face said plainly. */}

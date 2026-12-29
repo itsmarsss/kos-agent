@@ -958,6 +958,8 @@ p.list-loading { padding: 4px 0; }
 .kos-ask-notice:not(.kos-ask-detached) { margin: 0; padding: 6px 8px; border-radius: var(--r-xs); background: var(--panel-2); color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
 .kos-ask-actions { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .kos-ask-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--control-h-sm, 1.875rem); padding-block: 0; white-space: nowrap; }
+/* A yes that waits (on Details, on a code) or has lapsed: no fill, and its word still read. */
+.kos-ask-actions .kos-ask-yes--off:disabled { opacity: 1; border-color: var(--line); background: none; color: var(--muted); }
 /* The remembered yes, demoted: words that press, at the left of the row, under the eye only of whoever reads that far. */
 .kos-ask-always { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-right: auto; padding: 4px 2px; border: 0; border-radius: var(--r-xs); background: none; color: var(--muted); font: inherit; font-size: var(--text-sm); text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; cursor: pointer; }
 .kos-ask-always:hover:not(:disabled) { color: var(--text); text-decoration-color: currentColor; }
@@ -976,6 +978,7 @@ p.list-loading { padding: 4px 0; }
   .kos-ask-always { margin-right: 0; }
 }
 .ask-details { display: flex; flex-direction: column; }
+.ask-details-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .ask-details-toggle { display: inline-flex; align-items: center; align-self: flex-start; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .ask-details-toggle:hover { color: var(--text); }
 .ask-details-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
@@ -999,7 +1002,7 @@ p.list-loading { padding: 4px 0; }
 .ask-value-list { margin: 0; padding-left: 1.4em; }
 .ask-value-list > li::marker { color: var(--faint); font-size: var(--text-xs); }
 .ask-value-list .ask-fields { gap: 0; }
-.ask-value-more { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.ask-value-more { margin-left: 6px; padding: 0; text-align: left; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 
 /* A row's More (List.tsx, HeldMenu.tsx) is drawn for no eye: focused by the keyboard, the row or tile it opens the menu of shows the ring. */
 :is(.list-row:has(> .list-row-more:focus-visible), [data-hold-id]:has(.hold-more:focus-visible)) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-md); }
