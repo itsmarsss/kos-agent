@@ -72,10 +72,12 @@ export async function lookAtFrame(cdp: Pick<CdpClient, "send">, contexts: readon
  * `left` says the artifact left it. A frame Chrome has emptied is waited on
  * until that word comes, since it travels apart from the contexts.
  */
-export async function startedFrame(cdp: Pick<CdpClient, "send">, contexts: readonly FrameContext[], left: () => boolean, ms = FRAME_MS): Promise<StartedFrame | undefined> {
+export async function startedFrame(cdp: Pick<CdpClient, "send" | "open">, contexts: readonly FrameContext[], left: () => boolean, ms = FRAME_MS): Promise<StartedFrame | undefined> {
   const start = Date.now();
   for (;;) {
     if (left()) return undefined;
+    // Its Chrome has gone, which every context refuses alike: nothing will come.
+    if (!cdp.open) throw new Error("the browser hung up");
     const look = await lookAtFrame(cdp, contexts);
     if (left()) return undefined;
     if (look === "malformed") throw new NoFrame(MALFORMED);

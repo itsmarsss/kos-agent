@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { MALFORMED, lookAtFrame, startedFrame } from "./artifactframe.js";
 
 /** A tab whose contexts answer from this list, by id, once a look; the last answer stands. An Error is a refusal. */
-function tab(answers: Record<number, unknown[]>): Parameters<typeof lookAtFrame>[0] {
+function tab(answers: Record<number, unknown[]>): Parameters<typeof startedFrame>[0] {
   return {
+    open: true,
     send: async (_method, params) => {
       const said = answers[(params as { contextId: number }).contextId]!;
       const value = said.length > 1 ? said.shift() : said[0];
@@ -44,6 +45,10 @@ describe("the artifact's frame", () => {
 
   it("is given as it stands when it has started and never finishes loading", async () => {
     expect(await startedFrame(tab({ 1: [LOADING] }), at(1), here, 100)).toMatchObject({ loaded: false });
+  });
+
+  it("is not waited for once its Chrome has gone", async () => {
+    await expect(startedFrame({ ...tab({ 1: [GONE] }), open: false }, at(1), here)).rejects.toThrow("the browser hung up");
   });
 
   it("is none once the artifact has left it, that word heard after its context has gone", async () => {
