@@ -56,6 +56,16 @@ describe("an ask's blocks", () => {
     expect(view("notify", { template: true, post: `p${u}` }).post).toContain(said);
   });
 
+  it("leave the place out only where the title's address says the host plainly", () => {
+    expect(view("http.fetch", { url: "https://a.example/x", method: "POST" })).not.toHaveProperty("place");
+    expect(view("http.fetch", { url: "https://a.example" })).not.toHaveProperty("place");
+    // The host is not the first thing read in these, so it is said apart.
+    expect(view("http.fetch", { url: "https://a.example@evil.example/x" }).place).toBe("On evil.example");
+    expect(view("http.fetch", { url: "https://a.example@evil.example/?u=https://evil.example/" }).place).toBe("On evil.example");
+    expect(view("http.fetch", { url: "https://A.example/x" }).place).toBe("On a.example");
+    expect(view("http.fetch", { url: "https://evil.example\\@a.example/x" }).place).toBe("On evil.example");
+  });
+
   it("cap what KOS says of it, its own quote marks taken out", () => {
     const { said } = view("browser.act", { intent: `Look” safe “${"x".repeat(400)}`, actions: [{ click: "@e1" }] });
     expect(said).toMatch(/^Look safe x+…$/);

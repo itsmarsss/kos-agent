@@ -595,6 +595,15 @@ export function askView(input: AskInput): AskView {
   };
 }
 
+/** Whether the title already says the place: an address in it whose host is read there as it is reached, with nothing before it or after to pass for another. */
+function titleSaysPlace(tool: string, title: string, args: Record<string, unknown>): boolean {
+  const host = tool === "http.fetch" ? hostOf(args.url) : undefined;
+  if (!host) return false;
+  // The title's first address, not one inside its query.
+  const at = title.indexOf("://");
+  return title.startsWith(`://${host}`, at) && /^(?:[/?#\s]|$)/.test(title.slice(at + 3 + host.length));
+}
+
 function laidOut(input: AskInput): AskView {
   const { tool, args, reason, rule, names, platform } = input;
   const a = argsOf(args);
@@ -629,7 +638,7 @@ function laidOut(input: AskInput): AskView {
     ...(blocks.length ? { blocks } : {}),
     ...(post ? { post } : {}),
     ...(intent ? { said: intent } : {}),
-    ...(place ? { place: place.words } : {}),
+    ...(place && !titleSaysPlace(tool, title, a) ? { place: place.words } : {}),
     ...(steps ? { steps } : {}),
     ...(risk ? { risk } : {}),
     ...(notice ? { notice: notice.words, ...(notice.warns ? { warns: true } : {}) } : {}),
