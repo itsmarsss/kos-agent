@@ -176,7 +176,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const given = typeof args === "string" ? args : JSON.stringify(args ?? "");
   const [readFor, setReadFor] = useState<string>();
   const cutUnread = view.cut === true && readFor !== given;
-  // Nor for one with a part that must be read, until all of that has been on screen.
+  // Nor for one with a part that must be read, until that has been shown whole.
   const mustRead = view.blocks?.find((b) => b.mustRead);
   const [blockReadFor, setBlockReadFor] = useState<string>();
   const onBlockRead = useCallback(() => setBlockReadFor(given), [given]);

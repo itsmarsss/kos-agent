@@ -8,7 +8,7 @@ import type { AskBlock } from "@kos/shared";
  * taller than the card gives it is shut at a line's edge and opens in place;
  * its button, there only when something is out of sight, says how much it is.
  * `onRead` is told once all of the one a yes waits on (`mustRead`) has been
- * on screen: at once where it is short; `unread`, that it has not.
+ * shown: at once where it is drawn whole; `unread`, that it has not.
  */
 export function AskBlockList({ blocks, unread = false, onRead }: { blocks: AskBlock[]; unread?: boolean; onRead?: () => void }): ReactElement {
   return (
@@ -32,6 +32,8 @@ function Block({ block, unread = false, onRead }: { block: AskBlock; unread?: bo
     if (open) onRead?.();
     if (!el || open) return undefined;
     const measure = (): void => {
+      // Not drawn (its chat behind something else): nothing to measure, and nothing read.
+      if (el.clientHeight === 0) return;
       const more = el.scrollHeight > el.clientHeight + 1;
       setCut(more);
       if (!more) onRead?.();

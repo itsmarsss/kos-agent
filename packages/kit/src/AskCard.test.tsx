@@ -740,6 +740,7 @@ describe("what a yes does past the title", () => {
 
   it("says a value is hidden, and how much is out of sight while shut", () => {
     const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const drawn = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(180);
     const container = ask("http.fetch", { url: "https://a.example/x", method: "POST", headers: { Cookie: "c".repeat(20) }, body: "y".repeat(5000) });
     expect(container.querySelector(".kos-ask-block-hidden")?.textContent).toBe("1 value hidden");
     expect(container.textContent).not.toContain("c".repeat(20) + "\n");
@@ -749,14 +750,16 @@ describe("what a yes does past the title", () => {
     expect(more.textContent).toBe("Show less");
     expect(container.querySelector(".is-open")?.textContent).toBe("y".repeat(5000));
     tall.mockRestore();
+    drawn.mockRestore();
   });
 
-  it("holds the yes to a script that will run unattended until all of it has been on screen", () => {
+  it("holds the yes to a script that will run unattended until it has been opened", () => {
     const args = { id: 3, skill: "look", script: "line();\n".repeat(90), tables: "none", hash: "ab" };
     const onDecide = vi.fn();
     const pressRef = createRef<AskPress>();
     const card = (given: Record<string, unknown>) => <AskCard view={askView({ tool: "cron.set_check", args: given })} tool="cron.set_check" args={given} onDecide={onDecide} pressRef={pressRef} />;
     const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const drawn = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(180);
     const { rerender } = render(card(args));
     const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });
     settle();
@@ -777,9 +780,35 @@ describe("what a yes does past the title", () => {
     rerender(card({ ...args, script: "other();\n".repeat(90) }));
     expect(approve().disabled).toBe(true);
     // One drawn whole as it stands needs no press.
-    tall.mockRestore();
+    tall.mockReturnValue(20);
     rerender(card({ ...args, script: "one();" }));
     expect(approve().disabled).toBe(false);
+    tall.mockRestore();
+    drawn.mockRestore();
+  });
+
+  it("does not take a script for read while its card is not drawn, behind something else", () => {
+    let resized = (): void => undefined;
+    vi.stubGlobal("ResizeObserver", class { constructor(told: () => void) { resized = told; } observe(): void {} unobserve(): void {} disconnect(): void {} });
+    const height = { scroll: 0, client: 0 };
+    const heights = [vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => height.scroll), vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height.client)];
+    ask("cron.set_check", { id: 3, skill: "look", script: "line();\n".repeat(90), tables: "none", hash: "ab" });
+    settle();
+    const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });
+    const show = (scroll: number, client: number): void => {
+      Object.assign(height, { scroll, client });
+      act(() => resized());
+    };
+    expect(approve().disabled).toBe(true);
+    show(900, 180);
+    expect(approve().disabled).toBe(true);
+    show(0, 0);
+    show(900, 180);
+    expect(approve().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /^Show all, 91 lines/ }));
+    expect(approve().disabled).toBe(false);
+    for (const h of heights) h.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it("keeps a name read right to left from turning what is beside it", () => {
