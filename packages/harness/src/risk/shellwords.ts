@@ -103,9 +103,10 @@ export function callsOf(line: string): Call[] | string {
   const endWord = (): void => {
     if (!started) return;
     if (waiting) {
-      // >&2 and >&- name a descriptor; >&file is a file. bash takes >&- as it stands, and what is stuck to it as the next word.
-      if (waiting.duplicates && /^(-.|\d+\D)/s.test(word)) trouble ??= "a descriptor with more stuck to it";
-      if (!(waiting.duplicates && /^(\d+|-)$/.test(word))) {
+      // >&2 and >&- name a descriptor. >&file is bash's alone, whose 3.2 reads the name's quotes twice, and >&-x is >&- and a word to it.
+      if (waiting.duplicates) {
+        if (!/^(\d+|-)$/.test(word)) trouble ??= "a redirect to a descriptor that is none";
+      } else {
         if (waiting.does !== "reads" && varies(word)) trouble ??= "a redirect to a name only the shell knows";
         call.redirects.push({ does: waiting.does, target: word });
       }

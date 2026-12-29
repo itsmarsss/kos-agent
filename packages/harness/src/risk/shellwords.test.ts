@@ -13,8 +13,8 @@ describe("a shell line read", () => {
 
   it("knows a redirect wherever it stands, and a descriptor from a word", () => {
     expect(callsOf("make 2>&1")).toEqual([{ words: ["make"], redirects: [] }]);
-    expect(callsOf("echo a>b 2>>c <d '2'>e x2>f >&g")).toEqual([
-      { words: ["echo", "a", "2", "x2"], redirects: [{ does: "truncates", target: "b" }, { does: "changes", target: "c" }, { does: "reads", target: "d" }, { does: "truncates", target: "e" }, { does: "truncates", target: "f" }, { does: "truncates", target: "g" }] },
+    expect(callsOf("echo a>b 2>>c <d '2'>e x2>f >&2")).toEqual([
+      { words: ["echo", "a", "2", "x2"], redirects: [{ does: "truncates", target: "b" }, { does: "changes", target: "c" }, { does: "reads", target: "d" }, { does: "truncates", target: "e" }, { does: "truncates", target: "f" }] },
     ]);
   });
 
@@ -30,7 +30,7 @@ describe("a shell line read", () => {
   it.each([
     ["a comment", ["ls # it's\nrm a # '", "#a", "ls;#a", "ls >#a"]],
     ["a comment behind a quote", ["echo $'\\'' ; rm a #'", 'echo $"a"']],
-    ["a descriptor two shells read apart", ["uniq a >&-b", "uniq a >& -b", "uniq a <&-b", "uniq a 2>&-b", "echo >&2-", "echo >&2b", "uniq a 22>new", "uniq a 10<b"]],
+    ["a descriptor two shells read apart", ["uniq a >&-b", "uniq a >& -b", "uniq a <&-b", "uniq a 2>&-b", "echo >&2-", "echo >&2b", "echo >&g", "echo >& g", "echo >&i\\\"g", "cat <&g", "uniq a 22>new", "uniq a 10<b"]],
     ["a redirect inside another", ["echo &>&1", "echo >&>a", "echo >|&a", "echo >>|a", "echo >>&1", "echo <>&1", "echo &>|a", "echo hi 2>&1>a", "echo >", "echo > > a", "echo &>a rm b"]],
     ["a substitution", ["echo $(rm a)", "echo `rm a`", 'echo "$(rm a)"', "echo $((1))", "echo $[1]", "cat <(rm a)", "echo ${a:=b}", "echo ${a[1]}", "echo $@", "echo $1", '"$1"']],
     ["a here-document or a here-string", ["cat <<E\nrm a\nE", "cat <<-E\nE", "cat <<< a"]],

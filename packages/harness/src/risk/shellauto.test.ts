@@ -208,7 +208,7 @@ describe("which shell lines a chat's Auto runs", () => {
 
   it("finds every way a line writes a file that is there", () => {
     const exists = (p: string): boolean => p === "notes.md";
-    for (const line of ["echo hi >&notes.md", "echo hi &>notes.md", "sort -o notes.md a.txt", "sort -onotes.md a.txt", "uniq a.txt notes.md", "tree -o notes.md", "cp a.txt notes.md", "mv a.txt notes.md", "ls | tee notes.md", "sort -ro notes.md a.txt", "uniq -f 1 a.txt notes.md"]) {
+    for (const line of ["echo hi &>notes.md", "sort -o notes.md a.txt", "sort -onotes.md a.txt", "uniq a.txt notes.md", "tree -o notes.md", "cp a.txt notes.md", "mv a.txt notes.md", "ls | tee notes.md", "sort -ro notes.md a.txt", "uniq -f 1 a.txt notes.md"]) {
       expect(beyond(line, exists), line).toBe("overwrites notes.md");
     }
     for (const line of ["echo hi >&2", "echo hi 2>&1", "exec >&-", "cp a.txt new.md", "find . -fprint notes.md"]) {
@@ -304,6 +304,10 @@ describe("what a line would do to what is there", () => {
   it.each([
     ["mv important.txt gone.txt", "moves away important.txt"],
     ["mv sub gone", "moves away sub"],
+    ["mv sub --", /not every mv reads alike/],
+    ["cp a.txt -- new.md", /not every cp reads alike/],
+    ["uniq a.txt --", /uniq/],
+    ["echo hi >&important.txt", /descriptor/],
     ["cp a.txt important.txt", "overwrites important.txt"],
     ["cp x/a.txt sub", "overwrites sub/a.txt"],
     ["cp x/a.txt sub/", "overwrites sub/a.txt"],

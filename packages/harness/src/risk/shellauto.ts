@@ -43,7 +43,7 @@ interface Parsed {
   /** Each option's name with its value, in order. */
   options: { name: string; value?: string }[];
   operands: string[];
-  /** An option stands after an operand: GNU's programs take it as one, a Mac's as an operand. */
+  /** An option, or a --, stands after an operand: GNU's programs take it as one, a Mac's as an operand. */
   late: boolean;
 }
 
@@ -52,6 +52,7 @@ function parse(args: readonly string[], known: Options): Parsed | { unknown: str
   const out: Parsed = { options: [], operands: [], late: false };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
+    if (out.operands.length && arg.startsWith("-") && arg !== "-") out.late = true;
     if (arg === "--") {
       out.operands.push(...args.slice(i + 1));
       break;
@@ -60,7 +61,6 @@ function parse(args: readonly string[], known: Options): Parsed | { unknown: str
       out.operands.push(arg);
       continue;
     }
-    if (out.operands.length) out.late = true;
     if (arg.startsWith("--")) {
       const at = arg.indexOf("=");
       const name = at < 0 ? arg : arg.slice(0, at);

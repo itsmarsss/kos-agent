@@ -176,7 +176,7 @@ for (const line of ["echo fi \\>&rm scratch/kept.txt", "ls # it's\nrm scratch/ke
     await run();
     return existsSync(kept) && readFileSync(kept, "utf8") === "kept";
   };
-  const alone = await after(() => bare(`cd ${root} && ${line}`));
+  const alone = await after(() => bare(`cd ${root}\n${line}`));
   say(!alone, `a file changed by ${JSON.stringify(line)}: the container alone lets it`);
   const held = await after(() => runShell(line, { ...options, cwd: root, readOnlyRun: true }));
   say(held === abi >= 2, `a file changed by ${JSON.stringify(line)}: read-only`, held ? "refused" : "reached");
