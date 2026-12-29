@@ -285,7 +285,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
     if (back && (box.current?.contains(document.activeElement) || document.activeElement === document.body)) anchor?.current?.focus({ preventScroll: true });
   };
   useSheetDrag(box, here && sheet, () => shut(true), dim);
-  const leave = useBackCloses(here && sheet, () => shut(true));
+  const leave = useBackCloses(here && sheet, () => shut(true), { hangs: true });
   // The page behind holds still, and a sheet under this one leaves it the keys.
   useEffect(() => (here && sheet ? openLayer(() => box.current).close : undefined), [here, sheet]);
   // Measured and placed before the first paint, then the focus goes in.

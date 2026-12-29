@@ -443,7 +443,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
           await pass(400);
           if (route === "/blobs?open=recap") expect(await value(`[...document.querySelectorAll(".list-pane .list-row-title")].map((e) => Math.round(e.getBoundingClientRect().left - document.querySelector(".list-pane-section").getBoundingClientRect().left - parseFloat(getComputedStyle(document.querySelector(".list-pane-section")).paddingLeft)))`), "runs start on the pane's edge").toEqual([0, 0, 0]);
           const uneven = await value<string[]>(`[...document.querySelectorAll("ul.list-rows")].flatMap((list) => {
-            const rows = [...list.children].filter((r) => r.matches(".list-row") && r.getBoundingClientRect().height > 1);
+            const rows = [...list.children].filter((r) => r.matches(".list-row:not(.list-row--empty)") && r.getBoundingClientRect().height > 1);
             // Half a pixel is the hairline over every row but the first, where a list draws it as a border.
             const at = (what, of, give = 0) => { const seen = [...new Set(rows.map(of).filter((x) => x !== null))]; return Math.max(...seen) - Math.min(...seen) > give ? [what + " " + seen.join(", ") + " in " + rows.map((r) => r.dataset.rowId).join(" ")] : []; };
             const box = (r, sel) => { const e = r.querySelector(sel); return e && e.textContent.trim() ? e.getBoundingClientRect() : null; };

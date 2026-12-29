@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { tick } from "./resource.js";
-import { AgentFaces, Announcer, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost, usePageArrive } from "@kos/kit";
+import { AgentFaces, Announcer, type BarPress, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost, usePageArrive, useSheetMode } from "@kos/kit";
 import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -69,7 +69,9 @@ import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
-import { closeTo, goBack, goTo, goUp, previousHash, replaceHash } from "./navhistory.js";
+import { closeTo, goBack, goTo, openRoot, replaceHash, sender } from "./navhistory.js";
+import { listRead } from "./gonepages.js";
+import { usePagePull, useSender } from "./pagepull.js";
 import { jobTitle } from "./schedulewords.js";
 
 
@@ -339,10 +341,23 @@ export function App(): React.ReactElement {
       setApprovalsRead(true);
     });
     apply(ag, (v) => setAgents(v.builds));
-    apply(p, setProjects);
-    apply(c, setCrons);
-    apply(pg, setPages);
-    apply(convos, setConversations);
+    // Before each is drawn: a page whose thing has gone is not one to go back to.
+    apply(p, (v) => {
+      listRead("project", v.map((x) => x.slug));
+      setProjects(v);
+    });
+    apply(c, (v) => {
+      listRead("job", v.map((x) => String(x.id)));
+      setCrons(v);
+    });
+    apply(pg, (v) => {
+      listRead("artifact", v.map((x) => x.id));
+      setPages(v);
+    });
+    apply(convos, (v) => {
+      listRead("chat", v.map((x) => x.id));
+      setConversations(v);
+    });
     // The sheet's transcript is the orchestrator's own thread, not whichever
     // chat happens to be newest.
   }, [refreshes]);
@@ -466,10 +481,17 @@ export function App(): React.ReactElement {
   const go = (r: Route): void => {
     goTo(hrefFor(r));
   };
+  /** A page as Back names it: a chat and a project by their own names, the rest by their page's. */
+  const placeNamed = (hash: string): string => {
+    const to = parseRoute(hash);
+    const id = chatShown(to);
+    const own = id ? conversations.find((c) => c.id === id)?.title : to.name === "project" ? projects.find((p) => p.slug === to.slug)?.name : undefined;
+    return own ?? placeWords(to);
+  };
   /** Where a page's own back goes, in words: the entry before when the dashboard made it, else the page's parent, `fallback`. */
   const backPlace = (fallback: string): string => {
-    const prev = previousHash();
-    return prev === undefined ? fallback : placeWords(parseRoute(prev));
+    const from = sender();
+    return from ? placeNamed(from.hash) : fallback;
   };
 
   const openPage = (id: string): void => {
@@ -836,7 +858,7 @@ export function App(): React.ReactElement {
     const name = projects.find((p) => p.slug === slug)?.name ?? slugWords(slug);
     const kept = gone.trashKept ? `; what was in its trash is in the workspace's trash` : "";
     toast.success(`Deleted ${name}: ${count(gone.tablesDropped.length, "table")}, ${count(gone.pagesRemoved, "artifact")}; ${count(gone.conversationsArchived, "chat")} archived, ${count(gone.jobsDisabled, "schedule")} off${kept}`);
-    if (route.name === "project" && route.slug === slug) go({ name: "projects" });
+    if (route.name === "project" && route.slug === slug) openRoot(hrefFor({ name: "projects" }));
     await refresh();
   };
   /** The thread the quick question is asked beside, if one is open. */
@@ -844,7 +866,18 @@ export function App(): React.ReactElement {
   const askContext = chatShown(route) ?? (route.name === "project" ? `project:${route.slug}` : undefined);
 
   const inboxCount = inbox ? inbox.approvals.length + inbox.decisions.length + inbox.failures.length + inbox.suggestions.length : approvals.length;
-  const barShell = { menu: <PhoneMenuButton className="phonebar-menu page-bar-menu" inboxCount={inboxCount} open={menuOpen} onOpen={() => setMenuOpen(true)} /> };
+  const from = useSender();
+  const phone = useSheetMode();
+  const main = useRef<HTMLElement>(null);
+  const press = useRef<BarPress[]>([]);
+  const fromName = from ? placeNamed(from.hash) : "";
+  usePagePull({ home: main, phone, press, name: fromName });
+  const barShell = {
+    menu: <PhoneMenuButton className="phonebar-menu page-bar-menu" inboxCount={inboxCount} open={menuOpen} onOpen={() => setMenuOpen(true)} />,
+    press,
+    // Nothing to fall back on: with no page before this one, the page's own Back stands.
+    ...(from ? { sender: { label: `Back to ${fromName}`, onBack: () => goBack(hrefFor({ name: "home" })), always: phone } } : {}),
+  };
   const shell = (body: React.ReactNode): React.ReactElement => (
     <ErrorBoundary label="dashboard">
       <PageBarShell.Provider value={barShell}>
@@ -887,7 +920,7 @@ export function App(): React.ReactElement {
         onCopyWorkspace={() => void copyWorkspace()}
         onToggleKill={() => void toggleKill()}
       />
-      <main className="ops" tabIndex={-1} data-focus-home aria-label={pageName(route, named)}>
+      <main ref={main} className="ops" tabIndex={-1} data-focus-home aria-label={pageName(route, named)}>
         <HostBanner reach={reach} />
         <Announcer />
         <ToastHost avoid=".composer-box" home=".composer-box textarea, main" />
@@ -1179,7 +1212,7 @@ export function App(): React.ReactElement {
             onOpenArtifact={(id) => go({ name: "artifacts", id })}
             onEditCron={(job) => setEditingCron(job ? { job } : { projectSlug: slug })}
             onDelete={deleteProject}
-            onBack={() => goUp(hrefFor(record.type === "system" ? { name: "chats" } : { name: "projects" }))}
+            onBack={() => goBack(hrefFor(record.type === "system" ? { name: "chats" } : { name: "projects" }))}
             onChanged={refresh}
             onError={(text) => toast.error(text)}
           />

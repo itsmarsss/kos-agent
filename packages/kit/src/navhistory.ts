@@ -12,8 +12,10 @@
  *  - where you were on a page, kept per entry and given back only on a step
  *    through history (`keepPlace`, `keptPlace`), so a link to a list lands at
  *    its top and Back lands where you left it;
- *  - the entry before this one, for a page's own back button to go back to
- *    rather than push a parent on top (`goBack`, `previousHash`);
+ *  - the page that sent you to this one, for Back and the pull from the left
+ *    edge (`sender`, `goBack`): the entry before, unless this one was chosen
+ *    from the sidebar or reached as a parent (`openRoot`), which nothing sent
+ *    you to;
  *  - overlays that Back closes (`pushLayer`): an entry with the same address
  *    as the page under it, so Back shuts the overlay instead of leaving the
  *    page. One left behind (the page was left by a link while it was open) is
@@ -36,6 +38,8 @@ interface Stamp {
   kosRun: string;
   /** The entry is an overlay's: its own place, while the overlay is open. */
   kosLayer?: number;
+  /** Nothing sent you to this page: it was chosen from the sidebar, or is the parent a Back with no page before it went to. */
+  kosRoot?: true;
 }
 
 /** One arrival at an entry. */
@@ -44,8 +48,6 @@ export interface Arrival {
   from: number;
   /** Back or Forward (any step through history), not a link or a push. */
   traversed: boolean;
-  /** An overlay's entry came or went over the page shown: the page itself was not left, so nothing of it is put back. */
-  still: boolean;
 }
 
 /** The addresses of the entries, by run and place, kept for the tab across a reload. */
@@ -60,7 +62,12 @@ let run = "";
 let pos = 0;
 let arrival = 0;
 let traversed = false;
-/** The entry last arrived at: its run and address, whether it is an overlay's, and the entry of the page under it (its own, with no overlay). */
+/**
+ * The entry shown: its run and address, whether it is an overlay's, and the
+ * entry of its page. An overlay's entry is no place of its own: coming and
+ * going, it is not an arrival, and the page is where the reader has it. One
+ * that says an address of its own (a run's page, `?run=`) is a page.
+ */
 let shown = { run: "", hash: "", layer: false, page: 0 };
 /** The overlay's entry a press is leaving: what the press does with the address waits for the page's own. */
 let leaving: number | undefined;
@@ -68,6 +75,8 @@ let hashes = new Map<string, string>();
 const places = new Map<string, unknown>();
 /** The wait on a Forward past a gone overlay's entry, cleared when history stops being kept. */
 let stepPast: ReturnType<typeof setTimeout> | undefined;
+/** The next entry made is a root (`kosRoot`). */
+let rootNext = false;
 /** A step off or past an overlay's entry is on its way: the tab does not rest where it is. */
 let passing = false;
 /** The wait on the step off an overlay's entry, given up on should it never land. */
@@ -75,9 +84,13 @@ let stepOff: ReturnType<typeof setTimeout> | undefined;
 /** What waits for the tab to rest; each runs once, and not once it is called off. */
 const waiting = new Set<() => void>();
 const listeners = new Set<(a: Arrival) => void>();
+/** Told of the overlays' entries as well. */
+const entryListeners = new Set<(still: boolean) => void>();
 const layers = new Set<number>();
 /** The overlays' entries an open overlay holds: one shown and not held (shut by Back, left by a link) is free to be taken up again. */
 const held = new Set<number>();
+/** Of the overlays' entries, those of what hangs over the page and leaves its head in sight (a menu, a question): the page's Back says what it said. */
+const hung = new Set<number>();
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const at = (p: number, r = run): string => `${r}|${p}`;
@@ -88,14 +101,16 @@ function stampOf(state: unknown): Partial<Stamp> {
   if (typeof state["kosPos"] === "number") out.kosPos = state["kosPos"];
   if (typeof state["kosRun"] === "string") out.kosRun = state["kosRun"];
   if (typeof state["kosLayer"] === "number") out.kosLayer = state["kosLayer"];
+  if (state["kosRoot"] === true) out.kosRoot = true;
   return out;
 }
 
-/** `data` with this run's stamp at `p`, an overlay's place when `layer` is given. */
-function stamped(data: unknown, p: number, layer?: number): Record<string, unknown> {
+/** `data` with this run's stamp at `p`, an overlay's place when `layer` is given, and whether nothing sent you to its page. */
+function stamped(data: unknown, p: number, root: boolean, layer?: number): Record<string, unknown> {
   const base: Record<string, unknown> = isObject(data) ? { ...data } : {};
   delete base["kosLayer"];
-  return { ...base, kosPos: p, kosRun: run, ...(layer === undefined ? {} : { kosLayer: layer }) };
+  delete base["kosRoot"];
+  return { ...base, kosPos: p, kosRun: run, ...(root ? { kosRoot: true } : {}), ...(layer === undefined ? {} : { kosLayer: layer }) };
 }
 
 function readHashes(w: Window): Map<string, string> {
@@ -149,10 +164,29 @@ function guarded(fn: () => void): void {
 
 /** Whether the tab is on the page it was on, an overlay's entry having come or gone over it. */
 function samePage(w: Window, layer: boolean): boolean {
-  return run === shown.run && w.location.hash === shown.hash && (layer ? pos > shown.page : shown.layer && pos === shown.page);
+  return run === shown.run && w.location.hash === shown.hash && (layer ? pos >= shown.page : shown.layer && pos === shown.page);
 }
 
-function arrive(a: Omit<Arrival, "still">): void {
+/**
+ * The page was there all along: a browser, and `keepOneEntry`, scroll it to
+ * where it was as the overlay opened, right after the popstate. Put back
+ * before that is seen, to where what heard the step left it.
+ */
+function staysScrolled(w: Window): void {
+  queueMicrotask(() => {
+    const y = w.scrollY;
+    let done = false;
+    const back = (): void => {
+      if (!done && w.scrollY !== y) w.scrollTo(0, y);
+      done = true;
+    };
+    // The frame, or a task where the window draws none.
+    w.requestAnimationFrame(back);
+    setTimeout(back, 0);
+  });
+}
+
+function arrive(a: Arrival): void {
   const w = win ?? window;
   clearTimeout(stepOff);
   passing = false;
@@ -164,8 +198,9 @@ function arrive(a: Omit<Arrival, "still">): void {
     traversed = a.traversed;
   }
   shown = { run, hash: w.location.hash, layer, page: still ? shown.page : pos };
-  if (!layer) w.history.scrollRestoration = "auto";
-  for (const fn of [...listeners]) guarded(() => fn({ ...a, still }));
+  for (const fn of [...entryListeners]) guarded(() => fn(still));
+  if (!still) for (const fn of [...listeners]) guarded(() => fn(a));
+  if (still && a.traversed) staysScrolled(w);
   rest();
 }
 
@@ -196,20 +231,25 @@ export function startHistory(w: Window = window): () => void {
   const push = h.pushState.bind(h);
   const replace = h.replaceState.bind(h);
   // Stamped anew where it had none, and an overlay's entry reloaded is a page view: its overlay did not come back with it.
-  if (first.kosRun === undefined || first.kosLayer !== undefined) replace(stamped(h.state, pos), "");
+  if (first.kosRun === undefined || first.kosLayer !== undefined) replace(stamped(h.state, pos, first.kosRoot === true), "");
   note(w, pos);
   shown = { run, hash: w.location.hash, layer: false, page: pos };
 
   h.pushState = (data: unknown, unused: string, url?: string | URL | null): void => {
     const from = pos;
     pos += 1;
-    push(stamped(data, pos, stampOf(data).kosLayer), unused, url);
+    const layer = stampOf(data).kosLayer;
+    // An overlay's entry is its page's: what sent you to that is what sent you here.
+    push(stamped(data, pos, layer === undefined ? rootNext : stampOf(h.state).kosRoot === true, layer), unused, url);
+    if (layer === undefined) rootNext = false;
     note(w, pos, true);
     arrive({ pos, from, traversed: false });
   };
   h.replaceState = (data: unknown, unused: string, url?: string | URL | null): void => {
-    replace(stamped(data, pos, stampOf(h.state).kosLayer), unused, url);
+    const here = stampOf(h.state);
+    replace(stamped(data, pos, here.kosRoot === true, here.kosLayer), unused, url);
     note(w, pos);
+    if (shown.layer && shown.hash !== w.location.hash) shown.page = pos;
     shown.hash = w.location.hash;
   };
 
@@ -219,7 +259,8 @@ export function startHistory(w: Window = window): () => void {
     if (stamp.kosPos === undefined || stamp.kosRun === undefined) {
       // A new entry, by a link or the address: the next place.
       pos = from + 1;
-      replace(stamped(h.state, pos), "");
+      replace(stamped(h.state, pos, rootNext), "");
+      rootNext = false;
       note(w, pos, true);
       arrive({ pos, from, traversed: false });
       return;
@@ -240,7 +281,7 @@ export function startHistory(w: Window = window): () => void {
         clearTimeout(stepPast);
         stepPast = setTimeout(() => {
           if (pos !== stuck || stampOf(h.state).kosLayer === undefined) return;
-          replace(stamped(h.state, pos), "");
+          replace(stamped(h.state, pos, stampOf(h.state).kosRoot === true), "");
           arrive({ pos, from, traversed: true });
         }, STEP_PAST_MS);
       }
@@ -266,19 +307,28 @@ export function startHistory(w: Window = window): () => void {
     run = "";
     pos = 0;
     arrival = 0;
+    rootNext = false;
     traversed = false;
     hashes = new Map();
     places.clear();
     listeners.clear();
+    entryListeners.clear();
     layers.clear();
     held.clear();
+    hung.clear();
   };
 }
 
-/** Told of every arrival, a push or a step, after the entry is stamped. */
+/** Told of every page come to, by a push or a step, after its entry is stamped. An overlay opened or shut over it is not one. */
 export function onArrive(fn: (a: Arrival) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+/** Told of every entry come to, an overlay's too: `still` where that opened or shut and the page is the one it was. */
+export function onEntry(fn: (still: boolean) => void): () => void {
+  entryListeners.add(fn);
+  return () => entryListeners.delete(fn);
 }
 
 /**
@@ -293,6 +343,14 @@ export function atRest(then: () => void): () => void {
   }
   waiting.add(then);
   return () => waiting.delete(then);
+}
+
+/** Runs what moves the page's address `atRest`, on the page it was asked on or one under it: dropped where the tab has gone on to another since. */
+export function onPage(then: () => void): void {
+  const asked = { run, page: shown.page };
+  atRest(() => {
+    if (run === asked.run && shown.page <= asked.page) then();
+  });
 }
 
 /** How long, in ms, a wait for the step off an overlay's entry lasts before it is given up on. */
@@ -327,7 +385,7 @@ export function offOwnLayer(then: () => void): void {
     clearTimeout(late);
     if (run) then();
   };
-  const stop = onArrive(() => {
+  const stop = onEntry(() => {
     if (pos < at) finish(true);
   });
   const late = setTimeout(() => finish(pos <= at && w.location.hash === address), STEP_OFF_MS);
@@ -348,31 +406,74 @@ export function previousHash(): string | undefined {
   return pos > 0 ? hashes.get(at(pos - 1)) : undefined;
 }
 
-/**
- * A page's own back: the entry before, when the dashboard made it, so the
- * page you came from comes back as you left it; else `fallback`, the page's
- * parent, as a new entry (a tab opened on this address has nowhere to go back to).
- */
-export function goBack(fallback: string): void {
-  const w = win ?? window;
-  atRest(() => {
-    if (previousHash() !== undefined) w.history.back();
-    else goTo(fallback);
-  });
+/** Whether Back goes past the page at `hash`, from the one at `here`. */
+let over: (hash: string, here: string) => boolean = () => false;
+
+/** Says which pages Back goes past: the dashboard knows whose thing is gone. */
+export function passOver(which: (hash: string, here: string) => boolean): void {
+  over = which;
+}
+
+/** The page that sent you to this one: its address, its entry's place, and how many entries back that is. */
+export interface Sender {
+  hash: string;
+  at: number;
+  steps: number;
 }
 
 /**
- * A back named for a place (a chat's "Back to <project>", up a level): to
- * that place, whatever came before. A step back when the entry before is
- * that address, so it comes back as it was left; else there, as a new entry.
+ * The page that sent you here, for Back and the pull from the left edge.
+ * None where nothing did: opened on its address, chosen from the sidebar, or
+ * reached as a parent; and none while something open over the page has an
+ * entry of its own, which is what shuts first. An entry of this same address
+ * (a sheet's, reloaded into a page of its own) is not the page before it, and
+ * one that `passOver` names is gone past. A menu or a question over the page
+ * (`hung`) changes nothing of it.
  */
-export function goUp(href: string): void {
-  const w = win ?? window;
-  atRest(() => {
-    if (previousHash() === href) w.history.back();
-    else goTo(href);
-  });
+export function sender(): Sender | undefined {
+  const here = (win ?? window).location.hash;
+  let page = pos;
+  while (hung.has(page) && held.has(page)) page -= 1;
+  if (held.has(page) || stampOf((win ?? window).history.state).kosRoot) return undefined;
+  for (let p = page - 1; p >= 0; p -= 1) {
+    const hash = hashes.get(at(p));
+    if (hash === undefined) return undefined;
+    if (hash !== here && !over(hash, here)) return { hash, at: p, steps: pos - p };
+  }
+  return undefined;
 }
+
+/** Whether something open over the page has the entry shown: Back shuts it, and the page stays. */
+export function overPage(): boolean {
+  return held.has(pos);
+}
+
+/**
+ * A page's Back, the one there is: to the page that sent you here, as you
+ * left it; with none, to `parent`, which is a root from then on, or the two
+ * would send you to each other for ever.
+ */
+export function goBack(parent: string): void {
+  // Pressed with something open over the page: that goes first, and the page with it.
+  onPage(() =>
+    offOwnLayer(() => {
+      const from = sender();
+      if (from) (win ?? window).history.go(-from.steps);
+      else openRoot(parent);
+    }),
+  );
+}
+
+/** `href`, as a page nothing sent you to: one chosen from the sidebar, or a parent. */
+export function openRoot(href: string): void {
+  const w = win ?? window;
+  // The page shown already is not opened again, and makes no entry to mark.
+  rootNext = w.location.hash !== href;
+  goTo(href);
+}
+
+/** The entry's name, for what is kept of a page by the entry it was left on (`at`: this one). */
+export const entryKey = (p = pos): string => at(p);
 
 /**
  * A sheet with an address of its own (`#/schedule/<job>`) shut: back to the
@@ -381,7 +482,7 @@ export function goUp(href: string): void {
  */
 export function closeTo(href: string): void {
   const w = win ?? window;
-  atRest(() => {
+  onPage(() => {
     if (previousHash() === href) w.history.back();
     else replaceHash(href);
   });
@@ -394,7 +495,7 @@ export function closeTo(href: string): void {
  */
 export function replaceHash(href: string): void {
   const w = win ?? window;
-  atRest(() => {
+  onPage(() => {
     if (w.location.hash === href) return;
     w.history.replaceState(w.history.state, "", href);
     w.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -404,6 +505,12 @@ export function replaceHash(href: string): void {
 /** Where `key` (a page, a thread, a list) was on this entry: a scroll offset, or what a scroller says its place is. */
 export function keepPlace(key: string, place: unknown): void {
   places.set(`${at(pos)}|${key}`, place);
+}
+
+/** The same of the page an overlay opens over, where nothing is kept of it yet: it was not moved. */
+export function keepPagePlace(key: string, place: unknown): void {
+  const of = `${at(shown.page)}|${key}`;
+  if (!places.has(of)) places.set(of, place);
 }
 
 /**
@@ -423,15 +530,16 @@ export function arrivalCount(): number {
 /**
  * An overlay's entry, over the page's: the same address, so Back shuts the
  * overlay and leaves the page. Returns the entry's place; `dropLayer` with
- * it when the overlay shuts by its own close.
+ * it when the overlay shuts by its own close. `hangs`: it leaves the page's
+ * head in sight (a menu, a question).
  */
-export function pushLayer(): number {
+export function pushLayer(hangs = false): number {
   const w = win ?? window;
   const layer = pos + 1;
   layers.add(layer);
   held.add(layer);
-  // The page is under it all along: the step off it must not scroll it to where it was as this opened.
-  w.history.scrollRestoration = "manual";
+  if (hangs) hung.add(layer);
+  else hung.delete(layer);
   w.history.pushState({ kosLayer: layer }, "");
   return layer;
 }

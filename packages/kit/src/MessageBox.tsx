@@ -156,7 +156,7 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
   const inSheet = sheets && menu === "model";
   const toAdd = inSheet && fromAdd;
   const plusHead = { name: inSheet ? BOX_MENU : "Add", ...(toAdd ? { onBack: () => setMenu("add") } : {}) };
-  useBackCloses(toAdd, () => setMenu("add"));
+  useBackCloses(toAdd, () => setMenu("add"), { hangs: true });
 
   /** Where the field stood, from the box's foot, and how round the box was, the last time it was drawn. */
   const stood = useRef<{ lines: 1 | 2; left: number; foot: number; radius: number }>(undefined);

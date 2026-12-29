@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { CalendarIcon, ChevronLeft, ChevronRight, ease, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook, Leaves } from "@kos/kit";
 
@@ -7,6 +7,7 @@ import { useBackCloses } from "./backcloses.js";
 import { Gutter } from "./Gutter.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
+import { openRoot } from "./navhistory.js";
 import { useSide } from "./sideframe.js";
 import { holdAcross, PHONE, swipedShut, watchEdgeSwipe } from "./touch.js";
 import { commitDay, commitUrl } from "./version.js";
@@ -198,7 +199,7 @@ export function Sidebar({
 
   return (
     <>
-      <header className="phonebar" data-heads="">
+      <header className="phonebar" data-heads="" onClick={chosen}>
         <PhoneMenuButton inboxCount={inboxCount} open={open} onOpen={() => setOpen(true)} />
         <a className="brand" href={hrefFor({ name: "home" })} title="Overview">
           <Face seed={KOS_SEED} look={faceLookOf(kos)} size={20} mood={kosMood} label="" />
@@ -216,6 +217,7 @@ export function Sidebar({
         className={`side${open ? " is-open" : ""}`}
         aria-label={open ? "Menu" : "Sidebar"}
         {...(open ? { role: "dialog", "aria-modal": true } : {})}
+        onClick={chosen}
         onTouchStart={(e) => {
           const t = e.touches[0];
           // One finger: a second coming down is a pinch, not a swipe.
@@ -388,6 +390,18 @@ export function Sidebar({
       </aside>
     </>
   );
+}
+
+/**
+ * A page chosen from the menu: nothing sent you there, so its Back is its
+ * parent's and the left edge is the menu's. One opened in a tab of its own is
+ * the browser's.
+ */
+function chosen(e: MouseEvent<HTMLElement>): void {
+  const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href^='#']") : null;
+  if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  openRoot(link.hash);
 }
 
 /**

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { useBackCloses } from "./backcloses.js";
 import { hashParam, withParams } from "./hashparams.js";
-import { closeTo, onFreeLayer, replaceHash } from "./navhistory.js";
+import { closeTo, onFreeLayer, onPage, replaceHash } from "./navhistory.js";
 
 export interface PaneAddress {
   /** The list's own address, with nothing open. */
@@ -44,9 +44,11 @@ export function usePaneAddress({ list, param, named, open, drawn, beside, here =
   const at = useRef(hashParam(window.location.hash, param));
   const writing = useRef(false);
   const write = useRef((href: string): void => {
-    writing.current = true;
-    replaceHash(href);
-    writing.current = false;
+    onPage(() => {
+      writing.current = true;
+      replaceHash(href);
+      writing.current = false;
+    });
   }).current;
 
   useEffect(() => {

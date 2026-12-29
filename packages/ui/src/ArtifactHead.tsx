@@ -1,4 +1,4 @@
-import { ChatIcon, ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
+import { ChatIcon, ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, When, type Crumb, type OverflowItem, type PageBack, type StatusTone } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
 
 import type { PageSummary } from "./api.js";
@@ -27,7 +27,7 @@ export interface ArtifactHeadProps {
   /** The kind as a word, or what an older widget page is. */
   kind: string;
   /** Only when the viewer was opened from another page. */
-  back?: { label: string; onBack: () => void };
+  back?: PageBack;
   /** Go to the owner's own page; absent when there is none to go to. */
   onOpenOwner?: () => void;
   onHistory: () => void;

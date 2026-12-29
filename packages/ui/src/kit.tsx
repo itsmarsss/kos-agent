@@ -170,7 +170,7 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
   // A modal choice while it is up: the keys stay in it, and go back to the button as it shuts.
   useFocusTrap(pop, at !== null, { onEscape: close });
   // Over a drawer, one Back takes the question away and leaves the drawer.
-  useBackCloses(at !== null, close);
+  useBackCloses(at !== null, close, { hangs: true });
   return (
     <div className="confirm-wrap" ref={wrap}>
       <button ref={button} type="button" role={role} className={className} disabled={disabled} title={title ?? (icon ? label : undefined)} aria-label={icon ? label : undefined} aria-expanded={open} tabIndex={tabIndex} onClick={toggle}>

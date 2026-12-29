@@ -117,7 +117,7 @@ export function HighlightedInput({
 
   return (
     <div className="hl">
-      <div className="hl-mirror" ref={mirror} aria-hidden="true">
+      <div className="hl-mirror" ref={mirror} aria-hidden="true" data-typed="">
         {highlightPieces(value, channels).map((piece, i) =>
           piece.kind ? (
             <span key={i} className={`hl-ref hl-ref--${piece.kind}`}>

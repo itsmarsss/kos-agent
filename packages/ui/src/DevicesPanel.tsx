@@ -1,6 +1,6 @@
 import { timeWords } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { HowTo, Pill, SettingRow, SettingsCard, SettingsLoading, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
+import { HowTo, Pill, SettingRow, SettingsCard, SettingsLoading, SHOWN_ONCE, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
 
 import type { SecretSummary, VaultStatus } from "@kos/shared";
 
@@ -409,7 +409,7 @@ function PairingCode({ code, now, mac, onDone }: { code: DeviceCode; now: number
     void navigator.clipboard.writeText(text).then(() => setCopied(what));
   };
   return (
-    <div className="device-pair">
+    <div className="device-pair" {...SHOWN_ONCE}>
       <p className="device-code" aria-label="Pairing code">
         {code.code}
       </p>

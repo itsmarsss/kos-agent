@@ -18,7 +18,7 @@ import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSe
 import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting, Leaves } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, type BlockActions, ChatIcon, Chips, ClockIcon, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, RowGroup, type BlockActions, ChatIcon, Chips, ClockIcon, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -104,7 +104,8 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
-import { goTo, goUp } from "./navhistory.js";
+import { stillThere } from "./gonepages.js";
+import { goBack, goTo, openRoot } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
@@ -897,7 +898,13 @@ export function ChatsPage({
   const configuring = editing ? conversations.find((c) => c.id === editing.id) : undefined;
   // A chat the address names that is in no list, archived included: said so, not the landing in its place.
   const strayKey = activeId && !active && !loading && !project && !agent ? `chat:${activeId}` : null;
-  const stray = useFound(strayKey, () => api.conversations(true).then((all) => all.some((c) => c.id === activeId)));
+  const stray = useFound(strayKey, () =>
+    api.conversations(true).then((all) => {
+      const found = all.some((c) => c.id === activeId);
+      if (found) stillThere("chat", activeId!);
+      return found;
+    }),
+  );
   // Opening a chat puts the cursor in its box: that is what you came to do. Keyed on the chat being drawn, not
   // on its id alone: the box is not there until the list has the chat, and focus was left on the page. Not over
   // something else that has the focus (a dialog, a field), and not on a phone, where it would raise the keyboard.
@@ -2256,7 +2263,7 @@ export function ChatsPage({
                 heldHead.close();
                 void api.deleteConversation(c.id).then(() => {
                   onChanged();
-                  if (c.id === activeId) goTo("#/");
+                  if (c.id === activeId) openRoot("#/");
                 });
               }}
             />
@@ -2292,7 +2299,7 @@ export function ChatsPage({
       void api.archiveConversation(c.id).then(() => {
         onChanged();
         sayArchived({ id: c.id, title: c.title, reopen: true });
-        goTo("#/");
+        openRoot("#/");
       });
     return {
       canRename: !kosOwn && c.renamable !== false,
@@ -2615,7 +2622,7 @@ export function ChatsPage({
                   }
                 >
                   {ownProjects === 0 ? (
-                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet</EmptyState>
+                    loading ? <EmptyState variant="inline" loading className="chats-group-empty" /> : <RowGroup bare label="Projects" empty="None yet" />
                   ) : (
                     /* A row is the project. It opens as its own page, with
                        its orchestrator and agents; nothing unfolds here. */
@@ -2790,7 +2797,7 @@ export function ChatsPage({
   };
 
   /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
-  const projectBack = project && narrow ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
+  const projectBack = project && narrow ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goBack(hrefFor({ name: "project", slug: project.slug })) } : undefined;
   const deskHead = `chats-view-head${reach.down ? " is-away" : ""}`;
   /** The list's show/hide at a desk, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (

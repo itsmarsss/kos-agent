@@ -8,7 +8,7 @@ import { Finder } from "./finder/Finder.js";
 import { hashParam, useHashParam } from "./hashparams.js";
 import { openedFileHref } from "./finder/open.js";
 import { parentOf } from "./finder/model.js";
-import { atRest, closeTo, goTo, previousHash, replaceHash } from "./navhistory.js";
+import { closeTo, goTo, onPage, previousHash, replaceHash } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 
 /**
@@ -38,7 +38,7 @@ export interface FilesPageProps {
  * which would put it up again in Quick Look: a close opens nothing.
  */
 function shutFile(folder: string): void {
-  atRest(() => {
+  onPage(() => {
     const prev = previousHash();
     const was = prev === undefined ? undefined : parseRoute(prev);
     // An address with no folder is the workspace at a desk, and a phone's places: not the folder a file there was opened over.

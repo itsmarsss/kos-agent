@@ -72,8 +72,70 @@ export interface PageDetails {
 const DetailsShut = createContext<() => void>(() => undefined);
 export const useDetailsClose = (): (() => void) => useContext(DetailsShut);
 
-/** What the shell gives every bar: on a phone, the menu button that opens the sidebar. */
-export const PageBarShell = createContext<{ menu?: ReactNode }>({});
+/** A bar's Back. `leave` is asked first (words not saved): it runs what it is given and answers true, or answers that the owner stays. */
+export interface PageBack {
+  label: string;
+  onBack: () => void;
+  leave?: (go: () => void) => Promise<boolean>;
+}
+
+/** What a bar's Back does now, for the pull from the left edge to do the same. */
+export interface BarPress {
+  /** Goes, asking nothing. */
+  go: () => void;
+  /** The page's `leave`, where it has one. */
+  ask: PageBack["leave"];
+  toSender: boolean;
+}
+
+/**
+ * What the shell gives every bar: on a phone the menu button that opens the
+ * sidebar, and the page that sent you here (`sender`), which a bar's Back is
+ * named for and goes to in place of its own. `always` gives one to a bar with
+ * no Back of its own (a phone's). `press` holds what each bar's Back does, the
+ * last drawn last (a row's page has a bar of its own over its list's).
+ */
+export const PageBarShell = createContext<{ menu?: ReactNode; sender?: (Omit<PageBack, "leave"> & { always: boolean }) | undefined; press?: RefObject<BarPress[]> }>({});
+
+/** A page's `leave`, for as long as the page is shown: a late answer (a slow save) never takes away the page the owner has gone on to. */
+function whileHere(leave: NonNullable<PageBack["leave"]>): NonNullable<PageBack["leave"]> {
+  return async (go) => {
+    const asked = window.location.hash;
+    let went = false;
+    await leave(() => {
+      if (window.location.hash !== asked) return;
+      went = true;
+      go();
+    });
+    return went;
+  };
+}
+
+/** The Back a bar shows: to the page that sent you here, else the page's own. */
+export function useBarBack(own: PageBack | undefined): PageBack | undefined {
+  const { sender, press } = useContext(PageBarShell);
+  const toSender = sender !== undefined && (own !== undefined || sender.always);
+  const to = toSender ? sender : own;
+  const latest = useRef<Omit<BarPress, "toSender"> | undefined>(undefined);
+  const ask = own?.leave && whileHere(own.leave);
+  latest.current = to && { go: to.onBack, ask };
+  const has = to !== undefined;
+  useEffect(() => {
+    if (!press || !has) return undefined;
+    const mine: BarPress = {
+      go: () => latest.current?.go(),
+      get ask() {
+        return latest.current?.ask;
+      },
+      toSender,
+    };
+    press.current = [...press.current, mine];
+    return () => {
+      press.current = press.current.filter((p) => p !== mine);
+    };
+  }, [press, has, toSender]);
+  return to && { label: to.label, onBack: () => (ask ? void ask(to.onBack) : to.onBack()) };
+}
 
 /**
  * At this window width and under the bar draws no crumbs (kit.css): the
@@ -125,7 +187,7 @@ export interface PageBarProps {
   /** The page's parents, the root first; the title ends them. */
   crumbs?: Crumb[];
   /** Only when the page was opened from another. */
-  back?: { label: string; onBack: () => void };
+  back?: PageBack;
   /** The page's own control before the crumbs (the chats' list toggle). */
   lead?: ReactNode;
   /** Two only where neither may hide the other: a chat waits on you, and it read outside text. One of them opens the details. */
@@ -169,8 +231,9 @@ export function NewButton({ label, onClick }: { label: string; onClick: () => vo
 }
 
 export function PageBar(props: PageBarProps): ReactElement {
-  const { title, crumbs = [], back, details, onRename, menu = [] } = props;
+  const { title, crumbs = [], details, onRename, menu = [] } = props;
   const shell = useContext(PageBarShell);
+  const back = useBarBack(props.back);
   const bar = useRef<HTMLElement | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const states = [props.status ?? []].flat();
