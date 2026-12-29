@@ -86,7 +86,7 @@ const TOO_SHORT_MS = 1_000;
 /** The level had beside the recognizer, for as long as the page lives. */
 export interface Beside {
   open(): Promise<MicMeter | undefined>;
-  /** Steps a voice was plain in it since the last word, over the listenings that ended with none. */
+  /** Steps a voice was plain in it since the last word, over the listenings that ended with none, less what quiet wore off. */
   unheard?: number;
   /** How many times since that word those came to `VOICE_STEPS`. */
   wordless?: number;
@@ -100,6 +100,8 @@ const BESIDE: Beside = { open: meterBeside };
 const VOICE_STEPS = 1_000 / VOICE_BARS.stepMs;
 /** Steps in which the room is learned, and noise may look like a voice. */
 const ROOM_STEPS = 5_000 / VOICE_BARS.stepMs;
+/** What a step with no voice takes off them: a noise in fewer than one step of fifty, a cough now and then, never adds up. */
+const QUIET_WEARS = 1 / 50;
 /** Once may have been noise. */
 const WORDLESS = 2;
 
@@ -234,6 +236,8 @@ export class BrowserRecognizer implements Recognizer {
       const newest = this.room.heights(this.now(), level)[0]!;
       if (level === undefined) return;
       if (++this.learned > ROOM_STEPS && newest > (VOICE_BARS.flat + VOICE_BARS.tall) / 2) this.voiced += 1;
+      // Off those of the listenings before it too, and no further.
+      else this.voiced = Math.max(-(this.beside.unheard ?? 0), this.voiced - QUIET_WEARS);
     }, VOICE_BARS.stepMs);
   }
 

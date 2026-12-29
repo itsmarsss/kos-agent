@@ -139,6 +139,8 @@ describe("the level beside the browser's recognizer", () => {
     const said = (Date.now() / 1_000) * 4.5;
     return speech.loud["normal"]! * speech.sizes[Math.floor(said) % speech.sizes.length]! * Math.sin(Math.PI * (said % 1)) ** 1.5;
   };
+  /** Clocks a test begins at: what is heard hangs on the time, so each is another part of it. */
+  const CLOCKS = Array.from({ length: 24 }, (_, i) => Date.UTC(2026, 0, 1) + i * 677);
   /** What the microphone has, which a test changes as it goes. */
   const heard = (): { level: () => number } => ({ level: () => 0 });
 
@@ -198,17 +200,22 @@ describe("the level beside the browser's recognizer", () => {
     ["a cough now and then", () => (Date.now() % 15_000 < 300 ? 0.1 : 0.001)],
   ])("is kept through %s with nobody speaking, however many listenings it lasts", async (_, level) => {
     vi.useFakeTimers();
-    const r = rig(async () => meter(level));
-    for (let i = 0; i < 4; i++) {
-      await r.listen();
-      r.engine().onaudiostart?.();
-      for (let ended = 0; ended < 3; ended++) {
-        await lasts(9_000);
-        r.engine().onend?.();
+    const worst: number[] = [];
+    for (const clock of CLOCKS) {
+      vi.setSystemTime(clock);
+      const r = rig(async () => meter(level));
+      for (let i = 0; i < 12; i++) {
+        await r.listen();
+        r.engine().onaudiostart?.();
+        for (let ended = 0; ended < 3; ended++) {
+          await lasts(9_000);
+          r.engine().onend?.();
+        }
+        r.recognizer.cancel();
       }
-      r.recognizer.cancel();
+      worst.push(r.beside.costly ? 2 : (r.beside.wordless ?? 0));
     }
-    expect(r.beside.costly).toBeUndefined();
+    expect(worst).toEqual(CLOCKS.map(() => 0));
   });
 
   it("is kept through a loud fan though each time it says nothing for its first half second", async () => {
@@ -229,8 +236,9 @@ describe("the level beside the browser's recognizer", () => {
 
   describe("short words, each too few to tell a voice by", () => {
     /** Which listening lets the stream go, each with a second's speech, `heardIn` saying in which a word comes. */
-    const letGoIn = async (heardIn: (nth: number) => boolean): Promise<number> => {
+    const letGoIn = async (clock: number, heardIn: (nth: number) => boolean): Promise<number> => {
       vi.useFakeTimers();
+      vi.setSystemTime(clock);
       const mic = heard();
       const r = rig(async () => meter(() => mic.level()));
       for (let nth = 1; nth <= 20; nth++) {
@@ -249,13 +257,15 @@ describe("the level beside the browser's recognizer", () => {
     };
 
     it("add up from one listening to the next, until it is known for costly", async () => {
-      const nth = await letGoIn(() => false);
-      expect(nth).toBeGreaterThan(2);
-      expect(nth).toBeLessThan(12);
+      for (const clock of CLOCKS) {
+        const nth = await letGoIn(clock, () => false);
+        expect(nth).toBeGreaterThan(2);
+        expect(nth).toBeLessThan(12);
+      }
     });
 
     it("count for nothing once a word comes", async () => {
-      expect(await letGoIn((nth) => nth % 3 === 0)).toBe(Infinity);
+      for (const clock of CLOCKS) expect(await letGoIn(clock, (nth) => nth % 3 === 0)).toBe(Infinity);
     });
   });
 
