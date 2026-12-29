@@ -38,12 +38,15 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   let profile: string;
   /** Every address asked of the site. */
   let asked: (string | undefined)[];
+  /** How many times a page of the site asked for its picture, signed in. */
+  let drawn: number;
   const lives: { live: BrowserLive; host: ChromeHost }[] = [];
 
   beforeAll(async () => {
     site = createServer((req, res) => {
       asked.push(req.url);
       if (req.url === "/") cookies.push(req.headers.cookie);
+      if (req.url === "/drawn" && req.headers.cookie) drawn++;
       const known = req.headers.cookie !== undefined;
       setTimeout(() => {
         res.writeHead(200, { "content-type": "text/html", ...(known ? {} : { "set-cookie": "session=made-up; Max-Age=86400" }) });
@@ -60,6 +63,7 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   beforeEach(() => {
     cookies = [];
     asked = [];
+    drawn = 0;
     profile = mkdtempSync(join(tmpdir(), "kos-pipe-"));
   });
   afterEach(async () => {
@@ -78,12 +82,11 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   };
   /** What the browser had to say of itself. */
   const reports: string[] = [];
-  const drawn = (): number => asked.filter((url) => url === "/drawn").length;
-  /** Over once the page asks for its picture, so its answer, cookie and all, is Chrome's: a browser closed before that was never signed in. */
+  /** Over once the page asks for its picture signed in, so the cookie is Chrome's: a browser closed before that never had it. */
   const visit = async (live: BrowserLive): Promise<void> => {
-    const seen = drawn();
+    const seen = drawn;
     await live.openTab(base);
-    await vi.waitFor(() => expect(drawn()).toBeGreaterThan(seen), WAIT);
+    await vi.waitFor(() => expect(drawn).toBeGreaterThan(seen), WAIT);
   };
   const holder = (): number => Number(readlinkSync(join(profile, "SingletonLock")).split("-").pop());
 

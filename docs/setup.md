@@ -308,8 +308,8 @@ to `<workspace>/.kos/daemon.log` (rotated past 10 MB, three kept as
 `daemon.log.1` to `.3`); `kos stop` and `kos restart` manage it. Where the
 host runs is kept in `~/.kos/run/`, outside the workspace, and `kos stop`
 signals only a pid that answers as this workspace's KOS. A host shuts
-down within 8 s: daemons first, then each surface; the log names anything
-that did not stop. A restart from Settings keeps the flags the host was
+down within 8 s: daemons, surfaces and Chrome side by side; the log names
+anything that did not stop. A restart from Settings keeps the flags the host was
 started with (`--no-discord`, `--sites-port`). For anything lasting, use
 the service below instead.
 

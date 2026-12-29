@@ -94,19 +94,25 @@ describe("a Discord login that failed", () => {
 });
 
 describe("stopWithin", () => {
-  it("runs every step in order, and names those that threw, hung, or had no time left", async () => {
+  it("starts every step in order whatever the others do, and names those that threw or hung", async () => {
     const ran: string[] = [];
     const left = await stopWithin(
       [
-        ["daemons", () => void ran.push("daemons")],
+        ["daemons", () => new Promise(() => void ran.push("daemons"))],
         ["discord", () => Promise.reject(new Error("gateway gone"))],
-        ["chrome", () => new Promise(() => undefined)],
+        [
+          "sms",
+          () => {
+            throw new Error("never began");
+          },
+        ],
+        ["chrome", () => new Promise<void>((r) => setTimeout(r, 20)).then(() => void ran.push("chrome"))],
         ["sites", () => void ran.push("sites")],
       ],
       200,
     );
-    expect(ran).toEqual(["daemons"]);
-    expect(left).toEqual(["discord (gateway gone)", "chrome (still going at the deadline)", "sites (no time left)"]);
+    expect(ran).toEqual(["daemons", "sites", "chrome"]);
+    expect(left).toEqual(["daemons (still going at the deadline)", "discord (gateway gone)", "sms (never began)"]);
   });
 });
 
