@@ -24,9 +24,11 @@ const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 
-/** What /compact asks: its summary. */
+/** What the loop was last asked with. */
+let asked = "";
+/** What /compact asks, its summary, and the loop's model. */
 const summarizer: Inference = {
-  generate: async () => ({ content: [{ type: "text", text: "They counted the jars." }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "fake" }),
+  generate: async (_task, req) => { asked = JSON.stringify(req.messages); return { content: [{ type: "text", text: "They counted the jars." }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "fake" }; },
 };
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -139,6 +141,38 @@ describe("what a turn on the SDK engine sends", () => {
     once("They counted the jars.", "And the tins?");
     // Folded away, its words may be recalled: once, as any others from before.
     expect(times("Shelf 1, please.")).toBeLessThanOrEqual(1);
+  });
+
+  it.each(["sdk", "api"])("recalls what this turn's own trim lets go, so it is in front of the model once (%s)", async (engine) => {
+    await turn("The violet jar holds saffron.");
+    await turn(`Lids. ${"tin ".repeat(400)}`);
+    kernel.sessions.configure({ maxChars: 1_900 });
+    kernel.settings.set(BEHAVIOUR_KEY, { engine });
+    asked = "";
+    await turn(`Which violet jar holds saffron? ${"cup ".repeat(60)}`);
+    // The loop is sent the chat as it was before the trim, so there it is still in the history.
+    expect(times("The violet jar holds saffron.", engine === "sdk" ? last() : asked)).toBe(1);
+  });
+
+  it("recalls an exchange that is gone though its words are in a later answer", async () => {
+    await turn("Violet.");
+    kernel.sessions.set(chat, [{ role: "user", content: [{ type: "text", text: "And now?" }] }, { role: "assistant", content: [{ type: "text", text: "Still Violet." }] }]);
+    await turn("Is violet right?");
+    const recalled = last().split("history>>>")[1]!;
+    expect(times("Violet.", recalled)).toBe(1);
+    await turn("Is violet right, then?");
+    expect(times("Is violet right?")).toBe(1);
+  });
+
+  it("sends a memory job on a blob its brief alone, whatever the blob's chat holds", async () => {
+    kernel.roles.write({ name: "noter", description: "Notes", brief: "Work.", memory: "own" });
+    const made = kernel.crons.list().find((j) => j.name === "kos.observe")!;
+    const job = kernel.crons.create({ name: "kos.observe", schedule: "15 * * * *", type: "self_prompt", prompt: made.prompt!, task: "cheap", enabled: false, agent: "noter" });
+    await kernel.fireCron(job.id);
+    await kernel.fireCron(job.id);
+    expect(sdk.turns).toHaveLength(2);
+    expect(last()).not.toContain("<<<history");
+    expect(times("keeping long conversations readable")).toBe(1);
   });
 
   it("opens every turn with the same system prompt and the same tools", async () => {

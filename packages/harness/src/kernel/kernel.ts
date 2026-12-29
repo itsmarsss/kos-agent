@@ -898,7 +898,7 @@ export class Kernel {
         // Bounded like recall's: a slow embedder must not hold the turn (it once held it 17 minutes); the words are logged without one.
         const [embedding] = (await Promise.race([this.embedder.embed([said.text.trim()]).catch(() => undefined), deadline(EMBED_MS)])) ?? [undefined];
         const projectSlug = this.conversations.get(conversationId)?.projectSlug ?? null;
-        said.eventId = this.events.append({ userId: said.userId, role: "owner", text: said.text.trim(), conversationId, projectSlug }, embedding);
+        said.eventId = this.events.append({ userId: said.userId, role: "owner", text: said.text.trim(), conversationId, projectSlug, ...(said.opened !== undefined ? { opened: said.opened } : {}) }, embedding);
         return said.eventId;
       },
     };
@@ -920,7 +920,7 @@ export class Kernel {
    * What the owner said to start each running turn of theirs, and the event
    * those words were logged as once a claim has cited them.
    */
-  private readonly ownerSaid = new Map<string, { text: string; userId: string; eventId?: number }>();
+  private readonly ownerSaid = new Map<string, { text: string; userId: string; eventId?: number; opened?: number }>();
   /** Conversations whose last turn threw, with the error, until the next turn. */
   private readonly failed = new Map<string, string>();
   /** The audit log's newest id when each chat run began, by run: its own steps are the ones after. */
@@ -1929,11 +1929,28 @@ export class Kernel {
           ? this.facts.standing(userId, guestScopes, STANDING_LIMIT)
           : this.facts.standing(userId, [GLOBAL_SCOPE, ...(conversation?.projectSlug ? [projectScope(conversation.projectSlug)] : []), ...(own ? [own] : [])], STANDING_LIMIT);
         recall.facts = withStanding(standing, recall.facts);
+        // Attachments ride on the turn's own message rather than the system
+        // prompt, so a later turn replaying the transcript still has them.
+        // What guests said in the room rides on the message too, marked as
+        // theirs: kept, so a later turn still knows it, and never read as
+        // the words themselves (mentions, memory, a retry).
+        const roomTalk = opts.roomTalk?.trim() ? `${GUEST_CONTEXT_HEADER}\n${opts.roomTalk.trim()}` : null;
+        const quoted = opts.quote ? quoteText(opts.quote) : null;
+        const userContent: ContentBlock[] = [
+          { type: "text", text },
+          // How heard words came stays with them: said at every later reading of the chat, not only to this turn.
+          ...(overheard ? [{ type: "text" as const, text: OVERHEARD_BLOCK, overheard: true as const }] : []),
+          ...(quoted ? [{ type: "text" as const, text: quoted, quote: opts.quote! }] : []),
+          ...(roomTalk ? [{ type: "text" as const, text: roomTalk, guestContext: true as const }] : []),
+          ...attachmentBlocks(opts.attachments ?? []),
+          ...(opts.carried ?? []),
+        ];
         // An answer given in a chat that read outside text is that chat's to recall, not every chat's: left out here.
         recall.events = recall.events.filter((e) => e.trust !== "external" || e.conversationId === sessionId);
-        // Words this chat's history still carries are not recalled into it as well; ones folded or trimmed out of it are.
-        const carried = recall.events.some((e) => e.conversationId === sessionId) ? this.sessions.get(sessionId).map((m) => saidText(m.content)) : [];
-        recall.events = recall.events.filter((e) => e.conversationId !== sessionId || !carried.some((said) => said.includes(e.text)));
+        // An exchange the history sent with this turn still holds is not recalled beside it; one folded or trimmed out of it is.
+        const chat = opts.contextFrom ?? sessionId;
+        const held = new Set(this.sentWith(sessionId, userContent, opts).filter((m) => m.role === "user").map((m) => m.at));
+        recall.events = recall.events.filter((e) => e.conversationId !== chat || e.opened === undefined || !held.has(e.opened));
         // A claim kept from outside text steers this turn as that text would: recalled into it, it taints it.
         if (recall.facts.some((f) => f.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
         this.noteRecall(sessionId, conversation?.projectSlug ?? null, recall);
@@ -2062,22 +2079,6 @@ export class Kernel {
           ...(pulled ? { turnExtra: pulled } : {}),
         });
 
-        // Attachments ride on the turn's own message rather than the system
-        // prompt, so a later turn replaying the transcript still has them.
-        // What guests said in the room rides on the message too, marked as
-        // theirs: kept, so a later turn still knows it, and never read as
-        // the words themselves (mentions, memory, a retry).
-        const roomTalk = opts.roomTalk?.trim() ? `${GUEST_CONTEXT_HEADER}\n${opts.roomTalk.trim()}` : null;
-        const quoted = opts.quote ? quoteText(opts.quote) : null;
-        const userContent: ContentBlock[] = [
-          { type: "text", text },
-          // How heard words came stays with them: said at every later reading of the chat, not only to this turn.
-          ...(overheard ? [{ type: "text" as const, text: OVERHEARD_BLOCK, overheard: true as const }] : []),
-          ...(quoted ? [{ type: "text" as const, text: quoted, quote: opts.quote! }] : []),
-          ...(roomTalk ? [{ type: "text" as const, text: roomTalk, guestContext: true as const }] : []),
-          ...attachmentBlocks(opts.attachments ?? []),
-          ...(opts.carried ?? []),
-        ];
         /*
          * Sent, but not kept.
          *
@@ -2091,7 +2092,7 @@ export class Kernel {
           ? [{ type: "text", text: turnContext }, ...userContent]
           : userContent;
         let input: string | ModelMessage[] = text;
-        const useSession = !this.sessionless && !opts.noSession;
+        const useSession = this.keepsSession(opts);
         // How long the history was before this turn: what the loop adds past it is the turn's own.
         let before = 0;
         // When this turn's opening words were stored, to find them again at its end.
@@ -2130,6 +2131,7 @@ export class Kernel {
             opts.replacing.stood();
             this.progress.emit({ kind: "rewound", conversationId: sessionId, ...byId });
           }
+          if (saidHere && openedAt !== undefined) saidHere.opened = openedAt;
           if (openedAt !== undefined) this.openings.set(sessionId, (this.openings.get(sessionId) ?? new Map<string, number>()).set(turnId, openedAt));
           this.conversations.touch(
             sessionId,
@@ -2259,8 +2261,9 @@ export class Kernel {
             // them. Sent as the bare text, this engine never saw any of
             // it: no memory, no date, no file.
             prompt: priorForSdk(
-              // Kept before the engine is asked, this turn's own message is in the chat by now: it is said below, not here too.
-              withoutOpening((await untilAborted(this.shelved([
+              // A bare run starts from no history, and what its chat holds by now is its own words.
+              // Any other turn's own message is in the chat by now, kept before the engine is asked: it is said below, not here too.
+              opts.bare ? [] : withoutOpening((await untilAborted(this.shelved([
                 ...this.sessions.historyForPrompt(opts.contextFrom ?? sessionId),
                 ...(opts.priorTurns ?? []),
               ]), stop.signal)) ?? [], openedAt),
@@ -2411,7 +2414,7 @@ export class Kernel {
               });
             }
             // Remembered before the exchange is told elsewhere, as on the other engine.
-            await this.rememberTurn({ userId, text, reply, sessionId, remembers: remembersTurn(opts), stopped: stop.signal.aborted, said: saidHere });
+            await this.rememberTurn({ userId, text, reply, sessionId, remembers: remembersTurn(opts), stopped: stop.signal.aborted, said: saidHere, opened: openedAt });
             if (useSession) {
               this.said(sessionId, text, reply, opts.origin ?? "owner", opts.channel, opts.kept ?? [], {
                 resumed: resumed || opts.replayed === true,
@@ -6197,11 +6200,29 @@ export class Kernel {
       );
     }
 
-    await this.rememberTurn({ userId, text, reply, sessionId, remembers: ctx.remembers, stopped: result.stopped === true, said: ctx.said });
+    await this.rememberTurn({ userId, text, reply, sessionId, remembers: ctx.remembers, stopped: result.stopped === true, said: ctx.said, opened: ctx.openedAt });
 
     if (useSession) this.said(sessionId, text, reply, origin ?? "owner", ctx.channel, ctx.kept ?? [], { resumed: ctx.resumed ?? false, from: ctx.from, dm: ctx.dm });
     this.finishTurnRun(runId, sessionId);
     return reply;
+  }
+
+  /** Whether a turn is kept in its chat. */
+  private keepsSession(opts: { noSession?: boolean }): boolean {
+    return !this.sessionless && !opts.noSession;
+  }
+
+  /**
+   * What came before that goes to the model with these words. The SDK engine
+   * is sent the chat as it stands once they are kept in it, trimmed to its
+   * budget; KOS's own loop, the chat as it stood before.
+   */
+  private sentWith(sessionId: string, words: ContentBlock[], opts: { noSession?: boolean; contextFrom?: string; replacing?: { gone: ModelMessage[] } }): ModelMessage[] {
+    const sdk = this.behaviour().engine === "sdk";
+    if (opts.contextFrom) return this.sessions.historyForPrompt(opts.contextFrom);
+    if (!this.keepsSession(opts)) return sdk ? this.sessions.historyForPrompt(sessionId) : [];
+    const prior = this.sessions.without(sessionId, opts.replacing?.gone ?? []);
+    return sdk ? this.sessions.keeps([...prior, { role: "user", content: words }]) : prior;
   }
 
   /**
@@ -6230,9 +6251,9 @@ export class Kernel {
    * the owner said reached the log: the memory job read an empty feed every
    * six hours for weeks, and recall by meaning had nothing new to find.
    */
-  private async rememberTurn(turn: { userId: string; text: string; reply: string; sessionId: string; remembers: boolean; stopped: boolean; said: { eventId?: number } | undefined }): Promise<void> {
+  private async rememberTurn(turn: { userId: string; text: string; reply: string; sessionId: string; remembers: boolean; stopped: boolean; said: { eventId?: number } | undefined; opened: number | undefined }): Promise<void> {
     if (!turn.remembers || this.closed) return;
-    const remembering = this.afterTurn.remember(turn.userId, turn.text, turn.reply, turn.sessionId, turn.said?.eventId).then(() => this.maybeExtract());
+    const remembering = this.afterTurn.remember(turn.userId, turn.text, turn.reply, turn.sessionId, turn.said?.eventId, turn.opened).then(() => this.maybeExtract());
     if (turn.stopped) remembering.catch(() => undefined);
     else await remembering;
   }

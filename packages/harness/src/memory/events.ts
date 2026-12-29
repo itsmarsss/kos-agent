@@ -32,6 +32,8 @@ export interface MemoryEvent {
   trust: EventTrust;
   /** Out of the model's context, still in the log. */
   shadowed: boolean;
+  /** When the message that opened its turn was kept in the chat: which of the chat's messages it is, or answers. */
+  opened?: number;
 }
 
 /** An event held for a reader of its own, with whether its time was placed rather than kept. */
@@ -55,6 +57,8 @@ export interface NewEvent {
   trust?: EventTrust;
   /** When it was said, when that was not now: a turn logged after the fact keeps its own time. */
   ts?: number;
+  /** When the message that opened its turn was kept in the chat. */
+  opened?: number;
 }
 
 export interface EventSearch {
@@ -82,6 +86,7 @@ interface Row {
   trust: string;
   shadowed: number;
   provider: string | null;
+  opened: number | null;
 }
 
 const RRF_K = 60;
@@ -156,6 +161,7 @@ export class EventLog {
         tries INTEGER NOT NULL DEFAULT 0
       );
     `);
+    if (!(db.prepare(`PRAGMA table_info(memory_log)`).all() as { name: string }[]).some((c) => c.name === "opened")) db.exec(`ALTER TABLE memory_log ADD COLUMN opened INTEGER`);
     this.vecTable = `memory_logvec_${dimension}`;
     db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${this.vecTable} USING vec0(embedding float[${dimension}])`);
     this.migrateEpisodes();
@@ -196,8 +202,8 @@ export class EventLog {
     if (embedding) this.assertDimension(embedding);
     const info = this.db
       .prepare(
-        `INSERT INTO memory_log (ts, user_id, conversation_id, project_slug, caller, role, kind, text, trust, shadowed, provider)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+        `INSERT INTO memory_log (ts, user_id, conversation_id, project_slug, caller, role, kind, text, trust, shadowed, provider, opened)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
       )
       .run(
         event.ts ?? this.now(),
@@ -210,6 +216,7 @@ export class EventLog {
         event.text,
         event.trust ?? (event.role === "owner" ? "owner" : event.role === "agent" ? "agent" : "tool"),
         embedding ? this.provider : null,
+        event.opened ?? null,
       );
     const id = Number(info.lastInsertRowid);
     if (embedding) {
@@ -430,5 +437,6 @@ function toEvent(row: Row): MemoryEvent {
     text: row.text,
     trust: row.trust as EventTrust,
     shadowed: row.shadowed === 1,
+    ...(row.opened != null ? { opened: row.opened } : {}),
   };
 }

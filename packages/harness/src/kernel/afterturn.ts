@@ -47,9 +47,10 @@ export class AfterTurn {
    */
   /**
    * `said` is the owner's words' event when a claim this turn already logged
-   * them, so they are not logged twice.
+   * them, so they are not logged twice. `opened`: when the message that
+   * opened the turn was kept in the chat.
    */
-  async remember(userId: string, text: string, reply: string, conversationId?: string, said?: number): Promise<void> {
+  async remember(userId: string, text: string, reply: string, conversationId?: string, said?: number, opened?: number): Promise<void> {
     const where = conversationId ? this.deps.conversations.get(conversationId) : undefined;
     const record = async (label: string, write: () => Promise<unknown>): Promise<void> => {
       try {
@@ -68,7 +69,7 @@ export class AfterTurn {
       const answered = reply.trim().slice(0, 2000);
       // Bounded: a slow embedder must not hold the turn; the exchange is logged without one.
       const [a, b] = (await Promise.race([this.deps.embedder.embed([words, answered]).catch(() => undefined), deadline(EMBED_MS)])) ?? [undefined, undefined];
-      const place = { conversationId: conversationId ?? null, projectSlug: where?.projectSlug ?? null };
+      const place = { conversationId: conversationId ?? null, projectSlug: where?.projectSlug ?? null, ...(opened !== undefined ? { opened } : {}) };
       saidId ??= this.deps.events.append({ userId, role: "owner", text: words, ...place }, a);
       // An answer in a chat that read outside text may carry it: logged as outside text's, so a claim drawn from it is too.
       const outside = conversationId && this.deps.tainted?.(conversationId) ? { trust: "external" as const, caller: "outside text" } : {};

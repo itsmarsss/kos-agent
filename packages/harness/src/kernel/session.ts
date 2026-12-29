@@ -346,12 +346,34 @@ export class SessionStore {
      * is a thing they can say -- at their own cost, since an untrimmed
      * history grows without bound and every turn carries all of it.
      */
-    if (!this.autoTrim) return messages;
+    const { kept, gone } = this.within(messages);
+    /*
+     * Said out loud when something goes.
+     *
+     * Trimming was silent, so a conversation quietly lost its early turns and
+     * the only sign was the agent no longer knowing something it had been
+     * told. The reader can then decide to /compact, or turn trimming off.
+     */
+    if (gone.length > 0) {
+      this.onTrimmed?.(gone.length, kept.length);
+      this.keepTrimmed(sessionId, gone.flat());
+    }
+    return kept.flat();
+  }
+
+  /** What recording these would keep of them, with nothing written. */
+  keeps(messages: ModelMessage[]): ModelMessage[] {
+    return this.within(withoutPictures(messages)).kept.flat();
+  }
+
+  /** The exchanges the retention budget holds, and those it lets go. */
+  private within(messages: ModelMessage[]): { kept: ModelMessage[][]; gone: ModelMessage[][] } {
+    if (!this.autoTrim) return { kept: [messages], gone: [] };
     const capped = this.maxToolResultChars
       ? messages.map((m) => capMessage(m, this.maxToolResultChars))
       : messages;
     const exchanges = toExchanges(capped);
-    if (exchanges.length === 0) return [];
+    if (exchanges.length === 0) return { kept: [], gone: [] };
 
     const kept: ModelMessage[][] = [];
     let total = 0;
@@ -364,18 +386,7 @@ export class SessionStore {
       kept.unshift(exchange);
       total += size;
     }
-    /*
-     * Said out loud when something goes.
-     *
-     * Trimming was silent, so a conversation quietly lost its early turns and
-     * the only sign was the agent no longer knowing something it had been
-     * told. The reader can then decide to /compact, or turn trimming off.
-     */
-    if (kept.length < exchanges.length) {
-      this.onTrimmed?.(exchanges.length - kept.length, kept.length);
-      this.keepTrimmed(sessionId, exchanges.slice(0, exchanges.length - kept.length).flat());
-    }
-    return kept.flat();
+    return { kept, gone: exchanges.slice(0, exchanges.length - kept.length) };
   }
 
   /** Persist exactly what it is given. Trimming is the caller's business. */
