@@ -7,7 +7,7 @@ const lines = (over: Partial<ToolRequest>): string[] => (cardOf(req(over)).must 
 
 describe("the lines a card must show", () => {
   it("leads with what a yes must weigh, says a reason once, and ends with what lapsing means", () => {
-    expect(lines({ tool: "browser.act", args: { actions: [{ click: "@e1" }] }, reason: "acts on a checkout or payment page", barred: { reason: "acts on a checkout or payment page", category: "money" }, taint: [{ kind: "page", name: "portal.example.com" }], detached: "stopped", expiresAt: 5 })).toEqual([
+    expect(lines({ tool: "browser.act", args: { actions: [{ click: "@e1" }] }, reason: "acts on a checkout or payment page", barred: { reason: "acts on a checkout or payment page", category: "money" }, taint: [{ kind: "page", where: "portal.example.com" }], detached: "stopped", expiresAt: 5 })).toEqual([
       "bar: It may spend money: acts on a checkout or payment page.",
       expect.stringMatching(/^after: After reading/),
       "detached: The chat that asked has stopped; approving runs it now and the result goes to its chat.",
@@ -19,7 +19,7 @@ describe("the lines a card must show", () => {
   it("keeps every warning, note and tail the view holds, for any ask", () => {
     const secret = { handle: "mill", label: "Mill portal", kind: "login" as const, fields: ["password" as const], origin: "http://xn--mll-hoa.example", frameOrigins: [], surface: "kos-browser" as const, warnings: ["The page is not encrypted."], remember: [] };
     const asks: Partial<ToolRequest>[] = [
-      { heldByTaint: true, taint: [{ kind: "page", name: "a.example" }], tool: "http.fetch", args: { url: "https://b.example" } },
+      { heldByTaint: true, taint: [{ kind: "page", where: "a.example" }], tool: "http.fetch", args: { url: "https://b.example" } },
       { tool: "browser.act", args: { actions: [{ click: "@e1" }] }, targets: { e1: { role: "button", name: "Cancel" } }, reason: "clicks on the page", barred: { reason: "clicks on the page", category: "other" } },
       { tool: "secrets.fill", args: { handle: "mill" }, secret, barred: { reason: "places a secret or shows your private data", category: "secret" } },
       { againAt: 5, timeZone: "UTC", detached: "unwaited" },

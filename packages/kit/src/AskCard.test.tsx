@@ -30,13 +30,15 @@ const args = JSON.stringify({
   intent: "Zoom the browser out so more of the document fits per screen",
   actions: [{ press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Home" }],
 });
-const view = { barred: null, ...askView({
+const laid = askView({
   tool: "browser.act",
   args,
   reason: "clicks, types or fills on the page, in your Chrome",
   rule: { tool: "browser.*", scope: "your-chrome:docs.google.com", project: null },
   yours: true,
-}) };
+});
+/** As the host sends one a key may approve. */
+const view = { ...laid, barred: null };
 
 function card(onDecide = vi.fn(), extra: Partial<Parameters<typeof AskCard>[0]> = {}) {
   const rendered = render(<AskCard view={view} tool="browser.act" args={args} asker="Docs" onDecide={onDecide} {...extra} />);
@@ -175,7 +177,7 @@ describe("the approval card", () => {
 
   it("takes Enter to the Approve of an ask only its button approves, and says why; held down it is no yes", () => {
     for (const barred of [{ reason: "may spend money", category: "money" as const }, undefined]) {
-      const { section, onDecide } = card(vi.fn(), { view: { ...view, barred, ...(barred ? { buttonNote: "It may spend money, so only its button approves it." } : {}) } as typeof view });
+      const { section, onDecide } = card(vi.fn(), { view: { ...laid, ...(barred ? { barred, buttonNote: "It may spend money, so only its button approves it." } : {}) } });
       settle();
       section.focus();
       vi.spyOn(section, "matches").mockImplementation((q: string) => q === ":focus-visible");
