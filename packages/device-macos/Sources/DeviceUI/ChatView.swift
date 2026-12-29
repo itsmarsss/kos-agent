@@ -617,6 +617,8 @@ struct AskCard: View {
   @State private var byTab = false
   /// Return went to Approve, which only a press of it gives: it takes the focus until that moves on.
   @State private var toButton = false
+  /// When it did: Approve counts a press by a key only once it has had the focus a moment.
+  @State private var cameToButton = Date.distantPast
   @FocusState private var onButton: Bool
   /// A decision has gone: a second press or a held key sends nothing more.
   @State private var decided = false
@@ -681,7 +683,9 @@ struct AskCard: View {
         press.key, command: press.modifiers.contains(.command), focused: focused || onButton, byTab: byTab && !onButton, canApprove: canApprove, keyApproves: ask.keyApproves) {
       case .approve: decide(approved: true, remember: false, keyed: true)
       case .deny: decide(approved: false, remember: false)
-      case .goToButton: toButton = true
+      case .goToButton:
+        cameToButton = Date()
+        toButton = true
       case nil: return .ignored
       }
       return .handled
@@ -710,9 +714,9 @@ struct AskCard: View {
         .focusable(toButton)
         .focused($onButton)
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm + 2, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-3).opacity(onButton ? 1 : 0))
-        // Space presses it, as it does any button here. A second Return is no yes.
-        .onKeyPress(.space, phases: .down) { _ in
-          decide(approved: true, remember: false)
+        // The button pressed by a key, not the card's Return: not at once, or a quick second Return would be a yes.
+        .onKeyPress(keys: [.return, .space], phases: .down) { _ in
+          if Settle.counts(since: cameToButton, now: Date()) { decide(approved: true, remember: false) }
           return .handled
         }
     }

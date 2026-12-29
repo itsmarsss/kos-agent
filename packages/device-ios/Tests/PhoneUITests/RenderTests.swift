@@ -234,6 +234,24 @@ struct RenderTests {
     }
   }
 
+  /// A keyboard on the phone approves nothing by Return or Space on the card: only its button, pressed.
+  @Test func aKeyOnTheAskSheetApprovesNothing() throws {
+    var answers = 0
+    let host = NSHostingView(rootView: AskBody(ask: Self.ask, more: 0) { _, _, _ in answers += 1 }.frame(width: 390, height: 600))
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 390, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    for (code, characters) in [(UInt16(36), "\r"), (UInt16(49), " ")] {
+      let key = try #require(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+      if !window.performKeyEquivalent(with: key) { window.sendEvent(key) }
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+    #expect(answers == 0)
+  }
+
   @Test func theAskCases() throws {
     let phone = Phone.preview()
     conversation(phone)

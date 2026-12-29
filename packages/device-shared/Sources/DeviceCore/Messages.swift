@@ -248,8 +248,11 @@ public enum Outbound {
     let grants: Int?
     /// The version of a running turn's story in pieces (`keep` and `more` of `chat.status`) the chat takes.
     let story = 1
+    /// A yes a key gave goes as `keyed` on `chat.decide`, and only where KOS says a key may: an app that says nothing
+    /// here is refused a yes to any other ask.
+    let keyed = 1
     enum CodingKeys: String, CodingKey {
-      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story
+      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story, keyed
       case protocolVersion = "protocol"
     }
   }

@@ -165,7 +165,7 @@ struct ChatCallsTests {
     try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"9","tool":"files.write","barred":null}}"#)
     model.answer("9", approved: true, keyed: true)
     #expect(model.asks.isEmpty)
-    try draw(model, "chat.show", #"{"conversation":"c1","title":"","messages":[],"notice":{"text":"#9 was not approved from a key: it replaces a file that is there."}}"#)
+    try draw(model, "chat.show", #"{"conversation":"c1","title":"","messages":[],"notice":{"text":"It was not approved from a key: it replaces a file that is there."}}"#)
     try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"9","tool":"files.write","barred":{"reason":"replaces a file that is there","category":"deletes"}}}"#)
     #expect(model.asks.map(\.id) == ["9"] && !model.asks[0].keyApproves)
     #expect(model.notices.contains { $0.text.contains("not approved from a key") })
