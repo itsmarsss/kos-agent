@@ -267,7 +267,7 @@ export function RecallPanel({
 
   return createPortal(
     <>
-      <m.div ref={dim} className="recall-scrim" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={onClose} />
+      <m.div ref={dim} className="recall-scrim" style={{ pointerEvents: here ? "auto" : "none" }} aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={onClose} />
       <m.div className={`kos-pop recall-pop${sheet ? " kos-sheet" : ""}`} variants={sheet ? fromFoot : float} initial="hidden" animate="show" exit="hidden" transition={sheet ? spring : ease} ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
         <header className="recall-head">
           <div className="recall-head-top">

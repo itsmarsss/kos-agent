@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { m } from "motion/react";
+import { m, useIsPresent } from "motion/react";
 
 import { ChevronDown, ChevronRight, ease, fromSide, spring, StatusDot, useDismiss } from "@kos/kit";
 
@@ -147,6 +147,7 @@ export function AgentTerminal({
   onDecide: (pendingId: number, approved: boolean, remember?: boolean, code?: string) => void;
   deciding: ReadonlySet<number>;
 }): ReactElement {
+  const here = useIsPresent();
   const [build, setBuild] = useState<BuildRecord | null>(null);
   const [waiting, setWaiting] = useState<PendingAction[]>([]);
   const [say, setSay] = useState("");
@@ -226,7 +227,7 @@ export function AgentTerminal({
      * page, and going from one agent to the next meant closing and reopening.
      * Full screen is still a click away for when the log is the whole task.
      */
-    <m.div className={`term-wrap ${full ? "is-full" : ""}`} role="dialog" aria-label="Build log" initial="hidden" animate="show" exit="hidden">
+    <m.div className={`term-wrap ${full ? "is-full" : ""}`} role="dialog" aria-label="Build log" data-leaving={here ? undefined : ""} initial="hidden" animate="show" exit="hidden">
       <m.div className="term-backdrop" onClick={onClose} variants={{ hidden: { opacity: 0 }, show: { opacity: 1 } }} transition={ease} />
       <m.div className="term" variants={fromSide} transition={spring}>
         <header className="term-head">

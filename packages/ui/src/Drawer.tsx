@@ -8,7 +8,7 @@ import { useBackCloses } from "./backcloses.js";
 /** The dim over the page: a fade in and out, on its own layer. */
 const DIM = { hidden: { opacity: 0 }, show: { opacity: 1 } };
 
-/** What a sheet stands in, marked while it is on its way out: on a phone it takes no tap then, and the toasts are the page's again. */
+/** What a sheet stands in, marked while it is on its way out: it takes no press then, and a phone's toasts are the page's again. */
 function Layer(props: HTMLMotionProps<"div">): ReactElement {
   return <m.div {...props} data-leaving={useIsPresent() ? undefined : ""} />;
 }

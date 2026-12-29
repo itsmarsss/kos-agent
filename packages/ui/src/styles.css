@@ -656,8 +656,9 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   body:has(.drawer.kos-sheet) .kos-toasts { top: calc(0.5rem + env(safe-area-inset-top, 0px)); }
   /* As the sheet goes, the head under it is a finger's again, and the toasts are back under that. */
   body:has(.drawer-backdrop[data-leaving]):not(:has(.drawer-backdrop:not([data-leaving]))) .kos-toasts { top: var(--toast-at); }
-  .drawer-backdrop[data-leaving] { pointer-events: none; }
 }
+/* Shut, a drawer is on its way out for as long as its spring takes to settle: the page under it is pressed at once. */
+:is(.drawer-backdrop, .term-wrap)[data-leaving] { pointer-events: none; }
 
 /* KOS not there for this tab: a pill held at the top of the page, over it
    rather than in its flow (a chat is exactly the window's height), in the
