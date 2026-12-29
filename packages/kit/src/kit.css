@@ -956,7 +956,8 @@ p.list-loading { padding: 4px 0; }
 /* The card's one sentence of why: a rounded box, never a capsule, however many lines it takes; quiet unless it warns (.kos-ask-detached). */
 .kos-ask-notice { overflow-wrap: break-word; }
 .kos-ask-notice:not(.kos-ask-detached) { margin: 0; padding: 6px 8px; border-radius: var(--r-xs); background: var(--panel-2); color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
-.kos-ask-actions { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+/* Brought into sight as Details opens, it stops clear of the pane's faded edge. */
+.kos-ask-actions { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 6px; scroll-margin-bottom: 32px; }
 .kos-ask-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--control-h-sm, 1.875rem); padding-block: 0; white-space: nowrap; }
 /* A yes that waits (on Details, on a code) or has lapsed: no fill, and its word still read. */
 .kos-ask-actions .kos-ask-yes--off:disabled { opacity: 1; border-color: var(--line); background: none; color: var(--muted); }
