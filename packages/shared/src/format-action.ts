@@ -4,6 +4,7 @@
  */
 
 import { actionOf } from "./actionlines.js";
+import { askHead } from "./askargs.js";
 import { PRESS_TIMES_MAX, readStep, type DragEnd, type Step } from "./browsersteps.js";
 import { httpAct, httpVerb, namedAsRead, secretsNamed, sqlChanges } from "./callact.js";
 import { landing, reachWords, type FileHome } from "./filehome.js";
@@ -33,13 +34,13 @@ function truncate(s: string, n = MAX_VALUE): string {
   return `${t.slice(0, n - 1 - tail)}…${t.slice(t.length - tail)}`;
 }
 
-function parseArgs(args: string | Record<string, unknown>): Record<string, unknown> {
+/** A call's arguments, the head of ones too long to lay out; what is not a list of them stands as it came. */
+function parseArgs(given: string | Record<string, unknown>): Record<string, unknown> {
+  const args = askHead(given)?.args ?? given;
   if (typeof args === "object" && args !== null) return args;
   try {
     const v = JSON.parse(args) as unknown;
-    if (v && typeof v === "object" && !Array.isArray(v)) {
-      return v as Record<string, unknown>;
-    }
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
   } catch {
     // fall through
   }
@@ -366,7 +367,7 @@ function roleWord(role: unknown): string | undefined {
  */
 function refWords(ref: string, role: unknown, targets: AskTargets | undefined): string {
   const seen = Object.hasOwn(targets ?? {}, ref) ? targets![ref] : undefined;
-  const kind = roleWord(seen?.role ?? role);
+  const kind = roleWord(seen ? seen.role : role);
   const name = seen?.name ? quotedName(seen.name) : "";
   if (name) return kind ? ` the ${kind} “${name}”` : ` “${name}”`;
   if (!kind) return " something on the page";
@@ -374,16 +375,20 @@ function refWords(ref: string, role: unknown, targets: AskTargets | undefined): 
 }
 
 /**
- * What a browser.act step acts on, in words, always something: its label
- * ("“Submit”"), the element a ref names (refWords), or a selector as written.
+ * What a browser.act step acts on, in words, always something: the element a
+ * ref names (refWords), or a selector as written. A label the model wrote on
+ * it is said as the model's, beside what KOS knows it by, never as its name.
  */
 function targetWords(v: unknown, targets?: AskTargets): string {
   const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
   const label = typeof o?.["label"] === "string" ? o["label"] : typeof o?.["name"] === "string" ? o["name"] : undefined;
-  if (label) return ` “${quotedName(label)}”`;
-  const t = o ? (o["target"] ?? o["selector"]) : v;
+  const itself = foundWords(o ? (o["target"] ?? o["selector"]) : v, o?.["role"], targets);
+  return label ? `${itself || " something on the page"} (labelled “${given(label)}” in the call)` : itself;
+}
+
+function foundWords(t: unknown, role: unknown, targets?: AskTargets): string {
   if (typeof t !== "string" || !t) return "";
-  if (t.startsWith("@")) return refWords(t.slice(1), o?.["role"], targets);
+  if (t.startsWith("@")) return refWords(t.slice(1), role, targets);
   // Every spelling the browser takes for a target by its words (packages/browser page.ts, textSelector), said as those words.
   const text = t.length > 300 ? undefined : (/^text=(["']?)(.+)\1$/.exec(t)?.[2] ?? /:(?:has-text|text|text-is)\((["'])(.+)\1\)$/.exec(t)?.[2]);
   return text ? ` “${uncut(text)}”` : ` ${uncut(t)}`;
@@ -428,7 +433,7 @@ function browserStep(written: Record<string, unknown>, platform: KeyPlatform, ta
   if ("type" in step) return withTyped("Type ", step.type.text, into(step.type.target));
   if ("press" in step) return press(typeof step.press === "string" ? step.press : step.press.key, platform);
   if ("set" in step) return words(`Set${into(step.set.target).slice(" into".length)} to ${uncut(step.set.value)}`);
-  if ("select" in step) return words(`Choose ${uncut(step.select.values.join(", "))} in${into(step.select.target).slice(" into".length)}`);
+  if ("select" in step) return words(`Choose ${step.select.values.map((v) => `“${uncut(v.replace(/[“”]/g, '"'))}”`).join(", ")} in${into(step.select.target).slice(" into".length)}`);
   if ("scroll" in step) {
     const to = step.scroll;
     return words(to === "up" || to === "down" ? `Scroll ${to}` : to === "top" || to === "bottom" ? `Scroll to the ${to}` : `Scroll to${on(to)}`);

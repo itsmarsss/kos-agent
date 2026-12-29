@@ -1,3 +1,4 @@
+import { argsOf } from "./askargs.js";
 import type { AskBar, AskRule } from "./ask.js";
 import type { AskSecret } from "./secrets.js";
 import { httpAct, namedAsRead } from "./callact.js";
@@ -24,16 +25,6 @@ const FILE_VERBS: Readonly<Record<string, string>> = { delete: "Delete", rm: "De
 
 /** The longest a name runs before it is cut. */
 const MAX = 72;
-
-function argsOf(args: string | Record<string, unknown>): Record<string, unknown> {
-  if (typeof args !== "string") return args;
-  try {
-    const v = JSON.parse(args) as unknown;
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
 
 function hostOf(url: unknown): string | undefined {
   if (typeof url !== "string") return undefined;

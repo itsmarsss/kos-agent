@@ -5,6 +5,7 @@
  * KOS for Chrome, KOS for Mac and KOS for iPhone, which cannot.
  */
 
+import { argsOf, askHead } from "./askargs.js";
 import { askBlock, askBlocks, saysIntent, type AskBlock } from "./askblocks.js";
 import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle, listWords } from "./browsegrant.js";
 import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
@@ -170,16 +171,6 @@ export const CLIPBOARD_READ = "clipboard.read";
 export const CLIPBOARD_PREVIEW_MAX = 120;
 
 const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-
-function argsOf(args: string | Record<string, unknown>): Record<string, unknown> {
-  if (typeof args !== "string") return args;
-  try {
-    const v = JSON.parse(args) as unknown;
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
 
 /** A rule's scope split at its first colon: "your-chrome:docs.google.com" is that kind and that site. */
 function scopeParts(scope: string | null | undefined): [kind: string, what: string] | undefined {
@@ -571,7 +562,8 @@ const ENDS_WITH_IT: ReadonlySet<string> = new Set(["shell.run", "python.run", "b
 function titleAndBlocks(input: AskInput, a: Record<string, unknown>, place: string | undefined): { title: string; blocks: AskBlock[] } {
   const { tool, names, where, platform } = input;
   // Arguments that are not a list of them are shown as they came.
-  if (typeof input.args === "string" && input.args.trim() && !Object.keys(a).length && !/^\{\s*\}$/.test(input.args.trim())) return { title: summarizeAction(tool, a, names, where, platform), blocks: [askBlock("Given", input.args, true)] };
+  const raw = askHead(input.args)?.args ?? input.args;
+  if (typeof raw === "string" && raw.trim() && !Object.keys(a).length && !/^\{\s*\}$/.test(raw.trim())) return { title: summarizeAction(tool, a, names, where, platform), blocks: [askBlock("Given", raw, true)] };
   // A shell command's folder is its place line, so its title is the command alone.
   const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
   const home = tool === "shell.run" ? undefined : where;
@@ -638,12 +630,18 @@ function titleSaysPlace(tool: string, title: string, args: Record<string, unknow
   return title.startsWith(`://${host}`, at) && /^(?:[/?#\s]|$)/.test(title.slice(at + 3 + host.length));
 }
 
+/** What is said first of a call whose head alone is laid out, or nothing. */
+function cutBlocks(args: AskInput["args"]): AskBlock[] {
+  const head = askHead(args);
+  return head ? [askBlock("Not all shown", `${head.shown.toLocaleString("en-US")} of ${head.of.toLocaleString("en-US")} characters are shown here.`)] : [];
+}
+
 function laidOut(input: AskInput): AskView {
   const { tool, args, reason, rule, names, platform } = input;
   const a = argsOf(args);
   if (tool === BROWSE_GRANT_TOOL) {
     const grant = grantView(a, input);
-    const others = askBlocks(tool, a, "", names);
+    const others = [...cutBlocks(args), ...askBlocks(tool, a, "", names)];
     return others.length ? { ...grant, ...(input.plain ? plainSteps(grant.steps, others) : { blocks: others }) } : grant;
   }
   const risk = askRisk(reason);
@@ -658,12 +656,13 @@ function laidOut(input: AskInput): AskView {
   const alone = one !== undefined && one.length <= TITLE_STEP_MAX ? one : undefined;
   const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : tool === SERVER_TRUST ? serverLines(a) : undefined));
   const place = askPlace(input);
-  const { title, blocks } = acting
+  const { title, blocks: parts } = acting
     ? { title: alone ?? (tool === "computer.act" ? "Use your Mac" : "Act on the page"), blocks: askBlocks(tool, a, "", names) }
     : titleAndBlocks(input, a, place?.words);
+  const blocks = [...cutBlocks(args), ...parts];
   // A fixed post asked about carries the post: what the owner reads is what is sent.
   const post = tool === "notify" && a.template === true && typeof a.post === "string" && a.post ? a.post : undefined;
-  const always = !(input.asksAlways ?? usesSecret(tool, a));
+  const always = !(input.asksAlways ?? usesSecret(tool, args));
   const after = taintLine(input.taint);
   const notice = askNotice(input);
   // The rule's own words go under Details wherever the notice said something else.

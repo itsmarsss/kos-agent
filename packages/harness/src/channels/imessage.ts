@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { askView, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
+import { askHead, askView, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
 
 import { HOST_KEYS } from "./hostkeys.js";
 import { offersAlways } from "./offers.js";
@@ -192,7 +192,7 @@ export function approvalLines(req: ApprovalRequest): string[] {
   // A mark stands before each of its lines, so none reads as a line of KOS's.
   const blocks = view?.blocks?.map((b) => `${b.label}${b.hidden ? ` (${b.hidden})` : ""}:\n${b.text.split("\n").map((l) => `| ${l}`).join("\n")}`);
   const body = view?.steps
-    ? view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`)
+    ? [...view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`), ...(blocks ?? [])]
     : blocks ?? Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
   // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
   const lines = [
@@ -217,7 +217,7 @@ export interface TextAsk {
 
 /** An ask as a text carries it. */
 export function textAsk(req: ApprovalRequest): TextAsk {
-  return { approvable: approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
+  return { approvable: askHead(req.args ?? {}) === undefined && approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
 }
 
 /** What a reply to an ask comes to: the decision to pass on, or why there is none. */

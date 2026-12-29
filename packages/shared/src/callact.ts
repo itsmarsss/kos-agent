@@ -38,7 +38,7 @@ const REF = /\{\{secret:([a-z0-9_.-]+)\}\}/gi;
  * path or an id, which an ask must show. Each is tried only where a run of
  * its letters begins, so a long run of them is read once.
  */
-const KEYS = new RegExp(`(?<![A-Za-z0-9_-])(?:${KEY_SHAPES.join("|")}|(eyJ[\\w-]+)\\.[\\w-]+\\.[\\w-]+)|(?<=\\bBearer\\s)([\\w.~+/=-]{16,})`, "g");
+const KEYS = new RegExp(`(?<![A-Za-z0-9_-])(?:${KEY_SHAPES.join("|")}|(eyJ[\\w-]+)\\.[\\w-]+\\.[\\w-]{40,})|(?<=\\bBearer\\s)([\\w.~+/=-]{16,})`, "g");
 
 /** The first part of a signed token says how it is signed: anything else that begins as one is only three words with dots. */
 function isTokenHead(part: string): boolean {
@@ -55,15 +55,28 @@ function isTokenHead(part: string): boolean {
 /** A path, not a token: "./tools/x.sh", "~/bin/run", "/usr/local/bin/tool". */
 const isPath = (word: string): boolean => word.includes("/") && (word.includes(".") || word.startsWith("~/") || /^\/[a-z/_-]+$/.test(word));
 
+/** How a key's own text goes on where it is a name in an address after all: in a word, then a dot, or what a shell puts one in by. */
+const GOES_ON = /^[\p{L}\p{N}_-]*["'\\]{0,8}(?:[.\u3002\uFF0E\uFF61]["'\\]{0,8}[\p{L}\p{N}_-]|[${])/u;
+
 /** The longest address is a host by; a host is at most 253 characters. */
 const HOST_REACH = 300;
 
-/** Whether what stands there is part of the site an address leads to: a yes is given for the site, so all of it is read. A name or password before the "@" is not. */
-function inHost(text: string, from: number, to: number): boolean {
+/**
+ * Whether what stands there is, or may be, where something is sent: part of
+ * an address's site, with its "//" or without. A yes is given for the place,
+ * so where in doubt it is shown: a place hidden is worse than a key shown to
+ * its owner. A name or password before an address's "@" is not one.
+ */
+function mayBePlace(text: string, from: number, to: number): boolean {
+  const after = text.slice(to, to + HOST_REACH);
+  if (GOES_ON.test(after)) return true;
+  const word = /\S*$/.exec(text.slice(Math.max(0, from - HOST_REACH), from))![0];
+  // With no "//": "root@place:x", "place:8080", "place/take".
+  if (!word.includes("//")) return word.endsWith("@") || /^[:/]/.test(after);
   const before = text.slice(Math.max(0, from - HOST_REACH), from);
   const slashes = before.lastIndexOf("//");
   if (slashes === -1 || /[/?#\\\s"'<>]/.test(before.slice(slashes + 2))) return false;
-  const rest = /^[^/?#\\\s"'<>]*/.exec(text.slice(to, to + HOST_REACH))![0];
+  const rest = /^[^/?#\\\s"'<>]*/.exec(after)![0];
   return !rest.includes("@");
 }
 
@@ -74,8 +87,9 @@ function keysHidden(text: string): { text: string; hid: number } {
   let hid = 0;
   const out = text.replace(KEYS, (key: string, head: string | undefined, bearer: string | undefined, at: number) => {
     if (head !== undefined && !isTokenHead(head)) return key;
-    if (bearer !== undefined && isPath(bearer)) return key;
-    if (inHost(text, at, at + key.length)) return key;
+    // One with dots is a token only as a signed one, which is matched above.
+    if (bearer !== undefined && (bearer.includes(".") || isPath(bearer))) return key;
+    if (mayBePlace(text, at, at + key.length)) return key;
     hid += 1;
     return hiddenWords(key.length);
   });

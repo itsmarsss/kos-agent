@@ -204,6 +204,16 @@ describe("handleApiRequest", () => {
     expect(judged.filter((j) => !plain.includes(j.command) && (j.row || j.as === "a key's"))).toEqual([]);
   });
 
+  it("lists an ask of megabytes without holding the host, its head laid out", async () => {
+    kernel.approvals.enqueue({ tool: "http.fetch", args: { url: `https://a.example/${"\u200d".repeat(1_500_000)}`, method: "POST", body: "\u200d".repeat(1_500_000) }, riskTier: "risky" });
+    const from = performance.now();
+    const res = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" });
+    const took = performance.now() - from;
+    const [ask] = (res.body as { approvals: { blocks: { label: string; text: string }[] }[] }).approvals;
+    expect(ask!.blocks[0]).toMatchObject({ label: "Not all shown", text: expect.stringMatching(/of 3,\d{3},\d{3} characters/) });
+    expect(took).toBeLessThan(2_000);
+  });
+
   it("says of every ask whether only its button decides it, whatever the chat's mode", async () => {
     // A new note in a project chat's own folder, judged so by its turn: the one kind a key may approve.
     const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Notes", type: "tracker" }).slug);

@@ -67,6 +67,10 @@ describe("an approval card drawn from the ask view", () => {
       "-# In KOS's browser on docs.google.com",
       "1. Click something on the page",
       "2. Press `⏎`",
+      "-# With",
+      "```",
+      "url: https://docs.google.com/forms/x",
+      "```",
       "-# KOS says: “submit the form”",
       "-# ⚠ Clicks, types or fills on the page · browser.act · #40",
     ]);
@@ -112,6 +116,21 @@ describe("an approval card drawn from the ask view", () => {
     expect(approvalCard(asks[4]!).content).toContain("discord:channel:9");
     const { files } = approvalCard({ id: "68", text: "x", tool: "http.fetch", args: { url: "https://a.example", method: "POST", headers: { Cookie: "sid=abc123" }, body: "z".repeat(3000) } });
     expect(files![0]!.attachment.toString("utf8")).toContain("sid=[hidden, 6 characters]");
+  });
+
+  it("holds an ask with no tool within a card, its words attached whole", () => {
+    const text = "rye *flour* ".repeat(400);
+    const card = approvalCard({ id: "70", text, reason: "r".repeat(3000), why: "w ".repeat(2000), asker: { name: "n".repeat(900), conversationId: "c" } });
+    expect(card.content.length).toBeLessThanOrEqual(1950);
+    expect(card.content).toContain("Cut where the … is, whole in ask.txt");
+    expect(card.files![0]!.attachment.toString("utf8")).toBe(`${text}\n`);
+  });
+
+  it("says under a list of steps what the steps do not hold, and attaches a call too long to lay out", () => {
+    const card = approvalCard({ id: "71", text: "x", tool: "browser.act", args: { actions: ["click #a", "click #b"], extra: "pay ".repeat(80_000) } });
+    expect(card.content).toMatch(/2\. Click .*#b[\s\S]*Not all shown[\s\S]*characters are shown here/);
+    expect(card.content.length).toBeLessThanOrEqual(1950);
+    expect(card.files!.map((f) => f.name)).toContain("call.json");
   });
 
   it("says where a fixed post goes beside the post", () => {

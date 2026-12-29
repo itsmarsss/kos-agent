@@ -19,7 +19,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, askWhole, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, ASK_MAX, askView, askWhole, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -1573,17 +1573,12 @@ function middle(line: string, max: number): string {
 }
 
 /**
- * The most of an ask a device is sent, its arguments and steps together:
- * well under a phone's frame. Past it the ask goes as too long to show,
- * with no Approve there: what is approved has to be seen whole.
- */
-const ASK_MAX = 200_000;
-
-/**
  * An approval as the panel shows it, laid out as every card lays one out
  * (askView): what KOS wants to do, where, each action it takes, why it
  * asks, what a remembered yes keeps; then the arguments whole, for the
  * details, and who asks. A device that draws no blocks is sent them as steps.
+ * An ask past ASK_MAX, well under a phone's frame, goes as too long to show,
+ * with no Approve there: what is approved has to be seen whole.
  */
 export function approvalOf(req: ApprovalRequest, blocksDrawn = true): Record<string, unknown> {
   const args = req.args === undefined ? "" : typeof req.args === "string" ? req.args : JSON.stringify(req.args);
