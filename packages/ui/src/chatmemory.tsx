@@ -57,7 +57,8 @@ export function useChatMemory({ conversationId, refreshKey, anchor, back, compac
   const [openAt, setOpenAt] = useState<number | null>(null);
 
   const use = read && read.id === conversationId ? read.use : null;
-  const tokens = told && (told.at === since || !use || read?.since !== since) ? told.tokens : use?.tokens;
+  // A read made since the line came back is newer than what was told before it did.
+  const tokens = told && !(use && read && read.since > told.at) ? told.tokens : use?.tokens;
 
   useEffect(() => {
     setOpenAt(null);

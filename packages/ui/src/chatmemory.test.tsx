@@ -102,7 +102,13 @@ describe("what a chat has used, told and read", () => {
     context.mockResolvedValueOnce(use({}, { tokens: tokens(12) }));
     rerender(<Chat turn={2} />);
     await waitFor(() => expect(shown()).toBe(12));
-    line.used = { told: { tokens: tokens(14), at: 1 }, since: 1 };
+    // Away and back again, nothing told between.
+    context.mockRejectedValueOnce(new Error("away"));
+    line.used = { ...line.used, since: 2 };
+    rerender(<Chat turn={2} />);
+    await act(async () => undefined);
+    expect(shown()).toBe(12);
+    line.used = { told: { tokens: tokens(14), at: 2 }, since: 2 };
     rerender(<Chat turn={2} />);
     expect(shown()).toBe(14);
   });
