@@ -196,6 +196,28 @@ describe("the approval card", () => {
     expect(onDecide).not.toHaveBeenCalled();
   });
 
+  it("takes a yes for one drawn only in part once its Details have been opened, and keeps none", () => {
+    const pressRef = createRef<AskPress>();
+    const onDecide = vi.fn();
+    const long = JSON.stringify({ command: "x".repeat(300) });
+    const { rerender } = render(<AskCard view={{ ...view, cut: true }} tool="shell.run" args={long} onDecide={onDecide} pressRef={pressRef} />);
+    settle();
+    const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });
+    expect(approve().disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /Always/ })).toBeNull();
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(approve().disabled).toBe(false);
+    // Another ask in its place is not read by the first's being open.
+    rerender(<AskCard view={{ ...view, cut: true }} tool="shell.run" args="{}" onDecide={onDecide} pressRef={pressRef} />);
+    expect(approve().disabled).toBe(true);
+    rerender(<AskCard view={{ ...view, cut: true }} tool="shell.run" args={long} onDecide={onDecide} pressRef={pressRef} />);
+    settle();
+    fireEvent.click(approve());
+    expect(onDecide).toHaveBeenCalledWith(true);
+  });
+
   it("leaves Enter on a button to that button", () => {
     const { onDecide } = card();
     fireEvent.keyDown(screen.getByRole("button", { name: "Deny" }), { key: "Enter" });
