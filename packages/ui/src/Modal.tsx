@@ -1,7 +1,8 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, float, Leaves, SheetHead, useFocusTrap } from "@kos/kit";
+import { ease, float, Leaves, SheetHead, useFocusTrap, topGround, useOverHost } from "@kos/kit";
 
 
 /**
@@ -34,11 +35,13 @@ export function Modal({
   const body = useRef<HTMLDivElement>(null);
   useFocusTrap(box, open, { start: body, onEscape: onClose, fieldsWait });
 
-  return (
+  const host = useOverHost(open);
+  return createPortal(
     <AnimatePresence>
       {open && (
         <Leaves>
           <m.div
+            ref={topGround}
             className="modal-backdrop"
             onClick={onClose}
             initial={{ opacity: 0 }}
@@ -51,7 +54,7 @@ export function Modal({
             the panel, which would otherwise overwrite a translate(-50%,-50%)
             and leave the dialog hanging off-centre.
           */}
-          <div className="modal-wrap">
+          <div className="modal-wrap" data-phone="">
           <m.div
             ref={box}
             className={size ? `modal modal--${size}` : "modal"}
@@ -74,6 +77,7 @@ export function Modal({
           </div>
         </Leaves>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    host,
   );
 }

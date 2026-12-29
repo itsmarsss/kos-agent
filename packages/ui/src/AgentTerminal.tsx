@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { m, useIsPresent } from "motion/react";
 
-import { ChevronDown, ChevronRight, ease, fromSide, spring, StatusDot, useDismiss } from "@kos/kit";
+import { ChevronDown, ChevronRight, ease, fromSide, spring, StatusDot, useDismiss, topGround } from "@kos/kit";
 
 import { api, type BuildRecord, type PendingAction } from "./api.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -227,9 +227,9 @@ export function AgentTerminal({
      * page, and going from one agent to the next meant closing and reopening.
      * Full screen is still a click away for when the log is the whole task.
      */
-    <m.div className={`term-wrap ${full ? "is-full" : ""}`} role="dialog" aria-label="Build log" initial="hidden" animate="show" exit="hidden">
-      <m.div className="term-backdrop" onClick={onClose} variants={{ hidden: { opacity: 0 }, show: { opacity: 1 } }} transition={ease} />
-      <m.div className="term" variants={fromSide} transition={spring}>
+    <m.div className={`term-wrap ${full ? "is-full" : ""}`} data-phone="" role="dialog" aria-label="Build log" initial="hidden" animate="show" exit="hidden">
+      <m.div ref={topGround} className="term-backdrop" onClick={onClose} variants={{ hidden: { opacity: 0 }, show: { opacity: 1 } }} transition={ease} />
+      <m.div ref={topGround} className="term" variants={fromSide} transition={spring}>
         <header className="term-head">
           <StatusDot state={buildDot(build?.status ?? "done")} label={build?.status ?? "done"} />
           <span className="term-dir">{build?.dir ?? "…"}</span>

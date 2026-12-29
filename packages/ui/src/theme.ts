@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { setPageGround } from "@kos/kit";
 import { COLOURS, isThemeMode, LIGHT_COLOURS, resolveThemeMode, type DrawnTheme, type ThemeMode } from "@kos/shared";
 
 /**
@@ -50,7 +51,7 @@ export function applyTheme(theme: Theme): void {
     drawnNow = resolveTheme(theme, mq?.matches ?? false);
     document.documentElement.dataset["theme"] = drawnNow;
     // The phone's bars and an installed app's title bar in the page's own background.
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", drawnNow === "light" ? LIGHT_COLOURS.bg : COLOURS.bg);
+    setPageGround(drawnNow === "light" ? LIGHT_COLOURS.bg : COLOURS.bg);
     reportSoon();
   };
   paint();

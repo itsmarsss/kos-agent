@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement, type ReactNode, type WheelEvent } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap, Leaves } from "@kos/kit";
+import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap, Leaves, topGround, useOverHost } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 import { useSignedUrl } from "./signed.js";
@@ -191,13 +192,15 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
       .then(() => setCopied(true), () => undefined);
   };
 
-  return (
+  const host = useOverHost(open);
+  return createPortal(
     <AnimatePresence>
       {open && picture && (
         <Leaves>
           <m.div
             ref={box}
             className="lightbox"
+            data-phone=""
             role="dialog"
             aria-modal="true"
             aria-label="Step picture"
@@ -209,7 +212,7 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
             transition={ease}
           >
             {/* A press on the dim, not the picture or its controls, closes it. */}
-            <div className="lightbox-dim" onClick={onClose} />
+            <div ref={topGround} className="lightbox-dim" onClick={onClose} />
             <div className="lightbox-bar">
               <span className="lightbox-count" aria-live="polite">
                 {pictures.length > 1 ? `${index! + 1} of ${pictures.length}` : ""}
@@ -265,6 +268,7 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
           </m.div>
         </Leaves>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    host,
   );
 }

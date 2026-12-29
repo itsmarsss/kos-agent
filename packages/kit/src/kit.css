@@ -76,7 +76,7 @@ html, body { overscroll-behavior-y: none; }
    the kit's Menu, and the Select and the message box's menu,
    which hold more than rows. */
 /* What is over the page (Leaves.tsx) lays out as if it had no box of its own; leaving, it takes no press. */
-.kos-leaves { display: contents; }
+.kos-leaves, .kos-over-host { display: contents; }
 .kos-leaves[data-leaving] { pointer-events: none; }
 .kos-leaves[data-leaving] * { pointer-events: none !important; }
 .kos-menu, .sel-menu, .box-menu { position: fixed; z-index: 130; display: flex; flex-direction: column; gap: 1px; min-width: min(12rem, calc(100vw - 16px)); max-width: min(20rem, calc(100vw - 16px)); padding: 3px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); text-align: left; outline: none; }
@@ -1865,7 +1865,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-facts dt { color: var(--faint); }
 .list-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 /* Between 640 and 1100, a sheet from the right over the list. */
-.list-pane-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; }
+.list-pane-backdrop { position: fixed; inset: 0; z-index: var(--over, 60); display: flex; justify-content: flex-end; }
 .list-pane-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
 .list-pane-sheet { position: relative; display: flex; width: min(420px, 100vw); height: 100%; }
 .list-pane--sheet { position: relative; flex: 1; border-left: 1px solid var(--line-strong); box-shadow: var(--float); }

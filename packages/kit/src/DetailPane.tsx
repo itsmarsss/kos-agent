@@ -7,6 +7,7 @@ import { BESIDE_WIDTH, SHEET_WIDTH } from "./formfactor.js";
 import { sheetOpen } from "./layers.js";
 import { Leaves } from "./Leaves.js";
 import { ease, fromSide, spring } from "./motion.js";
+import { moveInto } from "./moveInto.js";
 import { useOverlayScroll } from "./OverlayScroll.js";
 import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
 import { PagePushContext, usePagePush } from "./PagePush.js";
@@ -15,6 +16,7 @@ import { PaneRoom } from "./paneroom.js";
 import { usePaneShift } from "./paneShift.js";
 import { PaneStayContext, usePaneStay } from "./paneStay.js";
 import { usePaneMoves, useRowMoves } from "./rowMoves.js";
+import { topGround } from "./topstrip.js";
 import { useFocusTrap } from "./useFocusTrap.js";
 
 /**
@@ -181,6 +183,7 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   // Opened as the sheet it comes in from the side; not a window crossing to it, nor the pane that takes another's place in it.
   const [from] = useState(() => (sheet && !stay?.stood.current ? "hidden" : false));
   const at = leaving ? "hidden" : "show";
+  useLayoutEffect(() => (sheet ? topGround(box.current) : undefined), [sheet]);
   useFocusTrap(box, sheet && !leaving, { onEscape: props.onClose, stays: !sheet });
   const top = usePaneTop(box, mode === "beside");
   const body = useEdgeFade<HTMLDivElement>(undefined, "y");
@@ -231,7 +234,7 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
     <Seat at={sheet ? "body" : "here"} into={() => (sheet ? document.body : null)}>
       <Leaves here={!leaving}>
         <div className={sheet ? "list-pane-backdrop" : "list-pane-seat"} {...(sheet ? { onClick: props.onClose } : {})}>
-          {sheet && <m.div className="list-pane-dim" aria-hidden="true" variants={DIM} initial={from} animate={at} transition={ease} />}
+          {sheet && <m.div ref={topGround} className="list-pane-dim" aria-hidden="true" variants={DIM} initial={from} animate={at} transition={ease} />}
           <m.div className={sheet ? "list-pane-sheet" : "list-pane-seat"} variants={fromSide} initial={from} animate={at} transition={spring} {...(sheet ? { onClick: (e) => e.stopPropagation() } : {})}>
             {pane}
           </m.div>
@@ -285,19 +288,6 @@ class SeatPlace extends Component<{ box: HTMLElement; at: string; into: () => HT
   override render(): ReactElement {
     return <span ref={this.here} hidden />;
   }
-}
-
-/** `box` moved into `parent` with its focus, its selection and its scrolling: by `moveBefore` where the browser has it, else by hand. */
-function moveInto(parent: HTMLElement, box: HTMLElement, before: Element | null = null): void {
-  if (!box.isConnected) return void parent.insertBefore(box, before);
-  const mover = parent as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
-  if (mover.moveBefore) return mover.moveBefore(box, before);
-  const at = document.activeElement;
-  const scrolled = [...box.querySelectorAll<HTMLElement>("*")].filter((el) => el.scrollTop > 0).map((el) => [el, el.scrollTop] as const);
-  parent.insertBefore(box, before);
-  for (const [el, top] of scrolled) el.scrollTop = top;
-  // A field keeps its selection while it is out of the focus.
-  if (at instanceof HTMLElement && box.contains(at)) at.focus({ preventScroll: true });
 }
 
 /** As the page, Escape is back to the list, as the sheet's is; not while typing or under a sheet of its own. */

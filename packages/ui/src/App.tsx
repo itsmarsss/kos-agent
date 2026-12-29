@@ -66,6 +66,7 @@ import { HostBanner } from "./HostBanner.js";
 import { decidedWords, refusedWords, saidByThread } from "./decidedwords.js";
 import { waitTitle } from "./inboxstate.js";
 import { useAnnounceArrivals } from "./arrivals.js";
+import { presenting } from "./presenter.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
@@ -195,6 +196,8 @@ export function App(): React.ReactElement {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      // The deck has the keys while it is presented.
+      if (presenting()) return;
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "b") {
         e.preventDefault();
         // Read inside the update: this handler is bound once.
@@ -403,7 +406,7 @@ export function App(): React.ReactElement {
   // The page's own keys, pressed with nothing to type into: "?" lists every key there is, "/" goes to the page's search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented || !isLooseKey(e) || sheetOpen()) return;
+      if (e.defaultPrevented || !isLooseKey(e) || sheetOpen() || presenting()) return;
       if (e.key === "?") {
         e.preventDefault();
         setKeysOpen(true);
@@ -423,6 +426,8 @@ export function App(): React.ReactElement {
   // in the app was spent on a second way to do one thing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      // The deck has the keys while it is presented.
+      if (presenting()) return;
       // Shift+K is the quick question's; without this both opened at once.
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();

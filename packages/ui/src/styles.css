@@ -1787,7 +1787,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 
 /* —— overflow menu —— */
 /* A doc's @ mention: the dashboard's own picker of artifacts, over the doc. */
-.mention-picker { position: fixed; z-index: 60; width: 320px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--float); padding: 3px; }
+.mention-picker { position: fixed; z-index: var(--over, 60); width: 320px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--float); padding: 3px; }
 .mention-picker-search { all: unset; box-sizing: border-box; padding: 8px 10px; margin-bottom: 3px; border-bottom: 1px solid var(--line); font-size: var(--text-base); color: var(--text); }
 .mention-picker-search::placeholder { color: var(--muted); }
 .mention-picker [role="listbox"] { display: flex; flex-direction: column; gap: 1px; max-height: 280px; overflow-y: auto; }
@@ -2280,10 +2280,10 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 .chats-panel-backdrop { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.35); }
 /* A phone: the panel is a sheet from the foot (kit.css's .kos-sheet), as every drawer is there, the chat's bar still in sight over it; its backdrop is every pixel beside it, so a tap anywhere off it shuts it. */
 @media (max-width: 640px) {
-  .chats-panel-backdrop { position: fixed; z-index: 69; bottom: auto; height: var(--window-h); }
+  .chats-panel-backdrop { position: fixed; z-index: var(--over, 60); bottom: auto; height: var(--window-h); }
   .chats.is-project.is-panel-drawer .project-panel {
     position: fixed;
-    z-index: 70;
+    z-index: var(--over, 60);
     top: auto;
     left: 0;
     width: auto;
@@ -3006,7 +3006,7 @@ li:hover .chats-more,
 .chats-sheet {
   position: fixed;
   inset: auto 0 0;
-  z-index: 70;
+  z-index: var(--over, 60);
   display: flex;
   flex-direction: column;
   /* As tall as its chats, up to the header they were opened from. */
@@ -3021,7 +3021,7 @@ li:hover .chats-more,
 .chats-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 69;
+  z-index: var(--over, 60);
   background: rgba(0, 0, 0, 0.45);
 }
 
@@ -3146,12 +3146,12 @@ li:hover .chats-more,
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.55);
-  z-index: 60;
+  z-index: var(--over, 60);
 }
 .modal-wrap {
   position: fixed;
   inset: 0;
-  z-index: 61;
+  z-index: var(--over, 60);
   display: grid;
   place-items: center;
   padding: 1rem;
@@ -3391,7 +3391,7 @@ li:hover .chats-more,
   justify-content: center;
   align-items: flex-start;
   padding: 12vh 1rem 1rem;
-  z-index: 60;
+  z-index: var(--over, 60);
   pointer-events: none;
 }
 .pal {
@@ -4240,7 +4240,7 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 .term-wrap {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: var(--over, 60);
   display: flex;
   /* A drawer, not a dialog in the middle of the page: a build log is read
      alongside the list it was opened from, and a centred box covered it. */
@@ -4611,15 +4611,13 @@ a.health {
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--over, 60);
   display: flex;
   justify-content: flex-end;
 }
 /* The dim, a layer of its own under the sheet: what fades it (a pull, its own fade) leaves the sheet whole. */
 .drawer-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
 .drawer-backdrop > .drawer { position: relative; }
-/* A scroller is a layer of its own, which would hold the drawer opened in it under the page's bar. */
-.kos-scroll:has(.drawer-backdrop) { isolation: auto; }
 
 .drawer {
   width: min(40rem, 100vw);
@@ -5200,7 +5198,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .side {
     position: fixed;
     inset: 0 22% 0 0;
-    z-index: 80;
+    z-index: var(--over, 60);
     height: auto;
     transform: translateX(-100%);
     transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -5211,7 +5209,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 79;
+    z-index: var(--over, 60);
     background: rgba(0, 0, 0, 0.45);
   }
   @media (prefers-reduced-motion: reduce) {
@@ -5449,7 +5447,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
    from the sidebar entry or Cmd/Ctrl+Shift+K. —— */
 .quickask {
   position: fixed;
-  z-index: 80;
+  z-index: var(--over, 60);
   min-width: 17.5rem;
   min-height: 14rem;
   max-width: calc(100vw - 1rem);
@@ -5975,8 +5973,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
    mixed things scans as a column rather than a ragged list. */
 
 /* A file in a window over the page: the folder stays put behind it. */
-.preview-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(2px); }
-.preview-wrap { position: fixed; inset: 0; z-index: 71; display: flex; align-items: center; justify-content: center; padding: 1.25rem; pointer-events: none; }
+.preview-backdrop { position: fixed; inset: 0; z-index: var(--over, 60); background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(2px); }
+.preview-wrap { position: fixed; inset: 0; z-index: var(--over, 60); display: flex; align-items: center; justify-content: center; padding: 1.25rem; pointer-events: none; }
 .preview {
   pointer-events: auto;
   width: min(72rem, 100%);
@@ -6502,14 +6500,14 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
    presenting, so it is the 16:9 slide the room sees, held as a card. */
 html.has-presenter { overflow: hidden; }
 .presenter { position: fixed; inset: 0; z-index: 150; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--text); outline: none; }
-.presenter-head { display: flex; align-items: center; gap: 16px; padding: calc(10px + env(safe-area-inset-top, 0px)) 20px 10px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.presenter-head { display: flex; align-items: center; gap: 16px; padding: calc(10px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 10px max(20px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
 .presenter-title { flex: 1 1 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .presenter-title h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .presenter-clock { display: flex; align-items: center; gap: 6px; flex: none; }
 .presenter-time { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; min-width: 4.5ch; text-align: right; margin-right: 4px; transition: color var(--hover); }
 .presenter-time.is-paused { color: var(--muted); }
-.presenter-acts { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.presenter-trouble { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--danger); font-size: var(--text-sm); }
+.presenter-acts { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: max-content; }
+.presenter-trouble { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 16rem; color: var(--danger); font-size: var(--text-sm); }
 .presenter-trouble > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .presenter-body { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(17rem, 1fr); gap: 20px; padding: 20px; min-height: 0; }
 .presenter-main, .presenter-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -6535,10 +6533,16 @@ html.has-presenter { overflow: hidden; }
 .presenter-notes-body p { margin: 0 0 0.6em; text-wrap: pretty; }
 .presenter-notes-body p:last-child { margin-bottom: 0; }
 .presenter-notes-none { color: var(--muted); }
-/* A window too narrow for the two columns: one, and it scrolls. */
+/* A window too narrow for the two columns: one, and it scrolls. In the head the title, the clock and End keep the line; what is said of the audience's window folds under them. */
 @media (max-width: 900px) {
   .presenter { overflow-y: auto; grid-template-rows: auto auto; }
-  .presenter-head { flex-wrap: wrap; }
+  .presenter-head { flex-wrap: wrap; gap: 6px 12px; }
+  .presenter-title { overflow: hidden; }
+  .presenter-acts { display: contents; }
+  .presenter-acts > * { order: 3; }
+  .presenter-acts > :last-child { order: 1; }
+  .presenter-head::after { content: ""; order: 2; flex: 0 0 100%; }
+  .presenter-trouble { max-width: 100%; }
   .presenter-body { grid-template-columns: minmax(0, 1fr); padding: 16px; }
   .presenter-stage { container-type: normal; }
   .presenter-slide--current { width: 100%; }
@@ -6548,7 +6552,8 @@ html.has-presenter { overflow: hidden; }
   .presenter-time { transition: none; }
 }
 /* The audience window: the slide alone on black, a bar over it that goes, with the pointer, when the mouse rests. */
-.audience { position: fixed; inset: 0; background: #000; color: var(--text); }
+/* Over the page's own strip under the status bar (touch.css), which this window has none of. */
+.audience { position: fixed; inset: 0; z-index: 32; background: #000; color: var(--text); }
 .audience.is-idle { cursor: none; }
 .audience-bar { position: absolute; inset: 0 0 auto; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: var(--text-base); color: var(--muted); transition: opacity 180ms cubic-bezier(0.32, 0.72, 0, 1); }
 .audience.is-idle .audience-bar { opacity: 0; pointer-events: none; }
@@ -6794,7 +6799,7 @@ html.has-presenter { overflow: hidden; }
 }
 @container artifact-view (max-width: 56rem) {
   .artifact-view-body.has-notes { grid-template-columns: minmax(0, 1fr); }
-  .artifact-notes-panel { position: fixed; inset: auto 0.5rem 0.5rem; z-index: 70; max-height: 70dvh; box-shadow: var(--float); border-color: var(--line-strong); }
+  .artifact-notes-panel { position: fixed; inset: auto 0.5rem 0.5rem; z-index: var(--over, 60); max-height: 70dvh; box-shadow: var(--float); border-color: var(--line-strong); }
 }
 /* A phone's comments are a sheet from the foot (kit .kos-sheet), edge to edge, over the home indicator's strip. */
 @media (max-width: 640px) {
@@ -6863,7 +6868,7 @@ html.has-presenter { overflow: hidden; }
 
 /* —— a step's picture full size (Lightbox.tsx): over a dimmed page, its words under it, the turn's others a step away —— */
 .picture-gallery { display: contents; }
-.lightbox { position: fixed; inset: 0; z-index: 200; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; outline: none; }
+.lightbox { position: fixed; inset: 0; z-index: var(--over, 60); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; outline: none; }
 .lightbox-dim { position: absolute; inset: 0; background: color-mix(in srgb, #000 78%, transparent); }
 .lightbox-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: max(0.75rem, env(safe-area-inset-top)) 1rem 0.5rem; color: #f2f4f8; }
 .lightbox-count { font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: color-mix(in srgb, #fff 75%, transparent); }
@@ -6873,7 +6878,7 @@ html.has-presenter { overflow: hidden; }
 .lightbox .icon-btn:disabled { opacity: 0.3; }
 .lightbox-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 0 4.5rem; pointer-events: none; }
 .lightbox-frame { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; }
-.lightbox-img { display: block; max-width: 100%; max-height: calc(100vh - 9rem); object-fit: contain; border-radius: var(--r-sm); box-shadow: var(--float); cursor: zoom-in; touch-action: none; user-select: none; pointer-events: auto; transition: transform 160ms ease-out; }
+.lightbox-img { display: block; color: #f2f4f8; max-width: 100%; max-height: calc(100vh - 9rem); object-fit: contain; border-radius: var(--r-sm); box-shadow: var(--float); cursor: zoom-in; touch-action: none; user-select: none; pointer-events: auto; transition: transform 160ms ease-out; }
 .lightbox-img.is-zoomed { cursor: grab; transition: none; }
 .lightbox-prev, .lightbox-next { position: absolute; top: 50%; z-index: 1; width: 2.5rem; height: 2.5rem; transform: translateY(-50%); }
 .lightbox-prev { left: 1rem; }
@@ -7234,7 +7239,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-fileview-body .preview-frame { height: 100%; }
 
 /* The menu, in the chat list's menu look. */
-.finder-menu { z-index: 80; min-width: 13.5rem; }
+.finder-menu { min-width: 13.5rem; }
 
 /* The trash: the kit's rows, flush as the files are; its verbs take the time's place under the pointer. */
 .finder-trash { display: flex; flex-direction: column; min-height: 0; }

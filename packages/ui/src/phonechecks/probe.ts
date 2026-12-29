@@ -191,8 +191,10 @@ function textBox(node: Text): DOMRect | undefined {
   return [...range.getClientRects()].find((r) => r.width >= 0.5 && r.height >= 0.5);
 }
 
+/** Whether `e` is the page's, not the shell's: in `<main>`, or in what a page opened over itself, which is drawn at the body. */
+const ofPage = (e: Element): boolean => !!e.closest("main, body > .kos-leaves");
+
 function texts(of: (e: Element) => State): Array<SeenText & { node: Text; box?: DOMRect }> {
-  const main = document.querySelector("main");
   const out: Array<SeenText & { node: Text; box?: DOMRect }> = [];
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -202,13 +204,13 @@ function texts(of: (e: Element) => State): Array<SeenText & { node: Text; box?: 
     if (!parent || !text || !isWord(text) || parent.closest("script, style, noscript, template, option, [data-phone-probe]")) continue;
     const box = textBox(node);
     const hidden = unseen(of(parent), box);
-    out.push({ node, text: text.slice(0, 90), region: main?.contains(parent) ? "page" : "shell", ...(hidden ? { hidden } : {}), ...(namesAnIcon(parent, hidden, of) ? { named: true as const } : {}), ...(box ? { box } : {}) });
+    out.push({ node, text: text.slice(0, 90), region: ofPage(parent) ? "page" : "shell", ...(hidden ? { hidden } : {}), ...(namesAnIcon(parent, hidden, of) ? { named: true as const } : {}), ...(box ? { box } : {}) });
   }
   return out;
 }
 
 /**
- * The rows of a page: each text in `<main>` that is seen, by the widest
+ * The rows of a page: each text of the page that is seen, by the widest
  * thing round it that is still one row (most of the page across, no taller
  * than two lines of a list).
  */
@@ -357,7 +359,6 @@ function showsOnFocus(e: HTMLElement): boolean {
 const toldHidden = (list: Array<[HTMLElement, Hidden]>): string[] => list.filter(([e]) => !showsOnFocus(e)).map(([e, why]) => `${describe(e)} "${named(e)}" (${why})`);
 
 function controls(of: (e: Element) => State): { small: string[]; hidden: Array<[HTMLElement, Hidden]>; shellHidden: Array<[HTMLElement, Hidden]>; shown: Element[] } {
-  const main = document.querySelector("main");
   const small: string[] = [], hidden: Array<[HTMLElement, Hidden]> = [], shellHidden: Array<[HTMLElement, Hidden]> = [], shown: Element[] = [];
   for (const e of document.querySelectorAll<HTMLElement>(FOCUSABLE)) {
     if (e.closest("[inert], [data-phone-probe]") || (e as HTMLButtonElement).disabled) continue;
@@ -366,7 +367,7 @@ function controls(of: (e: Element) => State): { small: string[]; hidden: Array<[
     if (state.hidden === "display-none" || state.hidden === "visibility-hidden") continue;
     const why = unseen(state, e.getBoundingClientRect());
     if (why) {
-      if (e.tabIndex >= 0) (main?.contains(e) ? hidden : shellHidden).push([e, why]);
+      if (e.tabIndex >= 0) (ofPage(e) ? hidden : shellHidden).push([e, why]);
       continue;
     }
     if (!e.matches(CONTROLS) || getComputedStyle(e).pointerEvents === "none") continue;
