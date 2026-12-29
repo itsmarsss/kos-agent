@@ -21,7 +21,7 @@ const h: RowHandlers = {
   chosen: new Set(),
   choosing: false,
   current: null,
-  editing: null,
+  editing: null, newName: { current: null },
   over: null,
   dragged: new Set(),
   focus: () => undefined,

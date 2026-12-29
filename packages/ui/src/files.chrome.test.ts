@@ -470,6 +470,29 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
     await until(`document.querySelectorAll(".finder-places .list-row").length >= 4`, "the places");
   }, 60_000);
 
+  it("keeps the pane it has as the window crosses 1100, and a name being typed as it crosses 640", async () => {
+    const wide = (width: number): Promise<unknown> => raw("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }).then(() => pause(250));
+    await open(1280, 800, "/files/projects%2Fbakery", `document.querySelectorAll(".finder-list .list-row").length === 5`);
+    await press(words("README.md"));
+    await until(`!!document.querySelector(".finder-body .list-pane--beside")`, "the pane");
+    await value(`(window.PANE = document.querySelector(".list-pane"), true)`);
+    for (const width of [1000, 1280, 900, 1280]) {
+      await wide(width);
+      expect(await value(`[window.PANE.isConnected, document.querySelectorAll(".list-pane").length]`), `at ${width}`).toEqual([true, 1]);
+    }
+    // The pane kept the focus: back to the row, for its keys.
+    await press(words("README.md"));
+    await key("F2");
+    await until(`document.activeElement?.classList.contains("finder-rename")`, "the rename field");
+    await raw("Input.insertText", { text: "Opening hours" });
+    const typed = await value<string>(`document.activeElement.value`);
+    expect(typed).toContain("Opening hours");
+    for (const width of [700, 600, 700]) {
+      await wide(width);
+      expect(await value(`document.querySelector(".finder-rename")?.value`), `at ${width}`).toBe(typed);
+    }
+  }, 60_000);
+
   it("says so, with the way back, when the address names nothing", async () => {
     await open(1280, 800, "/files/projects%2Fnope", `document.body.textContent.includes("Back to Files")`);
     expect(await value<boolean>(`!!document.querySelector(".finder-list")`)).toBe(false);
