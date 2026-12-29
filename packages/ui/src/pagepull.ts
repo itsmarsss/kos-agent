@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 
-import { type BarPress, motionStill, movedAlready, pageMoved, placePull, slide, watchPull } from "@kos/kit";
+import { type BarPress, motionStill, pageMoved, placePull, slide, watchPull } from "@kos/kit";
 
 import { onUnauthorized } from "./api.js";
 import { entryKey, onArrive, overPage, sender, type Sender } from "./navhistory.js";
