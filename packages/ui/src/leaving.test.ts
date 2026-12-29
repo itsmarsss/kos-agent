@@ -18,6 +18,17 @@ const OVERS = ["Drawer", "Modal", "Menu", "AnimatePresence"];
 
 /** The ones that may, each by its whole fault, condition and all, so it excuses that one alone. */
 const MAY: Record<string, string> = {
+  "ArtifactsPage.tsx: ArtifactViewer > Drawer, drawn only if record": "the versions of an artifact, once there is one",
+  "ArtifactsPage.tsx: ArtifactsPage > NewArtifactDialog, drawn only if onAsked": "a place with no way to make one",
+  "ChatHead.tsx: ChatHead > AnimatePresence, drawn only if not who": "a line of the head, not over the page",
+  "ChatsPage.tsx: ChatsPage > AnimatePresence, drawn only if narrow && !agent && !project": "the chats as a sheet, where the list has no room",
+  'ChatsPage.tsx: ChatsPage > Modal, drawn only if not !active, not !active && (project || agent), not !active && stray === "gone", not !active && loading && (activeId || project || agent)': "an open chat's, gone with the chat",
+  "ChatsPage.tsx: ChatsPage > NewProjectDialog, drawn only if onCreateProject": "a place with no way to make one",
+  'ChatsPage.tsx: ChatsPage > UndoSheet, drawn only if not !active, not !active && (project || agent), not !active && stray === "gone", not !active && loading && (activeId || project || agent)': "an open chat's, gone with the chat",
+  "Inspector.tsx: Inspector > Drawer, always open": "it draws the same drawer shut when it has nothing to show",
+  "PageBar.tsx: PageBar > DetailsCard, drawn only if props.titleStill && details": "a page with no details",
+  "PageBar.tsx: Title > DetailsCard, drawn only if details": "a page with no details",
+  "ProjectsPage.tsx: ProjectsPage > NewProjectDialog, drawn only if onCreate": "a place with no way to make one",
 };
 /** Backdrops whose `Leaves` is their caller's. */
 const LEFT_BY_CALLER = ["AgentTerminal"];
