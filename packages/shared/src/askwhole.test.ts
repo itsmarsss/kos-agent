@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+
+import { askView, type AskInput } from "./ask.js";
+import { ASK_WHOLE_MAX, askWhole } from "./askwhole.js";
+
+const whole = (tool: string, args: Record<string, unknown>, over: Partial<AskInput> = {}, why?: string): string[] | undefined => askWhole(askView({ tool, args, ...over }), args, why);
+
+describe("an ask said whole in a few short lines", () => {
+  it("is its act, where, and every line its card says beside it", () => {
+    expect(whole("files.rm", { path: "notes/old.md" })).toEqual(["Delete notes/old.md"]);
+    expect(whole("shell.run", { command: "git push origin main", cwd: "projects/kos" }, { reason: "runs a command that may write" })).toEqual(["Run: git push origin main", "In projects/kos", "Runs a command that may write."]);
+    expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy up" }, {}, "It is empty")).toEqual(["Delete notes/old.md", "KOS says: “Tidy up”", "“It is empty”"]);
+    expect(whole("chats.list", {})).toEqual(["List conversations"]);
+  });
+
+  it("is nothing where any of what it would do is unsaid", () => {
+    expect(whole("files.write", { path: "notes/list.md", content: "the list" })).toBeUndefined();
+    expect(whole("mcp.gmail.send_email", { to: ["ana@example.com"], subject: "Friday", body: "Hi" })).toBeUndefined();
+    // A server's tool names its first three arguments; a fourth is not said.
+    expect(whole("mcp.board.move", { card: "beds", from: "todo", to: "done" })?.[0]).toContain("card=beds, from=todo, to=done");
+    expect(whole("mcp.board.move", { card: "beds", from: "todo", to: "done", purge: "archive" })).toBeUndefined();
+    // Said once is not said for two.
+    expect(whole("files.rm", { path: "notes/old.md", also: "notes/old.md" })).toBeUndefined();
+    // A flag, a number, an empty value or one short enough to be in the words by chance says nothing of itself.
+    for (const extra of [true, false, null, "", 3, "to", [], { deep: "notes" }]) expect(whole("files.rm", { path: "notes/to.md", extra })).toBeUndefined();
+    // Said only in the model's own words, or as part of another word, is not said.
+    expect(whole("files.rm", { path: "notes/old.md", scope: "everything", intent: "Remove everything" })).toBeUndefined();
+    expect(whole("files.rm", { path: "notes/older.md", kind: "old" })).toBeUndefined();
+  });
+
+  it("is nothing where the words are cut, too many, or not as they read", () => {
+    expect(whole("shell.run", { command: `echo ${"x".repeat(ASK_WHOLE_MAX)}` })).toBeUndefined();
+    expect(whole("shell.run", { command: "echo hi\nrm -r notes" })).toBeUndefined();
+    expect(whole("files.rm", { path: "notes/\u202Eold.md" })).toBeUndefined();
+    expect(whole("files.rm", { path: "notes/old\u200B.md" })).toBeUndefined();
+  });
+
+  it("is nothing where the card warns, or has more than these words to it", () => {
+    const args = { command: "docker ps" };
+    expect(whole("shell.run", args)).toEqual(["Run: docker ps"]);
+    expect(whole("shell.run", args, { reason: "can reach Docker", fullAccess: true })).toBeUndefined();
+    expect(whole("shell.run", args, { detached: "stopped" })).toBeUndefined();
+    expect(whole("shell.run", args, { taint: [{ kind: "page", where: "a.example" }] })).toBeUndefined();
+    expect(whole("shell.run", args, { taint: [{ kind: "page", where: "a.example" }], heldByTaint: true })).toBeUndefined();
+    expect(whole("browser.act", { actions: [{ press: "Meta+S" }, { press: "Enter" }] })).toBeUndefined();
+    // A block beside the title, or whatever a card comes to have: not in these lines, so not in sight.
+    const view = askView({ tool: "shell.run", args });
+    expect(askWhole({ ...view, post: "docker ps" }, args)).toBeUndefined();
+    expect(askWhole({ ...view, later: "a line nobody taught this" } as typeof view, args)).toBeUndefined();
+  });
+});

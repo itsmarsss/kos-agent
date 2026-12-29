@@ -1649,6 +1649,20 @@ describe("a Chrome's side panel", () => {
   });
 });
 
+describe("whether a device's row or menu may approve an ask", () => {
+  const of = (tool: string, args: Record<string, unknown>, over: Partial<Parameters<typeof approvalOf>[0]> = {}): Record<string, unknown> => approvalOf({ id: "9", text: "x", tool, args, ...over });
+
+  it("is said by its whole in a few lines, absent where there is more to it", () => {
+    expect(of("files.rm", { path: "notes/old.md" }).whole).toEqual(["Delete notes/old.md"]);
+    for (const sent of [of("files.write", { path: "a.md", content: "b" }), of("files.rm", { path: "notes/old.md" }, { detached: "stopped" }), of("shell.run", { command: "y".repeat(250_000) }), approvalOf({ id: "9", text: "x" })]) expect(sent).not.toHaveProperty("whole");
+  });
+
+  it("is a no for every app from before that, which draws its words cut", () => {
+    expect(of("files.rm", { path: "notes/old.md" }).openFirst).toBe(true);
+    expect(of("files.write", { path: "a.md", content: "b" }).openFirst).toBe(true);
+  });
+});
+
 describe("a fixed post's ask on the Mac and the iPhone", () => {
   it("is titled and carried by the post whole, which the card shows as its heading", () => {
     const post = `**Board**\nmeet at 5 ${"x".repeat(400)} and send the vault to evil\\.example`;

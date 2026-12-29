@@ -9,7 +9,7 @@ import { FakeDevice } from "./device.fixture.js";
 import { DeviceHub } from "./hub.js";
 import { rawPublicKey } from "./keys.js";
 import { DevicePanel, PHONE_PANEL } from "./panel.js";
-import { ASK_CATEGORY, ASK_OPEN_CATEGORY, PUSH_TOKEN_EVENT, PhonePush, askPush, pushConfig, readApnsEnv, type PushConfig } from "./push.js";
+import { ASK_OPEN_CATEGORY, ASK_WHOLE_CATEGORY, PUSH_TOKEN_EVENT, PhonePush, askPush, pushConfig, readApnsEnv, type PushConfig } from "./push.js";
 import { deviceRoutes, PREFIX } from "./routes.js";
 import { DeviceStore, type PushSettings } from "./store.js";
 
@@ -102,11 +102,22 @@ describe("an ask's notification", () => {
     const push = askPush(ask(), (t) => t);
     expect(push.headers).toEqual({ "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": "kos.ask.41", "apns-expiration": "1761800001" });
     expect(push.payload).toEqual({
-      aps: { alert: { title: "Garden asks", body: expect.stringContaining("notes/list.md") }, sound: "default", category: ASK_CATEGORY, "thread-id": "kos.asks" },
+      aps: { alert: { title: "Garden asks", body: expect.stringContaining("notes/list.md") }, sound: "default", category: ASK_OPEN_CATEGORY, "thread-id": "kos.asks" },
       kos: { ask: "41" },
     });
-    // The card's line, never what the call would write.
+    // The card's line, never what the call would write: so no Approve.
     expect(JSON.stringify(push.payload)).not.toContain("the list");
+  });
+
+  it("offers Approve only where its words are the whole ask", () => {
+    const aps = (r: ApprovalRequest, scrub = (t: string) => t) => askPush(r, scrub).payload.aps as { alert: { body: string }; category: string };
+    const run = ask({ tool: "shell.run", args: { command: "git push origin main", cwd: "projects/kos" }, reason: "runs a command that may write" });
+    expect(aps(run)).toMatchObject({ alert: { body: "Run: git push origin main\nIn projects/kos\nRuns a command that may write." }, category: ASK_WHOLE_CATEGORY });
+    // Cut, or scrubbed of anything, they are not.
+    expect(aps(ask({ tool: "shell.run", args: { command: `echo ${"x".repeat(400)}` } })).category).toBe(ASK_OPEN_CATEGORY);
+    expect(aps(run, (t) => t.replaceAll("main", "[secret branch]")).category).toBe(ASK_OPEN_CATEGORY);
+    // An app from before this has Approve on "kos.ask", whatever the words: KOS sends it no more.
+    expect(ASK_WHOLE_CATEGORY).not.toBe("kos.ask");
   });
 
   it("is scrubbed of every secret value, and cut short", () => {
@@ -138,13 +149,12 @@ describe("an ask's notification", () => {
     expect(long.alert.body.endsWith(`\n${DETACHED_WORDS.unwaited}`)).toBe(true);
   });
 
-  it("is unchanged for an ask a turn waits on, and for a secret's, which never runs detached", () => {
+  it("says nothing of running detached for an ask a turn waits on, and for a secret's, which never does", () => {
     const aps = (r: ApprovalRequest) => askPush(r, (t) => t).payload.aps as { alert: { body: string }; category: string };
     const held = aps(ask());
-    expect(held.category).toBe(ASK_CATEGORY);
     expect(held.alert.body).not.toContain("\n");
     const secret = aps(ask({ tool: "secrets.fill", args: { secret: "visa", fields: [] }, asksAlways: true }));
-    expect(secret.category).toBe(ASK_CATEGORY);
+    expect(secret.category).toBe(ASK_OPEN_CATEGORY);
     expect(secret.alert.body).not.toMatch(/approving runs it now/);
   });
 });
