@@ -46,7 +46,7 @@ export { When } from "./When.js";
 export { GrowMore, useGrowing } from "./grow.js";
 export { ChartLoading, PLACEHOLDER_DELAY_MS, PLACEHOLDER_MIN_MS, showAt, SLOW_MS, TilesLoading, TranscriptLoading, useHeld, useSlow, Unconfirmed, Waiting } from "./wait.js";
 export { useUnconfirmed } from "./unconfirmed.js";
-export { SheetFoot, SheetHead, type SheetFootProps } from "./Sheet.js";
+export { SheetFoot, SheetHead, type SheetFootProps, type SheetHeadProps } from "./Sheet.js";
 export { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
 export { BackButton, Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, NewButton, OverflowMenu, PageBar, PageBarShell, StatusChip, useBarBack, useCrumbsFolded, useDetailsClose, type BarPress, type Crumb, type OverflowItem, type PageBack, type PageBarProps, type PageDetails, type PageSearch, type PageStatus, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
@@ -138,3 +138,4 @@ export {
   type Arrival,
   type Sender,
 } from "./navhistory.js";
+export { ValueRows, type ValueRowSpec, type ValueRowsProps } from "./ValueRows.js";

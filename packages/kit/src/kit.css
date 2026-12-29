@@ -552,13 +552,53 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 
 /* —— a sheet's head and foot (SheetHead, SheetFoot), a drawer's and a dialog's —— */
 .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 0.9rem calc(var(--sheet-x, 1.1rem) - 0.1rem) 0.85rem var(--sheet-x, 1.1rem); border-bottom: 1px solid var(--line); }
-.sheet-titles { min-width: 0; }
+.sheet-titles { min-width: 0; flex: 1; }
+.sheet-lead { flex: none; align-self: center; display: grid; }
 .sheet-title { margin: 0; color: var(--text); font-size: var(--text-xl); font-weight: var(--title-weight, 700); line-height: 1.3; overflow-wrap: anywhere; }
 .sheet-sub { margin: 0.15rem 0 0; color: var(--muted); font-size: var(--text-base); }
 .sheet-foot { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; padding: 0.75rem var(--sheet-x, 1.1rem); border-top: 1px solid var(--line); }
 .sheet-foot--inline { position: sticky; bottom: calc(-1 * var(--sheet-x, 1.1rem)); z-index: 1; margin: var(--sheet-x, 1.1rem) calc(-1 * var(--sheet-x, 1.1rem)) calc(-1 * var(--sheet-x, 1.1rem)); background: var(--panel); }
 .sheet-foot-danger { display: inline-flex; gap: 0.5rem; }
 .sheet-foot-note { flex: 1; min-width: 0; color: var(--faint); font-size: var(--text-sm); }
+
+/* —— a thing as rows, each its name and its value (ValueRows): flush, a hairline between two —— */
+.value-rows { display: flex; flex-direction: column; }
+/* Clipped only by its height as it moves: a ring inside has 4 px each side. */
+.value-row-comes { overflow: hidden; margin-inline: -4px; padding-inline: 4px; }
+.value-rows > .kos-leaves + .kos-leaves > .value-row-comes > * { border-top: 1px solid var(--line); }
+.value-row-head { box-sizing: border-box; display: grid; grid-template-columns: 6.4rem minmax(0, 1fr) 14px; column-gap: 0.75rem; align-items: baseline; width: 100%; min-height: 48px; margin: 0; padding: 14px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--text-md); line-height: 1.35; text-align: left; }
+button.value-row-head { cursor: pointer; }
+button.value-row-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
+.value-row-name { color: var(--muted); overflow-wrap: anywhere; transition: color var(--hover); }
+button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-head > .value-row-name { color: var(--text); }
+.value-row.is-open > .value-row-head > .value-row-name { font-weight: 600; }
+.value-row-dot { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+/* The value goes as its editor comes: its height with it, and still said by the row's name. */
+.value-row-value { display: grid; grid-template-rows: 1fr; min-width: 0; transition: grid-template-rows 0.24s ease-out, opacity 0.16s ease-out; }
+.value-row-value > span { display: block; min-width: 0; min-height: 0; overflow: hidden; }
+.value-row.is-open > .value-row-head > .value-row-value { grid-template-rows: 0fr; opacity: 0; }
+.value-row-value.is-unset { color: var(--faint); }
+.value-row-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.value-row-detail { display: block; margin-top: 2px; color: var(--muted); font-size: var(--text-base); line-height: 1.35; overflow-wrap: anywhere; }
+.value-row .field-error { display: block; font-size: var(--text-base); line-height: 1.35; }
+.value-row-value .field-error { margin-top: 2px; }
+.value-row-chevron { display: grid; align-self: center; color: var(--faint); }
+.value-row-chevron > svg { transition: rotate 0.2s ease-out; }
+.value-row.is-open > .value-row-head > .value-row-chevron > svg { rotate: 90deg; }
+.value-row-editor { overflow: hidden; margin-inline: -4px; padding-inline: 4px; }
+.value-row-body { display: flex; flex-direction: column; gap: 0.75rem; padding: 2px 0 18px; }
+.value-row-body textarea.kos-input { width: 100%; box-sizing: border-box; resize: vertical; }
+/* Its value is the control, which fills its column to the row's edges and draws no box there. */
+.value-row--control > .value-row-head { grid-template-columns: 6.4rem minmax(0, 1fr); align-items: center; padding: 0; }
+.value-row--control .value-row-value > span { overflow: visible; }
+.value-row--control .sel { display: flex; width: 100%; max-width: none; }
+.value-row--control .sel-button { width: 100%; max-width: none; height: auto; min-height: 48px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: inherit; font-size: var(--text-md); }
+.value-row--control .value-row-detail { margin: -8px 0 12px; }
+/* A switch at the row's end: 2 px in, so its 44 px box stays in the sheet. */
+.value-row--toggle > .value-row-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-right: 2px; }
+.value-row--toggle > :is(.value-row-note, .field-error), .value-row--control > .field-error { margin: -6px 0 14px; }
+.value-row-note { color: var(--warn); font-size: var(--text-base); line-height: 1.35; }
+@media (prefers-reduced-motion: reduce) { .value-row-value, .value-row-chevron > svg, .value-row-name { transition: none; } }
 
 /* —— where to move something (PlacePicker) —— */
 .place-pick { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
