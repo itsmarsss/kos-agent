@@ -1,4 +1,4 @@
-import { callsOf, namesVariable } from "./shellwords.js";
+import { callsOf, namesVariable, shown } from "./shellwords.js";
 
 /**
  * Which shell commands only look.
@@ -432,19 +432,22 @@ export interface ReadOnlyOptions {
  * config names) unless told not to: they are told, with --no-ext-diff.
  */
 export function readOnlyLine(command: string, options: ReadOnlyOptions = {}): string | undefined {
-  const toks = typeof callsOf(command) === "string" ? undefined : tokens(command);
-  if (!toks) return undefined;
+  const calls = callsOf(command);
+  const toks = typeof calls === "string" ? undefined : tokens(command);
+  if (typeof calls === "string" || !toks) return undefined;
   const commands: Word[][] = [[]];
   for (const t of toks) {
     if (t.kind === "join") commands.push([]);
     else commands[commands.length - 1]!.push(t.word);
   }
-  if (commands.some((c) => c.length === 0)) return undefined;
+  if (commands.some((c) => c.length === 0) || commands.length !== calls.length) return undefined;
   const inserts: number[] = [];
-  for (const words of commands) {
+  for (const [n, words] of commands.entries()) {
     const argWords = arguments_(words);
     if (!argWords || argWords.length === 0) return undefined;
     const args = argWords.map((w) => w.text);
+    // Read twice, as the places here are the line's and the words there are the shell's: it is sure only where both agree.
+    if (JSON.stringify(args) !== JSON.stringify(calls[n]!.words.map(shown))) return undefined;
     const first = args[0]!;
     if (first.includes("=") || words[0]!.redirect) return undefined;
     // A program named by a path is whatever was put there, not the reader of that name.
