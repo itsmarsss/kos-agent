@@ -10,7 +10,7 @@ import type { EventLog } from "./events.js";
 import { GLOBAL_SCOPE, type Fact, type FactsStore } from "./facts.js";
 import { DREAM_JOB, DREAM_JOB_PROMPT, MEMORY_JOB, MEMORY_JOB_PROMPT, OBSERVE_JOB, OBSERVE_JOB_PROMPT } from "./job.js";
 import type { ObservationStore } from "./observations.js";
-import { claimLine, listPages, pageClaims, pageScope, readPage, type PageLog } from "./pages.js";
+import { listPages, pageClaims, pastOn, readPage, type PageLog } from "./pages.js";
 
 /**
  * What there is for each memory job to do, read from the store with no
@@ -205,11 +205,7 @@ function hadClaims(s: TidyStores, page: string): boolean {
   const said = s.pages?.said(page);
   if (said) return said.length > 0;
   if ((s.pages?.claimsOf(page) ?? pageClaims([])) !== pageClaims([])) return true;
-  const scope = pageScope(page);
-  return (readPage(s.workspace, page) ?? "").split("\n").some((line) => {
-    const c = claimLine(line);
-    return c !== undefined && s.facts.history(s.ownerId, c.key).some((f) => f.scope === scope);
-  });
+  return pastOn(s.facts, s.ownerId, page, readPage(s.workspace, page) ?? "").length > 0;
 }
 
 /** All there is to tidy, each with its key. */
@@ -227,7 +223,7 @@ function toTidy(s: TidyStores): { pairs: Map<string, Pair>; stale: Map<string, F
   // A page whose last claim is gone still says it.
   for (const page of there) if (!on.has(page) && hadClaims(s, page)) on.set(page, []);
   for (const [page, its] of on) {
-    if (s.pages?.upToDate(s.workspace, page, its)) continue;
+    if (s.pages?.upToDate(s.workspace, page, its, pastOn(s.facts, s.ownerId, page, readPage(s.workspace, page) ?? ""))) continue;
     owed.set(`claims:${page}:${there.has(page) ? "" : "none:"}${pageClaims(s.pages?.wanted(page, its) ?? its)}`, page);
   }
   return {

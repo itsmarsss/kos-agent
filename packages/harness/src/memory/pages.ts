@@ -76,24 +76,24 @@ export class PageLog {
   }
 
   /** A page read back, against its claims as they then stand. Words typed into it that are no claim are the page's to keep. A claim's line gone from it is owed: the file is one any chat can write, so who took it out is not known. */
-  record(name: string, markdown: string, claims: Fact[] = []): void {
+  record(name: string, markdown: string, claims: Fact[] = [], past: string[] = []): void {
     const before = new Set(proseOf(this.written(name) ?? ""));
     const kept = this.keptOf(name);
-    this.put(name, markdown, claims, [], kept && [...new Set([...kept, ...proseOf(markdown).filter((line) => !before.has(line))])]);
+    this.put(name, markdown, claims, past, [], kept && [...new Set([...kept, ...proseOf(markdown).filter((line) => !before.has(line))])]);
   }
 
-  /** A page written, against its claims. `taken`: the keys of those the owner asked to have off it. `kept`: the lines of it that are not KOS's. Returns the keys it still has a line of whose claim is gone. */
-  wrote(name: string, markdown: string, claims: Fact[], taken: string[], kept: string[]): string[] {
-    return this.put(name, markdown, claims, taken, kept);
+  /** A page written, against its claims. `past`: as `pastOn` gives it. `taken`: the keys of those the owner asked to have off it. `kept`: the lines of it that are not KOS's. Returns the keys it still has a line of whose claim is gone. */
+  wrote(name: string, markdown: string, claims: Fact[], past: string[], taken: string[], kept: string[]): string[] {
+    return this.put(name, markdown, claims, past, taken, kept);
   }
 
   /** What a page's claims were is kept only when every one wanted on it is there, and no line of one that is gone: until then it is not up to date. */
-  private put(name: string, markdown: string, claims: Fact[], taken: string[], kept: string[] | undefined): string[] {
+  private put(name: string, markdown: string, claims: Fact[], past: string[], taken: string[], kept: string[] | undefined): string[] {
     const missing = new Set(pageGaps(claims, "", markdown, []).missing);
     const were = this.outOf(name);
     const out = claims.filter((c) => missing.has(c.key) && (taken.includes(c.key) || were.includes(claimMark(c))));
     const stand = claims.filter((c) => !out.includes(c));
-    const said = this.saidOn(name, markdown, claims);
+    const said = this.saidOn(name, markdown, claims, past);
     const gone = goneFrom(markdown, stand, said, kept ?? proseOf(markdown));
     const whole = missing.size === out.length && gone.length === 0;
     this.db.prepare(`INSERT OR REPLACE INTO memory_pages (name, hash, written_at, text, claims, kept, out, said) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -107,11 +107,12 @@ export class PageLog {
     return r?.said ? (JSON.parse(r.said) as string[]) : undefined;
   }
 
-  /** The same for these words of it, with the claims that stand now. Where it was not recorded, every claim line of a page written from claims was one. */
-  saidOn(name: string, text: string, claims: Fact[]): string[] {
-    const from = this.claimsOf(name) ?? NO_CLAIMS;
-    const were = this.said(name) ?? (this.recorded(name) !== undefined && (claims.length > 0 || from !== NO_CLAIMS) ? claimKeys(this.written(name) ?? text) : []);
-    const known = new Set([...were, ...claims.map((c) => c.key)]);
+  /** The same for these words of it, with the claims that stand now and those that ever did. Where it was not recorded, every claim line of a page written from claims was one. */
+  saidOn(name: string, text: string, claims: Fact[], past: string[]): string[] {
+    const from = this.claimsOf(name);
+    const ofNone = this.recorded(name) === undefined || from === NO_CLAIMS || (from === undefined && claims.length + past.length === 0);
+    const were = this.said(name) ?? (ofNone ? [] : claimKeys(this.written(name) ?? text));
+    const known = new Set([...were, ...past, ...claims.map((c) => c.key)]);
     return [...new Set(bullets(text).filter((b) => known.has(b.key)).map((b) => b.key))];
   }
 
@@ -146,13 +147,13 @@ export class PageLog {
   }
 
   /** Whether a page written from claims is up to date with these, its scope's now. One whose lines already are those claims', though last written from others or before that was recorded, is noted as such. */
-  upToDate(ws: Workspace, name: string, claims: Fact[]): boolean {
+  upToDate(ws: Workspace, name: string, claims: Fact[], past: string[]): boolean {
     const text = readPage(ws, name);
     if (text === undefined) return false;
     const wanted = this.wanted(name, claims);
     const now = pageClaims(wanted);
     if (hashOf(text) !== this.recorded(name)) return this.claimsOf(name) === now;
-    const said = this.said(name) || claims.length > 0 ? this.saidOn(name, text, claims) : claimKeys(text);
+    const said = this.saidOn(name, text, claims, past);
     const right = pageGaps(wanted, "", text, []).missing.length === 0 && goneFrom(text, wanted, said, this.notOurs(ws, name)).length === 0;
     this.db.prepare(`UPDATE memory_pages SET claims = ?, said = ? WHERE name = ?`).run(right ? now : null, JSON.stringify(said), name);
     return right;
@@ -236,8 +237,19 @@ function goneFrom(markdown: string, claims: Fact[], said: string[], notOurs: str
   return [...new Set(gone.map((b) => b.key))];
 }
 
-/** Whether a page has words beside its claims and headings. */
-export const saysMore = (markdown: string): boolean => proseOf(markdown).some((line) => !line.startsWith("#"));
+/** Whether a page has more on it than headings and lines of these keys. */
+export function saysMore(markdown: string, said: string[]): boolean {
+  return markdown.split("\n").some((line) => {
+    const key = BULLET.exec(line)?.[1];
+    return line.trim() !== "" && !line.trim().startsWith("#") && (key === undefined || !said.includes(key));
+  });
+}
+
+/** The keys these words of a page have a line of that a claim of its scope has or had, as far as the store still knows. */
+export function pastOn(facts: FactsStore, ownerId: string, name: string, text: string): string[] {
+  const scope = pageScope(name);
+  return [...new Set(bullets(text).map((b) => b.key))].filter((key) => facts.history(ownerId, key).some((f) => f.scope === scope));
+}
 
 /** The scope a page's lines belong to: profile is the owner everywhere, any other name is a project. */
 export function pageScope(name: string): string {
@@ -277,8 +289,8 @@ export function importPage(ws: Workspace, facts: FactsStore, log: PageLog, owner
   if (text === undefined) throw new Error(`no page named ${name}`);
   const scope = pageScope(name);
   const before = claimLines(log.written(name) ?? "");
-  const said = new Set(log.saidOn(name, text, facts.all(ownerId, [scope])));
-  const was = (key: string): boolean => said.has(key) || facts.history(ownerId, key).some((f) => f.scope === scope);
+  const past = pastOn(facts, ownerId, name, text);
+  const said = log.saidOn(name, text, facts.all(ownerId, [scope]), past);
   const imported: string[] = [];
   let unchanged = 0;
   for (const line of text.split("\n")) {
@@ -290,11 +302,11 @@ export function importPage(ws: Workspace, facts: FactsStore, log: PageLog, owner
       unchanged++;
       continue;
     }
-    if (before.has(`${key}\0${value}`) && was(key)) continue;
+    if (before.has(`${key}\0${value}`) && said.includes(key)) continue;
     const trust = by === "owner" && !before.has(`${key}\0${value}`) ? "owner" : "agent";
     facts.upsert(ownerId, { key: key, value: value, kind: current?.kind ?? "fact", scope, trust }, `page:${name}`);
     imported.push(key);
   }
-  log.record(name, text, facts.all(ownerId, [scope]));
+  log.record(name, text, facts.all(ownerId, [scope]), past);
   return { name, scope, imported, unchanged };
 }
