@@ -11,6 +11,7 @@ import { CdpClient, ChromeHost, probeArtifact, sweepProfiles, type CdpEvent, typ
 import { artifactAssets, colourOf, fontById, fontFaceCss, fontStackVars, pageDocument, sameGround, wrapperDocument, type HtmlPage } from "@kos/shared";
 
 import type { ToolOutput } from "../agent/registry.js";
+import { startedFrame, type FrameContext } from "./artifactframe.js";
 
 /**
  * artifacts.check: KOS looks at what it made before the owner does, the way
@@ -231,7 +232,7 @@ export interface CheckBrowser {
   reset(): void;
 }
 
-/** How long a render may take to settle: its runtime drawn and its queries answered. */
+/** How long a render may take to settle once its frame has loaded: its runtime drawn and its queries answered. */
 const SETTLE_MS = 6000;
 
 /** A render's fixed waits. */
@@ -463,13 +464,11 @@ export class ArtifactChecker {
     const { targetId } = (await cdp.send("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     const { sessionId } = (await cdp.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
     const sessions = new Set([sessionId]);
-    const contexts: { sessionId: string; id: number }[] = [];
+    const contexts: FrameContext[] = [];
     const errors: string[] = [];
     const bridge: string[] = [];
     let left = false;
     const waits = this.options.waits ?? WAITS;
-    /** The documents of this tab that have loaded, their frames with them, by loader. */
-    const loaded = new Set<unknown>();
     let inFlight = 0;
     let lastCall = Date.now();
     const answer = (args: Record<string, unknown>): Promise<unknown> =>
@@ -484,8 +483,6 @@ export class ArtifactChecker {
         void cdp.send("Runtime.runIfWaitingForDebugger", {}, child).catch(() => undefined);
       } else if (e.method === "Runtime.executionContextCreated") {
         contexts.push({ sessionId: e.sessionId, id: (p.context as { id: number }).id });
-      } else if (e.method === "Page.lifecycleEvent" && p.name === "load") {
-        loaded.add(p.loaderId);
       } else if (e.method === "Runtime.exceptionThrown") {
         const d = p.exceptionDetails as { text?: string; exception?: { description?: string } };
         errors.push((d.exception?.description ?? d.text ?? "an exception").split("\n")[0]!);
@@ -521,23 +518,20 @@ export class ArtifactChecker {
       const size = WIDTHS[width];
       await cdp.send("Runtime.enable", {}, sessionId);
       await cdp.send("Page.enable", {}, sessionId);
-      await cdp.send("Page.setLifecycleEventsEnabled", { enabled: true }, sessionId);
       await cdp.send("Runtime.addBinding", { name: "kosRelay" }, sessionId);
       await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId);
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile }, sessionId);
       // The OS says the other theme: an artifact must follow KOS's toggle, not the machine's setting.
       await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme === "light" ? "dark" : "light" }] }, sessionId);
-      const { loaderId } = (await cdp.send("Page.navigate", { url: await this.serve(host) }, sessionId)) as { loaderId?: string };
+      await cdp.send("Page.navigate", { url: await this.serve(host) }, sessionId);
+      await startedFrame(cdp, contexts, () => left);
       const start = Date.now();
-      // Quiet from here, not from when its tab was made ready: on a busy host that alone can take longer than the wait.
+      // Quiet from here, not from when its tab was made ready: on a busy host that and the loading alone can take longer than the wait.
       lastCall = start;
-      while (Date.now() - start < SETTLE_MS && (!loaded.has(loaderId) || inFlight > 0 || Date.now() - lastCall < waits.quietMs)) await sleep(Math.min(100, waits.quietMs));
+      while (Date.now() - start < SETTLE_MS && (inFlight > 0 || Date.now() - lastCall < waits.quietMs)) await sleep(Math.min(100, waits.quietMs));
       await sleep(waits.layoutMs);
       // A page that sent its frame away has no document left to measure; leaving is the finding.
-      const measured = await this.measure(cdp, contexts).catch((err: unknown) => {
-        if (left) return { ...GONE, viewport: { width: size.width, height: size.height } };
-        throw err;
-      });
+      const measured = (await this.measure(cdp, contexts, () => left)) ?? { ...GONE, viewport: { width: size.width, height: size.height } };
       const shot = (await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 72 }, sessionId)) as { data: string };
       const small = (await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 60, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 0.5 } }, sessionId)) as { data: string };
       const thumb = width === "desktop" ? await this.thumb(cdp, sessionId, waits.thumbMs) : undefined;
@@ -571,23 +565,20 @@ export class ArtifactChecker {
     }
   }
 
-  /** Run the probe in the artifact's own frame: the context that has window.kos. */
-  private async measure(cdp: CdpClient, contexts: { sessionId: string; id: number }[]): Promise<ProbeResult> {
-    for (const c of contexts) {
-      const is = (await cdp
-        .send("Runtime.evaluate", { expression: 'typeof window.kos==="object"&&!!document.documentElement.dataset.kind', contextId: c.id, returnByValue: true }, c.sessionId)
-        .catch(() => undefined)) as { result?: { value?: unknown } } | undefined;
-      if (is?.result?.value !== true) continue;
-      // A bundler may wrap functions in a naming helper; the frame has none, so it is given one.
-      const expression = `(function(){var __name=function(f){return f};return (${probeArtifact.toString()})(${colourOf.toString()},${sameGround.toString()})})()`;
-      const out = (await cdp.send("Runtime.evaluate", { expression, contextId: c.id, returnByValue: true }, c.sessionId)) as {
-        result: { value?: ProbeResult };
-        exceptionDetails?: { text?: string; exception?: { description?: string } };
-      };
-      if (out.exceptionDetails || !out.result.value) throw new Error(`the check could not measure the artifact: ${out.exceptionDetails?.exception?.description ?? out.exceptionDetails?.text ?? "no result"}`);
-      return out.result.value;
-    }
-    throw new Error("the artifact's frame never started: its document may be malformed");
+  /** Run the probe in the artifact's own frame; undefined once the artifact has left it. */
+  private async measure(cdp: CdpClient, contexts: FrameContext[], left: () => boolean): Promise<ProbeResult | undefined> {
+    const frame = await startedFrame(cdp, contexts, left);
+    if (!frame) return undefined;
+    // A bundler may wrap functions in a naming helper; the frame has none, so it is given one.
+    const expression = `(function(){var __name=function(f){return f};return (${probeArtifact.toString()})(${colourOf.toString()},${sameGround.toString()})})()`;
+    const out = (await cdp.send("Runtime.evaluate", { expression, contextId: frame.at.id, returnByValue: true }, frame.at.sessionId).catch(async (err: unknown) => {
+      // It may have left between the look and the probe.
+      if (await startedFrame(cdp, contexts, left)) throw err;
+      return undefined;
+    })) as { result: { value?: ProbeResult }; exceptionDetails?: { text?: string; exception?: { description?: string } } } | undefined;
+    if (!out) return undefined;
+    if (out.exceptionDetails || !out.result.value) throw new Error(`the check could not measure the artifact: ${out.exceptionDetails?.exception?.description ?? out.exceptionDetails?.text ?? "no result"}`);
+    return out.result.value;
   }
 }
 
