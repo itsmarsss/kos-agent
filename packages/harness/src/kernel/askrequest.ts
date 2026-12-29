@@ -5,7 +5,7 @@ import { placePath, summarizeAction, usesSecret, type AskBar } from "@kos/shared
 import { cardOf, viewOf, type ToolRequest } from "../channels/askview.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
-import { barOf, NAMES_A_PAYMENT, paysInWords } from "../risk/beyondauto.js";
+import { barOf, namesAPayment, paysInWords } from "../risk/beyondauto.js";
 import { caller } from "./caller.js";
 import { detachedAs } from "./decisions.js";
 import type { Kernel } from "./kernel.js";
@@ -39,7 +39,7 @@ export function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
   // One a key or a press away from the card may decide is read as the card reads, too.
   if (judged && !judged.plain) return judged;
   if (judged && kernel.approvals.stoppedBefore(a)) return { reason: "was stopped before by how a yes off its card is held", category: "sends" };
-  return cardNamesAPayment(requestOf(kernel, a, false)) ? NAMES_A_PAYMENT : judged;
+  return cardNamesAPayment(requestOf(kernel, a, false)) ? namesAPayment(a.tool) : judged;
 }
 
 /**

@@ -209,7 +209,9 @@ describe("barOf, an allow-list", () => {
     expect(barOf("shell.run", { command: "git status" }, fit)).toEqual({ reason: "runs a command on KOS's machine", category: "other", plain: true });
     expect(kind("git status", {})).toBe("unknown");
     expect(kind("git status", { ...fit, beyond: "runs a thing, which a chat's Auto does not run unasked" })).toBe("unknown");
-    expect(kind("echo pay the invoice", fit)).toBe("money");
+    // Barred for the words it holds, which are not said to pay: they may be a file's.
+    expect(barOf("shell.run", { command: "echo pay the invoice" }, fit)).toEqual({ reason: "names a payment or an amount", category: "other" });
+    expect(barOf("shell.run", { command: "git checkout -b crust" }, fit)?.plain).toBe(true);
     // The rest of what is "other", and every other kind, is never plain.
     for (const facts of [{ ...fit, tainted: true }, { ...fit, again: true }, { ...fit, secret: true }, { judged: { ...fit.judged, reached: true } }, { ...fit, asked: "something new" }, {}]) expect(barOf("shell.run", { command: "git status" }, facts)?.plain).toBeUndefined();
     expect(barOf("browser.act", { actions: [] }, fit)?.plain).toBeUndefined();

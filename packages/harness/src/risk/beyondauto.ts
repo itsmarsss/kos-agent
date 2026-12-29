@@ -14,7 +14,7 @@ import { oneLine, quotedIn } from "./words.js";
 
 const PAYS = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|transfer|send_money|refund|donate|subscribe)(?![a-z])/;
 /** Words of paying anywhere in what a call would do: a checkout, a card, an amount. A best-effort net, never the line itself. */
-const PAYS_IN_WORDS = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
+const PAYS_IN_WORDS = /\b((?<!\bgit )check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
 
 /** An amount the way anyone writes one: any currency's sign or code on either side of the number, or its name after it. */
 const CODES = "usd|eur|gbp|cad|aud|nzd|jpy|cny|rmb|chf|inr|krw|sek|nok|dkk|pln|brl|mxn|sgd|hkd|zar";
@@ -238,10 +238,10 @@ export function addressesIn(input: unknown): string[] {
   return out;
 }
 
-/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. What the reason quotes (a path, a button's name) is the call's and says nothing of the kind. Words no kind is known by are "unknown", never "other": that is said only where the rule itself knows. */
-export function barCategoryOf(reason: string): AskBarCategory {
+/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. What the reason quotes (a path, a button's name) is the call's and says nothing of the kind. Words no kind is known by are "unknown", never "other": that is said only where the rule itself knows. A shell line's reason (`shell`) names programs and git's commands and never a payment: "git checkout" is none. */
+export function barCategoryOf(reason: string, shell = false): AskBarCategory {
   const r = reason.replace(/“[^”]*”/g, "").toLowerCase();
-  if (/spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
+  if (!shell && /spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
   if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws? (work )?away|force-push|raw bytes|truncate|formats a disk/.test(r) || /write over|moves away|through a link|\b(writes?|pointed at) .*outside the workspace|^runs (rm|rmdir|unlink|shred)\b/.test(r)) return "deletes";
   if (/send|messag|publish|post|share|someone besides|in public|needs the network/.test(r)) return "sends";
   if (/who may see|access|people besides you|owner or mode/.test(r)) return "access";
@@ -318,7 +318,8 @@ function newInHome(f: BarFacts): boolean {
 /** The longest a bar's reason is said. */
 const REASON_MAX = 200;
 
-export const NAMES_A_PAYMENT: AskBar = { reason: "names a payment or an amount", category: "money" };
+/** The bar of a call whose words name a payment. A command's may as well be a file's or a program's: it is barred the same, and not said to pay. */
+export const namesAPayment = (tool: string): AskBar => ({ reason: "names a payment or an amount", category: tool === "shell.run" ? "other" : "money" });
 
 /**
  * Why an ask is decided only by its button, whatever the chat's mode, or
@@ -352,7 +353,7 @@ function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts)
   if (tool.startsWith("browser.") || mcpBrowserStep(tool)) return { reason: "acts on a page", category: "other" };
   if (tool.startsWith("mcp.")) return { reason: "a tool KOS did not write", category: "unknown" };
   for (const said of [judged?.beyond, beyond || undefined, asked]) {
-    if (said !== undefined && said !== null) return { reason: said || "beyond what Auto covers", category: barCategoryOf(said) };
+    if (said !== undefined && said !== null) return { reason: said || "beyond what Auto covers", category: barCategoryOf(said, tool === "shell.run") };
   }
   if (judged?.reached) return { reason: "reaches past the asking chat's own folder", category: "other" };
   if (facts.tainted) return { reason: "asked after reading what you did not write", category: "other" };
@@ -360,9 +361,9 @@ function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts)
     if (!facts.place.inHome) return { reason: "lands outside the asking chat's own folder", category: "other" };
     if (facts.place.exists) return { reason: tool === "files.write" ? "replaces a file that is there" : "a folder that is there already", category: tool === "files.write" ? "deletes" : "other" };
   }
-  if (KEYABLE[tool]?.(facts)) return paysInWords([JSON.stringify(input), ...wordsOf(input)]) ? NAMES_A_PAYMENT : null;
+  if (KEYABLE[tool]?.(facts)) return paysInWords([JSON.stringify(input), ...wordsOf(input)]) ? namesAPayment(tool) : null;
   // A line the asking chat's Auto would have run by itself, judged then and read again now.
-  if (tool === "shell.run" && judged) return paysInWords(wordsOf(input)) ? NAMES_A_PAYMENT : { reason: "runs a command on KOS's machine", category: "other", plain: true };
+  if (tool === "shell.run" && judged) return paysInWords(wordsOf(input)) ? namesAPayment(tool) : { reason: "runs a command on KOS's machine", category: "other", plain: true };
   return { reason: "KOS can't tell what it changes", category: "unknown" };
 }
 
