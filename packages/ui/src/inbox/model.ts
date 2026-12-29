@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-import { toast, useChoice, useOpenRow, type Choice, type StatusTone } from "@kos/kit";
+import { toast, useChoice, useOpenRow, type Choice } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
 import { api, type InboxData, type PendingAction } from "../api.js";
 import { capWords } from "../blobstate.js";
-import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitShown, waitTitle, type InboxSub, useShownSince, type WaitFilter, type Waiting } from "../inboxstate.js";
+import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitShown, waitTitle, type InboxSub, useShownSince, type WaitChip, type WaitFilter, type Waiting } from "../inboxstate.js";
 import { actionsOf, type Action, type InboxPorts, type Settles } from "./actions.js";
 
 /**
@@ -76,7 +76,7 @@ export interface InboxModel {
   /** Where the focus is to go now that a row has left, not how. */
   focus: { key: string | null } | null;
   actions: (w: Waiting) => Action[];
-  chipOf: (w: Waiting) => { tone: StatusTone; word: string } | null;
+  chipOf: (w: Waiting) => WaitChip | null;
   /** Asks being decided, from here or the shell. */
   busy: ReadonlySet<number>;
   decide: Decide;

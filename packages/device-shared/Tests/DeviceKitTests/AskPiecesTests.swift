@@ -65,6 +65,22 @@ struct AskPiecesTests {
     #expect(ArgNode.pretty("not json") == "not json")
   }
 
+  @Test func aBlockSaysHowMuchOfItIsNotDrawn() {
+    let short = AskBlock(label: "Command", text: "make\nmake test")
+    #expect(short.face == ("make\nmake test", 0))
+    let lines = AskBlock(label: "Python", text: (1...20).map { "line \($0)" }.joined(separator: "\n"))
+    #expect(lines.face.text.split(separator: "\n").count == AskBlock.faceLines)
+    let long = AskBlock(label: "Message", text: String(repeating: "a", count: 2000))
+    for block in [lines, long] { #expect(block.face.text.count + block.face.left == block.text.count && block.face.left > 0) }
+    #expect(long.face.text.count == AskBlock.faceCharacters)
+  }
+
+  @Test func anAskWithABlockIsOpenedBeforeAYes() {
+    let block = AskBlock(label: "Python", text: "print(1)")
+    #expect(ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"], blocks: [block]).opensToApprove)
+    #expect(!ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"]).opensToApprove)
+  }
+
   @Test func marksWhereItActs() {
     #expect(AskWords.placeSymbol("computer.act") == "desktopcomputer")
     #expect(AskWords.placeSymbol("shell.run") == "folder")

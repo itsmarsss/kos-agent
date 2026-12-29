@@ -54,7 +54,6 @@ const DATA: InboxData = {
         { id: "after", role: "after", tone: "warn", text: "After reading: portal.example.com" },
         { id: "detached", role: "detached", tone: "warn", text: "The chat that asked has stopped." },
         { id: "scope", role: "scope", tone: "quiet", text: "Clicking there stops asking." },
-        { id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." },
       ],
     }),
     ask({ id: 42, tool: "browser.handoff", args: "{}", title: "Sign in to the portal" }),

@@ -21,7 +21,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, ASK_MAX, MESSAGE_WORDS, messageIdOf, messageKey, offCardOf, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -121,6 +121,8 @@ export interface PanelDeps {
   ensure?(): PanelChat;
   /** That chat as a reader sees it. */
   events(conversation: string): ChatEvent[];
+  /** One ask still waiting, whichever chat asked. */
+  asked?: (id: string) => ApprovalRequest | undefined;
   /** Approvals that chat is waiting on, for a panel opened after they were asked. */
   waiting?(conversation: string): ApprovalRequest[];
   /** Whether that chat read text the owner did not write, which its header marks. */
@@ -313,6 +315,8 @@ export class DevicePanel implements ChannelAdapter {
       ? new DashboardRelay({
           ask: deps.dashboard,
           scope: PAGES[place.kind],
+          drawsBlocks: (device) => this.hub?.drawsBlocks(device) === true,
+          namesPlaces: (device) => this.hub?.namesPlaces(device) === true,
           // As chat.decide decides, the phone as its decider.
           decide: (decision) => (this.decisions ? Promise.resolve(this.decisions(decision)) : undefined),
           ...(deps.audit ? { audit: deps.audit } : {}),
@@ -506,7 +510,7 @@ export class DevicePanel implements ChannelAdapter {
     const there = chat ? this.showing(chat) : [];
     if (!chat || !there.length) return;
     this.showAsk(req.id, chat);
-    await Promise.all(there.map((d) => this.tell(d, "chat.ask", { chat, approval: approvalOf(req) })));
+    await Promise.all(there.map((d) => this.tell(d, "chat.ask", { chat, approval: this.askFor(d, req) })));
     this.tellState();
   }
 
@@ -852,10 +856,26 @@ export class DevicePanel implements ChannelAdapter {
     await mine;
   }
 
-  /** A decision from a device. A key's yes, or one from an app too old to mark one, that the host would not take leaves the ask waiting, so its card, gone at the press, is shown there again. */
+  /** An ask as this device can draw it. */
+  private askFor(device: string, req: ApprovalRequest): Record<string, unknown> {
+    return approvalOf(req, this.hub?.drawsBlocks(device) === true);
+  }
+
+  /** A decision from a device. A yes with no outcome (a key's the host would not take, or any under the kill switch) leaves the ask waiting, so its card, gone at the press, is shown there again. */
   private async decided(decision: ApprovalDecision): Promise<void> {
     const settled = await this.decisions?.(decision);
-    if ((decision.keyed || decision.unmarked) && !settled) await this.asksOf(decision.deciderId);
+    if (settled && "refused" in settled) return void (await this.askAgain(decision.deciderId, decision.id, settled.refused));
+    if (decision.approved && !settled && !(await this.askAgain(decision.deciderId, decision.id))) await this.asksOf(decision.deciderId);
+  }
+
+  /** An ask whose yes was not taken, sent again whichever chat the device shows: with why, where only its card may give one. False for one that no longer waits. */
+  private async askAgain(device: string, id: string, refused?: string): Promise<boolean> {
+    const req = this.deps.asked?.(id);
+    if (!req) return false;
+    const chat = req.asker?.conversationId;
+    if (chat) this.showAsk(req.id, chat);
+    await this.tell(device, "chat.ask", { ...(chat ? { chat } : {}), approval: { ...this.askFor(device, req), ...(refused !== undefined ? { refused } : {}) } });
+    return true;
   }
 
   /** What waits on the owner in the chat a device shows, to decide there. */
@@ -863,7 +883,7 @@ export class DevicePanel implements ChannelAdapter {
     const chat = this.on(device)?.id;
     for (const req of (chat && this.deps.waiting?.(chat)) || []) {
       this.showAsk(req.id, chat!);
-      await this.tell(device, "chat.ask", { chat, approval: approvalOf(req) });
+      await this.tell(device, "chat.ask", { chat, approval: this.askFor(device, req) });
     }
   }
 
@@ -951,14 +971,6 @@ export class DevicePanel implements ChannelAdapter {
     await this.asksOf(device);
     await this.soFar(device);
     await this.tell(device, "chat.status", this.statusOf(chat.id, {}));
-  }
-
-  /** KOS is up. A device that asked for its chat while it was still starting was told nothing: each that is on is shown it now. */
-  kosUp(): void {
-    for (const device of this.online()) {
-      this.pin(device);
-      void this.opened(device);
-    }
   }
 
   /** The turn running in the chat shown, to a device just shown it: whose words it is on, all it has said and done, and the newest pictures. */
@@ -1100,7 +1112,7 @@ export class DevicePanel implements ChannelAdapter {
           const keyed = data["approved"] && data["keyed"] === true;
           // A phone's card has no key; an app that has one and does not mark it may be sending a key's yes.
           const unmarked = data["approved"] && this.place.kind !== "phone" && this.hub?.marksKeys(device) !== true;
-          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}), ...(unmarked ? { unmarked } : {}) });
+          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}), ...(unmarked ? { unmarked } : {}), ...(data["approved"] ? offCardOf(data["from"], this.hub?.namesPlaces(device)) : {}) });
         }
         return;
       case "chat.mode": {
@@ -1150,7 +1162,7 @@ export class DevicePanel implements ChannelAdapter {
       case "chat.glance": {
         const glance = this.deps.glance?.();
         // Each ask as chat.ask carries it, so the phone decides it as it would one of its own chat's.
-        if (glance) void this.tell(device, "chat.glance", { ...glance, asks: glanceAsks(glance.asks) });
+        if (glance) void this.tell(device, "chat.glance", { ...glance, asks: glanceAsks(glance.asks, (req) => this.askFor(device, req)) });
         return;
       }
       case "chat.artifacts":
@@ -1586,33 +1598,31 @@ function middle(line: string, max: number): string {
 }
 
 /**
- * The most of an ask a device is sent, its arguments and steps together:
- * well under a phone's frame. Past it the ask goes as too long to show,
- * with no Approve there: what is approved has to be seen whole.
- */
-const ASK_MAX = 200_000;
-
-/**
  * An approval as the panel shows it, laid out as every card lays one out
  * (cardOf): what KOS wants to do, where, each action it takes, why it
  * asks, what a remembered yes keeps; then the arguments whole, for the
- * details, and who asks.
+ * details, and who asks. A device that draws no blocks is sent them as steps.
+ * An ask past ASK_MAX, well under a phone's frame, goes as too long to show,
+ * with no Approve there: what is approved has to be seen whole.
  */
-export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
+export function approvalOf(req: ApprovalRequest, blocksDrawn = true): Record<string, unknown> {
   const args = req.args === undefined ? "" : typeof req.args === "string" ? req.args : JSON.stringify(req.args);
-  const view = req.tool && req.args !== undefined ? cardOf({ ...req, tool: req.tool }) : undefined;
+  const view = req.tool && req.args !== undefined ? cardOf({ ...req, tool: req.tool }, !blocksDrawn) : undefined;
   const mechanics = req.tool && req.args !== undefined ? stepMechanics(req.tool, req.args, HOST_KEYS) : undefined;
-  const whole = args.length + JSON.stringify(view?.steps ?? []).length + (mechanics?.length ?? 0) > ASK_MAX;
-  const { steps, ...rest } = view ?? {};
+  // Its words counted once: the steps and blocks say the arguments again, and are longer only by what they mark in them.
+  const tooLong = Math.max(args.length + (mechanics?.length ?? 0), JSON.stringify([view?.steps, view?.blocks]).length / 2) > ASK_MAX;
+  const { steps, blocks, post, whole, ...rest } = view ?? {};
+  const summary = (tool: string, args: string | Record<string, unknown>): string => summarizeAction(tool, args, req.names, req.where, HOST_KEYS, req.targets);
   return {
     id: req.id,
     tool: req.tool ?? "",
     // In words, with its ids named: a phone lists the ask by its summary, and a card leads with its title.
-    ...(req.tool && req.args !== undefined ? { summary: summarizeAction(req.tool, req.args, req.names, req.where, HOST_KEYS, req.targets) } : {}),
+    ...(req.tool && req.args !== undefined ? { summary: tooLong ? middle(summary(req.tool, req.args), 200) : summary(req.tool, req.args) } : {}),
     ...rest,
-    ...(whole
-      ? { tooLong: true, title: middle(view?.title ?? req.tool ?? "An ask", 200), ...(view?.said ? { said: middle(view.said, 400) } : {}) }
-      : { ...(steps ? { steps } : {}), ...(args ? { args } : {}), ...(mechanics ? { mechanics } : {}) }),
+    ...(whole && !tooLong ? { whole } : {}),
+    ...(tooLong
+      ? { tooLong: true, title: middle(view?.title ?? req.tool ?? "An ask", 200), ...(view?.said ? { said: view.said } : {}) }
+      : { ...(steps ? { steps } : {}), ...(blocks ? { blocks } : {}), ...(post ? { post } : {}), ...(args ? { args } : {}), ...(mechanics ? { mechanics } : {}) }),
     ...(req.why ? { why: req.why } : {}),
     ...(req.reason ? { reason: req.reason } : {}),
     ...(req.asker ? { asker: req.asker.name } : {}),
@@ -1621,11 +1631,11 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
 }
 
 /** The asks a glance sends: the first to lapse, as chat.ask carries each, with its chat when it has one. */
-function glanceAsks(asks: Glance["asks"]): Record<string, unknown>[] {
+function glanceAsks(asks: Glance["asks"], drawn: (req: ApprovalRequest) => Record<string, unknown>): Record<string, unknown>[] {
   return [...asks]
     .sort((a, b) => (a.request.expiresAt ?? Infinity) - (b.request.expiresAt ?? Infinity))
     .slice(0, GLANCE_ASKS)
-    .map((a) => ({ ...(a.chat ? { chat: a.chat } : {}), approval: approvalOf(a.request) }));
+    .map((a) => ({ ...(a.chat ? { chat: a.chat } : {}), approval: drawn(a.request) }));
 }
 
 /** Where the owner's words were said, as the host's log names it: the kind of place, never its address. */

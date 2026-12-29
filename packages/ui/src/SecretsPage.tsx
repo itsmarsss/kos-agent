@@ -9,13 +9,13 @@ import {
   listState,
   NewButton,
   PageBar,
-  pageArrive,
   ease,
   Row,
   RowGroup,
   RowsLoading,
   toast,
   useListKeys,
+  usePageArrive,
   usePaneMode,
   When,
   type ChipOption,
@@ -59,6 +59,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const [adding, setAdding] = useState(false);
   /** Opened from this page: the list arrives in the lock's place, rather than being there at once as on a visit. */
   const [justOpened, setJustOpened] = useState(false);
+  const arrives = usePageArrive();
   const list = useRef<HTMLDivElement>(null);
   const lock = useRef<HTMLElement>(null);
   const mode = usePaneMode();
@@ -270,7 +271,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
           )
         }
       >
-        <m.div key={locked ? "locked" : "list"} ref={list} className="secret-rows" tabIndex={-1} {...(justOpened ? pageArrive : {})} transition={ease}>
+        <m.div key={locked ? "locked" : "list"} ref={list} className="secret-rows" tabIndex={-1} {...(justOpened ? arrives : {})} transition={ease}>
           {error && (
             <p className="ops-alert ops-alert--err" role="alert">
               {error}

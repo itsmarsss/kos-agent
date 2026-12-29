@@ -14,6 +14,7 @@ public final class QuietLine: Line {
   public var onUpdate: ((UpdateNotice) -> Void)?
   public var state: () -> DeviceState = { .phone }
   public let chats = false
+  public let places = true
 
   public var reached: Bool { false }
   public var mayGreet: (() -> Bool)?

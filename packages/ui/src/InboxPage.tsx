@@ -22,7 +22,6 @@ import {
   type ChipOption,
   type MenuItem,
   type SubPages,
-  type StatusTone,
 } from "@kos/kit";
 
 import type { FailingJob, InboxData } from "./api.js";
@@ -31,7 +30,7 @@ import { useInboxModel, type InboxModel } from "./inbox/model.js";
 import { useDecidedAhead } from "./inbox/decided.js";
 import { InboxDecided } from "./InboxDecided.js";
 import { AskPane, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
-import { askIdOf, askKey, waitMeta, waitSaid, waitTitle, type InboxSub, type WaitFilter, type Waiting } from "./inboxstate.js";
+import { askIdOf, askKey, waitMeta, waitSaid, waitTitle, type InboxSub, type WaitChip, type WaitFilter, type Waiting } from "./inboxstate.js";
 import { ConfirmButton } from "./kit.js";
 import { replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
@@ -308,7 +307,7 @@ interface WaitRowProps {
   w: Waiting;
   /** A phone's: who asks, and no more until it is open. */
   short: boolean;
-  chip: { tone: StatusTone; word: string } | null;
+  chip: WaitChip | null;
   busy: boolean;
   open: boolean;
   /** Its menu is open. */

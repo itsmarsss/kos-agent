@@ -75,7 +75,7 @@ struct EndToEndTests {
     try await until("the ask in the glance") { phone.glance.asks.contains { $0.id == ask.id } }
     #expect(phone.glance.waiting >= 1)
     #expect(phone.glance.asks.first { $0.id == ask.id }?.ask.tool == ask.tool)
-    phone.glance.answer(ask.id, approved: true)
+    phone.glance.answer(ask.id, approved: true, from: .card)
     #expect(phone.chat.asks.isEmpty)
     try await until("the answer after the approval", 30) { phone.chat.lines.contains(.kos("Done: the file is made.")) }
     if let ws = env["KOS_E2E_WORKSPACE"] {
@@ -148,7 +148,7 @@ struct EndToEndTests {
     await board.inbox.refresh()
     let waiting = try #require(board.inbox.waiting.value?.approvals.first { String($0.id) == asked.id }, "the Inbox does not list the ask")
     #expect(waiting.tool == asked.tool)
-    await board.inbox.decide(waiting, approved: false)
+    await board.inbox.decide(waiting, approved: false, from: .card)
     #expect(board.toasts.shown == nil, "\(board.toasts.shown?.words ?? "")")
     #expect(board.inbox.waiting.value?.approvals.contains { $0.id == waiting.id } == false)
     #expect(phone.chat.asks.isEmpty)

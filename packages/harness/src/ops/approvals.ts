@@ -328,6 +328,17 @@ function taintOf(stored: string | null): TaintSource[] | null {
   }
 }
 
+/** A command by its chat and its line: how long it may take, or what it says it is for, makes it no other command. */
+function stoppedKey(a: PendingAction): string {
+  let line: unknown;
+  try {
+    line = (JSON.parse(a.args) as Record<string, unknown> | null)?.["command"];
+  } catch {
+    line = undefined;
+  }
+  return JSON.stringify([a.conversationId, a.tool, line ?? a.args]);
+}
+
 /**
  * The approval queue: risky actions land here and wait for the user to
  * approve/deny via a channel (Discord buttons) or the dashboard. Args are
@@ -688,6 +699,31 @@ export class ApprovalQueue {
   /** Whether this ask's yes may only create, spent as it is read. */
   takeCreateOnly(id: number): boolean {
     return this.createOnlyIds.delete(id);
+  }
+
+  /** Asks approved off their card: the waiting turn runs the call as Auto would. In memory: the run follows at once. */
+  private readonly heldIds = new Set<number>();
+
+  markHeld(id: number): void {
+    this.heldIds.add(id);
+  }
+
+  /** Whether this ask's yes was given off its card, spent as it is read. */
+  takeHeld(id: number): boolean {
+    return this.heldIds.delete(id);
+  }
+
+  /** Commands a held yes let through that its hold then stopped, by chat. In memory: forgotten, such an ask is only held again. */
+  private readonly stoppedCalls = new Set<string>();
+
+  noteStopped(id: number): void {
+    const row = this.get(id);
+    if (row) this.stoppedCalls.add(stoppedKey(row));
+  }
+
+  /** Whether this same command was let through off its card in this chat before, and stopped by its hold. */
+  stoppedBefore(action: PendingAction): boolean {
+    return this.stoppedCalls.has(stoppedKey(action));
   }
 
   /** Whether a turn is currently suspended on this action. */

@@ -97,6 +97,8 @@ public final class Phone: ObservableObject {
   private var unreadable: String?
   /// Asks KOS said were settled since the line came up, for a decision from a notification to hear its own.
   private var settledByKOS: Set<String> = []
+  /// Why KOS did not take a yes given off the card, by its ask.
+  private var refusedByKOS: [String: String] = [:]
   private let waits = Waits()
 
   public init(
@@ -268,6 +270,7 @@ public final class Phone: ObservableObject {
     }
     if !online {
       settledByKOS = []
+      refusedByKOS = [:]
       if voice.lostKOS() { chat.error = VoiceCommand.offlineWords }
     }
     if online && !wasOnline { opened() }
@@ -335,6 +338,13 @@ public final class Phone: ObservableObject {
         if chat.waitOver { heardBack() }
       case .other:
         if chat.asks.count > asks { haptics.attention() }
+        // A yes given off the card and not taken: the card says why once it is opened.
+        if method == .ask, let asked = try? call.params(ChatAsk.self), let why = asked.approval.refused {
+          refusedByKOS[asked.approval.id] = why
+          board.inbox.notTaken(asked.approval.id, why)
+          glance.ask()
+          waits.check()
+        }
         // Decided elsewhere: the glance's row and the Inbox's go as the chat's card does.
         if method == .settled, let settled = try? call.params(ChatSettled.self) {
           glance.settled(settled.approval)
@@ -422,16 +432,17 @@ public final class Phone: ObservableObject {
     chat.unqueue = { [weak self] chat, id in self?.tell(.unqueue(chat: chat, mid: id)) }
     chat.askStanding = { [weak self] ids in self?.ask(ids) }
     // Decided in the chat, the glance or the Inbox, by its id each way; the others drop it too.
-    chat.decide = { [weak self] id, approved, remember, code in
+    chat.decide = { [weak self] id, approved, remember, code, keyed, from in
       self?.glance.settled(id)
       self?.board.inbox.settledElsewhere(id)
-      self?.decided(id, approved: approved, remember: remember, code: code)
+      self?.decided(.decide(approval: id, approved: approved, remember: remember, code: code, keyed: keyed, from: self?.place(from)), id)
     }
-    glance.decide = { [weak self] id, approved, remember, code in
+    glance.decide = { [weak self] id, approved, remember, code, from in
       self?.chat.settled(id)
       self?.board.inbox.settledElsewhere(id)
-      self?.decided(id, approved: approved, remember: remember, code: code)
+      self?.decided(.decide(approval: id, approved: approved, remember: remember, code: code, from: self?.place(from)), id)
     }
+    board.inbox.places = { [weak self] in self?.line?.places == true }
     board.inbox.settled = { [weak self] id in
       self?.chat.settled(id)
       self?.glance.settled(id)
@@ -528,40 +539,50 @@ public final class Phone: ObservableObject {
     Task { await push.offer() }
   }
 
-  private func decided(_ id: String, approved: Bool, remember: Bool, code: String?) {
+  private func decided(_ decision: ChatEvent, _ id: String) {
     haptics.tap()
     push.withdraw(ask: id)
-    tell(.decide(approval: id, approved: approved, remember: remember, code: code))
+    tell(decision)
   }
 
   // MARK: Notifications
 
+  private static let notShownWhole = "Not approved yet: the notification may not show all of it."
+
+  /// Where a yes was given, for a KOS that reads it; nothing for one that does not.
+  private func place(_ from: DecidedFrom) -> DecidedFrom? { line?.places == true ? from : nil }
+
   /// Approve or Deny pressed on an ask's notification, the app perhaps not open: the line is dialled if it is
   /// down, the decision goes over it as any of the phone's does, and the line is closed again once KOS has
-  /// settled the ask, if the app is still off screen. False when KOS was not reached or did not settle it, for
-  /// the caller to offer the ask in the app instead.
-  public func decide(fromNotification id: String, approved: Bool) async -> Bool {
+  /// settled the ask, if the app is still off screen. A yes counts only from a notification that held the whole ask.
+  public func decide(fromNotification id: String, category: String, approved: Bool) async -> PushDecision {
+    if approved && !PushNote.approves(category) { return .refused(Self.notShownWhole) }
     load()
-    guard let paired else { return false }
+    guard let paired else { return .unreached }
     defer {
       if !onScreen, self.paired != nil { line?.hold(paired) }
     }
     if !chat.online {
       if line == nil { dial(paired) } else { line?.redialNow() }
     }
-    guard await waits.until(within: timing.wakeWithin, sleep: timing.sleep, { [weak self] in self?.chat.online == true }) else { return false }
+    guard await waits.until(within: timing.wakeWithin, sleep: timing.sleep, { [weak self] in self?.chat.online == true }) else { return .unreached }
+    if approved, line?.places != true { return .refused(Self.notShownWhole) }
     settledByKOS.remove(id)
+    refusedByKOS[id] = nil
     chat.settled(id)
     glance.settled(id)
     board.inbox.settledElsewhere(id)
     push.withdraw(ask: id)
-    tell(.decide(approval: id, approved: approved, remember: false))
-    return await waits.until(within: timing.settleWithin, sleep: timing.sleep, { [weak self] in self?.settledByKOS.contains(id) == true })
+    tell(.decide(approval: id, approved: approved, remember: false, from: .push))
+    let answered = await waits.until(within: timing.settleWithin, sleep: timing.sleep, { [weak self] in self?.settledByKOS.contains(id) == true || self?.refusedByKOS[id] != nil })
+    if let why = refusedByKOS[id] { return .refused(why) }
+    return answered ? .done : .unreached
   }
 
   /// A decision from a notification that did not go: one that opens the ask, in its place.
-  public func couldNotDecide(_ id: String) {
-    push.couldNotDecide(ask: id)
+  /// `why` when KOS answered and did not take it.
+  public func couldNotDecide(_ id: String, why: String? = nil) {
+    push.couldNotDecide(ask: id, why: why)
   }
 
   /// A push KOS sent while the app was not drawing: an ask settled elsewhere comes down everywhere here.

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { ASK_SETTLE_MS, type StatusTone } from "@kos/kit";
-import { askLabel, errorWords, unseenOut, kindWord } from "@kos/shared";
+import { askLabel, clockWords, errorWords, unseenOut, kindWord } from "@kos/shared";
 
 import type { FailingJob, InboxData, PendingAction, ReviewItem, Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
@@ -129,30 +129,39 @@ export function leftWords(ms: number): string {
   return `${Math.floor(ms / 60_000)}m left`;
 }
 
+/** A state as its chip draws it; `exact`, the whole of what its word rounds. */
+export interface WaitChip {
+  tone: StatusTone;
+  word: string;
+  exact?: string;
+}
+
 /**
  * The one state a row, its pane and the page say: an ask being decided, an
  * ask about to lapse, a failure KOS is looking into or not. A quiet row (a
  * memory question, an idea, an ask with time) draws none.
  */
-export function waitChip(w: Waiting, busy: ReadonlySet<number>, now: number): { tone: StatusTone; word: string } | null {
+export function waitChip(w: Waiting, busy: ReadonlySet<number>, now: number): WaitChip | null {
   if (w.kind === "ask") {
     if (busy.has(w.ask.id)) return { tone: "working", word: "Deciding" };
-    const left = w.ask.expiresAt !== undefined ? w.ask.expiresAt - now : Number.POSITIVE_INFINITY;
+    const until = w.ask.expiresAt;
+    if (until === undefined) return null;
+    const left = until - now;
     // Past its time it has lapsed, before the sweep says so.
     if (left <= 0) return { tone: "off", word: "Lapsed" };
-    return left < LAPSE_SOON_MS ? { tone: "needs", word: leftWords(Math.max(0, left)) } : null;
+    return left < LAPSE_SOON_MS ? { tone: "needs", word: leftWords(left), exact: `Expires at ${clockWords(until)}` } : null;
   }
   if (w.kind === "failure") return w.failure.fixing ? { tone: "working", word: "KOS is on it" } : { tone: "failed", word: "Failed" };
   return null;
 }
 
 /**
- * Why a key may not approve an ask, in the host's sentence; null for one it
- * may. The host judges (barOf) and the page only asks: a key approves what
+ * What to press where a key may not approve an ask, in the host's words; null
+ * for one it may. The host judges (barOf) and the page only asks: a key approves what
  * the host found nothing barring (`barred: null`), and nothing else.
  */
 export function buttonOnly(a: PendingAction): string | null {
-  return a.barred === null ? null : (a.buttonNote ?? "KOS did not say what it touches, so only its button approves it.");
+  return a.barred === null ? null : (a.buttonNote ?? "Press Approve to approve.");
 }
 
 /** What a or d does, given where the keys are and what the pane shows. */

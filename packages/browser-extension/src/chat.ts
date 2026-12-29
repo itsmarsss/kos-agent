@@ -71,6 +71,8 @@ export interface Approval extends Partial<Omit<AskView, "title">> {
   reason?: string;
   /** When it lapses if nobody decides, epoch ms. */
   expiresAt?: number;
+  /** Why KOS did not take the last yes to it. */
+  refused?: string;
 }
 
 /**

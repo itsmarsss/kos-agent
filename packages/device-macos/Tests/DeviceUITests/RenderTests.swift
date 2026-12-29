@@ -147,13 +147,13 @@ struct RenderTests {
 
   @Test func theAskCards() throws {
     for (name, ask) in AskCases.all {
-      let card = AskCard(ask: ask) { _, _, _, _ in }.padding(12).frame(width: ChatView.size.width).background(Theme.bg)
+      let card = AskCard(ask: ask) { _, _, _, _, _ in }.padding(12).frame(width: ChatView.size.width).background(Theme.bg)
       let size = try render("ask-\(name)", card, width: ChatView.size.width)
       #expect(size.width <= ChatView.size.width + 0.5)
     }
     // A card wider than the window's: the remembered yes, Deny and Approve on one row, Approve rightmost.
     for (name, ask) in AskCases.all where name == "browser" || name == "owner" {
-      let card = AskCard(ask: ask) { _, _, _, _ in }.padding(12).frame(width: 640).background(Theme.bg)
+      let card = AskCard(ask: ask) { _, _, _, _, _ in }.padding(12).frame(width: 640).background(Theme.bg)
       _ = try render("ask-\(name)-wide", card, width: 640)
     }
     // Details unfolded: why it asks, fields by name, a list numbered, a long string cut, in a box that scrolls.
@@ -1024,6 +1024,13 @@ struct RenderTests {
       edit(&state)
       return state
     }
+    let samples = try RowAsk.samples()
+    func waiting(on row: RowAsk) -> StatusPanelState {
+      state {
+        $0.turn = MenuTurn(state: .waiting, ask: .init(id: "a2", tool: row.tool, summary: row.summary, whole: row.whole), session: true)
+        $0.sessionLive = true
+      }
+    }
     let states: [(String, StatusPanelState, Int?)] = [
       ("idle", state { _ in }, nil),
       ("session", state {
@@ -1034,6 +1041,8 @@ struct RenderTests {
         $0.turn = MenuTurn(state: .waiting, step: "Click Submit (click)", task: "Fill in the form", ask: ask, session: true)
         $0.sessionLive = true
       }, 1),
+      ("waiting-whole", waiting(on: samples.status), nil),
+      ("waiting-force-push", waiting(on: samples.forcePush), nil),
       ("paused", state { $0.pausedHere = true }, nil),
       ("pause-refused", state {
         $0.pausedHere = true

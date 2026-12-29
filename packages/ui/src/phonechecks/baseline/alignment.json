@@ -1,0 +1,165 @@
+{
+  "/artifacts": [
+    "left x=68",
+    "left x=98",
+    "right x=390"
+  ],
+  "/artifacts?view=trash": [
+    "left x=68"
+  ],
+  "/blobs": [
+    "left x=60",
+    "left x=68"
+  ],
+  "/blobs/new": [
+    "left x=60",
+    "left x=68",
+    "right x=384"
+  ],
+  "/blobs/recap": [
+    "left x=233",
+    "left x=71",
+    "left x=90",
+    "right x=386"
+  ],
+  "/builds": [
+    "left x=52",
+    "left x=68"
+  ],
+  "/calendar": [
+    "left x=11",
+    "left x=37",
+    "left x=68",
+    "right x=390"
+  ],
+  "/chats": [
+    "left x=29",
+    "left x=36",
+    "left x=42",
+    "left x=68",
+    "right x=382"
+  ],
+  "/chats/new": [
+    "left x=90",
+    "right x=365",
+    "right x=386"
+  ],
+  "/chats/primary%3Aowner": [
+    "left x=27",
+    "left x=35",
+    "left x=71",
+    "left x=90",
+    "right x=386"
+  ],
+  "/files": [
+    "left x=60",
+    "left x=68"
+  ],
+  "/files/.": [
+    "left x=60",
+    "left x=64"
+  ],
+  "/history": [
+    "left x=60",
+    "left x=68",
+    "right x=358"
+  ],
+  "/home": [
+    "left x=44",
+    "left x=68"
+  ],
+  "/inbox": [
+    "left x=60",
+    "left x=68",
+    "right x=331"
+  ],
+  "/inbox/decided": [
+    "left x=60",
+    "left x=68",
+    "right x=342"
+  ],
+  "/memory": [
+    "left x=68"
+  ],
+  "/project/bakery": [
+    "left x=54",
+    "left x=60",
+    "left x=88"
+  ],
+  "/project/bakery/project%3Abakery": [
+    "left x=113",
+    "left x=202",
+    "left x=50",
+    "left x=90",
+    "right x=363",
+    "right x=386"
+  ],
+  "/projects": [
+    "left x=68",
+    "left x=74"
+  ],
+  "/schedule": [
+    "left x=60",
+    "left x=68"
+  ],
+  "/schedule/kos.backup": [
+    "left x=35",
+    "left x=60",
+    "left x=68"
+  ],
+  "/secrets": [
+    "left x=56",
+    "left x=68"
+  ],
+  "/settings": [
+    "left x=68",
+    "left x=74"
+  ],
+  "/settings/behaviour": [
+    "left x=64",
+    "right x=367"
+  ],
+  "/settings/connections": [
+    "left x=25",
+    "left x=64"
+  ],
+  "/settings/devices": [
+    "left x=27",
+    "left x=64",
+    "right x=328"
+  ],
+  "/settings/extensions": [
+    "left x=25",
+    "left x=253",
+    "left x=64",
+    "right x=309"
+  ],
+  "/settings/general": [
+    "left x=64",
+    "right x=302"
+  ],
+  "/settings/memory": [
+    "left x=64",
+    "right x=367"
+  ],
+  "/settings/models": [
+    "left x=27",
+    "left x=29",
+    "left x=64"
+  ],
+  "/settings/security": [
+    "left x=29",
+    "left x=64"
+  ],
+  "/settings/system": [
+    "left x=64"
+  ],
+  "/usage": [
+    "left x=26",
+    "left x=34",
+    "left x=68"
+  ],
+  "/usage/rates": [
+    "left x=64"
+  ]
+}

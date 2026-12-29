@@ -61,7 +61,7 @@ describe("summaries for the browser", () => {
     expect(summarizeAction("chats.handoff", { to: "x", brief: "a".repeat(120) })).toBe(`Hand off to x: ${"a".repeat(89)}…`);
     expect(summarizeAction("browser.handoff", { reason: "log in to your bank" })).toBe("Needs your hands: log in to your bank");
     // A @ref names nothing the owner can see; the words a step types and the text it aims at do.
-    expect(summarizeAction("browser.act", { steps: [{ fill: { selector: "@e2", text: "jane" } }, { click: "@e5" }, { wait: 500 }] })).toBe("Fill in “jane” into something on the page, click something on the page, wait");
+    expect(summarizeAction("browser.act", { steps: [{ fill: { selector: "@e2", text: "jane" } }, { click: "@e5" }, { wait: 500 }] })).toBe("Fill in “jane” into something on the page, click something on the page, wait 0.5s");
     expect(summarizeAction("browser.act", { steps: [{ fill: { target: "@e2", text: "jane" } }, { press: "Enter" }] })).toBe("Fill in “jane” into something on the page, press ⏎");
     expect(summarizeAction("browser.act", { steps: [{ click: "button:has-text('Submit')" }, { click: "text=Next" }] })).toBe("Click “Submit”, click “Next”");
     // The other spellings of a target by its words read as those words too, never as the selector.
@@ -71,15 +71,15 @@ describe("summaries for the browser", () => {
     expect(summarizeAction("browser.act", { actions: [{ set: { target: "text=Volume", value: 70 } }] })).toBe("Set “Volume” to 70");
     expect(summarizeAction("browser.act", { actions: [{ click: "text=Next" }, { read: "table" }, { read: true }] })).toBe("Click “Next”, read table, read the page");
     expect(summarizeAction("browser.act", { actions: [{ scroll: "bottom" }, { scroll: "down" }] })).toBe("Scroll to the bottom, scroll down");
-    expect(summarizeAction("browser.act", { actions: [{ drag: { from: "text=Handle", to: { target: "text=Track", x: 0.8, y: 0.5 } } }] })).toBe("Drag “Handle” to “Track”");
+    expect(summarizeAction("browser.act", { actions: [{ drag: { from: "text=Handle", to: { target: "text=Track", x: 0.8, y: 0.5 } } }] })).toBe("Drag “Handle” to “Track” at 80% across and 50% down");
     expect(summarizeAction("browser.act", { intent: "sign in as jane", steps: [{ fill: { target: "@e2", text: "jane" } }, { click: "@e5" }] })).toBe("Sign in as jane");
     expect(stepMechanics("browser.act", { intent: "sign in as jane", steps: [{ fill: { target: "@e2", text: "jane" } }, { click: "@e5" }] })).toBe("Fill in “jane” into something on the page, click something on the page");
-    expect(summarizeAction("browser.act", { steps: [{ zoom: 2 }] })).toBe("Zoom");
+    expect(summarizeAction("browser.act", { steps: [{ zoom: 2 }] })).toBe('Zoom: {"zoom":2}');
     expect(summarizeAction("browser.look", {})).toBe("Look at the page");
     expect(summarizeAction("chrome.start", { task: "check the cart" })).toBe("Work in your Chrome: check the cart");
     expect(summarizeAction("chrome.page", {})).toBe("Read the page beside the panel");
     // Said once, not "python.run" twice: the first line of the program, and the file to typeset.
-    expect(summarizeAction("python.run", { code: "\nimport math\nprint(math.pi)" })).toBe("Run Python: import math");
+    expect(summarizeAction("python.run", { code: "\nimport math\nprint(math.pi)" })).toBe("Run Python, 2 lines: import math");
     expect(summarizeAction("tex.pdf", { path: "notes/paper.tex" })).toBe("Typeset notes/paper.tex as a PDF");
     expect(summarizeAction("chrome.end", {})).toBe("Give your Chrome back");
     expect(summarizeAction("browser.eval", { code: "document.title" })).toMatch(/^Run script in the page: document\.title/);

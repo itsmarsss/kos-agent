@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { tick } from "./resource.js";
-import { AgentFaces, Announcer, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost } from "@kos/kit";
+import { AgentFaces, Announcer, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost, usePageArrive } from "@kos/kit";
 import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -22,6 +22,7 @@ import { Inspector, type InspectTarget } from "./Inspector.js";
 import { m } from "motion/react";
 
 import { chatShown, frameOf, hrefFor, pageKeyOf, pageName, pageTitle, parseRoute, placeWords, type Route } from "./routes.js";
+import { SideFrame } from "./sideframe.js";
 import { landOnHeading } from "./landing.js";
 import { Drawer } from "./Drawer.js";
 import { useFound } from "./found.js";
@@ -58,6 +59,7 @@ import { noteCalendarOn, useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
 import { PageCrash } from "./PageCrash.js";
+import { RefusedAsks } from "./PendingAsk.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
 import { Refreshes } from "./refreshes.js";
 import { HostBanner } from "./HostBanner.js";
@@ -87,6 +89,7 @@ export function App(): React.ReactElement {
   // The route on screen, for a move the owner called off to put its address back.
   const shown = useRef(route);
   shown.current = route;
+  const arrives = usePageArrive();
   const [status, setStatus] = useState<Status | null>(null);
   /** The chat's microphone is open. */
   const [listening, setListening] = useState(false);
@@ -123,6 +126,8 @@ export function App(): React.ReactElement {
   const [busy, setBusy] = useState<string | null>(null);
   /** Pending actions being decided right now. */
   const [deciding, setDeciding] = useState<ReadonlySet<number>>(new Set());
+  /** Yeses the host did not take while the ask still waits, with why: said on its card. */
+  const [refusals, setRefusals] = useState<ReadonlyMap<number, string>>(new Map());
   const [activePage, setActivePage] = useState<AnyPagePayload | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
@@ -489,8 +494,12 @@ export function App(): React.ReactElement {
         const now = await api.approval(id).catch(() => undefined);
         const stands = now && now.status !== "pending" ? { status: now.status, decidedVia: now.decidedVia ?? null, decidedAt: now.decidedAt, requestedAt: now.requestedAt } : undefined;
         const said = refusedWords(approved, what, stands, res.message);
-        toast.warning(said.title, { description: said.description });
+        // A yes not taken while the ask still waits says why on its card.
+        const waits = approved && !stands;
+        if (waits) toast.warning(said.title);
+        else toast.warning(said.title, { description: said.description });
         await refresh();
+        if (waits) setRefusals((before) => new Map(before).set(id, "refused" in res && typeof res.refused === "string" ? res.refused : res.message));
         return;
       }
       // The agent's continuation shows in the conversation it belongs to,
@@ -846,7 +855,9 @@ export function App(): React.ReactElement {
       <DashboardRefs>
       <KosLook.Provider value={kosLook}>
       <AgentFaces.Provider value={agentFaces}>
+      <RefusedAsks.Provider value={refusals}>
       <MentionNames resolve={mentionName}>
+      <SideFrame>
       <div className="app" data-phone="">
       <Sidebar
         route={route}
@@ -905,8 +916,7 @@ export function App(): React.ReactElement {
         <m.div
           key={pageKeyOf(route)}
           className={`ops-page ops-page--${frameOf(route)}${route.name === "files" ? " ops-page--files" : route.name === "settings" ? " ops-page--split" : route.name === "calendar" || route.name === "page" ? " ops-page--wide" : ""}`}
-          initial={pageArrive.initial}
-          animate={pageArrive.animate}
+          {...arrives}
           transition={ease}
         >
           <PageCrash title={pageName(route, named)} onBack={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = hrefFor({ name: "home" })))}>
@@ -1009,7 +1019,9 @@ export function App(): React.ReactElement {
           : {})}
       />
       </div>
+      </SideFrame>
       </MentionNames>
+      </RefusedAsks.Provider>
       </AgentFaces.Provider>
       </KosLook.Provider>
       </DashboardRefs>

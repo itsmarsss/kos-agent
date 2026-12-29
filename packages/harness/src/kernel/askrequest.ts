@@ -2,10 +2,11 @@ import { existsSync } from "node:fs";
 
 import { placePath, summarizeAction, usesSecret, type AskBar } from "@kos/shared";
 
-import { viewOf, type ToolRequest } from "../channels/askview.js";
+import { cardOf, viewOf, type ToolRequest } from "../channels/askview.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
-import { barOf, NAMES_A_PAYMENT, paysInWords } from "../risk/beyondauto.js";
+import { barOf, namesAPayment, paysInWords } from "../risk/beyondauto.js";
+import { caller } from "./caller.js";
 import { detachedAs } from "./decisions.js";
 import type { Kernel } from "./kernel.js";
 
@@ -37,7 +38,20 @@ export function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
   const judged = judgedFor(kernel, a);
   // One a key or a press away from the card may decide is read as the card reads, too.
   if (judged && !judged.plain) return judged;
-  return cardNamesAPayment(requestOf(kernel, a, false)) ? NAMES_A_PAYMENT : judged;
+  if (judged && kernel.approvals.stoppedBefore(a)) return { reason: "was stopped before by how a yes off its card is held", category: "sends" };
+  return cardNamesAPayment(requestOf(kernel, a, false)) ? namesAPayment(a.tool) : judged;
+}
+
+/**
+ * Why a yes given off the card (a row, a menu, a notification) is not taken,
+ * judged as it is given, or null where one is: nothing bars the ask, or it is
+ * a plain command the asking chat's Auto would have run, and a few lines hold
+ * all of it (`whole`), so the surface could draw what it was given for.
+ */
+export function cardOnly(kernel: Kernel, a: PendingAction): string | null {
+  const bar = barredFor(kernel, a);
+  if (bar !== null && bar.plain !== true) return bar.reason;
+  return cardOf({ ...requestOf(kernel, a, false), barred: bar }).whole ? null : "only the card shows the whole ask";
 }
 
 /** Whether what the card says, and not only what the call holds, names a payment: its title, its reason, a place's own name. */
@@ -62,7 +76,9 @@ function judgedFor(kernel: Kernel, a: PendingAction): AskBar | null {
   if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, facts) ?? { reason: "a tool KOS does not know now", category: "unknown" };
   let beyond: string | undefined;
   try {
-    beyond = kernel.registry.classify(a.tool, input).beyondAuto;
+    // In the asking chat, as its turn was judged: a command's files are looked for in its folder.
+    const judge = (): string | undefined => kernel.registry.classify(a.tool, input).beyondAuto;
+    beyond = a.conversationId ? caller.run(a.conversationId, judge) : judge();
   } catch {
     return { reason: "its rules could not be read for this ask", category: "unknown" };
   }

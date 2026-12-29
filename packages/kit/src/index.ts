@@ -7,7 +7,7 @@
  * tokens; each app loads it beside its own stylesheet.
  */
 
-export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageArrive, pageMove, rise, spring, stagger } from "./motion.js";
+export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageMove, rise, spring, stagger, usePageArrive } from "./motion.js";
 export {
   AgentFaces,
   EYES,
@@ -56,12 +56,13 @@ export { useDismiss, type DismissOptions } from "./useDismiss.js";
 export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
 export { MenuMore } from "./MenuMore.js";
+export { PANE_ROOM, PaneRoom } from "./paneroom.js";
 export { pointerMoved } from "./pointer.js";
 export { Menu, MenuFacts, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";
 export { GivenBack } from "./givenback.js";
 export { backIn, changed, dictated, EMPTY_DRAFT, newDrafts, unquoted, useHeardBox, wordsIn, type Draft, type Drafts, type HeardBox, type HeardMark, type Quoted, type Words } from "./heardbox.js";
-export { KEPT_MS, KeptWords, type KeptFor, type KeptMessage, type KeptStore, type LeftWords, type PageLocks } from "./keptwords.js";
+export { KEPT_MS, KeptWords, type GivenWords, type KeptFor, type KeptMessage, type KeptStore, type LeftWords, type PageLocks } from "./keptwords.js";
 export { micMeter, type MicMeter } from "./micmeter.js";
 export { BrowserRecognizer, browserSpeech, micAccess, type VoiceConsent } from "./speech.js";
 export { KEPT_IN, keptInChat, saidOfChat, VOICE_WORDS, type Recognizer, type SpeechAccess } from "./voice.js";
@@ -92,7 +93,7 @@ export { useInstantSetting, type InstantControl, type InstantSetting } from "./i
 export { MonthPicker, type MonthPickerProps } from "./MonthPicker.js";
 export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS, LONG_PRESS_SLOP, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
 export { SubPager, type SubPagerProps } from "./SubPager.js";
-export { DetailPane, Facts, ListLayout, PaneSection, usePaneMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
+export { DetailPane, Facts, ListLayout, PaneSection, usePaneMode, useWindowMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
 export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";
 export { useBackCloses } from "./backcloses.js";

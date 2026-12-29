@@ -31,6 +31,8 @@ const style = document.createElement("style");
 style.textContent = kitCss + barsCss + appCss + touchCss;
 document.head.append(style);
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "dark";
+if (new URLSearchParams(location.search).has("token")) sessionStorage.setItem("kos.dashboardToken", "s3cret");
+else sessionStorage.clear();
 const answers = window.ANSWERS;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
@@ -49,6 +51,7 @@ window.fetch = async (input, init) => {
     return json({ ok: true, message: "" });
   }
   if (url.pathname === ${JSON.stringify(MESSAGES)}) return json(kept);
+  if (url.pathname === "/api/sign") return json({ url: url.searchParams.get("url") + "?signed", expiresAt: Date.now() + 900_000 });
   if (url.pathname === "/api/approvals") return json(asks);
   const body = answers[url.pathname + url.search] ?? byPath[url.pathname];
   return body === undefined ? json({ error: "not found" }, 404) : json(body);
@@ -100,12 +103,12 @@ const RUNNING = `push({ kind: "turn-start", said: ${j(Q.text)}, from: "dashboard
 const ASKS = [{ id: 7, tool: "shell.run", args: '{"command":"./rollback.sh --box spare --release v2.3"}', reason: null, summary: ROLL.summary, conversationId: CHAT, requestedAt: Date.now() }];
 
 /** The chat, opened on `events`; `also` runs once it is drawn. */
-async function open(events: unknown[], { width = 1280, touch = width <= 640, theme = "dark", still = false, also = "", asks = [] }: { width?: number; touch?: boolean; theme?: string; still?: boolean; also?: string; asks?: unknown[] } = {}): Promise<void> {
+async function open(events: unknown[], { width = 1280, touch = width <= 640, theme = "dark", still = false, token = false, also = "", asks = [] }: { width?: number; touch?: boolean; theme?: string; still?: boolean; token?: boolean; also?: string; asks?: unknown[] } = {}): Promise<void> {
   opens = { events, activity: also ? "working" : "idle", asks };
   await raw("Emulation.setDeviceMetricsOverride", { width, height: touch ? 760 : 560, deviceScaleFactor: process.env["KOS_SNAPSHOT_DIR"] ? 2 : 1, mobile: touch });
   await raw("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
   await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: touch ? "coarse" : "fine" }, { name: "hover", value: touch ? "none" : "hover" }, { name: "prefers-reduced-motion", value: still ? "reduce" : "no-preference" }] });
-  await raw("Page.navigate", { url: `${page.base()}/?n=${Math.random()}&theme=${theme}#/chats/primary%3Aowner` });
+  await raw("Page.navigate", { url: `${page.base()}/?n=${Math.random()}&theme=${theme}${token ? "&token" : ""}#/chats/primary%3Aowner` });
   await until("!!window.push && !!document.querySelector('.chats-composer textarea')");
   await until("!!document.querySelector('.chats-thread .bubble')");
   if (also) await value(`(() => { ${also}; return true; })()`);
@@ -221,15 +224,18 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
     }
   });
 
-  it("asks for a step's picture only as it comes near, in room kept for it, and a jump to it finds it", async () => {
+  // With no token its address is Chrome's to fetch as it comes near; with one it is signed first, as the page sees it come.
+  it.each([["no token", false], ["a token", true]])("asks for a step's picture only as it comes near, in room kept for it, and a jump to it finds it, with %s held", async (_, token) => {
     const shots = Array.from({ length: 24 }, (_, i) => [you(`Look ${i}`), tool("browser.open", `Open page ${i}`, { frameId: i + 1 }), kos("Line.\n\n".repeat(30))]).flat();
-    await open(shots, { still: true });
-    const asked = `[...new Set(performance.getEntriesByType("resource").filter((r) => r.name.includes("/api/frames/")).map((r) => Number(r.name.split("/").pop())))]`;
+    await open(shots, { still: true, token });
+    const asked = `[...new Set(performance.getEntriesByType("resource").filter((r) => r.name.includes("/api/frames/")).map((r) => Number(new URL(r.name).pathname.split("/").pop())))]`;
     expect(await value(`document.querySelectorAll(".step-picture").length`)).toBeGreaterThan(5);
-    expect(await value<number[]>(asked)).not.toContain(await value(`Number(document.querySelector(".step-picture").dataset.address.split("/").pop())`));
+    const first = await value<number>(`Number(document.querySelector(".step-picture").dataset.address.split("/").pop())`);
+    expect(await value<number[]>(asked)).not.toContain(first);
     expect(await value(`[...new Set([...document.querySelectorAll(".step-picture")].map((p) => { const r = p.getBoundingClientRect(); return (r.width / r.height).toFixed(2); }))]`)).toEqual(["1.60"]);
     await value(`(document.querySelector(".step-picture").scrollIntoView({ block: "center" }), true)`);
-    await until(`${asked}.includes(Number(document.querySelector(".step-picture").dataset.address.split("/").pop()))`, "the picture asked for");
+    await until(`${asked}.includes(${first})`, "the picture asked for");
+    await until(`document.querySelector(".step-picture img")?.naturalWidth > 0`, "the picture drawn");
   });
 
   it("lays a phone's pictures in one row three across, the rest past its edge, and leaves the page its width", async () => {

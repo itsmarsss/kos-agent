@@ -151,7 +151,7 @@ const DecidedRow = memo(function DecidedRow({ a, short, linked, open, current, o
 /** A decided ask's facts: what it was, who asked, when, how it was decided and where, and what KOS said. */
 function DecidedPane({ a, onClose, onOpenChat }: { a: DecidedAction; onClose: () => void; onOpenChat: (id: string) => void }): ReactElement {
   const facts = [
-    { label: "Step", value: toolWords(a.tool) },
+    { label: "Step", value: a.label ?? toolWords(a.tool) },
     ...(a.asker ? [{ label: "Asked by", value: capWords(a.asker, 60) }] : []),
     { label: "Asked", value: momentWords(a.requestedAt) },
     { label: "Decided", value: decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: a.decidedAt, requestedAt: a.requestedAt, ...(a.unrun ? { unrun: true } : {}) }) },

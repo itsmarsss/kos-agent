@@ -68,6 +68,10 @@ was skipped.
 Beside the tests one job checks the types of every package, as the full run
 does, so a wrong type in a test is told here; not when only Swift is named.
 
+`-f phone=alignment,lostText` writes those phone checks' baselines as the
+runner finds them and keeps the folder as the run's `phone-baseline` file
+([phone-checks.md](phone-checks.md)).
+
 It proves nothing for a merge: it refuses `main`, and has
 no job called `check`, which is what GitHub's rules, the plan and the VM's
 updater read (`scripts/ci/some.test.mjs`).

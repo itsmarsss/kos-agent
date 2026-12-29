@@ -29,11 +29,13 @@ import { domMax, LazyMotion } from "motion/react";
 import { InboxPage } from "./InboxPage.js";
 import { asSent } from "./sentask.fixture.js";
 const now = Date.now();
-const ask = (id, over) => asSent({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
-const bar = (text) => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: "Only its button approves it." });
+// Why each asks, in the host's own words for that tool.
+const REASONS = { "python.run": "Python in the container", "browser.act": "clicks, types or fills on the page", "files.write": "outside this project, in the bakery project", "files.rm": "outside this project, in the bakery project", "secrets.fill": "risky tool" };
+const ask = (id, over) => asSent({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: REASONS[over.tool] ?? "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
+const bar = (text) => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: "Press Approve to approve." });
 const approvals = [
   // Titles and names as KOS composes them from the arguments, none written by hand.
-  ask(31, {}),
+  location.search.includes("blocks") ? ask(31, { tool: "python.run", args: JSON.stringify({ code: ["import csv, shutil", ...Array.from({ length: 30 }, (_, i) => "total" + i + " = count('till-" + i + ".csv', 'a longer name for the day it was counted on')"), "shutil.rmtree('invoices')"].join("\\n"), why: "x".repeat(900) }) }) : ask(31, {}),
   location.search.includes("delete") ? ask(32, { tool: "files.rm", args: '{"path":"invoices-2026/november-mill-order-final.pdf"}' }) : ask(32, { tool: "files.write", args: '{"path":"projects/bakery/menus/weekend.md"}', asker: "Weekend menu post" }),
   ask(33, { tool: "secrets.fill", args: '{"handle":"mill"}', secret: { handle: "mill", label: "Rogers Mill portal", kind: "login", fields: ["password"], origin: "https://portal.example.com", frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] }, barred: { reason: "places a secret or shows your private data", category: "secret" }, ...bar("It places a secret or shows your private data.") }),
   ask(34, { tool: "browser.act", args: '{"intent":"Place the flour order: 20 kg, $34.80","actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', barred: { reason: "acts on a checkout or payment page", category: "money" }, ...bar("It may spend money: acts on a checkout or payment page."), expiresAt: now + 49 * 60000 }),
@@ -178,7 +180,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
       await until(`document.querySelector('[data-row-id="${id}"]').classList.contains("is-open")`, `${id} open`);
       await pause(650);
       await key("a");
-      expect(await value<string>(`document.querySelector(".inbox-keys").textContent`)).toMatch(/only its button approves it/i);
+      expect(await value<string>(`document.querySelector(".inbox-keys").textContent`)).toBe("Press Approve to approve.");
     }
     expect(await value<unknown[]>("window.decided")).toEqual([]);
     // A no is the safe direction: d denies the secret's ask the pane shows.
@@ -225,6 +227,33 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     expect(line.above).toBe(true);
     expect(line.left).toBeGreaterThanOrEqual(0);
     expect(line.right).toBeLessThanOrEqual(width);
+  });
+
+  it.each([390, 1280])("shuts a long part of what a yes does at a line, says how much it is, and opens it in place, %i px wide", async (width) => {
+    await raw("Emulation.setTouchEmulationEnabled", width < 600 ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    try {
+      await open(width, 844, "&blocks");
+      await value(`document.querySelector('[data-row-id="ask:31"] [data-row-main]').click(), true`);
+      await until(`document.querySelectorAll(".list-pane .kos-ask-block-more").length === 2 && !document.querySelector(".list-over.is-floating")`, "the shut blocks");
+      await pause(300);
+      const read = `[...document.querySelectorAll(".list-pane .kos-ask-block")].map((b) => {
+        const pre = b.querySelector("pre"), more = b.querySelector("button"), box = pre.getBoundingClientRect();
+        return { head: b.querySelector("p").innerText.replace(/\\s+/g, " "), more: more?.textContent, cut: pre.scrollHeight > pre.clientHeight + 1, lines: pre.clientHeight / parseFloat(getComputedStyle(pre).lineHeight), fits: box.left >= 0 && box.right <= innerWidth && pre.scrollWidth <= pre.clientWidth, reach: more ? parseFloat(getComputedStyle(more, "::after").height) || 0 : 0 };
+      })`;
+      const shut = await value<{ head: string; more: string; cut: boolean; lines: number; fits: boolean; reach: number }[]>(read);
+      expect(shut.map((b) => b.head)).toEqual(["Python", "Why"]);
+      expect(shut.map((b) => b.more)).toEqual([expect.stringMatching(/^Show all, 32 lines, [\d,]+ characters$/), "Show all, 900 characters"]);
+      for (const b of shut) {
+        expect(b).toMatchObject({ cut: true, fits: true, lines: 9 });
+        if (width < 600) expect(b.reach).toBeGreaterThanOrEqual(44);
+      }
+      await value(`document.querySelectorAll(".list-pane .kos-ask-block-more").forEach((b) => b.click())`);
+      await pause(200);
+      for (const b of await value<typeof shut>(read)) expect(b).toMatchObject({ cut: false, fits: true, more: "Show less" });
+      expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(width);
+    } finally {
+      await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
   });
 
   it("on a phone, draws the act whole on the card where the bar, in the same words, cuts it", async () => {

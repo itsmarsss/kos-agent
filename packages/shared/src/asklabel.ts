@@ -1,5 +1,7 @@
+import { argsOf } from "./askargs.js";
 import type { AskBar, AskRule } from "./ask.js";
 import type { AskSecret } from "./secrets.js";
+import { httpAct, namedAsRead } from "./callact.js";
 import { withoutUnseen } from "./invisible.js";
 import { toolWords } from "./toolwords.js";
 
@@ -23,16 +25,6 @@ const FILE_VERBS: Readonly<Record<string, string>> = { delete: "Delete", rm: "De
 
 /** The longest a name runs before it is cut. */
 const MAX = 72;
-
-function argsOf(args: string | Record<string, unknown>): Record<string, unknown> {
-  if (typeof args !== "string") return args;
-  try {
-    const v = JSON.parse(args) as unknown;
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
 
 function hostOf(url: unknown): string | undefined {
   if (typeof url !== "string") return undefined;
@@ -75,7 +67,7 @@ function browserVerb(tool: string, step: Record<string, unknown>): string {
   if (has("type") || has("fill")) return "Type";
   if (has("press") || has("key")) return "Press keys";
   if (has("scroll")) return "Scroll";
-  if (has("open") || has("goto") || has("navigate")) return "Open";
+  if (has("open") || has("goto") || has("navigate") || has("visit") || has("new_tab")) return "Open";
   return "Act";
 }
 
@@ -106,11 +98,8 @@ export function askLabel(input: AskLabelInput): string {
   if (family === "browser") return cut(browserName(tool, a, site));
   if (family === "computer") return "Use your Mac";
   if (family === "http") {
-    const method = String(a.method ?? "GET").toUpperCase();
-    // A body goes out with any method: a GET that carries one sends.
-    const sends = a.body !== undefined && a.body !== null && a.body !== "";
-    const verb = sends && (method === "GET" || method === "HEAD") ? "Send to" : (HTTP_VERBS[method] ?? `${(clean(method) ?? "").toUpperCase()} to`);
-    return cut(`${verb} ${site ?? "the web"}`);
+    const { does, method } = httpAct(a);
+    return cut(`${does === "other" ? `${method} to` : HTTP_VERBS[does]} ${site ?? "the web"}`);
   }
   if (family === "files") {
     const verb = FILE_VERBS[server ?? ""];
@@ -126,8 +115,8 @@ export function askLabel(input: AskLabelInput): string {
     if (named) return a.sockets === "outside" ? cut(named.replace(/^Run/, "Run outside the sandbox:")) : named;
   }
   if (tool === "python.run") return "Run Python";
-  if (family === "mcp" && server && name) return cut(`${nameWords(name)} on ${server}`);
-  return cut(toolWords(tool));
+  if (family === "mcp" && server && name) return cut(namedAsRead(name) ? `Use “${nameWords(name)}” on ${server}` : `${nameWords(name)} on ${server}`);
+  return cut(toolWords(tool, a));
 }
 
 /**
@@ -141,8 +130,8 @@ export function clean(text: string | undefined | null): string | undefined {
   return withoutUnseen(text.replace(/[\t\n\v\f\r\u0085\u2028\u2029]/g, " ")).replace(/\s+/g, " ").trim();
 }
 
-/** An http request's act by its method: a read, a delete, or something sent. */
-const HTTP_VERBS: Readonly<Record<string, string>> = { GET: "Fetch from", HEAD: "Fetch from", DELETE: "Delete on", POST: "Send to", PUT: "Send to", PATCH: "Send to" };
+/** A web request's act, before its site. */
+const HTTP_VERBS = { fetch: "Fetch from", delete: "Delete on", send: "Send to" } as const;
 
 /** How much a browser step weighs: one not named here (a drag, a choice, an upload) most, then typing, clicking and the rest. */
 const VERB_WEIGHT: Readonly<Record<string, number>> = { Act: 6, Type: 5, Click: 4, "Press keys": 3, Open: 2, Scroll: 1 };

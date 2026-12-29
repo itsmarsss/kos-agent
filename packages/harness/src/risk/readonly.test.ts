@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { withoutExtDiff } from "./readers.js";
 import { isReadOnlyCommand, readOnlyLine } from "./readonly.js";
 
 /**
@@ -32,6 +33,8 @@ describe("read-only command lines", () => {
     "cat big.log 2>&1 | tail -5",
     "sed -n '1,20p' README.md",
     "sed -e 's/foo/bar/g' README.md",
+    "sed -ne 5p README.md",
+    "sed -n -e 1p -e3p README.md",
     "cd projects/x && git log -3",
     "du -sh projects",
     "npm -v",
@@ -43,11 +46,11 @@ describe("read-only command lines", () => {
     "env",
     "printenv HOME",
     "rg --pretty TODO src",
-    "rg -n TODO -- --pre",
     "sort -k2 -t, data.csv",
     "sort -ru names.txt",
-    "sort -- -o",
     "uniq -c sorted.txt",
+    "ls >&-",
+    "ls 2>&-",
     "uniq -f 1 sorted.txt",
     "tree -L 2 projects",
     "xxd -l 64 blob.bin",
@@ -58,7 +61,7 @@ describe("read-only command lines", () => {
     "git diff --no-ext-diff HEAD",
     "git show --output-indicator-new=+ HEAD",
     "git grep -n needle",
-    "git grep -e -Opattern",
+    "git grep -e-Opattern",
     "git branch -a",
     "git branch -vv",
     "git branch --list 'feat/*'",
@@ -273,8 +276,23 @@ describe("read-only command lines", () => {
     expect(readOnlyLine("git diff --ext-diff", held)).toBeUndefined();
   });
 
+  it("tells each git diff of any line --no-ext-diff, and leaves the rest of the line", () => {
+    expect(withoutExtDiff("CI=1 git diff 'a b' >out && git -C sub 'diff';npm test # git diff")).toBe("CI=1 git diff --no-ext-diff 'a b' >out && git -C sub 'diff' --no-ext-diff;npm test # git diff");
+    for (const line of ["git log -p", "echo git diff", "git stash", "git stash list -- --output=a", "git stash list HEAD -- --output=a", "rg -n TODO -- --pre", "sort -- -o", "git grep -e pattern -- -O", "git diff $(rm a)"]) expect(withoutExtDiff(line)).toBe(line);
+  });
+
   it("asks for every git line where git cannot be held", () => {
     for (const c of ["git status", "git log -3", "ls && git diff"]) expect(isReadOnlyCommand(c), c).toBe(false);
     expect(isReadOnlyCommand("ls && cat a")).toBe(true);
+  });
+});
+
+describe("a line that reads as one thing and runs as another", () => {
+  it.each(["ls # it's\nrm a # '", "ls \\\n-la \\\n.env", "cat \\\n.env", "ec\\\nho a", "ls\u00a0a", "test -v 'a[$(rm x)]'", "printf -v 'a[$(rm x)]' y", "tree -Lo 2 a", "uniq -f 1 sub/*", "xxd sub/*", "echo \\>&rm a", "echo '>'&rm a", "echo hi >\\&1", "echo hi >'&1'", "cat <\\.env", "uniq a >&-b", "uniq a -oimportant.txt", "uniq a -c", "git branch --sort a*", "uniq a --", "xxd a -r", "xxd -ps a b", "xxd -plain a b", "xxd -- a b", "rg --hostname-bin=x a", "rg -e -- --pre=rm x a", "git shortlog --author -- --output=a HEAD", "git log -U --output=a", "git log -M --output a", "sort -T -- -oa b", "file -m -- -C", "git -C p* status", "git -C p log -o a", "arch rm a", "hostname x", "tput -T x init", "constructor", "tail -f a", "date 0101", "getconf -v x A", "git stash", "sed -ne 'w a' b", "sed -n -e p -e 'w a' b", "sed -n -e'1e rm a' b", "sed -n -e p -f a b", "sed -nf a b", "sed 's/x/y/w a' b", "sed 's/x/y/e' b", "sed 's/x/y/;w a' b", "sed 's/x/y/\nw a' b", "sed -e 's/x/y\\' -e 'w a' b", "sed 'W a' b", "sed 'r a' b", "sed p b -i", "sed -n --expression='w a' b", "rg -e", "sort -k -oa b", "git branch --merged x y"])("%j is not read-only", (line) => {
+    expect(isReadOnlyCommand(line, { gitHeld: true })).toBe(false);
+  });
+
+  it("goes on over a broken line", () => {
+    expect(isReadOnlyCommand("ls \\\n  -la a")).toBe(true);
   });
 });

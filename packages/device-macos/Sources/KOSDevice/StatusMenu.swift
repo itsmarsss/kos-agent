@@ -51,7 +51,7 @@ final class StatusMenu: NSObject {
   var pauseProblem: () -> String? = { nil }
   var onExtend: (() -> Void)?
   /// An approval decided from the panel, by its id.
-  var onDecide: ((String, Bool) -> Void)?
+  var onDecide: ((_ ask: String, _ approved: Bool, _ keyed: Bool) -> Void)?
 
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private var panel: NSPanel?
@@ -179,8 +179,8 @@ final class StatusMenu: NSObject {
     actions.stop = { [weak self] in self?.onStop?() }
     actions.toggleMute = { [weak self] in self?.onToggleMute?() }
     actions.stopListening = { [weak self] in self?.onStopListening?() }
-    actions.approve = { [weak self] id in self?.onDecide?(id, true) }
-    actions.deny = { [weak self] id in self?.onDecide?(id, false) }
+    actions.approve = { [weak self] id, keyed in self?.onDecide?(id, true, keyed) }
+    actions.deny = { [weak self] id in self?.onDecide?(id, false, false) }
     actions.takeOver = { [weak self] in self?.onPause?() }
     actions.handBack = { [weak self] in self?.onResume?() }
     actions.extend = { [weak self] in self?.onExtend?() }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, IconButton, ListIcon, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, When, WeekStrip, SourceDot, type ListToggles } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, IconButton, ListIcon, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, useWindowMode, When, WeekStrip, SourceDot, type ListToggles } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 import { FIRST_DAY, LAST_DAY, daysBetween, shownRuns, todayIn, wallOf, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type Day } from "@kos/shared/calendar";
 
@@ -95,6 +95,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const today = todayIn(zone, now);
   const at = anchor ?? today;
   const narrow = useNarrow();
+  const between = useWindowMode() === "sheet";
   const range = useMemo(() => rangeOf(view, at, narrow), [view, at, narrow]);
   const [feed, setFeed] = useState<CalendarFeed | null>(null);
   const [loading, setLoading] = useState(true);
@@ -445,7 +446,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     <section className="cal-page">
       <PageBar
         className="cal-bar-head"
-        crumbs={[{ label: "Calendar", href: "#/calendar" }]}
+        // Below a wide desk the bar keeps the span whole: Calendar is the sidebar's, so its crumb goes.
+        {...(between ? {} : { crumbs: [{ label: "Calendar", href: "#/calendar" }] })}
         title={narrow ? shortTitleOf(view, at, narrow) : titleOf(view, at, narrow)}
         // The span's title opens a month to go to any day in.
         details={{ children: <MonthJump at={at} today={today} onPick={(day) => go(view, day)} /> }}

@@ -16,7 +16,7 @@ import { parseHomeLayout,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
-import { KOS_HEADER, anchorOf, askLabel, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, type AskCardWire, type AskView, type Must, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
+import { KOS_HEADER, anchorOf, askLabel, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, offCardOf, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, type AskCardWire, type AskView, type Must, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
 import { approvalRequest } from "./askrequest.js";
 import type { Suggestion } from "../improve/store.js";
@@ -142,6 +142,8 @@ export interface ApiRequest {
   headers?: Record<string, string | string[] | undefined>;
   /** The address of the socket the request came on: the client's, or a proxy's in front of KOS. */
   peer?: string;
+  /** Asked for a device that draws no ask's blocks: each ask in the answer has them as steps. */
+  plainAsks?: boolean;
 }
 
 export interface ApiResponse {
@@ -405,11 +407,11 @@ function apiSurface(body: Record<string, unknown>): "cli" | "dashboard" {
   return body.via === "cli" ? "cli" : "dashboard";
 }
 
-function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
+function pendingView(kernel: Kernel, a: PendingAction, plain = false): PendingCard {
   const { secret: _, ...action } = a;
   const req = approvalRequest(kernel, a, false);
   const mechanics = stepMechanics(a.tool, a.args, HOST_KEYS);
-  const card = cardOf(req);
+  const card = cardOf(req, plain);
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
@@ -1318,7 +1320,7 @@ export async function handleApiRequest(
   if (method === "GET" && oneApproval) {
     const a = kernel.approvals.get(Number(oneApproval[1]));
     if (!a) return { status: 404, body: { error: "no such approval" } };
-    return ok(a.status === "pending" ? pendingView(kernel, a) : decidedView(kernel, a));
+    return ok(a.status === "pending" ? pendingView(kernel, a, req.plainAsks) : decidedView(kernel, a));
   }
 
   if (method === "POST" && path === "/api/approvals/again") {
@@ -1327,12 +1329,12 @@ export async function handleApiRequest(
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
     const asked = kernel.askAgain(id);
     if (!asked) return { status: 404, body: { error: "That ask is gone; nothing to ask again." } };
-    return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action));
+    return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action, req.plainAsks));
   }
 
   if (method === "GET" && path === "/api/approvals") {
     // With the ids named, so the inbox says #leetcode where the arguments say an id.
-    return ok(kernel.approvals.pending().map((a) => pendingView(kernel, a)));
+    return ok(kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)));
   }
 
   // What the browser showed after a step, for the thread's tool card.
@@ -2315,7 +2317,7 @@ export async function handleApiRequest(
     // Asked of the dashboard's handler: the dashboard, the CLI through the API, or the phone's relay, which decides its own asks through chat.decide.
     // A one-time code typed on the card goes to the host's memory with the yes, and nowhere else.
     const code = typeof body.code === "string" ? { code: body.code } : {};
-    return ok(await kernel.approve(id, undefined, { remember: body.remember === true, surface: apiSurface(body), ...code, ...(body.keyed === true ? { keyed: true } : {}), ...(typeof body.keyed !== "boolean" && apiSurface(body) === "dashboard" ? { unmarked: true } : {}) }));
+    return ok(await kernel.approve(id, undefined, { remember: body.remember === true, surface: apiSurface(body), ...code, ...(body.keyed === true ? { keyed: true } : {}), ...(typeof body.keyed !== "boolean" && apiSurface(body) === "dashboard" ? { unmarked: true } : {}), ...offCardOf(body.from) }));
   }
 
   if (method === "POST" && path === "/api/deny") {
@@ -2906,7 +2908,7 @@ export async function handleApiRequest(
       approvals: kernel.approvals
         .pending()
         .filter((a) => build.waitingOn.includes(a.id))
-        .map((a) => pendingView(kernel, a)),
+        .map((a) => pendingView(kernel, a, req.plainAsks)),
     });
   }
 
@@ -3013,7 +3015,7 @@ export async function handleApiRequest(
    */
   if (method === "GET" && path === "/api/inbox") {
     return ok({
-      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a)),
+      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)),
       // With what each claim says: a key alone is not something to decide on.
       decisions: kernel.review.pending().map((i) => describeReview(kernel.facts, kernel.profile.ownerId, i)),
       failures: withFixes(kernel, kernel.health.report().failing),
@@ -3049,7 +3051,7 @@ export async function handleApiRequest(
       // Everything the panels draw from, in one round trip: home is the first
       // thing loaded and eight separate requests to render it is eight chances
       // to see it assemble itself.
-      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a)),
+      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)),
       agents: kernel.builds.list().slice(0, 8),
       // The blobs as the Blobs page lists them, so a glance here
       // says what each is up to without opening that page.

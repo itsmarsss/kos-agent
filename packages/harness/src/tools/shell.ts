@@ -1,17 +1,19 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 
 import { FULL_ACCESS } from "@kos/shared";
 
-import { guestOrigin, turnStop, turnTaint, underAuto } from "../kernel/caller.js";
+import { approvedAs, guestOrigin, HELD_STOPPED, turnStop, turnTaint, underAuto } from "../kernel/caller.js";
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import { foldName, RESERVED } from "../kernel/files.js";
 import { BACKUP_GIT_DIR, DB_SNAPSHOT } from "../ops/backup.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { CONTAINED_BEYOND_AUTO, destructiveCommand } from "../risk/beyondauto.js";
+import { withoutExtDiff } from "../risk/readers.js";
 import { readOnlyLine } from "../risk/readonly.js";
 import { shellBeyondAuto } from "../risk/shellauto.js";
+import { tooLong } from "../risk/shellwords.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
@@ -143,6 +145,11 @@ function outside(input: Record<string, unknown>): boolean {
 /** Whether a program's words say the sandbox refused it a unix socket: a connect not permitted, to a path rather than a host. */
 export function refusedSocket(said: string): boolean {
   return said.split("\n").some((line) => /connect|socket/i.test(line) && /operation not permitted|\bEPERM\b/i.test(line) && /(?:^|[\s"'(=]|unix:\/\/)\/[^\s"')]+/.test(line));
+}
+
+/** Whether what a command said reads as the network, a hook or git's settings refused to it: a guess, which only ever sends its next ask to the card. */
+export function heldBack(said: string): boolean {
+  return /could not resolve|name or service not known|nodename nor servname|temporary failure in name resolution|getaddrinfo|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ECONNREFUSED|network is unreachable|(?:failed|unable) to (?:connect|access)|connection refused|could not lock config|operation not permitted|permission denied|read-only file system|\bEPERM\b|\bEACCES\b/i.test(said);
 }
 
 /** What a command at the root is told when the container's sandbox refused it a name at the workspace's top. */
@@ -321,6 +328,41 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
       const cwdReach = reachOutside(ws, ctx, (input) => [input["cwd"]]);
       // A git line is a read only where the git a child finds can be held.
       const readOnly = (command: string): string | undefined => readOnlyLine(command, { gitHeld: gitHeldOn(childEnv({ home: ws.root }).PATH ?? "") });
+      // What a chat's Auto runs unasked: only a line of reading and building programs (risk/shellauto.ts).
+      // A line that destroys work says so first, as the reason the owner reads.
+      const lineBeyond = (input: Record<string, unknown>): string | false => {
+        const command = typeof input["command"] === "string" ? input["command"] : "";
+        if (tooLong(command)) return outside(input) ? SOCKETS_REACH : "a line too long to judge";
+        const asked = typeof input["cwd"] === "string" && input["cwd"].trim() ? input["cwd"].trim() : ".";
+        // Where the line runs, from the workspace root, placed as the run places it: from the turn's home.
+        let cwd: string;
+        try {
+          cwd = placeFor(ws, ctx, asked).rel || ".";
+        } catch {
+          return outside(input) ? SOCKETS_REACH : "runs in a folder the jail refuses";
+        }
+        // What is there outside scratch, by its path from the root, a link in scratch to what is not included: what the jail would not let the line reach is not there for it.
+        const there = (path: string): "file" | "folder" | undefined => {
+          try {
+            const real = realpathSync(ws.resolve(path));
+            if (!outsideScratch(path) && !outsideScratch(relative(ws.root, real))) return undefined;
+            return statSync(real).isDirectory() ? "folder" : "file";
+          } catch {
+            return undefined;
+          }
+        };
+        const exists = (path: string): boolean => there(path) === "file";
+        // A target as the line names it, from the root: ~ and $HOME are the root, the child's home.
+        const fromRoot = (path: string): string => {
+          const home = /^(?:~|\$HOME|\$\{HOME\})(?:\/(.*))?$/.exec(path);
+          return home ? home[1] || "." : join(cwd, path);
+        };
+        const own = destructiveCommand(command, (path) => exists(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, exists, cwd, (path) => there(path) === "folder");
+        // Both are said: what it destroys, and what it reaches.
+        return outside(input) ? [own, SOCKETS_REACH].filter(Boolean).join(", ") : own;
+      };
+      // In the container no line is Auto's, and one that does more says that first.
+      const beyondAuto = (input: Record<string, unknown>): string | false => lineBeyond(input) || (contained && CONTAINED_BEYOND_AUTO);
       ctx.registerTool(
         {
           name: "shell.run",
@@ -372,12 +414,19 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const hidden = repairs ? undefined : DATABASE_FILES.map((name) => join(ws.root, name));
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
           const line = outside(input) ? undefined : readOnly(command);
-          const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
+          // A yes given off its card was for the line as judged then: a file may have come to be there while this waited its turn.
+          const offCard = underAuto.getStore() === true && approvedAs.getStore() !== undefined;
+          const beyond = offCard && line === undefined && beyondAuto(input);
+          if (beyond) throw new Error(`Not run: ${beyond}. The yes was given off its card and does not cover that. Call it again: the owner is asked, on the card.`);
+          const auto = line === undefined && underAuto.getStore() === true;
+          const result = await runShell(line ?? (auto ? withoutExtDiff(command) : command), { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(auto ? { auto } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
           const said = `${result.stderr}\n${result.stdout}`;
           const failed = result.exitCode !== 0;
           const socket = onMac && !outside(input) && failed && refusedSocket(said) ? (turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT) : undefined;
           const hint = socket ?? (landlocked && landlocked !== "none" && !writes && line === undefined && failed ? topHint(said) : undefined);
-          return JSON.stringify({ ...result, ...(hint ? { hint } : {}) });
+          // A yes given off its card ran it as Auto runs one: told so where that may be what stopped it.
+          const held = failed && line === undefined && offCard && heldBack(said) ? HELD_STOPPED : undefined;
+          return JSON.stringify({ ...result, ...(held ? { held } : {}), ...(hint ? { hint } : {}) });
         },
         // Risky by floor, as the spec says; a line that provably only reads
         // runs as safe, since asking for every ls teaches the owner to say yes.
@@ -400,36 +449,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           // Full access in all but name is the owner's to give each time: no saved, learned or Auto yes covers it.
           held: (input) => outside(input) && SOCKETS_REACH,
           fullAccess: outside,
-          // What a chat's Auto runs unasked: only a line of reading and building programs (risk/shellauto.ts).
-          // A line that destroys work says so first, as the reason the owner reads.
-          beyondAuto: (input) => {
-            if (contained) return CONTAINED_BEYOND_AUTO;
-            const command = typeof input["command"] === "string" ? input["command"] : "";
-            const asked = typeof input["cwd"] === "string" && input["cwd"].trim() ? input["cwd"].trim() : ".";
-            // Where the line runs, from the workspace root, placed as the run places it: from the turn's home.
-            let cwd: string;
-            try {
-              cwd = placeFor(ws, ctx, asked).rel || ".";
-            } catch {
-              return outside(input) ? SOCKETS_REACH : "runs in a folder the jail refuses";
-            }
-            // A file (not a folder) that is there outside scratch, by its path from the root: one the jail would not let the line reach is not there for it.
-            const exists = (path: string): boolean => {
-              try {
-                return outsideScratch(path) && statSync(ws.resolve(path)).isFile();
-              } catch {
-                return false;
-              }
-            };
-            // A target as the line names it, from the root: ~ and $HOME are the root, the child's home.
-            const fromRoot = (path: string): string => {
-              const home = /^(?:~|\$HOME|\$\{HOME\})(?:\/(.*))?$/.exec(path);
-              return home ? home[1] || "." : join(cwd, path);
-            };
-            const own = destructiveCommand(command, (path) => exists(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, exists, cwd);
-            // Both are said: what it destroys, and what it reaches.
-            return outside(input) ? [own, SOCKETS_REACH].filter(Boolean).join(", ") : own;
-          },
+          beyondAuto,
           refuse: (input) => {
             if (outside(input) && !onMac) return SOCKETS_NOWHERE;
             if (outside(input) && turnTaint()?.tainted) return SOCKETS_TAINTED;

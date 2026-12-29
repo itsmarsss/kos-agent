@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { summarizeAction, usesSecret } from "@kos/shared";
@@ -11,6 +11,7 @@ import { approvalLines } from "../channels/imessage.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { approvalRequest, barredFor } from "./askrequest.js";
 import { Kernel } from "./kernel.js";
+import { cronSessionId } from "./session.js";
 import { handleApiRequest } from "./server.js";
 
 let dir: string;
@@ -107,6 +108,117 @@ describe("what a press away from the card may approve, of what is barred from a 
       return barredFor(kernel, a)?.plain === true;
     };
     expect(CASES.filter(plain).map(([name]) => name)).toEqual(["a plain command"]);
+  });
+});
+
+describe("a yes given off the card: a row, a menu, a notification", () => {
+  const judged = { beyond: null, reached: false, checkout: null };
+  const ask = (tool: string, args: Record<string, unknown>, more: Record<string, unknown> = {}) => kernel.approvals.enqueue({ tool, args, riskTier: "risky", conversationId: chat, waits: true, assessed: judged, ...more });
+  const post = (id: number, from: string) => handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id, keyed: false, from } });
+
+  it("is taken only for an ask nothing bars, or a plain command, whatever place it names", async () => {
+    for (const from of ["row", "menu", "push", "a place no KOS knows"]) {
+      const barred = [ask("files.rm", { path: "invoices/2026-11" }), ask("shell.run", { command: "ls" }, { taint: [{ kind: "page", where: "example.com" }] }), ask("shell.run", { command: "curl https://example.com/x" }), ask("mcp.mail.send", { to: "a@example.com" }), ask("files.write", { path: `menus/told-${from.length}.md`, content: "Rye" })];
+      for (const { id } of barred) {
+        const res = (await post(id, from)).body as { ok: boolean; refused?: string };
+        expect(res.ok, `${from} #${id}`).toBe(false);
+        expect(res.refused).toMatch(/^Not approved yet: .+[^.]\.$/);
+        expect(kernel.approvals.get(id)?.status).toBe("pending");
+      }
+      for (const { id } of [ask("shell.run", { command: "git status" }), ask("files.mkdir", { path: `menus/${from.length}` })]) {
+        const waiting = kernel.approvals.waitFor(id, 60_000);
+        expect((await post(id, from)).body).toMatchObject({ ok: true });
+        expect(await waiting).toBe("approved");
+        // The turn that waits runs it held, and reads that once.
+        expect([kernel.approvals.takeHeld(id), kernel.approvals.takeHeld(id)]).toEqual([true, false]);
+      }
+    }
+  });
+
+  it("is not taken for a command onto a file that came to be there in the asking chat's own folder", async () => {
+    const folder = join(kernel.workspace.root, kernel.fileHome(chat).folder);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "rye.txt"), "rye");
+    // From the project's chat, and from the thread a job of that project runs in.
+    const thread = kernel.conversations.create({ id: cronSessionId(7), userId: kernel.profile.ownerId, title: "Morning count", projectSlug: kernel.conversations.get(chat)!.projectSlug! }).id;
+    for (const [n, more] of [{}, { conversationId: thread, job: 7 }].entries()) {
+      for (const [command, from] of [[`cp rye.txt copy-${n}.md`, "row"], [`echo hello > out-${n}.md`, "push"]] as const) {
+        const a = ask("shell.run", { command }, more);
+        expect(barredFor(kernel, a)?.plain, command).toBe(true);
+        const onto = command.split(" ").at(-1)!;
+        writeFileSync(join(folder, onto), "kept");
+        expect((await post(a.id, from)).body, command).toMatchObject({ ok: false, refused: `Not approved yet: overwrites “${onto}”.` });
+        expect(kernel.approvals.get(a.id)?.status).toBe("pending");
+      }
+    }
+  });
+
+  it("is taken for no more than a few lines hold, though nothing bars it from a key", async () => {
+    const written = ask("files.write", { path: "menus/lines.md", content: "Rye" });
+    const long = ask("files.write", { path: "menus/long.md", content: "x".repeat(150_000) });
+    for (const from of ["row", "menu", "push"]) {
+      for (const a of [written, long]) {
+        expect(barredFor(kernel, a)).toBeNull();
+        expect(cardOf(approvalRequest(kernel, a, false)).whole).toBeUndefined();
+        expect((await post(a.id, from)).body).toMatchObject({ ok: false, refused: "Not approved yet: only the card shows the whole ask." });
+        expect(kernel.approvals.get(a.id)?.status).toBe("pending");
+      }
+    }
+    // A server's tool with nothing in it names no act: nothing KOS knows says what it does.
+    const bare = ask("mcp.shop.sync", {});
+    expect(cardOf(approvalRequest(kernel, bare, false)).whole).toBeUndefined();
+    expect((await post(bare.id, "row")).body).toMatchObject({ ok: false, refused: expect.stringMatching(/^Not approved yet: /) });
+  });
+
+  it("is drawn with the folder the call runs in: a project's, the workspace, or none said for a job's", () => {
+    const lines = (conversationId: string | null) => {
+      const a = kernel.approvals.enqueue({ tool: "shell.run", args: { command: "git status" }, riskTier: "risky", waits: true, assessed: judged, ...(conversationId ? { conversationId } : {}) });
+      return { folder: kernel.fileHome(conversationId ?? undefined).folder, whole: cardOf(approvalRequest(kernel, a, false)).whole };
+    };
+    const project = lines(chat);
+    expect(project.folder).toMatch(/^projects\/bakery/);
+    expect(project.whole).toEqual(["Run: git status", `In ${project.folder}`]);
+    for (const other of [lines(kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Loose" }).id), lines("cron:1")]) {
+      expect(other.folder).toBe("");
+      expect(other.whole).toEqual(["Run: git status", "In the workspace"]);
+    }
+  });
+
+  it("is judged as it is given: a file that appeared since is the card's, and the card's own yes is not held", async () => {
+    const { id } = ask("files.write", { path: "menus/since.md", content: "Rye" });
+    expect(barredFor(kernel, kernel.approvals.get(id)!)).toBeNull();
+    // A row that drew all of it, which was a key's to approve then.
+    const folder = ask("files.mkdir", { path: "since-made" });
+    expect(cardOf(approvalRequest(kernel, folder, false)).whole).toBeDefined();
+    mkdirSync(join(kernel.workspace.root, kernel.fileHome(chat).folder, "since-made"), { recursive: true });
+    for (const from of ["row", "menu", "push"]) {
+      expect((await post(folder.id, from)).body, from).toMatchObject({ ok: false, refused: expect.stringMatching(/^Not approved yet: /) });
+      expect(kernel.approvals.get(folder.id)?.status).toBe("pending");
+    }
+    const home = join(kernel.workspace.root, kernel.fileHome(chat).folder, "menus");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "since.md"), "Spelt");
+    for (const from of ["row", "menu", "push"]) expect(((await post(id, from)).body as { refused?: string }).refused, from).toMatch(/replaces a file/);
+    const waiting = kernel.approvals.waitFor(id, 60_000);
+    await kernel.approve(id, undefined, { surface: "dashboard" });
+    await waiting;
+    expect(kernel.approvals.takeHeld(id)).toBe(false);
+  });
+
+  it("is never kept as an Always", async () => {
+    const { id } = ask("shell.run", { command: "git status" }, { rule: { tool: "shell.run", scope: "git status", project: null } });
+    void kernel.approvals.waitFor(id, 60_000);
+    expect((await kernel.approve(id, undefined, { surface: "dashboard", from: "row", remember: true })).remembered).not.toBe(true);
+  });
+
+  it("leaves a command its hold stopped to the card when it is asked again, in that chat alone", async () => {
+    const first = ask("shell.run", { command: "npm test", timeoutSeconds: 60 });
+    expect(barredFor(kernel, first)?.plain).toBe(true);
+    kernel.approvals.noteStopped(first.id);
+    const again = ask("shell.run", { command: "npm test", timeoutSeconds: 120 });
+    expect(barredFor(kernel, again)?.plain).toBeUndefined();
+    expect(((await post(again.id, "row")).body as { refused?: string }).refused).toMatch(/^Not approved yet: was stopped before/);
+    expect(barredFor(kernel, ask("shell.run", { command: "npm run lint" }))?.plain).toBe(true);
   });
 });
 

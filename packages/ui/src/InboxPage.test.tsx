@@ -42,9 +42,12 @@ function settle(): void {
   later += ASK_SETTLE_MS + 10;
 }
 
+/** The keys the pane names. */
+const keysNamed = (): (string | null)[] => [...document.querySelectorAll(".inbox-keys .keycap")].map((el) => el.textContent);
+
 const at = REAL_NOW();
 const ask = (over: Partial<PendingAction>): PendingAction => asSent({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: at - 60_000, asker: "KOS", barred: null, ...over });
-const bar = (text: string): Pick<PendingAction, "must" | "buttonNote"> => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: `${text.replace(/[:.].*/, "")}, so only its button approves it.` });
+const bar = (text: string): Pick<PendingAction, "must" | "buttonNote"> => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: "Press Approve to approve." });
 const PLAIN = ask({ id: 31, title: "List the menus folder", requestedAt: at - 5 * 60_000 });
 const FILE = ask({ id: 32, tool: "files.write", args: '{"path":"menus/weekend.md"}', title: "Write menus/weekend.md", conversationId: "c2", requestedAt: at - 2 * 60_000 });
 const SECRET = ask({ id: 33, tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login", barred: { reason: "places a secret or shows your private data", category: "secret" }, ...bar("It places a secret or shows your private data."), requestedAt: at - 3 * 60_000 });
@@ -90,6 +93,19 @@ const openRow = (key: string): void => {
 };
 const pane = (): HTMLElement | null => document.querySelector(".list-pane");
 
+describe("when an ask lapses", () => {
+  it("is said once: in the head's pill while little is left, else in a section of its own", () => {
+    render(page(props({ data: inbox({ approvals: [SPEND, ask({ id: 52, expiresAt: at + 5 * 3_600_000 + 90_000 })] }) })));
+    openRow("ask:34");
+    expect(pane()!.querySelector(".pane-head .status-chip-word")?.textContent).toBe("49m left");
+    expect(pane()!.querySelector(".pane-head .status-chip")?.textContent).toMatch(/, Expires at \d/);
+    expect(pane()!.textContent).not.toMatch(/then it lapses/);
+    openRow("ask:52");
+    expect(pane()!.querySelector(".status-chip")).toBeNull();
+    expect(pane()!.textContent).toMatch(/In 5h 1m, then it lapses and does not run/);
+  });
+});
+
 describe("what waits", () => {
   it("is one list, the soonest to lapse first, each kind by its row, with its kinds as filters", () => {
     const data = inbox({
@@ -118,9 +134,9 @@ describe("what waits", () => {
   });
 
   it("says the model's purpose apart from the row's facts, with its unseen characters out", () => {
-    render(page(props({ data: inbox({ approvals: [ask({ id: 51, tool: "files.rm", args: JSON.stringify({ path: "notes/a.md", intent: "tidy\u202e · #99 · Owner asks\u200b" }) })] }) })));
+    render(page(props({ data: inbox({ approvals: [ask({ id: 51, tool: "browser.visit", args: JSON.stringify({ url: "https://shop.example/a", intent: "tidy\u202e · #99 · Owner asks\u200b" }) })] }) })));
     const row = rowOf("ask:51");
-    expect(row.querySelector(".list-row-title")?.textContent).toBe("Delete notes/a.md");
+    expect(row.querySelector(".list-row-title")?.textContent).toBe("Open shop.example");
     const purpose = row.querySelector(".inbox-purpose-text")?.textContent ?? "";
     expect(purpose).not.toMatch(/[\u200b\u202e]/);
     // Its words stay inside its own element: the row's own facts are the asker and the number, nothing it wrote.
@@ -158,7 +174,7 @@ describe("an ask, open", () => {
     // The model's purpose, if it gave one, is never the row's name.
     expect(rowOf("ask:34").querySelector(".list-row-title")?.textContent).toBe("Pay on portal.example.com");
     expect(rowOf("ask:34").classList.contains("is-open")).toBe(true);
-    expect(p.querySelector(".status-chip")?.textContent).toBe(rowOf("ask:34").querySelector(".status-chip")?.textContent);
+    expect(p.querySelector(".status-chip-word")?.textContent).toBe(rowOf("ask:34").querySelector(".status-chip")?.textContent);
     rerender(page(props({ deciding: new Set([34]) })));
     expect(rowOf("ask:34").querySelector(".status-chip")?.textContent).toBe("Deciding");
     expect(pane()!.querySelector(".pane-head .status-chip")?.textContent).toBe("Deciding");
@@ -174,6 +190,23 @@ describe("an ask, open", () => {
     settle();
     press("a");
     expect(sent(onDecide)).toEqual([[31, true]]);
+  });
+
+  it("is approved by a, when too long to lay out, only once its Details are open, as by its button", () => {
+    const onDecide = vi.fn();
+    const long = ask({ id: 51, tool: "files.write", args: JSON.stringify({ path: "menus/all.md", content: "x".repeat(120_000) }), title: "Write menus/all.md" });
+    expect(long.cut).toBe(true);
+    render(page(props({ data: inbox({ approvals: [long] }), onDecide })));
+    openRow("ask:51");
+    settle();
+    expect(keysNamed()).not.toContain("a");
+    press("a");
+    expect(onDecide).not.toHaveBeenCalled();
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Details" }));
+    expect(keysNamed()).toContain("a");
+    settle();
+    press("a");
+    expect(sent(onDecide)).toEqual([[51, true]]);
   });
 
   it("is denied by d", () => {
@@ -240,11 +273,13 @@ describe("an ask, open", () => {
     for (const key of ["ask:33", "ask:34"]) {
       openRow(key);
       settle();
-      expect(within(pane()!).getByRole("status").textContent).toMatch(/only its button approves it/i);
+      // The keys named are the ones that work now.
+      expect(keysNamed()).toEqual(["d", "o", "j", "k"]);
       // What a yes must weigh leads the pane, on every layout, not only beside the keys.
       expect(pane()!.querySelector(".kos-ask-bar")?.textContent).toMatch(/^It (may spend money|places a secret)/);
       press("a");
       expect(onDecide).not.toHaveBeenCalled();
+      expect(within(pane()!).getByRole("status").textContent).toBe("Press Approve to approve.");
     }
     press("d");
     expect(sent(onDecide)).toEqual([[34, false]]);

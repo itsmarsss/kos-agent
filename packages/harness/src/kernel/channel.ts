@@ -187,7 +187,7 @@ export function connectChannel(
       // A paired device's own panel names the device too, so a yes from where KOS's hand is can be refused. Any other
       // surface (Discord's buttons among them) names none, and is judged as the dashboard is.
       const device: { device?: string } = DEVICE_PANELS.has(ctx.channel) ? { device: ctx.deciderId } : {};
-      const run = ctx.approved ? kernel.approve(id, undefined, { remember: ctx.remember === true, surface: ctx.channel, ...device, ...(ctx.code !== undefined ? { code: ctx.code } : {}), ...(ctx.keyed ? { keyed: true } : {}), ...(ctx.unmarked ? { unmarked: true } : {}) }) : kernel.deny(id, undefined, { surface: ctx.channel, ...device });
+      const run = ctx.approved ? kernel.approve(id, undefined, { remember: ctx.remember === true, surface: ctx.channel, ...device, ...(ctx.code !== undefined ? { code: ctx.code } : {}), ...(ctx.keyed ? { keyed: true } : {}), ...(ctx.unmarked ? { unmarked: true } : {}), ...(ctx.from ? { from: ctx.from } : {}) }) : kernel.deny(id, undefined, { surface: ctx.channel, ...device });
       const recorded = kernel.approvals.get(id)?.status;
       const done = run
         .then(async (res) => {
@@ -196,7 +196,8 @@ export function connectChannel(
           else if (ctx.approved && res.isError) text = `Approved #${id} failed: ${res.message}`;
           // A row that was already gone was never settled in place either, so
           // silence here would be a press that did nothing and said nothing.
-          else if (!res.ok) text = res.message;
+          // Said by the refusal itself, where the yes was given.
+          else if (!res.ok && res.refused === undefined) text = res.message;
           // The answer a decision resumes is the asking chat's: without previews while that chat is tainted.
           const quiet = chat && kernel.chatTaint(chat).length ? { noPreviews: true } : {};
           if (text) await adapter.send(device.device ?? options.ownerRecipientId, { text, ...quiet, ...(chat ? { conversationId: chat } : {}) });
@@ -205,7 +206,8 @@ export function connectChannel(
       // Nothing was decided: no outcome to label, only what went wrong to say.
       if (recorded === undefined || recorded === "pending") {
         await done;
-        return;
+        const refused = (await run.catch(() => undefined))?.refused;
+        return refused === undefined ? undefined : { refused };
       }
       decidedHere.add(id);
       return { outcome: recorded, done };

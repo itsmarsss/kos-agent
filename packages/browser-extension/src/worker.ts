@@ -407,6 +407,7 @@ function hello(id: string): Hello {
     permissions: { tabs: true },
     displays: [],
     story: 1,
+    blocks: 1,
     keyed: 1,
     ...(build ? { build } : {}),
     ...(installType ? { install: installType } : {}),
@@ -2430,7 +2431,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       if (again) {
         const { line, at, seen } = message;
         link.event("chat.rewind", { mid: message["mid"], ...named, line, ...(seen !== undefined ? { seen } : { at }), ...(text ? { text } : {}), ...(message["new"] === true ? { new: true } : {}), ...(page.beside ? { beside: page.beside } : {}), ...spoken });
-      } else link.event("chat.send", { text, ...(typeof message["mid"] === "string" ? { mid: message["mid"] } : {}), ...named, ...page, ...spoken });
+      } else link.event("chat.send", { text, ...(typeof message["mid"] === "string" ? { mid: message["mid"], ...(message["again"] === true ? { again: true } : {}) } : {}), ...named, ...page, ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
       return;

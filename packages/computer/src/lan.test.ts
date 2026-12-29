@@ -305,6 +305,11 @@ describe("the Wi-Fi listener", () => {
     expect((await upgradeTo(port)).status).toBe(429);
   });
 
+  it("says why for a port that is none, as two over a dashboard's own of 65534 is", async () => {
+    const status = await setup({ port: 65_536 }).lan.sync(true);
+    expect(status).toMatchObject({ on: false, error: expect.stringMatching(/could not listen on port 65536/) });
+  });
+
   it("says why when its port is taken", async () => {
     const taken = createServer();
     await new Promise<void>((r) => taken.listen(0, "127.0.0.1", () => r()));
