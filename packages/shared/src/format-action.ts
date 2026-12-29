@@ -504,11 +504,6 @@ export function bothKeyboards(steps: StepLine[], tool: string, args: string | Re
   );
 }
 
-/** Steps as one keyboard's owner reads them. */
-export function onKeyboard(steps: StepLine[], platform: KeyPlatform): StepLine[] {
-  return steps.map((line) => line.map((piece) => ("key" in piece && piece.caps ? { key: piece.caps[platform] } : piece)));
-}
-
 /**
  * How a step does what its line says, when the line says what it is for
  * instead: the lines of actionSteps for a computer.act or browser.act that

@@ -11,7 +11,7 @@ describe("the lines a card must show", () => {
       "bar: It may spend money: acts on a checkout or payment page.",
       expect.stringMatching(/^after: After reading/),
       "detached: The chat that asked has stopped; approving runs it now and the result goes to its chat.",
-      "lapse: Then it does not run.",
+      "lapse: Undecided, it does not run.",
     ]);
     expect(lines({ tool: "mcp.mail.send_email", args: { to: "a@b.example" }, reason: "may send or publish something others see", barred: { reason: "may send or publish something others see", category: "sends" } })).toEqual(["bar: It sends or publishes something others see."]);
   });

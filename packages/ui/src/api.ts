@@ -2,7 +2,7 @@
 
 import type { HeardMark } from "@kos/kit";
 import { KOS_HEADER } from "@kos/shared";
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, OwnerLine, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskCardWire, AskView, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, OwnerLine, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 import type { AccountColor, AccountProvider, CalendarAccountStatus, CalendarFeed, CalendarItem, CalendarRunState, CalendarSource } from "@kos/shared/calendar";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
@@ -139,15 +139,14 @@ export interface TaskModelSetting {
 /** Model choices per task class, as edited in Settings. */
 export type ModelSettings = Partial<Record<"reasoning" | "cheap" | "screen", TaskModelSetting>>;
 
-export interface PendingAction {
+/** An ask waiting on the owner, with its card as the host lays it out (cardOf): drawn as sent, never worked out again. */
+export interface PendingAction extends Partial<AskView>, AskCardWire {
   id: number;
   tool: string;
   args: string;
   reason: string | null;
-  /** The action in words, with the ids named by the server; the page's own summary only when absent. */
+  /** The action in words, with the ids named by the server. */
   summary?: string;
-  /** What the card leads with, its ids named by the server: the step's purpose, or what a run of actions acts on. */
-  title?: string;
   /** What the action does, step by step, when the summary is the model's account of it. */
   mechanics?: string;
   /** The conversation that asked, so a decision can be taken where it lives. */
@@ -165,34 +164,7 @@ export interface PendingAction {
   asker?: string;
   /** A browser ask that acts in the owner's own Chrome, not KOS's browser, as it was when raised. */
   yours?: boolean;
-  /** It always asks (it places a secret): no remembered yes is offered. */
-  asksAlways?: boolean;
-  /** It asks even in a chat set to act on its own. */
-  beyondAuto?: boolean;
-  /** A yes is as good as full access: its card warns. */
-  fullAccess?: boolean;
-  /** The remembered yes in the host's words, its destination named, and exactly what it keeps. */
-  always?: string;
-  alwaysTip?: string;
-  /** The secret a secrets tool's ask places, and where; never a value. */
-  secret?: AskSecret;
-  /** The host's warning that a yes runs it for no waiting turn, its result going to its chat. */
-  detached?: string;
-  /** The host's line naming what the asking turn read that the owner did not write. */
-  after?: string;
-  /** The host's one plain sentence saying why it asks. */
-  notice?: string;
-  /** That sentence warns: the turn read outside text, or a yes is as good as full access. */
-  warns?: boolean;
-  /** Why it asks in the rule's own words, for Details, where the notice said it plainly. */
-  detail?: string;
-  /** The elements a browser call's refs point at, as the asking turn's looks named them. */
-  targets?: AskTargets | null;
-  /** Only what the asking turn read kept Auto or a saved yes from covering it: no saved yes is offered. */
-  heldByTaint?: boolean;
-  /** Why only its button decides it, by the host's rules whatever the chat's mode; null when nothing bars it; absent from an older host. */
-  barred?: AskBar | null;
-  /** Its name in a list, in KOS's words (askLabel); absent from an older host. */
+  /** Its name in a list, in KOS's words (askLabel). */
   label?: string;
 }
 

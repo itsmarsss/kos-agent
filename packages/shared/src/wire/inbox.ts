@@ -19,7 +19,7 @@ export type MustRole =
   | "detached"
   /** What the remembered yes keeps. Drawn with it, and only where one is offered. */
   | "scope"
-  /** What becomes of it when nobody decides: said after how long is left. */
+  /** What becomes of it when nobody decides: how long is left is the card's own count. */
   | "lapse"
   /** What a yes does, where the act itself does not say. */
   | "does";

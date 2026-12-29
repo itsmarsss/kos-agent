@@ -35,7 +35,7 @@ import { errorWords, kindWord, usesSecret } from "@kos/shared";
 
 import { api, type FailingJob, type PendingAction, type Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
-import { barLine, buttonOnly, waitTitle, type Waiting } from "./inboxstate.js";
+import { buttonOnly, waitTitle, type Waiting } from "./inboxstate.js";
 import { PictureGallery } from "./Lightbox.js";
 import { MemoryDecision } from "./MemoryPage.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -156,7 +156,6 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
   const a = w.ask;
   const title = waitTitle(w);
   const onlyButton = buttonOnly(a);
-  const lead = barLine(a);
 
   // A key decides this ask only when it names this ask: never one that has since taken its place.
   const card = useRef<AskPress | null>(null);
@@ -189,12 +188,6 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
         : {})}
     >
       <PaneSection>
-        {/* What a yes must weigh comes first, on every layout: money, a delete, a secret. */}
-        {lead && (
-          <p className="inbox-bar" role="note">
-            {lead}
-          </p>
-        )}
         <PictureGallery>
           <PendingAsk
             ask={a}
@@ -223,7 +216,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
           <p className={`inbox-keys${onlyButton || keyNote ? " is-note" : ""}`} role="status">
             {keyNote ?? (onlyButton ? (
               <>
-                {lead ? "Only its button approves it." : onlyButton} {mode === "beside" && <KeyHint keys={["d"]}>deny</KeyHint>}
+                {a.barred ? "Only its button approves it." : onlyButton} {mode === "beside" && <KeyHint keys={["d"]}>deny</KeyHint>}
               </>
             ) : null) ?? (
               <>

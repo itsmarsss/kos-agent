@@ -78,7 +78,7 @@ function mustOf(req: ToolRequest, view: AskView, keeps: string | undefined): Mus
     ...(view.after ? [{ id: "after", role: "after", tone: "warn", text: view.after } as const] : []),
     ...(view.detached ? [{ id: "detached", role: "detached", tone: "warn", text: view.detached } as const] : []),
     ...(view.always && keeps ? [{ id: "scope", role: "scope", tone: "quiet", text: keeps } as const] : []),
-    ...(req.expiresAt !== undefined ? [{ id: "lapse", role: "lapse", tone: "quiet", text: "Then it does not run." } as const] : []),
+    ...(req.expiresAt !== undefined ? [{ id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." } as const] : []),
   ];
 }
 

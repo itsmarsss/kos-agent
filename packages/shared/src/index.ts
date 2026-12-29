@@ -64,7 +64,6 @@ export {
 export {
   actionSteps,
   bothKeyboards,
-  onKeyboard,
   detailLines,
   formatApprovalPrompt,
   secretFieldWords,
