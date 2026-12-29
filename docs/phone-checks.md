@@ -185,8 +185,7 @@ on the step, and a decision on what a disagreement fails.
 - Nothing of the phone itself: safe areas, the home bar, the edge swipe,
   the keyboard, the standalone display mode.
 - How iOS colours its status bar. `topstrip.chrome.test.ts` holds that what
-  is drawn in the strip, what Safari is told and `theme-color` are one
-  colour over every surface; that the bar follows is looked at on a phone.
+  is drawn in the strip and `theme-color` are one colour over every surface; that the bar follows is looked at on a phone.
 - iOS's own page swipe, which needs a history entry to slide to
   (docs/pwa.md). `onehistory.chrome.test.ts` holds that the browser has one
   entry and that Back is heard as in a tab; `packages/ui/src/oneentry/` runs

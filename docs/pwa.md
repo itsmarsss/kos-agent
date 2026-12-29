@@ -39,7 +39,8 @@ All built by `pnpm build` (`packages/ui/scripts/pwa.mjs`, after Vite):
 
 `index.html` carries `viewport-fit=cover`, `apple-mobile-web-app-capable`,
 the translucent status bar, and a `theme-color` the page keeps to
-what covers its top (`topstrip.ts`; docs/design.md, The top strip). The page is drawn under the status bar, the
+what covers its top (`topstrip.ts`; docs/design.md, The top strip); a Safari
+tab's bar is Safari's own to colour. The page is drawn under the status bar, the
 Dynamic Island and the home indicator; `touch.css` keeps the phone bar, the
 drawer, the composer and every page clear of the top and sides by the
 safe-area insets (the foot keeps none: `--safe-bottom` is 0, the home

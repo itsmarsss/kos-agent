@@ -11,19 +11,13 @@ import { useCallback, type Ref, type RefObject } from "react";
  * moment. No colour is said twice, and one that leaves gives the strip back
  * as it fades.
  *
- * It is told in two ways. `theme-color`, which Chrome colours its bars and an
- * installed app's title bar by. And an element of the strip's own
- * (`.kos-top-strip`), for a Safari tab, which does not read that: by WebKit's
- * source (`fixedContainerEdges`) it colours its bar after the fixed element at
- * the window's top, and one the window's size never changes a colour a
- * narrower one gave. It paints nothing.
+ * It is told by `theme-color`, which Chrome colours its bars and an installed
+ * app's title bar by. A Safari tab's bar is Safari's own to colour.
  *
  * What is drawn there is each surface's own doing, and only where nothing
  * holds it under the page's strip: so it is drawn at the body.
  */
 
-/** Over everything, since Safari asks only what is on top; under no finger. */
-const STRIP_CLASS = "kos-top-strip";
 /** How long after the last change the strip is still followed, frame by frame: past a fade's wait and its slowest end. */
 const SETTLE_MS = 400;
 
@@ -44,8 +38,8 @@ export function readColour(css: string): Colour | undefined {
 }
 
 const grounds = new Set<HTMLElement>();
-/** The strip, once a page has one (`startTopStrip`). */
-let strip: HTMLElement | undefined;
+/** Whether this page's strip is followed (`startTopStrip`). */
+let following = false;
 /** The page's own ground, under everything handed in. */
 let page: Colour["rgb"] = [0, 0, 0];
 let frame = 0;
@@ -80,8 +74,8 @@ function layerOf(el: HTMLElement): number {
 
 /** What the strip comes to now, as a colour with nothing behind it. */
 function colourNow(): string {
-  const width = strip?.getBoundingClientRect().width ?? 0;
-  const over = [...grounds].filter((el) => width > 0 && atTop(el, width)).map((el) => ({ el, layer: layerOf(el) }));
+  const width = document.documentElement.getBoundingClientRect().width;
+  const over = [...grounds].filter((el) => atTop(el, width)).map((el) => ({ el, layer: layerOf(el) }));
   over.sort((a, b) => a.layer - b.layer || (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   let rgb = page;
   for (const { el } of over) {
@@ -93,22 +87,18 @@ function colourNow(): string {
   return `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Says the strip's colour, where it is another than was said. */
+/** Says the strip's colour; whether it is another than was said. */
 function say(): boolean {
   const colour = colourNow();
   const meta = document.querySelector('meta[name="theme-color"]');
-  const changed = strip?.dataset["colour"] !== colour;
-  if (strip && changed) {
-    strip.dataset["colour"] = colour;
-    strip.style.backgroundColor = colour;
-  }
-  if (meta && meta.getAttribute("content") !== colour) meta.setAttribute("content", colour);
-  return changed;
+  if (!meta || meta.getAttribute("content") === colour) return false;
+  meta.setAttribute("content", colour);
+  return true;
 }
 
 /** Something at the top comes, goes or moves: the strip follows it each frame until it has held still a while. */
 export function followTop(): void {
-  if (!strip) return;
+  if (!following) return;
   followUntil = performance.now() + SETTLE_MS;
   if (frame) return;
   const step = (): void => {
@@ -152,13 +142,9 @@ export function setPageGround(hex: string): void {
   followTop();
 }
 
-/** Draws the page's strip and follows what covers it; returns what stops it. */
+/** Follows what covers the page's top from now on; returns what stops it. */
 export function startTopStrip(): () => void {
-  const el = document.createElement("div");
-  el.className = STRIP_CLASS;
-  el.setAttribute("aria-hidden", "true");
-  document.body.append(el);
-  strip = el;
+  following = true;
   say();
   // A finger pulling a sheet lightens its dim; a drawer that opens by a transition says so itself.
   const moved = (): void => void (grounds.size > 0 && followTop());
@@ -172,7 +158,6 @@ export function startTopStrip(): () => void {
     document.removeEventListener("touchmove", moved, passive);
     cancelAnimationFrame(frame);
     frame = 0;
-    el.remove();
-    if (strip === el) strip = undefined;
+    following = false;
   };
 }

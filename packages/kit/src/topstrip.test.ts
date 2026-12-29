@@ -5,7 +5,7 @@ import { readColour, setPageGround, startTopStrip, topGround } from "./topstrip.
 
 /** The strip at the window's top (topstrip.ts): what each thing handed in comes to there. In a real Chrome: phonechecks/topstrip.chrome.test.ts. */
 
-const strip = (): string | undefined => document.querySelector<HTMLElement>(".kos-top-strip")?.dataset["colour"];
+const strip = (): string | undefined => document.querySelector("meta")?.content;
 /** A box handed in, `width` of the window's 1024 wide from its left, with `top` over it. */
 const cover = (style: string, { left = 0, width = 1024, top = 0 } = {}, into: HTMLElement = document.body): { el: HTMLElement; off: () => void } => {
   const el = document.createElement("div");
@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
   document.head.innerHTML = '<meta name="theme-color" content="#0c0e12">';
   stop = startTopStrip();
-  document.querySelector(".kos-top-strip")!.getBoundingClientRect = () => ({ width: 1024 }) as DOMRect;
+  document.documentElement.getBoundingClientRect = () => ({ width: 1024 }) as DOMRect;
   setPageGround("#ffffff");
 });
 afterEach(() => {
@@ -32,12 +32,10 @@ afterEach(() => {
 });
 
 describe("the strip at the window's top", () => {
-  it("is the page's ground, and theme-color with it", () => {
+  it("is the page's ground, told by theme-color", () => {
     expect(strip()).toBe("#ffffff");
-    expect(document.querySelector("meta")!.content).toBe("#ffffff");
     setPageGround("#0c0e12");
     expect(strip()).toBe("#0c0e12");
-    expect(document.querySelector("meta")!.content).toBe("#0c0e12");
   });
 
   it("is a dim over the page as far as it has faded, and the page again once it has gone", async () => {

@@ -9,9 +9,8 @@ import { needsChrome } from "./harness.js";
 /**
  * The strip at the window's top is what covers it (docs/design.md, The top
  * strip; kit topstrip.ts), in a real Chrome with a status bar's inset: for
- * each surface that reaches the top, what is drawn there, what the strip's
- * own element says to Safari, and `theme-color` are one colour, open and
- * shut, in both themes. TOP_STRIP_SHOTS names a folder for a picture of each.
+ * each surface that reaches the top, what is drawn there and `theme-color`
+ * are one colour, open and shut, in both themes. TOP_STRIP_SHOTS names a folder for a picture of each.
  */
 
 const SAFE_TOP = 59;
@@ -78,8 +77,7 @@ let shownNow = "presenter";
 window.show = (name) => above.render(drawn(over[(shownNow = name)](true)));
 const hide = (window.hide = () => above.render(drawn(over[shownNow](false))));
 
-window.strip = () => document.querySelector(".kos-top-strip").dataset.colour;
-window.barColour = () => document.querySelector('meta[name="theme-color"]').content;
+window.strip = () => document.querySelector('meta[name="theme-color"]').content;
 /** The colours of a screenshot at the window's middle, down its top strip. */
 window.pixels = async (png, ys) => {
   const image = await createImageBitmap(await (await window.realFetch("data:image/png;base64," + png)).blob());
@@ -120,11 +118,17 @@ interface Surface {
   shuts: string;
 }
 
+/** What shows the chats from an open one. */
+const CHATS = `document.querySelector(".chat-head-open")`;
+const README = `[...document.querySelectorAll("main [data-row-id]")].find((r) => r.textContent.includes("README"))`;
 const PICTURE: Surface = { name: "a picture in a chat", shows: ".lightbox", route: "/chats/primary%3Aowner", ready: `document.querySelector(".step-picture")`, opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) };
 const SURFACES: Surface[] = [
   // Where KOS has each of these, inside what scrolls and what is pushed, never drawn at the body for the test: a layer of its own there held a picture under the page's strip.
   PICTURE,
   { name: "a picture in the inbox", shows: ".lightbox", route: "/inbox", ready: `document.querySelector("main .list-row-main")`, by: [`document.querySelector("main .list-row-main")`], opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) },
+  { name: "a menu's sheet", shows: ".kos-menu-dim", route: "/schedule", ready: `document.querySelector(".page-bar-more")`, opens: press(`document.querySelector(".page-bar-more")`), shuts: press(`document.querySelector(".kos-menu-dim")`) },
+  { name: "the chats' sheet", shows: ".chats-backdrop", route: "/chats/primary%3Aowner", ready: CHATS, opens: press(CHATS), shuts: press(`document.querySelector(".chats-backdrop")`) },
+  { name: "Quick Look", shows: ".preview", route: "/files", ready: README, by: [`${README}.querySelector(".list-row-more")`], opens: press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((i) => i.textContent.startsWith("Quick Look"))`), shuts: press(`document.querySelector(".preview-close")`) },
   { name: "a setting's sheet", shows: ".drawer", route: "/settings/models", ready: button("Edit"), opens: press(button("Edit")), shuts: press(CLOSE) },
   { name: "the presenter", shows: ".presenter", route: "/chats", ready: "true", opens: `show("presenter")`, shuts: "hide()" },
   { name: "a deck's audience window", shows: ".audience", route: "/chats", ready: "true", opens: `show("audience")`, shuts: "hide()" },
@@ -147,9 +151,9 @@ describe.skipIf(!CHROME)("the strip at the window's top, in a real Chrome", () =
   beforeAll(() => page.start(), 90_000);
   afterAll(() => page.stop());
 
-  const open = async (surface: Pick<Surface, "route" | "ready" | "width">, theme: string): Promise<void> => {
+  const open = async (surface: Pick<Surface, "route" | "ready" | "width"> & { height?: number }, theme: string): Promise<void> => {
     const width = surface.width ?? 390;
-    await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: surface.height ?? 844, deviceScaleFactor: 1, mobile: true });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await raw("Emulation.setSafeAreaInsetsOverride", { insets: { top: SAFE_TOP } });
     await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
@@ -157,10 +161,9 @@ describe.skipIf(!CHROME)("the strip at the window's top, in a real Chrome", () =
     await until(`!!window.show && !!document.querySelector("main") && !!(${surface.ready})`, "the page and what opens it");
     await pass(1000);
   };
-  /** What the strip is drawn in, said to be, and what the browser's bar is told; the first of these to disagree fails. */
+  /** What `theme-color` says, which is what is drawn at the top. */
   const strip = async (shot?: string): Promise<number[]> => {
     const said = await value<string>("strip()");
-    expect(await value<string>("barColour()"), "theme-color").toBe(said);
     const { data } = (await raw("Page.captureScreenshot", { format: "png" })) as { data: string };
     if (SHOTS && shot) {
       mkdirSync(SHOTS, { recursive: true });
@@ -221,4 +224,27 @@ describe.skipIf(!CHROME)("the strip at the window's top, in a real Chrome", () =
       expect(await strip()).toEqual(ground);
     }, 60_000);
   });
+
+  it.each([
+    { width: 375, height: 667 },
+    { width: 667, height: 375 },
+    { width: 932, height: 430 },
+  ])("lays no word of the presenter's head over another, $width by $height", async (size) => {
+    await open({ route: "/chats", ready: "true", ...size }, "light");
+    await value(`(show("presenter"), true)`);
+    await until(`!!document.querySelector(".presenter-acts .btn--ghost")`, "the way to the audience's window");
+    await pass(1500);
+    const boxes = await value<Array<{ what: string; l: number; t: number; r: number; b: number }>>(`[...document.querySelectorAll(".presenter-head :is(.label, h2, .presenter-time, .pill, button)")].map((e) => { const r = e.getBoundingClientRect(); return { what: e.getAttribute("aria-label") ?? e.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom }; })`);
+    expect(boxes.map((b) => b.what)).toEqual(expect.arrayContaining(["End", "Open audience window", expect.stringMatching(/^\d+:\d\d$/)]));
+    expect(boxes.filter((b) => b.r - b.l < 20 || b.l < 0 || b.r > size.width).map((b) => b.what), "cut short or past the edge").toEqual([]);
+    expect(boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1).map((b) => `${a.what} / ${b.what}`))).toEqual([]);
+  }, 60_000);
+
+  it.each(["dark", "light"])("says what a picture that does not load is, in words that show on the black, %s", async (theme) => {
+    await open(PICTURE, theme);
+    await value(`(${PICTURE.opens}, true)`);
+    await until(`document.querySelector(".lightbox-img")?.complete && document.querySelector(".lightbox-img").naturalWidth === 0`, "the picture not loaded");
+    const [r = 0, g = 0, b = 0] = (await value<string>(`getComputedStyle(document.querySelector(".lightbox-img")).color`)).match(/\d+/g)!.map(Number);
+    expect(Math.min(r, g, b)).toBeGreaterThan(180);
+  }, 60_000);
 });

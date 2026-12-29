@@ -449,9 +449,8 @@ fingertip does not scale with the density setting.
   itself in, `ref={topGround}` or `useTopGround(ref)` beside a ref of its own
   (kit `topstrip.ts`), and the strip is what they come to there: their own
   backgrounds over the page's, by layer, as faded and as far in as they are
-  that frame. No colour is said a second time. It is told to Chrome by
-  `theme-color` and to a Safari tab, which does not read that, by a narrow
-  fixed element that draws nothing (`.kos-top-strip`). An app on the Home
+  that frame. No colour is said a second time. It is told by
+  `theme-color`. An app on the Home
   Screen shows the page itself there, so such a surface is drawn at the body
   (`createPortal`), `data-phone` on its root: inside a page, a scroller's or a
   pushed page's layer holds it under the page's own strip, whatever its
