@@ -4,13 +4,13 @@ import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type CronJob, type InvalidAgent } from "./api.js";
-import { useBackCloses } from "./backcloses.js";
 import { lastRunFact, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
-import { useHashParam, withParams } from "./hashparams.js";
+import { hashParam } from "./hashparams.js";
 import { ConfirmButton, ConfirmRow } from "./kit.js";
-import { closeTo, onFreeLayer, replaceHash } from "./navhistory.js";
+import { closeTo, replaceHash } from "./navhistory.js";
+import { usePaneAddress } from "./paneaddress.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import { groupsOf } from "./ToolPicker.js";
@@ -114,11 +114,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   const [filter, setFilter] = useState<BlobFilter>("all");
   const [query, setQuery] = useState("");
   /** The blob in the pane: in the address too (`?open=`), so Back from its chat brings the pane back. */
-  const [openParam] = useHashParam("open");
-  const [shown, setShown] = useState<string | null>(openParam ?? null);
-  useEffect(() => {
-    if (openParam !== undefined) setShown(openParam);
-  }, [openParam]);
+  const [shown, setShown] = useState<string | null>(() => hashParam(window.location.hash, "open") ?? null);
   /** Where the keys are. */
   const [current, setCurrent] = useState<string | null>(null);
   const [editing, setEditing] = useState<AgentInfo | null>(null);
@@ -139,17 +135,6 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   };
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
-  // Beside the list the address is the truth: Back onto the list's own entry (no `?open=`) shuts the pane it showed.
-  // Only the list's own address says so: New blob's (#/blobs/new) has no `?open=` either, and its pane stays for Cancel.
-  const hadParam = useRef(openParam);
-  const besideList = useRef(false);
-  besideList.current = mode === "beside" && open === undefined;
-  useEffect(() => {
-    const had = hadParam.current;
-    hadParam.current = openParam;
-    if (openParam === undefined && had !== undefined && besideList.current) setShown(null);
-  }, [openParam]);
-
   const load = useCallback(async (): Promise<void> => {
     try {
       const r = await api.agents();
@@ -196,9 +181,9 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     clearChoice();
   }, [clearChoice]);
   const shownView = shown === null ? undefined : views.find((v) => v.blob.name === shown);
-  // A blob gone from the list (deleted elsewhere) takes its pane with it.
+  // A blob gone from the list (deleted elsewhere) takes its pane with it, never one pressed since.
   useEffect(() => {
-    if (shown !== null && agents !== null && !shownView) setShown(null);
+    if (shown !== null && agents !== null && !shownView) setShown((was) => (was === shown ? null : was));
   }, [shown, agents, shownView]);
   /** The focus onto a row, once the list is drawn again (after the pane or the search shut, which redraw it). */
   const focusFrame = useRef(0);
@@ -219,23 +204,18 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     }
     setShown(null);
   }, [shown, focusRow]);
-  /*
-   * Over the list or in its place, the pane is somewhere Back returns from: an entry of its own over the list's, which
-   * alone says `?open=`, so Back lands on the plain list; left for the blob's chat, the entry stays for Back to come back to.
-   */
-  const index = open === undefined;
-  const layered = index && shownView !== undefined && mode !== "beside";
-  useEffect(() => {
-    if (layered && window.location.hash !== hrefFor({ name: "blobs" })) replaceHash(hrefFor({ name: "blobs" }));
-  }, [layered]);
-  useBackCloses(layered, close, { keep: true, stays: shownView !== undefined });
-  useEffect(() => {
-    if (!index) return;
-    const href = shown !== null ? withParams(hrefFor({ name: "blobs" }), { open: shown }) : hrefFor({ name: "blobs" });
-    // Shut beside the list on the blob's kept entry (the window widened while it was over it): back onto the list's own, even where the address is the list's already (a row with no address of its own).
-    if (shown === null && onFreeLayer()) closeTo(href);
-    else if (window.location.hash !== href) replaceHash(href);
-  }, [index, shown, layered]);
+  usePaneAddress({
+    list: hrefFor({ name: "blobs" }),
+    param: "open",
+    named: shown,
+    open: shown !== null,
+    drawn: shownView !== undefined,
+    beside: mode === "beside",
+    here: open === undefined,
+    onNamed: setShown,
+    onLeft: () => setShown(null),
+    close,
+  });
 
   // The counts follow the search, so a chip never offers more than it shows.
   const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
@@ -302,7 +282,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       onChanged();
       const gone = which.filter((_, i) => results[i]!.status === "fulfilled");
       const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
-      if (shown !== null && gone.some((a) => a.name === shown)) setShown(null);
+      setShown((was) => (gone.some((a) => a.name === was) ? null : was));
       if (gone.length === 0) {
         toast.error(capWords(reasonOf(failed[0]!)));
         return;

@@ -32,10 +32,9 @@ import {
 import { isTransient, momentWords, NO_PROJECT, STATE_WORDS } from "@kos/shared";
 
 import { api, type Conversation, type CronJob, type Project, type TimelineStep } from "./api.js";
-import { useBackCloses } from "./backcloses.js";
 import { tookWords } from "./blobstate.js";
 import { ProjectMark } from "./ProjectMark.js";
-import { closeTo, onFreeLayer, replaceHash } from "./navhistory.js";
+import { usePaneAddress } from "./paneaddress.js";
 import { hrefFor } from "./routes.js";
 import { runsPages } from "./RunsTabs.js";
 import { useSteps, useTimeline, type Steps, type StepsSource } from "./runsdata.js";
@@ -136,27 +135,19 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   const mode = usePaneMode();
 
   // A link to a run opens it, read on its own when no page holds it; until it is read, its pane waits rather than shuts.
-  // The address following a row pressed here is no link: that run is already read.
-  const linked = useRef<string | null>(openRun !== undefined ? String(openRun) : null);
-  const shownNow = useRef(shown);
-  shownNow.current = shown;
+  const linked = useRef<string | null>(shown);
+  const openLinked = useCallback(
+    (id: string): void => {
+      if (!/^\d+$/.test(id)) return;
+      linked.current = id;
+      include(Number(id));
+      setShown(id);
+    },
+    [include],
+  );
   useEffect(() => {
-    if (openRun === undefined) return;
-    const id = String(openRun);
-    if (id === shownNow.current && linked.current !== id) return;
-    linked.current = id;
-    include(openRun);
-    setShown(id);
-  }, [openRun, include]);
-  // Beside the list the address is the truth: Back onto the list's own entry (no `?run=`) shuts the run it showed.
-  const hadRun = useRef(openRun);
-  const modeNow = useRef(mode);
-  modeNow.current = mode;
-  useEffect(() => {
-    const had = hadRun.current;
-    hadRun.current = openRun;
-    if (openRun === undefined && had !== undefined && modeNow.current === "beside" && shownNow.current === String(had)) setShown(null);
-  }, [openRun]);
+    if (linked.current !== null) include(Number(linked.current));
+  }, [include]);
 
   const ctx = useMemo(() => runContext(crons, conversations, projects), [crons, conversations, projects]);
   const items = useMemo<Item[]>(
@@ -179,7 +170,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   useEffect(() => {
     if (linked.current !== null && shownItem) linked.current = null;
     if (shown === null || runs === null) return;
-    if (!ids.includes(shown) && !(shown === linked.current && !shownItem)) setShown(null);
+    if (!ids.includes(shown) && !(shown === linked.current && !shownItem)) setShown((was) => (was === shown ? null : was));
   }, [shown, runs, ids, shownItem]);
   // Steps are read for what is unfolded and what is open.
   useEffect(() => {
@@ -204,24 +195,18 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
     }
     setShown(null);
   }, [shown, focusRow]);
-  /*
-   * Over the list (a sheet, a page), the run is an entry of its own over the list's, and only that entry says `?run=`: the
-   * list's says plain History, so Back, the page's back and Escape all land on the list and nothing there opens the run
-   * again. A link to a run came in on the list's entry: it is put back to plain History before the run's entry is pushed.
-   * Left by a link (its chat), the run's entry stays, so Back comes back to the run.
-   */
-  const layered = shownItem !== undefined && mode !== "beside";
-  useEffect(() => {
-    if (layered && window.location.hash !== hrefFor({ name: "history" })) replaceHash(hrefFor({ name: "history" }));
-  }, [layered]);
-  useBackCloses(layered, close, { keep: true, stays: shownItem !== undefined });
-  // The address says which run is open, so it can be sent or come back to; a day's row outside a run, or none, takes it off.
-  useEffect(() => {
-    const href = shown !== null && !shown.startsWith("loose:") ? hrefFor({ name: "history", run: Number(shown) }) : hrefFor({ name: "history" });
-    // Shut beside the list on the run's kept entry (the window widened while it was over it): back onto the list's own, even where the address is the list's already (a row with no address of its own).
-    if (shown === null && onFreeLayer()) closeTo(href);
-    else if (window.location.hash !== href) replaceHash(href);
-  }, [shown, layered]);
+  usePaneAddress({
+    list: hrefFor({ name: "history" }),
+    param: "run",
+    // A day's row outside a run has no address of its own.
+    named: shown !== null && !shown.startsWith("loose:") ? shown : null,
+    open: shown !== null,
+    drawn: shownItem !== undefined,
+    beside: mode === "beside",
+    onNamed: openLinked,
+    onLeft: (id) => setShown((was) => (was === id ? null : was)),
+    close,
+  });
 
   const toggleFold = useCallback((id: string): void => {
     setFolded((was) => {

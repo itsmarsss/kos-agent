@@ -17,8 +17,6 @@ afterEach(() => {
   cleanup();
   clearToasts();
   vi.restoreAllMocks();
-  // The blob left open is in the address: not the next test's.
-  window.history.replaceState(null, "", "/");
 });
 
 const blob = (over: Partial<AgentInfo>): AgentInfo =>

@@ -37,7 +37,7 @@ const agents = [
   blob("study-buddy", "Quizzes you on the week's reading", "idle", { id: 9, schedule: "0 7 * * 1-5", enabled: false, lastRunAt: now - 14 * 86400000, nextRunAt: null }),
 ];
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-window.fetch = async (path) => (String(path).startsWith("/api/agents") ? json({ agents, invalid: [] }) : json({}));
+window.fetch = async (path) => (String(path).startsWith("/api/agents") ? json({ agents: agents.filter((a) => a.name !== window.gone), invalid: [] }) : json({}));
 window.opened = [];
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(AgentsPage, { onOpen: (n) => window.opened.push(n ?? null), onChanged: () => {} })));
 `;
@@ -248,4 +248,34 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Blobs"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 4`, "the list again");
   });
+
+  it("opens the row pressed as the open blob is deleted elsewhere, whichever moment the press falls in", async () => {
+    // The page's poll finds it gone; the press comes that turn, or so many tasks after, between any two of the page's own steps.
+    for (const tasks of [0, 1, 2, 3, 4, 6]) {
+      await open(1280, 800);
+      await value(`(document.querySelector('[data-row-id="recap"] [data-row-main]').click(), true)`);
+      await until(`location.hash === "#/blobs?open=recap"`, "its address");
+      await value(`(() => {
+        let left = ${tasks}, begun = false;
+        window.writes = 0;
+        addEventListener("hashchange", () => window.writes++);
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+          if (left-- > 0) return port2.postMessage(0);
+          document.querySelector('[data-row-id="study-buddy"] [data-row-main]').click();
+          window.pressed = true;
+        };
+        new MutationObserver(() => {
+          if (begun || document.querySelector('[data-row-id="recap"]')) return;
+          begun = true;
+          port1.onmessage();
+        }).observe(document.body, { subtree: true, childList: true });
+        window.gone = "recap";
+        return true;
+      })()`);
+      await until(`window.pressed === true`, "the press");
+      await pause(300);
+      expect(await value(`({ address: location.hash, open: document.querySelector(".list-row.is-open")?.dataset.rowId, few: window.writes <= 3 })`), `${tasks} tasks after`).toEqual({ address: "#/blobs?open=study-buddy", open: "study-buddy", few: true });
+    }
+  }, 60_000);
 });

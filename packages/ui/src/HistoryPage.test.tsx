@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { api, type Conversation, type CronJob, type Project, type TimelinePage, type TimelineRun, type TimelineStep } from "./api.js";
 import { HistoryPage, type HistoryPageProps } from "./HistoryPage.js";
+import { replaceHash } from "./navhistory.js";
 import { parseRoute } from "./routes.js";
 
 beforeAll(() => {
@@ -76,6 +77,18 @@ const allTimers = (): void => {
   vi.useRealTimers();
   vi.useFakeTimers({ shouldAdvanceTime: true, now });
 };
+
+/** The page as the app draws it: the address's run is its openRun. */
+function Routed(props: HistoryPageProps): ReactElement {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const on = (): void => setHash(window.location.hash);
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const route = parseRoute(hash);
+  return <HistoryPage {...props} {...(route.name === "history" && route.run !== undefined ? { openRun: route.run } : {})} />;
+}
 
 describe("History", () => {
   it("lists one row a run, by day, its name in words with its project, kind, steps and time taken", async () => {
@@ -305,23 +318,12 @@ describe("History", () => {
   });
 
   it("shuts a pressed run's pane for good when a filter takes it away, though the address names it", async () => {
-    // As the app does: the address's run is the page's openRun.
     const props: HistoryPageProps = { crons, conversations, projects, onOpenStep: vi.fn(), onOpenChat: vi.fn(), onOpenSchedule: vi.fn(), onFix: vi.fn(async () => undefined), onRunAgain: vi.fn(async () => undefined), onAskAgain: vi.fn(async () => undefined) };
     vi.spyOn(api, "timeline").mockImplementation(async () => page);
     vi.spyOn(api, "runSteps").mockResolvedValue({ run: page.runs[1]!, steps: [], total: 0 });
     vi.spyOn(api, "timelineRuns").mockResolvedValue([page.runs[1]!]);
-    function Routed(): ReactElement {
-      const [hash, setHash] = useState(window.location.hash);
-      useEffect(() => {
-        const on = (): void => setHash(window.location.hash);
-        window.addEventListener("hashchange", on);
-        return () => window.removeEventListener("hashchange", on);
-      }, []);
-      const route = parseRoute(hash);
-      return <HistoryPage {...props} {...(route.name === "history" && route.run !== undefined ? { openRun: route.run } : {})} />;
-    }
     window.history.replaceState(null, "", "#/history");
-    render(<Routed />);
+    render(<Routed {...props} />);
     await screen.findByRole("list", { name: "Today" });
     fireEvent.click(screen.getByRole("button", { name: /^Weekend menu, / }));
     await waitFor(() => expect(window.location.hash).toBe("#/history?run=3"));
@@ -330,6 +332,31 @@ describe("History", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(document.querySelector(".list-pane")).toBeNull();
     expect(window.location.hash).toBe("#/history");
+  });
+
+  it("settles on one run when a link and a press come in the same moment, the address naming the one shown", async () => {
+    vi.spyOn(api, "timeline").mockImplementation(async () => page);
+    vi.spyOn(api, "runSteps").mockResolvedValue({ run: page.runs[1]!, steps: [], total: 0 });
+    vi.spyOn(api, "timelineRuns").mockResolvedValue([page.runs[1]!]);
+    const props: HistoryPageProps = { crons, conversations, projects, onOpenStep: vi.fn(), onOpenChat: vi.fn(), onOpenSchedule: vi.fn(), onFix: vi.fn(async () => undefined), onRunAgain: vi.fn(async () => undefined), onAskAgain: vi.fn(async () => undefined) };
+    window.history.replaceState(null, "", "#/history");
+    render(<Routed {...props} />);
+    await screen.findByRole("list", { name: "Today" });
+    let writes = 0;
+    // Past any that settles: an endless swing ends here as a throw, not as a test that never does.
+    const count = (): void => {
+      if (++writes > 40) throw new Error("the address swings");
+    };
+    window.addEventListener("hashchange", count);
+    act(() => {
+      replaceHash("#/history?run=4");
+      screen.getByRole("button", { name: /^Weekend menu, / }).click();
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    window.removeEventListener("hashchange", count);
+    expect(writes).toBeLessThanOrEqual(3);
+    expect(window.location.hash).toBe("#/history?run=3");
+    expect(document.querySelector(".list-row.is-open")?.getAttribute("data-row-id")).toBe("3");
   });
 
   it("tries a run the model's route failed again, and opens a fix chat's own failure in its chat rather than fixing a fix", async () => {
