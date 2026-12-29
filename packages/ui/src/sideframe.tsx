@@ -65,25 +65,13 @@ export function useSide(): Side {
 
 const KEY = "kos.sidebar";
 
-export function SideFrame({ children }: { children: ReactNode }): ReactElement {
-  const { room, rem } = useMeasured();
-  const spec = sideSpec(room, rem);
-  const column = useColumn(spec);
-  const [railed, setRailed] = useState(() => {
-    try {
-      return localStorage.getItem(KEY) === "rail";
-    } catch {
-      return false;
-    }
-  });
-  const { width, own, follows, held } = column;
-
-  // The pane beside the list or over it: decided as a drag ends, so it does not come and go under the pointer.
-  const fits = room - (railed ? RAIL_REM * rem : width) >= PANE_ROOM;
-  const [beside, setBeside] = useState(fits);
-  if (!held && beside !== fits) setBeside(fits);
-
-  // On the document, for the page's own frame and the toasts too; before the paint, so a reload draws it at once.
+/**
+ * Both on the document, for the page's own frame and the toasts too, and
+ * before the paint, so a reload draws them at once. Drawn before the page:
+ * its effects run first, and nothing there has measured the page (which
+ * would start the ease from the width it has by default).
+ */
+function OnDocument({ column: { width, own, follows }, railed }: { column: Column; railed: boolean }): null {
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (own) root.style.setProperty("--side-wide", `${width}px`);
@@ -99,9 +87,28 @@ export function SideFrame({ children }: { children: ReactNode }): ReactElement {
       // Remembered for this visit only.
     }
   }, [railed]);
+  return null;
+}
+
+export function SideFrame({ children }: { children: ReactNode }): ReactElement {
+  const { room, rem } = useMeasured();
+  const spec = sideSpec(room, rem);
+  const column = useColumn(spec);
+  const [railed, setRailed] = useState(() => {
+    try {
+      return localStorage.getItem(KEY) === "rail";
+    } catch {
+      return false;
+    }
+  });
+  // The pane beside the list or over it: decided as a drag ends, so it does not come and go under the pointer.
+  const fits = room - (railed ? RAIL_REM * rem : column.width) >= PANE_ROOM;
+  const [beside, setBeside] = useState(fits);
+  if (!column.held && beside !== fits) setBeside(fits);
 
   return (
     <SideContext.Provider value={{ spec, column, railed, setRailed }}>
+      <OnDocument column={column} railed={railed} />
       {/* Not laid out (a test's page): the window says it. */}
       <PaneRoom.Provider value={room === 0 ? null : beside}>{children}</PaneRoom.Provider>
     </SideContext.Provider>
