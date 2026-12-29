@@ -717,7 +717,9 @@ any field the rule does not know. A row (the iPhone's Inbox), a menu (the
 Mac's) or a notification approves only with `whole`, every line drawn uncut;
 without it the yes there opens the card, as it does in the iPhone's Inbox at
 the accessibility text sizes. An app from before `whole` is told `openFirst`
-of every ask, which it opens. Deny is offered everywhere.
+of every ask, which it opens. Deny is offered everywhere. The opened card
+draws what the title cannot hold as `blocks`, a long one with how much more
+there is and a press that opens it in place.
 
 **Settled.** However an ask settles (decided anywhere, or lapsed), each phone
 it was pushed to gets a background push, `apns-push-type: background`,
