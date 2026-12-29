@@ -11,10 +11,11 @@ import type { KosVersion } from "./version.js";
  * it has no Docker socket. They meet in a folder of KOS's home, which the
  * host reads and writes as KOS's own uid:
  *
- * - `requests/request.json`, written here: "update now". One fixed shape,
- *   no field that names a repository, branch, commit or command; the host
- *   checks it, removes it, and does what its nightly update would do,
- *   sooner. A folder of its own, which the host's path unit watches.
+ * - `requests/request.json`, written here: "update now" or "check now". One
+ *   fixed shape, no field that names a repository, branch, commit or
+ *   command; the host checks it, removes it, and does what its nightly
+ *   update, or its hourly look, would do, sooner. A folder of its own, which
+ *   the host's path unit watches.
  * - `config.json`, written here: the nightly update on or off, and its hour.
  * - `status.json`, written by the host: what it is doing and did last, and
  *   whether a newer commit whose checks passed waits. Shown, never obeyed.
@@ -42,7 +43,7 @@ export const DEFAULT_UPDATE_HOUR = 4;
 
 export type UpdaterState = "idle" | "waiting" | "building" | "starting";
 export type UpdateResult = "updated" | "built" | "refused" | "failed" | "skipped" | "held";
-export type ChecksState = "success" | "pending" | "failure" | "none" | "unreachable";
+export type ChecksState = "success" | "pending" | "failure" | "full-failure" | "none" | "unreachable";
 
 export interface UpdateStatus {
   /** When the host last ticked, ms. */
@@ -58,6 +59,11 @@ export interface UpdateStatus {
   checkedAt: number | null;
   /** An Update now the host took and is still working on, since when, ms. */
   requested: number | null;
+  /** Why the host's last look at origin saw nothing; null when it saw it, and from an updater that does not say. */
+  checkProblem: string | null;
+  /** When the host takes another Update now, and another Check now, ms: it takes a few of each an hour. Null when it takes one now. */
+  nextAsk: number | null;
+  nextCheck: number | null;
   /** The head of the branch on origin, when it is not what KOS runs. */
   /** `held`: the files in it that the host never takes unattended (Compose, images, the updater, workflows). */
   available: { sha: string; count: number | null; ci: ChecksState; held: string[] } | null;
@@ -76,7 +82,7 @@ const RESULTS: readonly UpdateResult[] = ["updated", "built", "refused", "failed
 const REPO_FILE = /^[A-Za-z0-9._/-]{1,200}( \(a symlink\))?$/;
 /** What stands for a held file whose name is not plain: it is still held, and still counted. */
 export const ODD_NAME = "(a file with an unusual name)";
-const CHECKS: readonly ChecksState[] = ["success", "pending", "failure", "none", "unreachable"];
+const CHECKS: readonly ChecksState[] = ["success", "pending", "failure", "full-failure", "none", "unreachable"];
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined => (list.includes(v as T) ? (v as T) : undefined);
 const line = (v: unknown): string | null => (typeof v === "string" && v ? v.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, " ").slice(0, LINE_MAX) : null);
@@ -123,6 +129,9 @@ export function readUpdateStatus(dir: string): UpdateStatus | null {
     detail: line(raw.detail),
     checkedAt: when(raw.checkedAt),
     requested: when(raw.requested),
+    checkProblem: line(raw.checkProblem),
+    nextAsk: when(raw.nextAsk),
+    nextCheck: when(raw.nextCheck),
     available: availSha
       ? {
           sha: availSha,
@@ -147,15 +156,18 @@ function writeWhole(dir: string, name: string, body: string): void {
 }
 
 /**
- * Asks the host's updater to update now. The request says only that, when,
- * and by whom: the host updates the branch its checkout is on, to the head
- * whose checks passed, once no chat is mid-turn, as at night.
+ * Asks the host's updater to update now, or to look at origin and change
+ * nothing. The request says only that, when, and by whom: the host updates
+ * the branch its checkout is on, to the head whose checks passed, once no
+ * chat is mid-turn, as at night.
  */
-export function requestUpdate(dir: string, now: number = Date.now()): void {
-  writeWhole(join(dir, "requests"), "request.json", `${JSON.stringify({ v: 1, action: "update", at: now, by: "dashboard" })}\n`);
+export function requestUpdate(dir: string, action: "update" | "check", now: number = Date.now()): void {
+  // The host reads one request, and an update looks first: a check never takes its place.
+  if (action === "check" && pendingRequest(dir) !== null) return;
+  writeWhole(join(dir, "requests"), "request.json", `${JSON.stringify({ v: 1, action, at: now, by: "dashboard" })}\n`);
 }
 
-/** When an Update now was asked for that the host has not yet taken, ms; null when none waits. */
+/** When an Update now or a Check now was asked for that the host has not yet taken, ms; null when none waits. */
 export function pendingRequest(dir: string): number | null {
   const text = readSmall(join(dir, "requests", "request.json"), 1024);
   if (text === null) return null;
@@ -276,7 +288,7 @@ export interface UpdateView {
   running: boolean;
   status: UpdateStatus | null;
   config: UpdateConfig;
-  /** An Update now not yet taken by the host, ms. */
+  /** An Update now or a Check now not yet taken by the host, ms. */
   requested: number | null;
   available: { sha: string; count: number | null } | null;
 }

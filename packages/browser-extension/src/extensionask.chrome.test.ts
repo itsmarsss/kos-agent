@@ -1,0 +1,77 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { READY, call, devtools, events, openPage, popup, startExtension, stopExtension, until } from "../test/extensionrig.js";
+
+/**
+ * An ask in the side panel, in a real Chrome at a panel's width: every line
+ * the host sends with it can be reached above its Approve. Skipped without a
+ * Chrome or a build.
+ */
+
+const ASK = {
+  id: "a1",
+  tool: "browser.act",
+  title: "Click the button “Place order”",
+  place: "In your Chrome on portal.example.com",
+  said: "Placing the flour order you asked for on Monday, 20 kg at the usual price.",
+  notice: "KOS read portal.example.com, so it asks before acting on a page, even in Auto.",
+  warns: true,
+  after: "After reading: portal.example.com",
+  detached: "The chat that asked has stopped; approving runs it now and the result goes to its chat.",
+  detail: "acts on a checkout or payment page",
+  post: `Open 8 to 2 this weekend. ${"Rye, brioche and rolls. ".repeat(20)}Last line of the post.`,
+  args: JSON.stringify({ actions: [{ click: "@e12" }] }),
+};
+
+describe.skipIf(!READY)("an ask in the side panel", () => {
+  beforeEach(startExtension, 60_000);
+  afterEach(stopExtension);
+
+  it("has every line it came with reachable above Approve, inside a panel's width", async () => {
+    const panel = await openPage(`chrome-extension://${new URL((await devtools.evaluate(popup, "location.href")) as string).host}/panel.html`);
+    const read = <T>(expression: string): Promise<T> => devtools.evaluate(panel, expression) as Promise<T>;
+    await devtools.send("Emulation.setDeviceMetricsOverride", { width: 380, height: 680, deviceScaleFactor: 1, mobile: false }, panel);
+    await until(() => events.some((e) => e.name === "chat.open"));
+    await call("chat.show", { conversation: "c1", chat: "c1", title: "Weekend post", messages: [{ role: "you", text: "Order the flour" }], takesChat: true });
+    const expiresAt = Date.now() + 600_000;
+    const ask = async (approval: Record<string, unknown>): Promise<void> => {
+      expect(await call("chat.ask", { approval: { ...approval, expiresAt } })).toMatchObject({ ok: true });
+      for (let i = 0; i < 100 && !(await read("!!document.querySelector('.kos-ask-yes')")); i++) await until(() => false, 100);
+      await until(() => false, 600);
+    };
+    /** Scrolled to, the element holding these words is what is seen there; and how far down the card it stands. */
+    const reached = (words: string): Promise<{ seen: boolean; fits: boolean; above: boolean }> =>
+      read(`(async () => {
+        const card = document.querySelector(".kos-ask"), words = ${JSON.stringify(words)};
+        const el = [...card.querySelectorAll("p, pre")].find((e) => e.textContent.includes(words) && !e.closest(".collapse"));
+        if (!el) return { seen: false, fits: false, above: false };
+        el.scrollIntoView({ block: "end", behavior: "instant" });
+        await new Promise((r) => setTimeout(r, 120));
+        const box = el.getBoundingClientRect(), at = document.elementFromPoint(box.left + 12, box.bottom - 8);
+        return { seen: !!at && el.contains(at), fits: box.left >= 0 && box.right <= innerWidth && el.scrollHeight <= el.clientHeight + 1, above: box.bottom <= card.querySelector(".kos-ask-yes").getBoundingClientRect().top };
+      })()`);
+    const whole = { seen: true, fits: true, above: true };
+
+    // A fixed post is drawn in the title's place, so it is asked with and without one.
+    await ask({ ...ASK, post: undefined });
+    for (const line of [ASK.title, ASK.place, ASK.said, ASK.notice, ASK.after, ASK.detached]) expect(await reached(line), line).toEqual(whole);
+    expect(await read("document.querySelector('.kos-ask-notice').classList.contains('kos-ask-detached')")).toBe(true);
+    await call("chat.settled", { approval: "a1" });
+    for (let i = 0; i < 100 && (await read("!!document.querySelector('.kos-ask')")); i++) await until(() => false, 100);
+    await ask({ ...ASK, id: "a2" });
+    for (const line of ["Last line of the post.", ASK.notice, ASK.after, ASK.detached]) expect(await reached(line), line).toEqual(whole);
+
+    // Its own words for why are a press away, and Approve is reached under it all.
+    await read("void document.querySelector('.ask-details-toggle').click()");
+    await until(() => false, 600);
+    expect(await read<string>("document.querySelector('.ask-details-why').innerText")).toContain(ASK.detail);
+    const yes = await read<boolean>(`(async () => {
+      const yes = document.querySelector(".kos-ask-yes");
+      yes.scrollIntoView({ block: "end", behavior: "instant" });
+      await new Promise((r) => setTimeout(r, 120));
+      const box = yes.getBoundingClientRect();
+      return yes.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) && box.right <= innerWidth;
+    })()`);
+    expect(yes).toBe(true);
+  }, 60_000);
+});

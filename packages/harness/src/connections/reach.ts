@@ -31,7 +31,7 @@ function state(view: AccountView, vault: string | undefined): string {
   if (view.server?.connected) return `connected, reads ${reads.join(", ")}`;
   if (vault) return /locked/.test(vault) ? `vault locked; its tools come back once the owner opens the vault under ${VAULT}` : `no vault; its tools come back once the owner makes one under ${VAULT}`;
   if (view.jailProblem || view.server?.error) return `not running; the owner can see why under ${WHERE}`;
-  return "starting; its tools work once its server is up";
+  return "starting; a call waits for its server";
 }
 
 /** The Connections note, or none when no account was ever added. */

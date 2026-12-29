@@ -1,7 +1,7 @@
 import { QUEUED_STORY } from "@kos/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { asked, drawn, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, nameOf, replacedBy, saidAgain, sent, settled, shown, statused, storyParts, toldNow, wordsOf, type Chat } from "./chat.js";
+import { asked, askShown, drawn, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, nameOf, replacedBy, saidAgain, sent, settled, shown, statused, storyParts, toldNow, wordsOf, type Chat } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -572,5 +572,17 @@ describe("one of the owner's messages said again", () => {
     const noted = shown(chat, { conversation: "c1", messages, ids: true, rewind: true, notice: { text: "Compacted.", mid: "m2" } });
     const c = saidAgain(noted, { line: 0, at: 1 }, "n1", { words: "Compare those" });
     expect(shown(c, { conversation: "c1", messages: [{ role: "you", text: "Compare those", mid: "n1", at: 9 }], ids: true }).extras).toEqual([]);
+  });
+});
+
+describe("an ask's card in the panel", () => {
+  it("is laid out from all the host sent: what it does, its post, and every warning", () => {
+    const sent = { title: "Click the button “Place order”", said: "Place the flour order", place: "In your Chrome", notice: "Acts on a checkout.", warns: true, after: "After reading: portal.example.com", detached: "The chat that asked has stopped.", detail: "Beyond Auto.", post: "Open 8 to 2 this weekend.", always: "Always allow", alwaysTip: "Kept here." };
+    expect(askShown({ id: "7", tool: "browser.act", ...sent })).toMatchObject(sent);
+  });
+
+  it("is titled by the words an older host sent, and says its reason", () => {
+    expect(askShown({ id: "7", tool: "files.rm", summary: "Delete notes.md", reason: "deletes a file" })).toMatchObject({ title: "Delete notes.md", risk: "Deletes a file" });
+    expect(askShown({ id: "7", tool: "files.rm" }).title).toBe("files.rm");
   });
 });

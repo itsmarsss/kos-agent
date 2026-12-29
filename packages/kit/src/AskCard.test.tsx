@@ -230,11 +230,14 @@ describe("a card in a surface's own frame", () => {
     expect(container.querySelector(".kos-ask-steps")).not.toBeNull();
   });
 
-  it("leaves the title to a head that says it already, and still draws a fixed post whole", () => {
-    const { container, unmount } = card(vi.fn(), { untitled: true });
+  it("leaves the title to a head that says it in the same words, and still draws a fixed post whole", () => {
+    const { container, unmount } = card(vi.fn(), { under: view.title });
     expect(container.querySelector(".kos-ask-title")).toBeNull();
     unmount();
-    const posted = card(vi.fn(), { untitled: true, view: { ...view, post: "Open 8 to 2 this weekend." } });
+    const named = card(vi.fn(), { under: "Pay on portal.example.com" });
+    expect(named.container.querySelector(".kos-ask-title")?.textContent).toBe(view.title);
+    named.unmount();
+    const posted = card(vi.fn(), { under: view.title, view: { ...view, post: "Open 8 to 2 this weekend." } });
     expect(posted.container.querySelector(".kos-ask-title")?.textContent).toBe("Fixed post");
     expect(posted.container.querySelector(".kos-ask-post")?.textContent).toBe("Open 8 to 2 this weekend.");
   });

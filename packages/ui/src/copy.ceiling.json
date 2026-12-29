@@ -106,7 +106,7 @@
   "packages/ui/src/settings/Security.tsx": [160, 8],
   "packages/ui/src/settings/System.tsx": [71, 9],
   "packages/ui/src/settings/TaskSheet.tsx": [9, 0],
-  "packages/ui/src/settings/Updates.tsx": [107, 61],
+  "packages/ui/src/settings/Updates.tsx": [77, 10],
   "packages/ui/src/settings/needs.ts": [71, 0],
   "packages/ui/src/settings/upkeep.tsx": [126, 0],
   "packages/ui/src/settings/vault.tsx": [99, 0],
