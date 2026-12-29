@@ -60,10 +60,10 @@ function shown(el: HTMLElement): number {
   return much;
 }
 
-/** Whether `el` lies along most of the window's top at this moment. */
-function atTop(el: HTMLElement): boolean {
+/** Whether `el` lies along most of the window's top, `width` across, at this moment. */
+function atTop(el: HTMLElement, width: number): boolean {
   const { left, right, top, bottom } = el.getBoundingClientRect();
-  return top <= 1 && bottom > 1 && Math.min(right, innerWidth) - Math.max(left, 0) >= innerWidth / 2;
+  return top <= 1 && bottom > 1 && Math.min(right, width) - Math.max(left, 0) >= width / 2;
 }
 
 /** The layer `el` is drawn in over the page: the outermost z-index round it. */
@@ -78,7 +78,8 @@ function layerOf(el: HTMLElement): number {
 
 /** What the strip comes to now, as a colour with nothing behind it. */
 function colourNow(): string {
-  const over = [...grounds].filter(atTop).map((el) => ({ el, layer: layerOf(el) }));
+  const width = strip?.getBoundingClientRect().width ?? 0;
+  const over = [...grounds].filter((el) => width > 0 && atTop(el, width)).map((el) => ({ el, layer: layerOf(el) }));
   over.sort((a, b) => a.layer - b.layer || (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   let rgb = page;
   for (const { el } of over) {

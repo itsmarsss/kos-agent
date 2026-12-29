@@ -22,6 +22,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
   document.head.innerHTML = '<meta name="theme-color" content="#0c0e12">';
   stop = startTopStrip();
+  document.querySelector(".kos-top-strip")!.getBoundingClientRect = () => ({ width: 1024 }) as DOMRect;
   setPageGround("#ffffff");
 });
 afterEach(() => {
