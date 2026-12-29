@@ -1649,8 +1649,14 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--text); font-size: var(--text-md); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .list-row--compact .list-row-title, .list-rows--bare .list-row-title { font-weight: 400; font-size: var(--text-base); }
 .list-row-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* One line that ends in one ellipsis where the room does: the first bits whole, the last ones gone first. */
-.list-row-meta { display: block; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; text-overflow: ellipsis; }
+.list-row-meta { color: var(--faint); font-size: var(--text-sm); }
+/* One line of bits, each whole, cut with four letters or more to read, or left out with its dot: one whose start does not fit goes to a line under this one, which is not drawn. The first grows first, so the last are cut first. */
+.list-row-meta, .tile-bits { display: flex; flex-wrap: wrap; min-width: 0; height: 1lh; overflow: hidden; }
+.list-row-bit { flex: 1 1 5.5em; max-width: max-content; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.list-row-bit:first-child { flex-grow: 1000; }
+/* A mark before its words is part of the start; a pill is never cut. */
+.list-row-bit:has(svg, .project-mark, .face, .cal-dot) { flex-basis: 7.5em; }
+.list-row-bit:has(> .pill) { flex: none; }
 .list-row-bit + .list-row-bit::before { content: "·"; padding: 0 6px; opacity: 0.6; }
 .list-row-trail { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; pointer-events: none; }
 .list-row-trail > * { pointer-events: auto; }
@@ -1860,15 +1866,15 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .tile:has(.tile-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile-meta, .tile-note { display: block; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--text-sm); line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
 .tile-meta { display: flex; }
-.tile-bits { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tile-time { flex: none; }
-.tile-bits:not(:empty) + .tile-time::before { content: "·"; padding: 0 6px; opacity: 0.6; }
+/* The time at the tile's own edge, as a row's is: a bit left out leaves no hole before it. */
+.tile-bits { flex: 1; }
+.tile-time { flex: none; margin-left: 10px; }
 .tile-note { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .tile-note > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tile-note[data-tone="danger"] { color: var(--danger); }
 .tile-note[data-tone="warn"] { color: var(--warn); }
 /* What a tile holds beside its words (an ask's buttons) is over the tile's own press. */
-.tile > :not(.tile-lead, .tile-words) { position: relative; z-index: 1; }
+.tile > :not(.tile-lead, .tile-words, .hold-more) { position: relative; z-index: 1; }
 /* Drawn only on a phone, where a row keeps one thing at its end: its time, after its meta. */
 @media (max-width: 640px) {
   :where([data-phone]) :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card:not(.kblock, .tile), .empty):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border: 0; border-radius: 0; background: none; box-shadow: none; }

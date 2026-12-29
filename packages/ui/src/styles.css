@@ -6105,8 +6105,9 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .runs-rows { display: flex; flex-direction: column; gap: 18px; }
 /* On a phone, groups as far apart as every phone list's (and Blobs'). */
 @media (max-width: 640px) { .runs-rows, .agents-rows { gap: var(--stack-gap, 14px); } }
-.runs-project-bit { display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
-.runs-project-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; flex: none; }
+/* A mark in a line of bits stands in its words, so they are cut and not the two together. */
+.list-row-bit :is(.project-mark, .face) { display: inline-grid; margin-right: 5px; vertical-align: middle; }
+.list-row-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; }
 .runs-project .sel-button { height: var(--control-h-sm); box-sizing: border-box; }
 .runs-step-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
 .runs-step-dot { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
@@ -6579,7 +6580,7 @@ html.has-presenter { overflow: hidden; }
 .artifact-tile .artifact-thumb img { border-radius: 0; }
 .artifact-tile .artifact-thumb-mark svg { width: 20px; height: 20px; }
 .artifact-tile .tile-words { align-self: center; }
-.artifact-tile .artifact-card-owner { display: inline-flex; vertical-align: bottom; }
+.artifact-tile .artifact-card-owner { display: inline; }
 .artifact-tile .artifact-card-owner::before { content: none; }
 @media (max-width: 640px) {
   .artifacts-bar { border-bottom: 0; padding-bottom: 4px; }

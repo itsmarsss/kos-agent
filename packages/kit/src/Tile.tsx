@@ -19,7 +19,7 @@ export interface TileProps {
   lead?: ReactNode;
   /** The one quiet line under the title. */
   meta?: readonly ReactNode[];
-  /** When, at that line's end: the bits before it give way, never the time. */
+  /** When, at that line's right edge: the bits before it give way, never the time. */
   time?: ReactNode;
   /** One more line, only when it says something: a failure, a last line of output. */
   note?: ReactNode;

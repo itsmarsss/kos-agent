@@ -224,6 +224,34 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     }
   }, 60_000);
 
+  it("gives each part of a row's second line whole, with four letters to read, or not at all, and no hole", async () => {
+    let bits = 0;
+    let cut = 0;
+    for (const theme of ["dark", "light"])
+      for (const width of [320, 375, 1280])
+        for (const route of ["artifacts", "projects", "blobs", "runs", "schedule", "memory", "inbox", "secrets"]) {
+          await open(width, `/${route}`, `&theme=${theme}`, 700);
+          await shoot(`meta-${route}-${width}-${theme}`);
+          const seen = await value<{ said: string; whole: boolean; start: boolean }[]>(`[...document.querySelectorAll(".list-row-meta, .tile-bits")].flatMap((line) => [...line.children].flatMap((b) => {
+            const at = b.getBoundingClientRect();
+            if (!at.width || at.top >= line.getBoundingClientRect().bottom - 1) return [];
+            const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), mark = b.querySelector(".project-mark");
+            let t, n = 0, right = at.left;
+            while (n < 4 && (t = walk.nextNode())) { if (mark?.contains(t)) continue; const r = document.createRange(), take = Math.min(4 - n, t.length); r.setStart(t, 0); r.setEnd(t, take); right = r.getBoundingClientRect().right; n += take; }
+            const whole = b.scrollWidth <= b.clientWidth + 1;
+            return [{ said: b.textContent, whole, start: whole || right <= at.right - 6 }];
+          }))`);
+          bits += seen.length;
+          cut += seen.filter((b) => !b.whole).length;
+          expect(seen.filter((b) => !b.start), `${route} at ${width}`).toEqual([]);
+          expect(await value<number>(`Math.max(0, ...[...document.querySelectorAll(".tile-meta")].map((m) => m.getBoundingClientRect().right - m.lastElementChild.getBoundingClientRect().right))`), `${route}'s times at ${width}`).toBeLessThanOrEqual(0.5);
+          // As far in from the tile's edge as its lead is from the other.
+          expect(await value<number>(`Math.max(0, ...[...document.querySelectorAll(".tile")].map((t) => { const at = t.getBoundingClientRect(); return Math.abs(at.right - t.querySelector(".tile-words").getBoundingClientRect().right - (t.querySelector(".tile-lead").getBoundingClientRect().left - at.left)); }))`), `${route}'s tiles at ${width}`).toBeLessThanOrEqual(1);
+        }
+    // Some were met, and some that had to be cut.
+    expect([bits > 100, cut > 0]).toEqual([true, true]);
+  }, 180_000);
+
   it("cuts no page's title beside the button that makes one, down to 320", async () => {
     for (const theme of ["dark", "light"])
       for (const width of [375, 320])
