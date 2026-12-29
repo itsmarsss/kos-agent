@@ -126,7 +126,7 @@ html, body { overscroll-behavior-y: none; }
 .kos-menu--sheet { --menu-x: 16px; position: absolute; inset: auto 0 var(--kb-inset, 0px); gap: 0; min-width: 0; max-width: none; max-height: calc(100% - var(--safe-top, 0px) - 2.5rem); padding: 14px 0 calc(6px + var(--safe-bottom, 0px)); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; overflow: hidden; }
 .kos-menu-about { flex: none; display: flex; align-items: center; gap: 12px; min-height: 42px; box-sizing: border-box; padding: 3px var(--menu-x) 9px; border-bottom: 1px solid var(--line); }
 .kos-menu-about > div { min-width: 0; }
-.kos-menu-about p { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 0.9375rem; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.kos-menu-about p { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--text-lg); line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
 .kos-menu-about small { display: block; color: var(--muted); font-size: var(--text-sm); }
 .kos-menu-mark, .kos-menu--sheet .kos-menu-tick { flex: none; display: grid; place-items: center start; min-width: 20px; }
 .kos-menu-mark { color: var(--muted); }
@@ -135,7 +135,7 @@ html, body { overscroll-behavior-y: none; }
 .kos-menu--sheet[data-sizing] .menu-more { display: none; }
 .kos-menu--sheet .kos-menu-back { flex: none; margin: -10px -12px -10px -14px; }
 .kos-menu-list > .menu-more { --in: 0px; --gap: 0px; }
-.kos-menu--sheet .kos-menu-row { min-height: 44px; gap: 12px; padding: 5px var(--menu-x); border-radius: 0; font-size: 0.9375rem; }
+.kos-menu--sheet .kos-menu-row { min-height: 44px; gap: 12px; padding: 5px var(--menu-x); border-radius: 0; font-size: var(--text-lg); }
 /* What destroys has its rule here whatever its menu says. */
 .kos-menu--sheet .kos-menu-row:is(.is-divided, .is-danger) { position: relative; margin-top: 5px; }
 .kos-menu--sheet .kos-menu-row:is(.is-divided, .is-danger)::before { content: ""; position: absolute; border-top: 1px solid var(--line); inset-inline: 0; top: -3px; }
@@ -146,9 +146,9 @@ html, body { overscroll-behavior-y: none; }
 .kos-menu--sheet .kos-menu-facts { max-width: none; margin: 4px 0 0; padding: 10px var(--menu-x) 6px; }
 .kos-menu--sheet:has(> .kos-leaves:not([data-leaving]) > .confirm-pop) > :is(.kos-menu-about, .kos-menu-list), .kos-menu--sheet > .kos-leaves[data-leaving] { display: none; }
 .kos-menu--sheet > .kos-leaves > .confirm-pop { width: auto; max-width: none; padding: 8px var(--menu-x) 10px; border: 0; background: none; box-shadow: none; }
-.kos-menu--sheet .confirm-pop .confirm-text { font-size: 0.9375rem; }
+.kos-menu--sheet .confirm-pop .confirm-text { font-size: var(--text-lg); }
 .kos-menu--sheet .confirm-pop .confirm-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
-.kos-menu--sheet .confirm-pop .confirm-acts > .btn { min-height: 44px; justify-content: center; font-size: 0.9375rem; }
+.kos-menu--sheet .confirm-pop .confirm-acts > .btn { min-height: 44px; justify-content: center; font-size: var(--text-lg); }
 
 /* —— KOS at work, before it has a step to show —— */
 .live-dots { display: inline-flex; gap: 3px; flex-shrink: 0; }
@@ -1224,7 +1224,7 @@ p.list-loading { padding: 4px 0; }
   .box-menu-body .box-menu-chips button { min-height: 34px; padding: 0 9px; }
 }
 /* In a phone's sheet: its gutters, its rows and their size. */
-.kos-menu-list > .box-menu-body { padding: 14px var(--menu-x) 6px; overflow: visible; font-size: 0.9375rem; }
+.kos-menu-list > .box-menu-body { padding: 14px var(--menu-x) 6px; overflow: visible; font-size: var(--text-lg); }
 .kos-menu-list .box-menu-body > hr { width: auto; margin-inline: calc(-1 * var(--menu-x)); }
 .kos-menu-list .box-menu-rows { gap: 0; margin-inline: calc(-1 * var(--menu-x)); }
 .kos-menu-list .box-menu-rows > * { padding-inline: var(--menu-x); border-radius: 0; }
