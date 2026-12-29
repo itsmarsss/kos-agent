@@ -349,6 +349,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     const paused = a.job ? !a.job.enabled : false;
     return {
       label: titleOf(a.name),
+      mark: <Face seed={a.name} look={a.face ?? {}} size={24} label="" />,
       items: heldItems(
         [
           { label: "Open", act: () => latestActs.current?.open(id) },

@@ -2368,6 +2368,7 @@ export function ChatsPage({
             onClose={closeMenu}
             anchor={menuAnchor}
             label={`Actions for ${c.title}`}
+            about={{ name: c.title }}
             items={chatItems(c)}
           >
             {/* Asked once, beside the item: delete is the one thing here that cannot be undone, and a menu item that does it on one click is a trap beside Archive. */}
@@ -2638,7 +2639,7 @@ export function ChatsPage({
                                   <MoreIcon />
                                 </IconButton>
                               )}
-                              <Menu open={live && menuFor === menuKey} onClose={closeMenu} anchor={menuAnchor} label={`Actions for ${p.name}`}>
+                              <Menu open={live && menuFor === menuKey} onClose={closeMenu} anchor={menuAnchor} label={`Actions for ${p.name}`} about={{ name: p.name }}>
                                 <ConfirmButton
                                   role="menuitem"
                                   className="kos-menu-row is-danger"

@@ -146,6 +146,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
     const archived = p.status === "archived";
     return {
       label: p.name,
+      mark: <span className="hero-mark hero-mark--sm hero-mark--letter project-tile-mark" style={markStyle(p.slug, p.colour)}>{markLetter(p.name)}</span>,
       items: heldItems([
         { label: "Open", act: () => onOpen(p.slug) },
         { label: "Details", act: () => setShown(p.slug) },

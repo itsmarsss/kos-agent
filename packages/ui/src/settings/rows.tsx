@@ -261,6 +261,7 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
       onClose={() => setOpen(false)}
       anchor={narrow ? face : more}
       label={`${label}'s actions`}
+      about={{ name: label }}
       items={verbs.map((a, i) => ({
         label: a.confirm ? `${a.label}…` : a.label,
         ...(a.danger ? { danger: true, divided: true } : {}),

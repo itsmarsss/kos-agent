@@ -211,7 +211,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const hostFinder = useHostFinder();
   /** What the pane shows over the list, asked for: Info, or the file a finger tapped. */
   const [info, setInfo] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[]; label: string; about?: MenuAbout } | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[]; label: string; about: MenuAbout } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [dragged, setDragged] = useState<ReadonlySet<string>>(new Set());
   const [moving, setMoving] = useState<string[] | null>(null);
@@ -639,17 +639,25 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const divide = (items: MenuItem[]): MenuItem[] => items.map((item, i) => (i === 0 ? { ...item, divided: true } : item));
   /** A panel's one menu: how it is shown and sorted, then what can be done to what is chosen, or here. */
   const moreItems = (): MenuItem[] => [...viewItems(), ...divide(sortItems()), ...divide(held.length ? itemsFor(held) : inFolder ? folderItems() : [])];
+  type Called = { label: string; about: MenuAbout };
+  /** What a menu is called: by the one thing it is for, or by how many. */
+  const calledFor = (entries: readonly Pick<DirEntry, "name" | "kind">[]): Called => {
+    const one = entries.length === 1 ? entries[0] : undefined;
+    const name = one?.name ?? `${entries.length} items`;
+    return { label: `Actions for ${name}`, about: { name, ...(one ? { mark: <FileIcon name={one.name} kind={one.kind} size={20} /> } : {}) } };
+  };
+  const calledHere = (label: string): Called => ({ label, about: { name: pathSteps.at(-1)?.name ?? title } });
   /** The menu for what is chosen, or for the folder when nothing is: the menu key, Shift+F10. */
   const keyMenu = (): void => {
     const rowEl = leadPath ? [...(main.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === leadPath) : undefined;
     const r = (rowEl ?? main.current)?.getBoundingClientRect();
     const at = r ? { x: r.left + 24, y: rowEl ? r.bottom : r.top + 24 } : { x: 0, y: 0 };
-    if (held.length) setMenu({ at, items: itemsFor(held), label: `Actions for ${held.length === 1 ? held[0]!.name : `${held.length} items`}` });
-    else if (inFolder) setMenu({ at, items: folderItems(), label: "Folder actions" });
+    if (held.length) setMenu({ at, items: itemsFor(held), ...calledFor(held) });
+    else if (inFolder) setMenu({ at, items: folderItems(), ...calledHere("Folder actions") });
   };
-  const menuUnder = (button: HTMLElement, items: MenuItem[], label: string): void => {
+  const menuUnder = (button: HTMLElement, items: MenuItem[], called: Called): void => {
     const r = button.getBoundingClientRect();
-    setMenu({ at: { x: r.right, y: r.bottom + 4 }, items, label });
+    setMenu({ at: { x: r.right, y: r.bottom + 4 }, items, ...called });
   };
 
   /** What a pane says can be done to what it shows: Open first, then Ask KOS; on a phone the pair sits at the thumb, Open last. */
@@ -675,7 +683,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
               <DownloadIcon size={15} />
             </IconButton>
           )}
-          <IconButton label="More" onClick={(e) => menuUnder(e.currentTarget, items, `Actions for ${entry.name}`)}>
+          <IconButton label="More" onClick={(e) => menuUnder(e.currentTarget, items, calledFor([entry]))}>
             <MoreIcon />
           </IconButton>
         </>
@@ -772,7 +780,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           },
         ];
     const last = items.findIndex((item) => item.danger);
-    setMenu({ at, items: last < 0 ? [...items, ...select] : [...items.slice(0, last), ...select, ...items.slice(last)], label: `Actions for ${entry.name}`, about: { name: entry.name, mark: <FileIcon name={entry.name} kind={entry.kind} size={20} /> } });
+    setMenu({ at, items: last < 0 ? [...items, ...select] : [...items.slice(0, last), ...select, ...items.slice(last)], ...calledFor([entry]) });
   };
   const h: RowHandlers = {
     hold: holdRow,
@@ -1132,7 +1140,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         Trash
       </button>
       {/* In words, as its neighbours are: an icon's finger box would lie over the × beside it. */}
-      <button type="button" className="btn btn--sm" disabled={choice.chosen.size === 0} onClick={(e) => menuUnder(e.currentTarget, itemsFor(held), `Actions for ${held.length === 1 ? held[0]!.name : `${held.length} items`}`)}>
+      <button type="button" className="btn btn--sm" disabled={choice.chosen.size === 0} onClick={(e) => menuUnder(e.currentTarget, itemsFor(held), calledFor(held))}>
         More
       </button>
     </BulkBar>
@@ -1183,7 +1191,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           const keep = heldPaths.includes(entry.path);
           const entries = keep ? held : [entry];
           if (!keep) point(entry.path);
-          setMenu({ at: { x: e.clientX, y: e.clientY }, items: itemsFor(entries), label: `Actions for ${entries.length === 1 ? entry.name : `${entries.length} items`}` });
+          setMenu({ at: { x: e.clientX, y: e.clientY }, items: itemsFor(entries), ...calledFor(entries) });
           return;
         }
         // The menu key on the list, not a press on its ground: the menu for what is chosen.
@@ -1195,7 +1203,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         if (!inFolder) return;
         e.preventDefault();
         clearChoice();
-        setMenu({ at: { x: e.clientX, y: e.clientY }, items: folderItems(), label: "Folder actions" });
+        setMenu({ at: { x: e.clientX, y: e.clientY }, items: folderItems(), ...calledHere("Folder actions") });
       }}
       onDragStart={(e) => {
         const entry = byPath.get(rowAt(e.target) ?? "");
@@ -1284,7 +1292,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       searchable={searchable}
       query={query}
       onQuery={setQuery}
-      onMore={place.kind !== "trash" && !opened ? (button) => menuUnder(button, moreItems(), "More") : undefined}
+      onMore={place.kind !== "trash" && !opened ? (button) => menuUnder(button, moreItems(), held.length ? calledFor(held) : calledHere("More")) : undefined}
     />
   );
 

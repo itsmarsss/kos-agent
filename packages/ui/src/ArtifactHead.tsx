@@ -263,22 +263,23 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
         ) : undefined
       }
     />
-    <Menu open={exporting} onClose={() => setExporting(false)} label="Export" anchor={more} items={exports.map((item) => ({ label: item.label, act: item.act }))} />
+    <Menu open={exporting} onClose={() => setExporting(false)} label="Export" about={{ name: record.title, note: "Export" }} anchor={more} items={exports.map((item) => ({ label: item.label, act: item.act }))} />
     </>
   );
 }
 
 /** A gallery card's menu: what can be done with the artifact. */
-export function ArtifactMenu({ items, label = "More", className }: { items: MenuItem[]; label?: string; className?: string }): ReactElement | null {
+export function ArtifactMenu({ items, name, className }: { items: MenuItem[]; name: string; className?: string }): ReactElement | null {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const label = `Actions for ${name}`;
   if (!items.length) return null;
   return (
     <div className={["artifact-view-menu-wrap", className].filter(Boolean).join(" ")}>
       <IconButton ref={button} className="artifact-view-more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <MoreIcon title="" />
       </IconButton>
-      <Menu open={open} onClose={() => setOpen(false)} label={label} anchor={button}>
+      <Menu open={open} onClose={() => setOpen(false)} label={label} about={{ name }} anchor={button}>
         {items.map((item) => {
           const cls = ["kos-menu-row", item.divided && "is-divided", item.danger && "is-danger"].filter(Boolean).join(" ");
           const act = (): void => {
