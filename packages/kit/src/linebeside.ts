@@ -6,7 +6,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
  * the control centred on the two; a longer one runs the row's whole width
  * under the control.
  */
-export function useLineBeside(): RefObject<HTMLDivElement> {
+export function useLineBeside(): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement>(null);
   const mark = useCallback(() => {
     const row = ref.current;
