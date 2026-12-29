@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Steps, type StepsRow } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
+import { socket } from "./socket.js";
 import { headline, stretchesOf, TurnSteps, type StepEvent } from "./TurnSteps.js";
 
 afterEach(cleanup);
@@ -92,6 +93,51 @@ describe("what a turn's steps saw", () => {
     expect([gone.textContent, gone.disabled, gone.querySelector("img")]).toEqual(["Picture gone", true, null]);
     await new Promise((r) => setTimeout(r, 50));
     expect(signs).toHaveLength(2);
+  });
+
+  it.each([["held", true], ["not held", false]])("say so while KOS restarts, and come once it is back, with a token %s", async (_, token) => {
+    if (!token) sessionStorage.clear();
+    let said: (up: boolean) => void = () => undefined;
+    const watching = vi.spyOn(socket, "onState").mockImplementation((listener) => {
+      said = listener;
+      listener(true);
+      return () => undefined;
+    });
+    const working = fetch;
+    try {
+      const { container: c } = render(<TurnSteps items={[shot(1)]} place={`p${place++}`} />);
+      come(frames(c)[0]!);
+      await waitFor(() => expect(src(frames(c)[0]!)).toBeTruthy());
+      // Gone from under it: the picture fails, and so does the fresh address asked for.
+      vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+      fireEvent.error(c.querySelector(".step-picture img")!);
+      await waitFor(() => expect(frames(c)[0]!.textContent).toBe("Picture gone"));
+      act(() => said(false));
+      expect(frames(c)[0]!.textContent).toBe("Picture gone");
+      vi.stubGlobal("fetch", working);
+      act(() => said(true));
+      await waitFor(() => expect(src(frames(c)[0]!)).toBe(token ? "/signed/2" : "/api/frames/1"));
+      expect(frames(c)[0]!.textContent).toBe("");
+    } finally {
+      watching.mockRestore();
+    }
+  });
+
+  it("ask for no more addresses once gone", async () => {
+    vi.useFakeTimers();
+    try {
+      const { container: c } = render(<TurnSteps items={[shot(1)]} place={`p${place++}`} />);
+      come(frames(c)[0]!);
+      for (const asked of [1, 2]) {
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        expect(signs).toHaveLength(asked);
+        fireEvent.error(c.querySelector(".step-picture img")!);
+      }
+      for (let i = 0; i < 4; i++) await act(() => vi.advanceTimersByTimeAsync(900_000));
+      expect(signs).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("all come for print", async () => {
