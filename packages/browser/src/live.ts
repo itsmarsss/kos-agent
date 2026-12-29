@@ -1,7 +1,7 @@
 import { registrableDomain } from "@kos/shared";
 
 import { CdpClient, type CdpEvent } from "./cdp.js";
-import type { ChromeHost, ChromeLaunch, ChromeState } from "./chrome.js";
+import { within, type ChromeHost, type ChromeLaunch, type ChromeState } from "./chrome.js";
 import { keptSessionCookies, type CdpCookie } from "./cookies.js";
 import { PICTURE } from "./hands.js";
 import { Page, type PageLimits, type PageShot, type Session } from "./page.js";
@@ -295,8 +295,10 @@ const FRAMES_ATTACHED = { autoAttach: true, waitForDebuggerOnStart: false, flatt
 
 /** How often session cookies are given an expiry while Chrome runs. */
 const KEEP_LOGINS_MS = 60_000;
-/** How long Chrome may take to keep its cookies and close when KOS stops. */
-const SHUTDOWN_MS = 4_000;
+/** How long session cookies may take to be given an expiry as KOS stops: past it Chrome is asked to close without. */
+const LAST_KEEP_MS = 1_000;
+/** How long Chrome asked to close may take to write its cookies and go. With the above, inside the 8 s a host has to stop. */
+const CLOSE_MS = 6_000;
 /** How long an agent waits for the owner to let go of a tab before it is told the owner still has it. */
 export const HOLD_WAIT_MS = 10 * 60_000;
 /** How long the list of service workers may go quiet before it is taken as whole. */
@@ -360,7 +362,8 @@ export class BrowserLive {
   private readonly maxFps: number;
   private readonly now: () => number;
   private readonly report: (message: string) => void;
-  private closed = false;
+  /** Why no Chrome is started any more, once that is so. */
+  private closed?: string;
 
   constructor(private readonly options: BrowserLiveOptions) {
     this.maxFps = options.maxFps ?? 30;
@@ -418,7 +421,7 @@ export class BrowserLive {
 
   /** Chrome up and this end attached. */
   async ensure(): Promise<void> {
-    if (this.closed) throw new Error("the live view is closed");
+    if (this.closed) throw new Error(this.closed);
     if (this.cdp.open) return;
     if (this.dialing) return this.dialing;
     this.dialing = this.attach()
@@ -829,7 +832,7 @@ export class BrowserLive {
     if (this.cdp.open) {
       await this.cdp.send("Browser.close").catch(() => undefined);
       // Closed properly, as at shutdown, so what it writes as it closes is written before any signal.
-      await this.options.chrome.waitExit(SHUTDOWN_MS);
+      await this.options.chrome.waitExit(CLOSE_MS);
     }
     await this.options.chrome.stop();
     this.onChromeGone();
@@ -940,25 +943,27 @@ export class BrowserLive {
   /**
    * KOS stopping: sign-ins kept, and Chrome closed properly and waited for,
    * since a Chrome killed with KOS loses what it had not yet written (the
-   * cookies of the last half minute among it). A few seconds at most. A
-   * Chrome KOS started never outlives it: one this end had lost touch with
-   * is told to quit by signal, which it also takes as a proper close.
+   * cookies of the last half minute among it). A Chrome too busy to say what
+   * its cookies are is asked to close all the same, and one this end
+   * had lost touch with is closing by itself, its line gone. Either is told
+   * to quit by signal only once that time is up: a signal cuts the close
+   * short, and now and then a cookie with it. KOS waits until it has gone,
+   * since in a container it ends when KOS does, and starts no other.
    */
   async shutdown(): Promise<void> {
+    this.closed = "KOS is stopping";
     if (this.cdp.open) {
-      const closing = (async () => {
-        await this.keepLogins().catch(() => 0);
-        await this.cdp.send("Browser.close", {}, undefined, SHUTDOWN_MS).catch(() => undefined);
-        await this.options.chrome.waitExit(SHUTDOWN_MS);
-      })();
-      await Promise.race([closing, new Promise((r) => setTimeout(r, SHUTDOWN_MS * 2))]);
+      await within(this.keepLogins().catch(() => 0), LAST_KEEP_MS);
+      void this.cdp.send("Browser.close", {}, undefined, CLOSE_MS).catch(() => undefined);
     }
-    this.options.chrome.stop();
+    // One still starting has nothing to write, and its line is not cut.
+    if (this.options.chrome.state !== "starting") await this.options.chrome.waitExit(CLOSE_MS);
+    await this.options.chrome.stop();
     this.close();
   }
 
   close(): void {
-    this.closed = true;
+    this.closed ??= "the live view is closed";
     this.stopKeeping();
     this.cdp.close();
     this.targets.clear();
