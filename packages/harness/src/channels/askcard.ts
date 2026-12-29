@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { actionSteps, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, keylessArgs, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, askHead, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, keylessArgs, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
 
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
@@ -23,12 +23,16 @@ export const ALWAYS_PREFIX = "kos:always:";
 const CODE_FENCE = "```";
 const CODE_MAX = 600;
 const DETAIL_MAX = 160;
+/** The longest what stands under a list of steps may run. */
+const OTHERS_MAX = 600;
 /** How much of what the agent said before asking the card quotes. */
 const WHY_MAX = 300;
 /** A step's line past this is cut, and the whole call rides in call.json. */
 const STEP_MAX = 300;
 /** The longest an approval card's text may run: Discord takes 2,000 characters, and the line saying where it came from comes after. */
 const CARD_MAX = 1900;
+/** The longest the words of an ask with no tool may. */
+const TEXT_MAX = 1000;
 /** The longest its title may, and each line KOS adds to it: together with the small print they leave a card room for the act. */
 const HEAD_MAX = 300;
 const LINE_MAX = 140;
@@ -36,6 +40,8 @@ const LINE_MAX = 140;
 const STEPS_FILE = "steps.txt";
 /** Where the whole call goes when the card cannot show all of it. */
 const ARGS_FILE = "call.json";
+/** What an ask's own words are attached as, where a card cuts them. */
+const TEXT_FILE = "ask.txt";
 
 /** An approval card: its text, the call as files when the text cannot hold it, and whether it places a secret. */
 export interface ApprovalCard {
@@ -96,6 +102,9 @@ function unplaced(reason: string | null | undefined, view: AskView): string | un
   return (view.place ?? "").includes(said.replace(/^(on|in) /i, "")) ? undefined : said;
 }
 
+/** Parts a card has no room for. */
+const partsLeft = (n: number): string => `${n} more part${n === 1 ? "" : "s"} of this ask, whole in ${ARGS_FILE}`;
+
 /** One part of what a yes does: its name and, where it is cut, how much it is and how much is left out, then as much as fits. */
 function blockLines(b: AskBlock, max: number): string[] {
   const shown = cut(b.text, max);
@@ -134,8 +143,13 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // Who is asking, in the headline: "Recap needs your OK", not a bare command.
   const who = req.asker ? line(req.asker.name) : undefined;
   if (req.tool === undefined) {
-    const small = `-# #${req.id}${req.reason ? ` · ${req.reason}` : ""}${req.expiresAt !== undefined ? ` · lapses ${discordTime(req.expiresAt, "R")}` : ""}`;
-    return { content: noPreviews([`**${who ? `${who} needs your OK` : "Needs your OK"}** · ${req.text}`, ...said, small].join("\n")) };
+    const small = `-# #${req.id}${req.reason ? ` · ${line(req.reason)}` : ""}${req.expiresAt !== undefined ? ` · lapses ${discordTime(req.expiresAt, "R")}` : ""}`;
+    const text = cut(req.text, TEXT_MAX);
+    const whole = text === req.text;
+    return {
+      content: noPreviews([`**${who ? `${who} needs your OK` : "Needs your OK"}** · ${text}`, ...(whole ? [] : [`-# Cut where the … is, whole in ${TEXT_FILE}`]), ...said, small].join("\n")),
+      ...(whole ? {} : { files: [{ attachment: Buffer.from(`${req.text}\n`, "utf8"), name: TEXT_FILE }] }),
+    };
   }
   const tool = req.tool;
   const args = req.args ?? {};
@@ -150,6 +164,8 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   const title = cut(literal(head), HEAD_MAX);
   // A title that is cut says so, and the call goes with it whole.
   const headCut = title !== literal(head);
+  // Nor is a call too long to lay out drawn whole.
+  const partly = headCut || askHead(args) !== undefined;
   const lead = [
     `${asks} · ${title}`,
     ...(headCut ? [`-# This line is cut where the … is, whole in ${ARGS_FILE}`] : []),
@@ -176,9 +192,15 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     const lines = steps.map((s, i) => `${i + 1}. ${stepLine(s.length ? s : [{ text: "" }])}`);
     const longest = steps.some((s) => plainStep(s).length > STEP_MAX);
     const shown = lines.map((l) => cut(l, STEP_MAX));
-    const text = (n: number, more?: string): string => join([...lead, ...shown.slice(0, n), ...(more ? [`-# ${more}`] : []), small]);
+    // What the steps do not hold is under them, as many parts as leave the steps room.
+    const parts = view.blocks ?? [];
+    let held = parts.length;
+    const others = (): string[] => [...parts.slice(0, held).flatMap((b) => blockLines(b, DETAIL_MAX)), ...(held < parts.length ? [`-# ${partsLeft(parts.length - held)}`] : [])];
+    while (held > 0 && others().join("\n").length > OTHERS_MAX) held -= 1;
+    const under = others();
+    const text = (n: number, more?: string): string => join([...lead, ...shown.slice(0, n), ...(more ? [`-# ${more}`] : []), ...under, small]);
     const whole = text(shown.length, longest ? `A step is cut short here; the whole call is in ${ARGS_FILE}` : undefined);
-    if (whole.length <= CARD_MAX) return { content: whole, ...(longest || headCut ? { files: [callFile] } : {}) };
+    if (whole.length <= CARD_MAX) return { content: whole, ...(longest || partly || held < parts.length || parts.some((b) => b.text.length > DETAIL_MAX) ? { files: [callFile] } : {}) };
     // More steps than a message holds: as many as fit, and every one of them
     // in a file on the card, so none is approved unseen.
     const more = (n: number): string => `${steps.length - n} more step${steps.length - n === 1 ? "" : "s"}; every one is in ${STEPS_FILE}, the whole call in ${ARGS_FILE}`;
@@ -193,7 +215,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     // Whatever else it is given, where it goes above all, is said beside it.
     const others = (view.blocks ?? []).filter((b) => b.label !== "Post").flatMap((b) => blockLines(b, CODE_MAX));
     const whole = join([...lead, fence, view.post, fence, ...others, small]);
-    if (whole.length <= CARD_MAX) return { content: whole, ...(others.some((l) => l.includes(ARGS_FILE)) || headCut ? { files: [callFile] } : {}) };
+    if (whole.length <= CARD_MAX) return { content: whole, ...(others.some((l) => l.includes(ARGS_FILE)) || partly ? { files: [callFile] } : {}) };
     // Where it goes is still said.
     const rest = (view.blocks ?? []).filter((b) => b.label !== "Post").slice(0, 3).flatMap((b) => blockLines(b, DETAIL_MAX));
     return { content: join([...lead, `-# The post is longer than a card holds; it is whole in ${ARGS_FILE}`, ...rest, small]), files: [callFile] };
@@ -206,7 +228,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
       return join([
         ...lead,
         ...blocks.slice(0, n).flatMap((b) => blockLines(b, max)),
-        ...(left ? [`-# ${left} more part${left === 1 ? "" : "s"} of this ask, whole in ${ARGS_FILE}`] : []),
+        ...(left ? [`-# ${partsLeft(left)}`] : []),
         small,
       ]);
     };
@@ -215,7 +237,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     let n = blocks.length;
     while (max === undefined && n > 0 && text(DETAIL_MAX, n).length > CARD_MAX) n -= 1;
     const content = max === undefined ? text(DETAIL_MAX, n) : text(max);
-    const whole = !headCut && max !== undefined && blocks.every((b) => b.text.length <= max);
+    const whole = !partly && max !== undefined && blocks.every((b) => b.text.length <= max);
     return { content, ...(whole ? {} : { files: [callFile] }) };
   }
 
