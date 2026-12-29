@@ -194,13 +194,13 @@ describe("barOf, an allow-list", () => {
   });
 
   it("names a reason's kind by its words", () => {
-    expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map(barCategoryOf)).toEqual(["money", "deletes", "sends", "access", "permanent", "unknown"]);
-    expect(["changes owner or mode recursively", "writes raw bytes with dd", "git push needs the network, which a line Auto runs does not have", "runs truncate, which a chat's Auto does not run unasked", "git switch that throws away changes", "runs curl, which a chat's Auto does not run unasked"].map(barCategoryOf)).toEqual(["access", "deletes", "sends", "deletes", "deletes", "unknown"]);
+    expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map((reason) => barCategoryOf(reason))).toEqual(["money", "deletes", "sends", "access", "permanent", "unknown"]);
+    expect(["changes owner or mode recursively", "writes raw bytes with dd", "git push needs the network, which a line Auto runs does not have", "runs truncate, which a chat's Auto does not run unasked", "git switch that throws away changes", "runs curl, which a chat's Auto does not run unasked"].map((reason) => barCategoryOf(reason))).toEqual(["access", "deletes", "sends", "deletes", "deletes", "unknown"]);
   });
 
   it("warns of what may write over or move away what is there, or lands outside, and not of adding to it", () => {
-    expect(["may write over files in “sub”", "may write over “*.txt”, a name only the shell knows", "moves away “old.md”", "writes “/etc/hosts”, outside the workspace", "may write through a link it places", "runs rm, which a chat's Auto does not run unasked"].map(barCategoryOf)).toEqual(Array(6).fill("deletes"));
-    expect(["adds to “old.md”", "copies “/etc/hosts”, from outside the workspace", "go running /x/y, a program outside the workspace"].map(barCategoryOf)).toEqual(Array(3).fill("unknown"));
+    expect(["may write over files in “sub”", "may write over “*.txt”, a name only the shell knows", "moves away “old.md”", "writes “/etc/hosts”, outside the workspace", "may write through a link it places", "runs rm, which a chat's Auto does not run unasked"].map((reason) => barCategoryOf(reason))).toEqual(Array(6).fill("deletes"));
+    expect(["adds to “old.md”", "copies “/etc/hosts”, from outside the workspace", "go running /x/y, a program outside the workspace"].map((reason) => barCategoryOf(reason))).toEqual(Array(3).fill("unknown"));
   });
 
   it("calls a command plain only when the asking chat's Auto would have run it, then and now", () => {
