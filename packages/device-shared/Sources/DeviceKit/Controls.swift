@@ -627,7 +627,7 @@ public struct ToastCard: View {
   }
 }
 
-/// Why an ask asks when nothing about it warns, quietly: the web kit's `.kos-ask-notice` on the raised panel, muted.
+/// Why an ask asks when nothing about it warns: quiet words with no box, as the web kit's `.kos-ask-notice` on a phone.
 public struct QuietNote: View {
   private let text: String
 
@@ -640,10 +640,6 @@ public struct QuietNote: View {
       .font(.kos(.detail))
       .foregroundStyle(Theme.muted)
       .fixedSize(horizontal: false, vertical: true)
-      .padding(.horizontal, 8)
-      .padding(.vertical, 6)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.radiusXs, style: .continuous))
   }
 }
 
