@@ -75,7 +75,7 @@ describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
     return out.result.value;
   };
   const show = async (state: Record<string, unknown>, { height = 400, finger = false }: { height?: number; finger?: boolean } = {}): Promise<void> => {
-    await raw("Emulation.setDeviceMetricsOverride", { width: 500, height, deviceScaleFactor: 1, mobile: finger });
+    await raw("Emulation.setDeviceMetricsOverride", { width: 720, height, deviceScaleFactor: 1, mobile: finger });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: finger, maxTouchPoints: finger ? 5 : 1 });
     await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: finger ? "coarse" : "fine" }, { name: "hover", value: finger ? "none" : "hover" }] });
     await raw("Page.navigate", { url: `${base}/?n=${++n}` });
