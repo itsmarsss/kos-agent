@@ -1455,19 +1455,17 @@ describe("a Chrome's side panel", () => {
   });
 
   it("shows an ask again where KOS did not take a key's yes to it, and not where it did", async () => {
-    const { panel, pair, setChat, held } = setup();
+    const { panel, pair, setChat } = setup();
     const chrome = pair();
     setChat({ id: "chrome:owner", title: "Chrome" });
-    held.add("chrome:owner");
     await panel.requestApproval("owner", { id: "3", text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
     const asks = (): number => chrome.calls.filter((c) => c.method === "chat.ask").length;
     const before = asks();
-    let outcome: { outcome: "approved" } | undefined;
-    panel.onApproval(() => outcome);
+    panel.onApproval(() => undefined);
     chrome.event("chat.decide", { approval: "3", approved: true, keyed: true });
     await flush();
     expect(asks()).toBe(before + 1);
-    outcome = { outcome: "approved" };
+    panel.onApproval(() => ({ outcome: "approved" }));
     chrome.event("chat.decide", { approval: "3", approved: true, keyed: true });
     await flush();
     expect(asks()).toBe(before + 1);
