@@ -111,7 +111,7 @@ export const scripted = (id: string): boolean => PLANTED[id]!.html.includes("<sc
 
 /** The waits for a page with no script of its own: drawn once it has loaded, with nothing left that could change it. */
 export const STILL: Waits = { quietMs: 25, layoutMs: 25, thumbMs: 25 };
-/** The waits for a page that runs its script as it loads: what that asks for is waited for whatever these are, and the one timer among them, the 50 ms `leaving` goes by, is over within the 150 and 50. */
+/** The waits for a page that runs its script as it loads: what that asks for is waited for whatever these are, and the one timer among them, the 50 ms `leaving` goes by, is over within the 150 and 50, which run from when its frame has loaded. */
 export const PROMPT: Waits = { quietMs: 150, layoutMs: 50, thumbMs: 25 };
 
 /** A test's folder deleted once its Chrome has gone, retried while the last writes settle. */
