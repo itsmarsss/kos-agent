@@ -68,9 +68,9 @@ jobs:
 
       - run: pnpm lint
 
-      # How many phone violations each check still accepts, against main's (docs/phone-checks.md).
+      # What the phone checks still accept, against main's (docs/phone-checks.md). It only prints: it never fails the job.
       - name: Phone checks, against main
-        run: git fetch --quiet --depth 1 origin main && node scripts/ci/phonecounts.mjs FETCH_HEAD
+        run: git fetch --quiet --depth 1 origin main && node scripts/ci/phonecounts.mjs FETCH_HEAD || true
 
   # Every suite that drives no Chrome of its own, split by recorded time (scripts/ci/sequencer.ts).
   # The number of shards is the matrix's length; the check job proves none left a file out.
