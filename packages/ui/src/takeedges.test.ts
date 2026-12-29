@@ -19,6 +19,7 @@ function sized(el: Element, shown: number, whole: number): void {
 
 describe("takeEdges", () => {
   let phone = true;
+  let more = true;
   let under: Element | null = null;
   let stop: () => void;
   let row: HTMLButtonElement;
@@ -27,6 +28,7 @@ describe("takeEdges", () => {
 
   beforeEach(() => {
     phone = true;
+    more = true;
     vi.stubGlobal("matchMedia", () => ({ matches: phone }));
     document.elementFromPoint = () => under;
     Object.defineProperty(document, "scrollingElement", { configurable: true, value: document.documentElement });
@@ -35,7 +37,7 @@ describe("takeEdges", () => {
     under = row;
     clicks.length = 0;
     document.addEventListener("click", heard);
-    stop = takeEdges();
+    stop = takeEdges(() => more);
   });
   afterEach(() => {
     stop();
@@ -53,6 +55,15 @@ describe("takeEdges", () => {
     expect(touch("touchstart", row, 5, 300, 2).defaultPrevented).toBe(false);
     phone = false;
     expect(touch("touchstart", row, 5, 300).defaultPrevented).toBe(false);
+  });
+
+  it("leaves the edge to the page while the browser has no entry to slide to", () => {
+    more = false;
+    expect(touch("touchstart", row, 5, 300).defaultPrevented).toBe(false);
+    touch("touchend", row, 5, 300);
+    expect(clicks).toEqual([]);
+    more = true;
+    expect(touch("touchstart", row, 5, 300).defaultPrevented).toBe(true);
   });
 
   it("hears the touch though what is under it stops it going up (a pushed page's own pull)", () => {

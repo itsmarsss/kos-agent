@@ -7,7 +7,7 @@ import { AudienceWindow } from "./AudienceWindow.js";
 import { audienceRoute } from "./presentlink.js";
 import { clearBoot, TokenGate } from "./TokenGate.js";
 import { applyDensity, applyTheme, followOtherTabs, readDensity, readTheme } from "./theme.js";
-import { startHistory, watchStepKeys } from "./navhistory.js";
+import { keepOneEntry, startHistory, watchStepKeys } from "./navhistory.js";
 import { keepScroll } from "./scrollmemory.js";
 import { takeEdges, watchKeyboard, watchZoom } from "./touch.js";
 import { isIosApp, startServiceWorker, watchInstallPrompt } from "./pwa.js";
@@ -26,8 +26,8 @@ followOtherTabs();
 // A field typed into on a phone stays above the keyboard on screen.
 watchKeyboard();
 watchZoom();
-// On an iPhone's Home Screen the left edge is KOS's, not the system's Back: the page does not slide away under a finger.
-if (isIosApp()) takeEdges();
+// On an iPhone's Home Screen a swipe from either edge has nowhere to slide the page to: one history entry, KOS's own beside it. The left edge is taken only while the browser holds another all the same.
+if (isIosApp()) takeEdges(keepOneEntry().more);
 // What the screen measures, and what last changed of it on which page, for Settings, System, Screen: a hidden probe and a few listeners, no scroll heard, and never in the way of the app starting.
 startScreenRecorderQuietly();
 // Each entry stamped with its place, so Back and Forward are told from a link; then the keys and buttons that step.
