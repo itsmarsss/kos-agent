@@ -41,6 +41,9 @@ export function secretsNamed(text: string): string {
   return text.replace(KEYS, (key) => `[hidden, ${key.length} characters]`).replace(REF, "[secret $1]");
 }
 
+/** How many keys `secretsNamed` hides in a text. */
+export const keysIn = (text: string): number => text.match(KEYS)?.length ?? 0;
+
 const SQL_READS = /^\s*(?:select|explain|pragma|values|with)\b/i;
 const SQL_CHANGES = /\b(?:insert|update|delete|replace|create|drop|alter|truncate)\b/i;
 

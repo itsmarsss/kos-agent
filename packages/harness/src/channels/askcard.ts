@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { actionSteps, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
 
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
@@ -90,6 +90,14 @@ function unplaced(reason: string | null | undefined, view: AskView): string | un
   return (view.place ?? "").includes(said.replace(/^(on|in) /i, "")) ? undefined : said;
 }
 
+/** One part of what a yes does: its name, how much it is and how much of it is shown, then as much as fits. */
+function blockLines(b: AskBlock, max: number): string[] {
+  const shown = cut(b.text, max);
+  const left = b.text.length - shown.length;
+  const head = [literal(b.label), b.size, b.hidden, ...(left > 0 ? [`${left.toLocaleString("en-US")} characters left out where the … is, whole in ${ARGS_FILE}`] : [])].filter(Boolean).join(" · ");
+  return [`-# ${head}`, CODE_FENCE, shown.split(CODE_FENCE).join("'''"), CODE_FENCE];
+}
+
 /** What the card's small print says last: why it asks, what it is, and when it lapses. */
 function smallPrint(req: ApprovalRequest, risk: string | undefined, note: string | undefined): string {
   const lapse = req.expiresAt !== undefined ? [`lapses ${discordTime(req.expiresAt, "R")}`] : [];
@@ -102,15 +110,14 @@ export function approvalText(req: ApprovalRequest): string {
 }
 
 export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: string } = {}): ApprovalCard {
-  // The sentence the ask belongs to, first: what KOS was saying when it
-  // reached for the tool. A card that opens with the command alone is a
-  // prompt to click yes blind.
-  const said = req.why?.trim() ? [`> ${words(req.why)}`] : [];
+  // The sentence the ask belongs to, what KOS was saying when it reached for
+  // the tool: under what a yes does, and said to be KOS's.
+  const said = req.why?.trim() ? [`-# KOS said before asking: “${words(req.why.replace(/["“”]/g, ""))}”`] : [];
   // Who is asking, in the headline: "Recap needs your OK", not a bare command.
   const who = req.asker ? literal(req.asker.name) : undefined;
   if (req.tool === undefined) {
     const small = `-# #${req.id}${req.reason ? ` · ${req.reason}` : ""}${req.expiresAt !== undefined ? ` · lapses ${discordTime(req.expiresAt, "R")}` : ""}`;
-    return { content: noPreviews([...said, `**${who ? `${who} needs your OK` : "Needs your OK"}** · ${req.text}`, small].join("\n")) };
+    return { content: noPreviews([`**${who ? `${who} needs your OK` : "Needs your OK"}** · ${req.text}`, ...said, small].join("\n")) };
   }
   const tool = req.tool;
   const args = req.args ?? {};
@@ -123,10 +130,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   const steps = view.steps ?? actionSteps(tool, args, HOST_KEYS, req.targets);
   const { head, body } = steps ? { head: view.title } : splitSummary(view.title);
   const lead = [
-    ...said,
     `${asks} · ${literal(head)}`,
-    // KOS's account of the step, smaller than what the step does.
-    ...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []),
     ...(view.place ? [`-# ${literal(view.place)}`] : []),
     // Said before any yes: why it asks though the chat may be in Auto, then what the owner did not write that came first,
     // which may be what suggested this.
@@ -137,9 +141,11 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     // Said before any yes: nobody is waiting on this one's result.
     ...(view.detached ? [`⚠ ${literal(view.detached)}`] : []),
   ];
+  // KOS's account of it, after what it does and smaller.
+  const account = [...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []), ...said];
   // Offered only by the one rule every surface keeps; said why when it is not.
   const note = offersAlways(req) ? undefined : view.alwaysNote;
-  const small = smallPrint(req, view.risk, [unplaced(req.reason, view), note].filter(Boolean).join(" · ") || undefined);
+  const small = [...account, smallPrint(req, view.risk, [unplaced(req.reason, view), note].filter(Boolean).join(" · ") || undefined)].join("\n");
   const json = typeof args === "string" ? args : JSON.stringify(args, null, 2);
   const callFile = { attachment: Buffer.from(`${json}\n`, "utf8"), name: ARGS_FILE };
   const join = (lines: string[]): string => noPreviews(lines.join("\n"));
@@ -165,6 +171,26 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     const whole = join([...lead, fence, view.post, fence, small]);
     if (whole.length <= CARD_MAX) return { content: whole };
     return { content: join([...lead, `-# The post is longer than a card holds; it is whole in ${ARGS_FILE}`, small]), files: [callFile] };
+  }
+
+  if (view.blocks) {
+    const { blocks } = view;
+    const text = (max: number, n = blocks.length): string => {
+      const left = blocks.length - n;
+      return join([
+        ...lead,
+        ...blocks.slice(0, n).flatMap((b) => blockLines(b, max)),
+        ...(left ? [`-# ${left} more part${left === 1 ? "" : "s"} of this ask, whole in ${ARGS_FILE}`] : []),
+        small,
+      ]);
+    };
+    // As much of each as the card holds, then fewer of them; what is left out is counted, and all of it goes in a file.
+    const max = [CODE_MAX, CODE_MAX / 2, DETAIL_MAX].find((m) => text(m).length <= CARD_MAX);
+    let n = blocks.length;
+    while (max === undefined && n > 0 && text(DETAIL_MAX, n).length > CARD_MAX) n -= 1;
+    const content = max === undefined ? text(DETAIL_MAX, n) : text(max);
+    const whole = max !== undefined && blocks.every((b) => b.text.length <= max);
+    return { content, ...(whole ? {} : { files: [callFile] }) };
   }
 
   // The command itself, or failing that the arguments, in a code block: a
@@ -197,12 +223,12 @@ function secretCard(req: ApprovalRequest, view: AskView, said: string[], dashboa
   const where = secret?.origin ? `On ${hostOf(secret.origin)}` : view.place;
   const link = reachableUrl(dashboardUrl, `#/inbox/${encodeURIComponent(req.id)}`);
   const lines = [
-    ...said,
     `**${who}** · ${literal(secret?.label ?? view.title)}`,
-    ...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []),
     ...(where || fields ? [`-# ${literal([where, fields].filter(Boolean).join(" · "))}`] : []),
     ...(secret?.warnings ?? []).map((w) => `-# ⚠ ${literal(w)}`),
     ...(view.after ? [`⚠ ${literal(view.after)}`] : []),
+    ...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []),
+    ...said,
     // With no address a phone can open, the way there in words.
     link ? "-# A secret's use is decided on the dashboard or a paired device, never here." : `-# A secret's use is decided on the dashboard or a paired device, never here: the dashboard's Inbox, #${req.id}.`,
     smallPrint(req, view.risk, undefined),

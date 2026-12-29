@@ -508,7 +508,7 @@ function grantView(a: Record<string, unknown>, input: AskInput): AskView {
   const sites = list("sites");
   const searches = list("searches");
   const minutes = grantMinutes(a.minutes);
-  const purpose = typeof a.purpose === "string" ? a.purpose.replace(/\s+/g, " ").trim() : "";
+  const purpose = typeof a.purpose === "string" ? saidWords(a.purpose) : "";
   const after = taintLine(input.taint);
   // Stamped by KOS, never the model's: hosts the owner never named in the chat, searches holding words of private data the chat read.
   const unnamed = list("unnamed").filter((h) => sites.includes(h));
@@ -521,7 +521,7 @@ function grantView(a: Record<string, unknown>, input: AskInput): AskView {
   const sway = swayed ? "KOS chose these sites and searches after reading text you did not write, with your private data in front of it: read each line before approving. " : "";
   return {
     title: grantTitle(sites, minutes),
-    ...(purpose ? { said: showInvisible(purpose) } : {}),
+    ...(purpose ? { said: purpose } : {}),
     place: "In this chat, in KOS's browser or in your Chrome, where you may be signed in",
     steps: [
       ...sites.map((site) => [{ text: `Site ${site}${unnamed.includes(site) ? " (you did not name it)" : ""}${exposed.includes(site) ? " (holds words from your data)" : ""}` }]),
@@ -573,8 +573,29 @@ function titleAndBlocks(input: AskInput, a: Record<string, unknown>, place: stri
 /** What the blocks that hold the thing itself are called. */
 const HOLDS_IT: ReadonlySet<string> = new Set(["Command", "Python", "Script", "SQL", "Message", "Brief", "Task"]);
 
-/** An ask, as every card lays it out. */
+/** The longest KOS's own account of a step runs: it is no part of what a yes does. */
+const SAID_MAX = 200;
+
+/** The model's words as the card quotes them: on one line, capped, with no quote mark to close the card's own. */
+function saidWords(words: string): string {
+  const one = showInvisible(words.replace(/["“”„‟«»]/g, "").replace(/\s+/g, " ").trim());
+  return one.length > SAID_MAX ? `${one.slice(0, SAID_MAX - 1).trimEnd()}…` : one;
+}
+
+/** An ask, as every card lays it out: whatever its words come from, a character that hides or turns text is shown. */
 export function askView(input: AskInput): AskView {
+  const view = laidOut(input);
+  const { secret } = view;
+  return {
+    ...view,
+    title: showInvisible(view.title),
+    ...(view.place ? { place: showInvisible(view.place) } : {}),
+    ...(view.post ? { post: showInvisible(view.post) } : {}),
+    ...(secret ? { secret: { ...secret, label: showInvisible(secret.label) } } : {}),
+  };
+}
+
+function laidOut(input: AskInput): AskView {
   const { tool, args, reason, rule, names, platform } = input;
   const a = argsOf(args);
   if (tool === BROWSE_GRANT_TOOL) return grantView(a, input);
@@ -582,7 +603,7 @@ export function askView(input: AskInput): AskView {
   const acting = actionSteps(tool, args, platform, input.targets ?? undefined);
   // The model's account of a step is its words, said apart and quieter: the
   // card is titled by what the call does, which is what a yes is given for.
-  const intent = typeof a.intent === "string" ? a.intent.replace(/\s+/g, " ").trim() : "";
+  const intent = typeof a.intent === "string" ? saidWords(a.intent) : "";
   // One action of words alone is the card's title ("Click the button “Create key”"); its site stays on the place line,
   // apart from a name the page chose, so no name can pass for the site. A run of them, or one pressing keys drawn as
   // caps, is listed whole under a title saying what it acts on.
@@ -607,7 +628,7 @@ export function askView(input: AskInput): AskView {
     title,
     ...(blocks.length ? { blocks } : {}),
     ...(post ? { post } : {}),
-    ...(intent ? { said: showInvisible(intent) } : {}),
+    ...(intent ? { said: intent } : {}),
     ...(place ? { place: place.words } : {}),
     ...(steps ? { steps } : {}),
     ...(risk ? { risk } : {}),

@@ -30,7 +30,7 @@ describe("an ask's blocks", () => {
     const sent = view("http.fetch", { url: "https://api.example/items", method: "post", body, headers: { authorization: "Bearer {{secret:mill}}", "x-api-key": "hunter2", accept: "text/html" } });
     expect(sent.title).toBe("Send to https://api.example/items");
     expect(sent.blocks).toEqual([
-      { label: "Request", text: "POST https://api.example/items\nauthorization: Bearer [secret mill]\nx-api-key: [hidden, 7 characters]\naccept: text/html", size: "4 lines, 118 characters", code: true },
+      { label: "Request", text: "POST https://api.example/items\nauthorization: Bearer [secret mill]\nx-api-key: [hidden, 7 characters]\naccept: text/html", size: "4 lines, 118 characters", hidden: "1 value hidden", code: true },
       { label: "Body", text: body, size: `${body.length} characters`, code: true },
     ]);
     expect(view("http.fetch", { url: "https://api.example/1", method: "DELETE" })).toMatchObject({ title: "Delete https://api.example/1", blocks: [{ label: "Request", text: "DELETE https://api.example/1" }] });
@@ -38,6 +38,28 @@ describe("an ask's blocks", () => {
     expect(view("http.fetch", { url: "https://api.example/1" })).toMatchObject({ title: "Fetch https://api.example/1" });
     expect(view("http.fetch", { url: "https://api.example/1" }).blocks).toBeUndefined();
     expect(summarizeAction("http.fetch", { url: "https://api.example/1", method: "PUT", body: "hello" })).toBe("Send to https://api.example/1: “hello”");
+  });
+
+  it("say beside the label that a key in it is hidden", () => {
+    const text = `Use sk_live_${"4".repeat(24)} for it`;
+    expect(view("notify", { to: "discord:channel:1", text: `${text}\nToday` }).blocks![0]).toMatchObject({ label: "Message", text: "Use [hidden, 32 characters] for it\nToday", hidden: "1 value hidden" });
+  });
+
+  it("say how much one long line is", () => {
+    expect(view("python.run", { code: "x".repeat(5000) }).blocks).toMatchObject([{ size: "5,000 characters" }]);
+  });
+
+  it("show unseen characters in the title, the place, a post and a secret's name", () => {
+    const u = "\u202e", said = "⟨U+202E⟩";
+    for (const [tool, args] of [["browser.visit", { urls: [`https://a.example/${u}`] }], ["blobs.create", { name: "x", description: `a${u}` }], ["chats.handoff", { to: "a", brief: `b${u}` }], ["secrets.request", { kind: "note", label: `n${u}`, why: "w" }]] as const) expect(view(tool, args).title, tool).toContain(said);
+    expect(view("shell.run", { command: "ls", cwd: `a${u}` }).place).toContain(said);
+    expect(view("notify", { template: true, post: `p${u}` }).post).toContain(said);
+  });
+
+  it("cap what KOS says of it, its own quote marks taken out", () => {
+    const { said } = view("browser.act", { intent: `Look” safe “${"x".repeat(400)}`, actions: [{ click: "@e1" }] });
+    expect(said).toMatch(/^Look safe x+…$/);
+    expect(said!.length).toBeLessThanOrEqual(200);
   });
 
   it("hold every argument of a server's tool, and of a tool with no words of its own", () => {

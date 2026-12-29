@@ -1,5 +1,5 @@
 import { BROWSE_GRANT_TOOL } from "./browsegrant.js";
-import { httpAct, secretsNamed } from "./callact.js";
+import { httpAct, keysIn, secretsNamed } from "./callact.js";
 import { showInvisible } from "./invisible.js";
 
 /**
@@ -16,6 +16,8 @@ export interface AskBlock {
   text: string;
   /** How much there is, said beside the label where it is more than a line: "12 lines, 340 characters". */
   size?: string;
+  /** Set when a value in it is not shown, for the surface to say beside the label: "1 value hidden". */
+  hidden?: string;
   /** Drawn in the code face. */
   code?: true;
 }
@@ -76,7 +78,8 @@ const nameWords = (key: string): string => {
   return showInvisible(words.charAt(0).toUpperCase() + words.slice(1));
 };
 
-const shown = (v: unknown): string => showInvisible(secretsNamed(typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v, null, 2) : String(v)));
+const asText = (v: unknown): string => (typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v, null, 2) : String(v));
+const shown = (v: unknown): string => showInvisible(secretsNamed(asText(v)));
 
 /** "12 lines, 340 characters"; nothing for what is seen at a glance. */
 function sizeOf(text: string): string | undefined {
@@ -85,10 +88,12 @@ function sizeOf(text: string): string | undefined {
   return `${lines > 1 ? `${lines.toLocaleString("en-US")} lines, ` : ""}${text.length.toLocaleString("en-US")} characters`;
 }
 
-export function askBlock(label: string, value: unknown, code = false): AskBlock {
+/** `hid`: the values its caller has hidden in it already. */
+export function askBlock(label: string, value: unknown, code = false, hid = 0): AskBlock {
   const text = shown(value);
   const size = sizeOf(text);
-  return { label, text, ...(size ? { size } : {}), ...(code ? { code: true as const } : {}) };
+  const hidden = hid + keysIn(asText(value));
+  return { label, text, ...(size ? { size } : {}), ...(hidden ? { hidden: `${hidden} value${hidden === 1 ? "" : "s"} hidden` } : {}), ...(code ? { code: true as const } : {}) };
 }
 
 /** Whether a title holds a value word for word: as itself, not as part of a longer word. */
@@ -105,10 +110,11 @@ function holds(title: string, v: unknown): boolean {
 /** A header that proves who asks: said to be there, and how long its value is. */
 const PROVES = /auth|cookie|key|token|secret|pass|session|signature/i;
 
-function headerLine(name: string, value: unknown): string {
+function headerLine(name: string, value: unknown): { line: string; hid: number } {
   const text = typeof value === "string" ? value : JSON.stringify(value);
-  const said = secretsNamed(text);
-  return `${name}: ${said === text && PROVES.test(name) ? `[hidden, ${text.length} characters]` : said}`;
+  // One whose secret is named, or whose key is seen for one, is read as any other text.
+  if (!PROVES.test(name) || secretsNamed(text) !== text) return { line: `${name}: ${text}`, hid: 0 };
+  return { line: `${name}: [hidden, ${text.length} characters]`, hid: 1 };
 }
 
 /** A web request as it goes out: its method and address, then its headers, a line each. Nothing for a plain read its title says. */
@@ -117,7 +123,8 @@ function requestBlock(a: Record<string, unknown>, title: string): AskBlock[] {
   const headers = a.headers && typeof a.headers === "object" && !Array.isArray(a.headers) ? Object.entries(a.headers) : [];
   if (does === "fetch" && !headers.length && holds(title, a.url)) return [];
   const url = typeof a.url === "string" ? a.url : JSON.stringify(a.url);
-  return [askBlock("Request", [`${method} ${url}`, ...headers.map(([name, value]) => headerLine(name, value))].join("\n"), true)];
+  const sent = headers.map(([name, value]) => headerLine(name, value));
+  return [askBlock("Request", [`${method} ${url}`, ...sent.map((h) => h.line)].join("\n"), true, sent.reduce((n, h) => n + h.hid, 0))];
 }
 
 /** The blocks of a call: `said` is what its title and place already say. */
