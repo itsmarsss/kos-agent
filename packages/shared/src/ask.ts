@@ -592,3 +592,17 @@ export function askView(input: AskInput): AskView {
             : {}),
   };
 }
+
+/**
+ * Where a yes was given, when not on the opened card: a list's row, a row's
+ * or a message's menu, a notification. The host judges such a yes again as
+ * it is given, and runs it as tightly as the chat's Auto would have.
+ */
+export const OFF_CARD = ["row", "menu", "push"] as const;
+export type OffCard = (typeof OFF_CARD)[number];
+
+/** The place a decision names, or none for the card's own. A place KOS does not know is held as a row's is. */
+export function offCardOf(from: unknown): { from?: OffCard } {
+  if (from === undefined || from === null) return {};
+  return { from: OFF_CARD.find((place) => place === from) ?? "row" };
+}

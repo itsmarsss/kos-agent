@@ -37,7 +37,18 @@ export function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
   const judged = judgedFor(kernel, a);
   // One a key or a press away from the card may decide is read as the card reads, too.
   if (judged && !judged.plain) return judged;
+  if (judged && kernel.approvals.stoppedBefore(a)) return { reason: "was stopped before by how a yes off its card is held", category: "sends" };
   return cardNamesAPayment(requestOf(kernel, a, false)) ? NAMES_A_PAYMENT : judged;
+}
+
+/**
+ * Why a yes given off the card (a row, a menu, a notification) is not taken,
+ * judged as it is given, or null where one is: nothing bars the ask, or it is
+ * a plain command the asking chat's Auto would have run.
+ */
+export function cardOnly(kernel: Kernel, a: PendingAction): string | null {
+  const bar = barredFor(kernel, a);
+  return bar === null || bar.plain === true ? null : bar.reason;
 }
 
 /** Whether what the card says, and not only what the call holds, names a payment: its title, its reason, a place's own name. */

@@ -652,6 +652,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     standing: (mid, as) => kernel.sent.get(mid, as),
     takeBack: (id, mid, files) => kernel.takeBack(id, mid, files),
     waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(kernel, a)),
+    asked: (id) => {
+      const action = kernel.approvals.get(Number(id));
+      return action?.status === "pending" ? approvalRequest(kernel, action) : undefined;
+    },
     outside: (id) => kernel.chatTaint(id).length > 0,
     trust: (id, by) => kernel.trustChat(id, by),
     // The panel's own chats, as /chats there lists them: the surface's stream and the chats made from it, nothing else of the owner's.

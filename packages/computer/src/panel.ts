@@ -21,7 +21,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, MESSAGE_WORDS, messageIdOf, messageKey, offCardOf, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -121,6 +121,8 @@ export interface PanelDeps {
   ensure?(): PanelChat;
   /** That chat as a reader sees it. */
   events(conversation: string): ChatEvent[];
+  /** One ask still waiting, whichever chat asked. */
+  asked?: (id: string) => ApprovalRequest | undefined;
   /** Approvals that chat is waiting on, for a panel opened after they were asked. */
   waiting?(conversation: string): ApprovalRequest[];
   /** Whether that chat read text the owner did not write, which its header marks. */
@@ -855,7 +857,17 @@ export class DevicePanel implements ChannelAdapter {
   /** A decision from a device. A key's yes, or one from an app too old to mark one, that the host would not take leaves the ask waiting, so its card, gone at the press, is shown there again. */
   private async decided(decision: ApprovalDecision): Promise<void> {
     const settled = await this.decisions?.(decision);
+    if (settled && "refused" in settled) return this.askAgain(decision.deciderId, decision.id, settled.refused);
     if ((decision.keyed || decision.unmarked) && !settled) await this.asksOf(decision.deciderId);
+  }
+
+  /** A yes given off its card that only the card may give: that ask is sent again with why, whichever chat the device shows. */
+  private async askAgain(device: string, id: string, refused: string): Promise<void> {
+    const req = this.deps.asked?.(id);
+    if (!req) return;
+    const chat = req.asker?.conversationId;
+    if (chat) this.showAsk(req.id, chat);
+    await this.tell(device, "chat.ask", { ...(chat ? { chat } : {}), approval: { ...approvalOf(req), refused } });
   }
 
   /** What waits on the owner in the chat a device shows, to decide there. */
@@ -1092,7 +1104,7 @@ export class DevicePanel implements ChannelAdapter {
           const keyed = data["approved"] && data["keyed"] === true;
           // A phone's card has no key; an app that has one and does not mark it may be sending a key's yes.
           const unmarked = data["approved"] && this.place.kind !== "phone" && this.hub?.marksKeys(device) !== true;
-          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}), ...(unmarked ? { unmarked } : {}) });
+          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}), ...(unmarked ? { unmarked } : {}), ...(data["approved"] ? offCardOf(data["from"]) : {}) });
         }
         return;
       case "chat.mode": {

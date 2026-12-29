@@ -1,4 +1,4 @@
-import type { ActionHome, AskBar, AskDetached, AskSecret, AskTargets, HadMessage, OwnerLine, TaintSource } from "@kos/shared";
+import type { ActionHome, AskBar, AskDetached, AskSecret, AskTargets, HadMessage, OffCard, OwnerLine, TaintSource } from "@kos/shared";
 
 import type { Attachment } from "../kernel/attachments.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -517,6 +517,8 @@ export interface ApprovalDecision {
   keyed?: true;
   /** From an app too old to say whether a key gave the yes: judged as a key's. */
   unmarked?: true;
+  /** Given away from the opened card: judged again as it is given, and its call runs as Auto would run it. */
+  from?: OffCard;
 }
 
 /**
@@ -574,9 +576,14 @@ export interface ApprovalSettled {
   done?: Promise<void>;
 }
 
+/** A yes given off its card that only the card may give: the ask still waits, and this is why, in a sentence. */
+export interface ApprovalRefused {
+  refused: string;
+}
+
 export type ApprovalHandler = (
   decision: ApprovalDecision,
-) => Promise<ApprovalSettled | void> | ApprovalSettled | void;
+) => Promise<ApprovalSettled | ApprovalRefused | void> | ApprovalSettled | ApprovalRefused | void;
 export type ButtonPressHandler = (
   press: ButtonPress,
   respond: PressResponder,

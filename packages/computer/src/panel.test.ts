@@ -11,6 +11,7 @@ import { rawPublicKey } from "./keys.js";
 import { ARTIFACT_DOCUMENT_BYTES, type PanelArtifacts } from "./artifacts.js";
 import type { PanelDashboard } from "./dashboard.js";
 import type { PanelVoice } from "./voice.js";
+import type { ApprovalRequest } from "@kos/harness";
 import { CHROME_PANEL, DevicePanel, enginePanelModels, MAC_PANEL, PHONE_PANEL, appNote, approvalOf, besideNote, panelLines, phoneNote, type Glance, type PanelPlace } from "./panel.js";
 import { DeviceStore } from "./store.js";
 import { computerModule } from "./tools.js";
@@ -25,7 +26,7 @@ import { computerModule } from "./tools.js";
 const hostPrivate = generateKeyPairSync("ed25519").privateKey;
 type Handler = (input: Record<string, unknown>) => unknown;
 
-function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; standing?: (mid: string) => HadMessage | undefined; audit?: (entry: AuditEntry) => void; voice?: PanelVoice } = {}) {
+function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; standing?: (mid: string) => HadMessage | undefined; audit?: (entry: AuditEntry) => void; voice?: PanelVoice; asked?: (id: string) => ApprovalRequest | undefined } = {}) {
   const hub = new DeviceHub({
     store: new DeviceStore(openDatabase(":memory:")),
     hostKey: { privateKey: hostPrivate, publicKey: rawPublicKey(hostPrivate) },
@@ -48,6 +49,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
     current: () => chat,
     events: () => events,
     waiting: (c) => (held.has(c) ? [{ id: "3", text: "Approve x?", tool: "files.write", why: "Saving the list." }] : []),
+    ...(opts.asked ? { asked: opts.asked } : {}),
     outside: (c) => outside.has(c),
     chats: () => [
       { id: "chrome:owner", title: "Chrome", updatedAt: 2 },
@@ -1469,6 +1471,30 @@ describe("a Chrome's side panel", () => {
     chrome.event("chat.decide", { approval: "3", approved: true, keyed: true });
     await flush();
     expect(asks()).toBe(before + 1);
+  });
+
+  it("carries where a yes was given, and sends an ask back with why where only its card may give it, whichever chat is shown", async () => {
+    const { panel, pair, setChat } = setup({ asked: (id) => (id === "7" ? { id, text: "x", tool: "shell.run", args: { command: "ls" }, asker: { name: "Garden", conversationId: "c_garden" } } : undefined) });
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    for (const id of ["3", "7"]) await panel.requestApproval("owner", { id, text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    const decided: unknown[] = [];
+    panel.onApproval((d) => (decided.push(d), d.id === "7" ? { refused: "It deletes a file, so approve it on its card." } : { outcome: "approved" }));
+    const asks = () => chrome.calls.filter((c) => c.method === "chat.ask");
+    const before = asks().length;
+    chrome.event("chat.decide", { approval: "3", approved: true, from: "menu" });
+    chrome.event("chat.decide", { approval: "3", approved: false, from: "push" });
+    await flush();
+    expect(asks()).toHaveLength(before);
+    chrome.event("chat.decide", { approval: "7", approved: true, from: "elsewhere" });
+    await flush();
+    expect(asks()).toHaveLength(before + 1);
+    expect(asks().at(-1)?.params).toMatchObject({ chat: "c_garden", approval: { id: "7", refused: "It deletes a file, so approve it on its card." } });
+    expect(decided).toEqual([
+      { id: "3", approved: true, deciderId: chrome.id, from: "menu" },
+      { id: "3", approved: false, deciderId: chrome.id },
+      { id: "7", approved: true, deciderId: chrome.id, from: "row" },
+    ]);
   });
 
   it("says a yes came from an app too old to mark a key's, asks again where it was not taken, and takes its no as ever", async () => {

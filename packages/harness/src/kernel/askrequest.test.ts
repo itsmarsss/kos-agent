@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { summarizeAction, usesSecret } from "@kos/shared";
@@ -107,6 +107,60 @@ describe("what a press away from the card may approve, of what is barred from a 
       return barredFor(kernel, a)?.plain === true;
     };
     expect(CASES.filter(plain).map(([name]) => name)).toEqual(["a plain command"]);
+  });
+});
+
+describe("a yes given off the card: a row, a menu, a notification", () => {
+  const judged = { beyond: null, reached: false, checkout: null };
+  const ask = (tool: string, args: Record<string, unknown>, more: Record<string, unknown> = {}) => kernel.approvals.enqueue({ tool, args, riskTier: "risky", conversationId: chat, waits: true, assessed: judged, ...more });
+  const post = (id: number, from: string) => handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id, keyed: false, from } });
+
+  it("is taken only for an ask nothing bars, or a plain command, whatever place it names", async () => {
+    for (const from of ["row", "menu", "push", "a place no KOS knows"]) {
+      const barred = [ask("files.rm", { path: "invoices/2026-11" }), ask("shell.run", { command: "ls" }, { taint: [{ kind: "page", where: "example.com" }] }), ask("shell.run", { command: "curl https://example.com/x" }), ask("mcp.mail.send", { to: "a@example.com" })];
+      for (const { id } of barred) {
+        const res = (await post(id, from)).body as { ok: boolean; refused?: string };
+        expect(res.ok, `${from} #${id}`).toBe(false);
+        expect(res.refused).toMatch(/^It .+, so approve it on its card\.$/);
+        expect(kernel.approvals.get(id)?.status).toBe("pending");
+      }
+      for (const { id } of [ask("shell.run", { command: "ls" }), ask("files.mkdir", { path: `menus/${from.length}` })]) {
+        const waiting = kernel.approvals.waitFor(id, 60_000);
+        expect((await post(id, from)).body).toMatchObject({ ok: true });
+        expect(await waiting).toBe("approved");
+        // The turn that waits runs it held, and reads that once.
+        expect([kernel.approvals.takeHeld(id), kernel.approvals.takeHeld(id)]).toEqual([true, false]);
+      }
+    }
+  });
+
+  it("is judged as it is given: a file that appeared since is the card's, and the card's own yes is not held", async () => {
+    const { id } = ask("files.write", { path: "menus/since.md", content: "Rye" });
+    expect(barredFor(kernel, kernel.approvals.get(id)!)).toBeNull();
+    const home = join(kernel.workspace.root, kernel.fileHome(chat).folder, "menus");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "since.md"), "Spelt");
+    expect(((await post(id, "row")).body as { refused?: string }).refused).toMatch(/replaces a file/);
+    const waiting = kernel.approvals.waitFor(id, 60_000);
+    await kernel.approve(id, undefined, { surface: "dashboard" });
+    await waiting;
+    expect(kernel.approvals.takeHeld(id)).toBe(false);
+  });
+
+  it("is never kept as an Always", async () => {
+    const { id } = ask("shell.run", { command: "ls" }, { rule: { tool: "shell.run", scope: "ls", project: null } });
+    void kernel.approvals.waitFor(id, 60_000);
+    expect((await kernel.approve(id, undefined, { surface: "dashboard", from: "row", remember: true })).remembered).not.toBe(true);
+  });
+
+  it("leaves a command its hold stopped to the card when it is asked again, in that chat alone", async () => {
+    const first = ask("shell.run", { command: "npm test", timeoutSeconds: 60 });
+    expect(barredFor(kernel, first)?.plain).toBe(true);
+    kernel.approvals.noteStopped(first.id);
+    const again = ask("shell.run", { command: "npm test", timeoutSeconds: 120 });
+    expect(barredFor(kernel, again)?.plain).toBeUndefined();
+    expect(((await post(again.id, "row")).body as { refused?: string }).refused).toMatch(/^It was stopped before/);
+    expect(barredFor(kernel, ask("shell.run", { command: "npm run lint" }))?.plain).toBe(true);
   });
 });
 

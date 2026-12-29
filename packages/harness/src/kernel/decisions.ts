@@ -1,4 +1,4 @@
-import { fullAccessElsewhere, PRIVATE_TOOLS, SERVER_TRUST, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
+import { fullAccessElsewhere, PRIVATE_TOOLS, SERVER_TRUST, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia, type OffCard } from "@kos/shared";
 
 import type { DecidedHow, PendingAction, TurnReach } from "../ops/approvals.js";
 import type { PermissionContext } from "../ops/permissions.js";
@@ -10,7 +10,7 @@ import { deletesData } from "../risk/learned.js";
 import { Taint } from "../risk/taint.js";
 import { keepSafely, recordSafely } from "./aftercall.js";
 import type { ToolExecution } from "../agent/registry.js";
-import { approvedAs, askOrder, attendance, callKey, caller, guested, ownership, scheduled, tainting, type GuestOrigin } from "./caller.js";
+import { approvedAs, askOrder, attendance, callKey, caller, guested, HELD_STOPPED, ownership, scheduled, tainting, underAuto, type GuestOrigin } from "./caller.js";
 import { primarySessionId } from "./session.js";
 
 /**
@@ -139,6 +139,8 @@ export interface DecisionResult {
   resumed?: false;
   /** Refused because the ask had lapsed: it is lapsed now, and nothing ran. */
   lapsed?: true;
+  /** Refused because only the ask's card may give this yes, and why, in a sentence of its own: it still waits. */
+  refused?: string;
   resumeError?: string;
   /** The chat's other asks still waiting, by id: it carries on once they are decided. */
   waiting?: number[];
@@ -164,6 +166,10 @@ export interface DecisionsDeps {
     markUnrun?: (id: number) => void;
     /** A yes that may only create: the write refuses a file that is there (a key's yes). */
     markCreateOnly?: (id: number) => void;
+    /** A yes given off its card: the waiting turn runs the call as Auto would. */
+    markHeld?: (id: number) => void;
+    /** The call it let through was stopped by how it was held: asked again, only its card decides it. */
+    noteStopped?: (id: number) => void;
     /** Everything still waiting, so a decision can see its siblings. */
     pending: () => PendingAction[];
   };
@@ -276,6 +282,8 @@ export interface DecisionOptions extends DecisionPlace {
   keyed?: boolean;
   /** From a surface that marks a key's yes, by a page or an app too old to say which this was. */
   unmarked?: boolean;
+  /** Given away from the opened card (a row, a menu, a notification): its call runs as Auto would have run it, and a write creates only. */
+  from?: OffCard;
 }
 
 /** Said on a chat surface for an ask that places a secret, or shows the owner's private data, in place of its buttons or a typed decision. */
@@ -448,8 +456,10 @@ export class Decisions {
     const how = decidedHow(options);
     // A key's yes creates only: whoever runs the write (the waiting turn, or this decision) opens the file to create it.
     // Marked for a waiting turn alone, which reads the mark at once; this decision passes it to its own run.
-    const createOnly = options.keyed === true && action.tool === "files.write";
+    const held = options.from !== undefined;
+    const createOnly = (options.keyed === true || held) && action.tool === "files.write";
     if (createOnly && awaited) d.approvals.markCreateOnly?.(id);
+    if (held && awaited) d.approvals.markHeld?.(id);
     d.approvals.approve(id, decidedBy ?? d.ownerId, how);
 
     // Kept, when the owner said so: the rule the ask named when it was
@@ -532,7 +542,8 @@ export class Decisions {
               const settle = d.watch?.(action, ran, taint);
               return await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, async () => {
                 began = true;
-                const out = await d.registry.execute(action.tool, ran);
+                const out = await (held ? underAuto.run(true, () => d.registry.execute(action.tool, ran)) : d.registry.execute(action.tool, ran));
+                if (held && out.content.includes(HELD_STOPPED)) d.approvals.noteStopped?.(id);
                 settle?.({ ...out, content: d.secrets.scrub(out.content) });
                 return out;
               });

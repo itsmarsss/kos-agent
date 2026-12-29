@@ -318,6 +318,17 @@ function relay(answer: (req: ApiRequest) => ApiResponse | Promise<ApiResponse> =
   return { door, ask, asked, decided, audited, replies };
 }
 
+describe("a phone's yes given off its card", () => {
+  it("goes on with where it was given, and is answered with why where only the card may give it", async () => {
+    const decided: ApprovalDecision[] = [];
+    const replies: Record<string, unknown>[] = [];
+    const door = new DashboardRelay({ ask: async () => ({ status: 200, body: {} }), decide: (d) => Promise.resolve(void decided.push(d)).then(() => ({ refused: "It deletes a file, so approve it on its card." })) });
+    await door.answer("dev_phone", { call: 1, method: "POST", path: "/api/approve", body: { id: 41, from: "row" } }, async (r) => void replies.push(r));
+    expect(decided).toEqual([{ id: "41", approved: true, deciderId: "dev_phone", from: "row" }]);
+    expect(replies).toMatchObject([{ call: 1, error: "It deletes a file, so approve it on its card." }]);
+  });
+});
+
 describe("a phone's asks of the dashboard, answered", () => {
   it("answers a read as the route does, its own error included, and writes no read down", async () => {
     const { ask, asked, audited, replies } = relay((req) => (req.path === "/api/approvals/9" ? { status: 404, body: { error: "no such approval" } } : { status: 200, body: { greeting: "Morning" } }));
