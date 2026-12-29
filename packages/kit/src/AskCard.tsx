@@ -316,7 +316,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       )}
       {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
-      {tooLong && <p className="kos-ask-meta">Too long to show here in full. Open it in the dashboard's Inbox to approve it.</p>}
+      {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
       {/* In the order they are tabbed through: the remembered yes, quiet, then Deny, then Approve, last. */}
       <div className="kos-ask-actions">
         {/* Why there is no remembered yes, beside the buttons where it would have been. */}

@@ -190,7 +190,7 @@ describe("the approval card", () => {
     const { section, onDecide } = card(vi.fn(), { view: { ...view, tooLong: true } });
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Always/ })).toBeNull();
-    expect(screen.getByText(/Open it in the dashboard's Inbox/)).toBeTruthy();
+    expect(screen.getByText(/Approve it in the dashboard's Inbox/)).toBeTruthy();
     vi.spyOn(section, "matches").mockReturnValue(true);
     fireEvent.keyDown(section, { key: "Enter" });
     expect(onDecide).not.toHaveBeenCalled();
