@@ -126,7 +126,7 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
       if (s) {
         add("Schedule", `${scheduleWords(s.schedule)}${s.enabled ? "" : ", off"}`);
         add("Does", s.about);
-        if (!isFold(item)) add("Next run", s.nextRun ? at(s.nextRun, zone, now) : s.enabled ? undefined : "None while off");
+        if (!isFold(item)) add("Next run", s.enabled && s.nextRun ? at(s.nextRun, zone, now) : undefined);
       }
       break;
     }

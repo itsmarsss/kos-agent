@@ -17,6 +17,8 @@ afterEach(() => {
   cleanup();
   clearToasts();
   vi.restoreAllMocks();
+  // The blob left open is in the address: not the next test's.
+  window.history.replaceState(null, "", "/");
 });
 
 const blob = (over: Partial<AgentInfo>): AgentInfo =>
@@ -110,8 +112,8 @@ const press = (key: string, init: KeyboardEventInit = {}): void => {
   fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
 };
 
-async function page(onOpen = vi.fn()): Promise<{ onOpen: ReturnType<typeof vi.fn> }> {
-  vi.spyOn(api, "agents").mockResolvedValue({ agents: BLOBS, invalid: [{ name: "broken", path: "blobs/broken/blob.md", reason: "no description" }] });
+async function page(onOpen = vi.fn(), blobs = BLOBS): Promise<{ onOpen: ReturnType<typeof vi.fn> }> {
+  vi.spyOn(api, "agents").mockResolvedValue({ agents: blobs, invalid: [{ name: "broken", path: "blobs/broken/blob.md", reason: "no description" }] });
   render(
     <>
       <AgentsPage onOpen={onOpen} onChanged={() => undefined} crons={CRONS} />
@@ -206,6 +208,18 @@ describe("the Blobs page", () => {
     expect(pane.querySelector(".list-facts")?.textContent).toMatch(/Last run.*failed/);
   });
 
+  it("says once in a row that a blob is off, and in its pane has nothing next, whatever time its schedule kept", async () => {
+    const off = { ...BLOBS[1]!, thread: { ...BLOBS[1]!.thread!, activity: "idle" as const }, job: { ...BLOBS[1]!.job!, enabled: false, nextRunAt: Date.now() + 86_400_000 } };
+    await page(vi.fn(), [off]);
+    const row = document.querySelector<HTMLElement>('[data-row-id="price-watch"]')!;
+    expect(row.textContent!.match(/off\b/gi)).toEqual(["Off"]);
+    expect(row.querySelector(".list-row-meta")?.lastElementChild?.textContent).toMatch(/^Every Monday at /);
+    fireEvent.click(screen.getByRole("button", { name: "Price watch" }));
+    const pane = screen.getByRole("complementary", { name: "Price watch" });
+    expect(within(pane).queryByText("Next")).toBeNull();
+    expect(within(pane).getByRole("button", { name: "Resume" })).toBeTruthy();
+  });
+
   it("opens a row in the pane: what it is doing, its schedule, its last runs, its verbs and the danger line", async () => {
     const { onOpen } = await page();
     fireEvent.click(screen.getByRole("button", { name: "Recap" }));
@@ -214,6 +228,7 @@ describe("the Blobs page", () => {
     expect(within(pane).getByText("The model was busy. Try again in a minute.")).toBeTruthy();
     expect(within(pane).getByRole("button", { name: "Run now" })).toBeTruthy();
     expect(within(pane).getByRole("button", { name: "Pause" })).toBeTruthy();
+    expect(within(pane).getByText("Next")).toBeTruthy();
     expect(pane.querySelector(".list-pane-danger")?.textContent).toContain("Delete");
     fireEvent.click(within(pane).getByRole("button", { name: "Open its chat" }));
     expect(onOpen).toHaveBeenCalledWith("recap");

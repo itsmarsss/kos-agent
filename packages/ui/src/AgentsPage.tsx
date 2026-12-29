@@ -589,8 +589,8 @@ const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, cu
       }
       lead={<Face seed={a.name} look={a.face ?? {}} size={30} mood={moodOf(a.thread?.activity, { paused })} label="" />}
       bareLead
-      // A phone's line is too short for both: when it runs is what tells one blob's row from another's; what it is for is in its page, off in its pill.
-      meta={narrow ? [a.job ? scheduleWords(a.job.schedule) : runsWhen(a)] : [a.description, runsWhen(a)]}
+      // A phone's line is too short for both: when it runs is what tells one blob's row from another's; what it is for is in its page. Off is its pill's word, so the line leaves it out where the pill says it.
+      meta={narrow ? [a.job ? scheduleWords(a.job.schedule) : runsWhen(a)] : [a.description, view.state === "off" && a.job ? scheduleWords(a.job.schedule) : runsWhen(a)]}
       status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
       time={at !== null ? <When at={at} /> : ""}
       actions={
@@ -645,7 +645,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
   const runs = job?.lastRuns ?? [];
   const facts = [
     { label: "Schedule", value: a.job ? scheduleWords(a.job.schedule) : "When asked" },
-    ...(a.job ? [{ label: "Next", value: a.job.nextRunAt ? momentWords(a.job.nextRunAt) : paused ? "When it is resumed" : "On its schedule" }] : []),
+    ...(a.job?.enabled ? [{ label: "Next", value: a.job.nextRunAt ? momentWords(a.job.nextRunAt) : "On its schedule" }] : []),
     ...(a.job ? [{ label: "Last run", value: lastRunFact(last) }] : []),
     { label: "Reports", value: a.report === "always" ? "Each run, to you" : "When it has news" },
     { label: "Model", value: a.task === "cheap" ? "Cheap model" : "Thinking model" },
