@@ -29,6 +29,8 @@ const PINNED: ReadonlyArray<readonly [string, string]> = [
   ["core.pager", "cat"],
   ["core.editor", "true"],
   ["core.attributesFile", "/dev/null"],
+  // Told to show a submodule's changes, git runs another in it, which reads that repository's config without these.
+  ["diff.submodule", "short"],
   ["sequence.editor", "true"],
   ["commit.gpgSign", "false"],
   ["tag.gpgSign", "false"],

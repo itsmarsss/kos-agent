@@ -48,6 +48,8 @@ export interface Grammar {
   anyCase?: boolean;
   /** Its first operand ends its own options, and is a program or a command of its own. */
   stops?: boolean;
+  /** A `--` does not surely end its options: git blame reads those after the file. */
+  endless?: boolean;
   /** A word with a dot or a slash of its own is harmless here even at an option's place: no option looks so. */
   dotted?: boolean;
 }
@@ -96,6 +98,7 @@ export function parse(args: readonly string[], grammar: Grammar): Parsed | strin
     const arg = args[i]!;
     if (arg === "--" && !grammar.whole) {
       if (out.operands.length && !out.late.length) out.late = args.slice(i);
+      if (grammar.endless) continue;
       out.operands.push(...args.slice(i + 1));
       break;
     }

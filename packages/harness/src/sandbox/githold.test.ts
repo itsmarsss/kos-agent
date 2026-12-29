@@ -19,6 +19,7 @@ describe("gitHoldEnv", () => {
     expect(pinned(env)).toMatchObject({
       "core.fsmonitor": "false",
       "core.pager": "cat",
+      "diff.submodule": "short",
       "commit.gpgSign": "false",
       "tag.gpgSign": "false",
       "safe.bareRepository": "explicit",

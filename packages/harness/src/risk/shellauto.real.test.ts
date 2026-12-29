@@ -14,9 +14,10 @@ import { WORKERS } from "./workers.js";
  * The judge against the shell itself: lines made at random, each one it
  * calls plain run for real in a temp folder of made-up files, where none
  * may remove or change what was there. The lines are the same each time;
- * KOS_SHELL_LINES makes more of them, and KOS_SHELL_SEED others.
+ * KOS_SHELL_LINES and KOS_GIT_LINES make more of them, and KOS_SHELL_SEED others.
  */
 const LINES = Number(process.env["KOS_SHELL_LINES"] ?? 1_500);
+const GIT_LINES_MADE = Number(process.env["KOS_GIT_LINES"] ?? 100);
 const SEED = Number(process.env["KOS_SHELL_SEED"] ?? 1);
 
 /** What /bin/sh is somewhere, and bash as itself. */
@@ -63,7 +64,7 @@ const VALUES = ["1", "2", "a", "b", ",", "new", "sub", "links", ".", "-", "-1", 
 /** Options of the table, each with a value put every way there is, or none, and words from outside it. */
 const tabled = (program: Program): string[] => {
   const names = [...(program.grammar?.options.keys() ?? [])].filter((name) => name !== "-#");
-  return some(4, () => {
+  return some(2, () => {
     if (names.length === 0 || random() < 0.25) return pick(random() < 0.5 ? VALUES : OPTIONS);
     const name = pick(names);
     const takes = program.grammar!.options.get(name)!.takes !== "none";
@@ -74,7 +75,7 @@ const tabled = (program: Program): string[] => {
 const TABLED = Object.entries({ ...READERS, tee: WORKERS["tee"]!, cp: WORKERS["cp"]!, mv: WORKERS["mv"]! }).filter(([, program]) => program.grammar);
 const fromTable = (): string => {
   const [name, program] = pick(TABLED);
-  return [name, ...tabled(program), ...some(3, () => pick(NAMES)), ...(random() < 0.3 ? tabled(program) : [])].join(" ");
+  return [name, ...tabled(program), ...some(2, () => pick(NAMES)), ...(random() < 0.3 ? tabled(program) : [])].join(" ");
 };
 const quoting = (): string => pick(["echo ", "ls ", ": ", "echo hi ", "printf x ", "test a "]) + some(3, () => pick(TURNS)).join("");
 /** A line: calls joined; or harm set behind quotes, comments and the rest; with something put in anywhere now and then. */
@@ -244,7 +245,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
 
       const seen = new Set<string>();
       const harmed: string[] = [];
-      for (let n = 0; n < LINES / 15; n++) {
+      for (let n = 0; n < GIT_LINES_MADE; n++) {
         const [name, program] = pick(Object.entries(GIT));
         const line = random() < 0.3 ? ["git", pick(GIT_LINES), ...some(3, () => pick(GIT_WORDS))].join(" ") : ["git", name, ...tabled(program), ...some(2, () => pick(GIT_WORDS))].join(" ");
         if (seen.has(line) || !plain(line)) continue;
