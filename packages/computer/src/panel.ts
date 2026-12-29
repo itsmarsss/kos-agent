@@ -1596,7 +1596,7 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
     ...(req.tool && req.args !== undefined ? { summary: summarizeAction(req.tool, req.args, req.names, req.where, HOST_KEYS, req.targets) } : {}),
     ...rest,
     ...(whole
-      ? { tooLong: true, title: middle(view?.title ?? req.tool ?? "An ask", 200), ...(view?.said ? { said: middle(view.said, 400) } : {}) }
+      ? { tooLong: true, title: middle(view?.title ?? req.tool ?? "An ask", 200), ...(view?.said ? { said: view.said } : {}) }
       : { ...(steps ? { steps } : {}), ...(blocks ? { blocks } : {}), ...(args ? { args } : {}), ...(mechanics ? { mechanics } : {}) }),
     ...(req.why ? { why: req.why } : {}),
     ...(req.reason ? { reason: req.reason } : {}),

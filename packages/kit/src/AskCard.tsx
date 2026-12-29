@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
-import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, type AskSecret, type AskView, type StepLine } from "@kos/shared";
+import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, showInvisible, type AskSecret, type AskView, type StepLine } from "@kos/shared";
 
+import { AskBlockList } from "./AskBlocks.js";
 import { CheckIcon, ChevronDown, ChevronRight, CopyIcon, GlobeIcon, HiddenIcon, MailIcon, PageIcon, ServerIcon, WindowIcon } from "./icons.js";
 import { Collapse, Countdown, Tag } from "./kit.js";
 import { readSecretValues, SecretField, clearSecretValues } from "./Secrets.js";
@@ -13,7 +14,8 @@ import { useUnconfirmed } from "./unconfirmed.js";
 /**
  * An approval, as every web surface asks it: who asks and when it lapses,
  * quietly; what KOS wants to do, where, each action of a run with its keys
- * as keycaps, why it asks in one plain sentence, then the rule's words and
+ * as keycaps and whatever else a yes does in blocks (AskBlocks.tsx), what KOS
+ * says of it, why it asks in one plain sentence, then the rule's words and
  * the arguments folded under Details; under it all Approve, Deny, and the
  * remembered yes as a quiet text button where one is offered. In a row on a
  * wide card, Deny and Approve side by side under the rest on a narrow one.
@@ -259,22 +261,20 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           <Breakable text={view.post ? "Fixed post" : view.title} />
         </p>
       )}
-      {/* A job's fixed post: the post itself, whole, exactly as a yes sends it. */}
-      {view.post && <pre className="kos-ask-post">{view.post}</pre>}
+      {/* A job's fixed post from a host that sends no blocks: the post itself, whole. */}
+      {view.post && !view.blocks && <pre className="kos-ask-post">{view.post}</pre>}
       {view.place && (
         <p className="kos-ask-place">
           <PlaceMark tool={tool} />
-          <span>{view.place}</span>
-        </p>
-      )}
-      {view.said && (
-        <p className="kos-ask-said">
-          <span>KOS says:</span> “{view.said}”
+          <span><Breakable text={view.place} /></span>
         </p>
       )}
       {view.secret && <AskSecretBlock secret={view.secret} />}
-      {why && <p className="kos-ask-why">{why}</p>}
       {view.steps && <AskStepList steps={view.steps} />}
+      {view.blocks && <AskBlockList blocks={view.blocks} />}
+      {/* After what a yes does, never before it: KOS's own words, said to be its own. */}
+      {view.said && <KosWords lead="KOS says" words={view.said} />}
+      {why && <KosWords lead="KOS said before asking" words={why} />}
       {/* Why it asks, in one plain sentence, on the warn's tint when the turn read outside text; the rule's own words are under Details. */}
       {(view.notice ?? view.risk) && (
         <p className={`kos-ask-notice${view.warns ? " kos-ask-detached" : ""}`} role="note">
@@ -351,6 +351,27 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   );
 }
 
+/** KOS's words longer than this are folded. */
+const WORDS_MAX = 200;
+
+/** KOS's own words about an ask, quoted: no quote mark of theirs closes the card's, and long ones open in place. */
+function KosWords({ lead, words }: { lead: string; words: string }): ReactElement | null {
+  const [all, setAll] = useState(false);
+  const text = showInvisible(words.replace(/["“”„‟«»]/g, "").trim());
+  if (!text) return null;
+  const long = text.length > WORDS_MAX;
+  return (
+    <p className="kos-ask-said">
+      <span>{lead}:</span> “<bdi>{long && !all ? `${text.slice(0, WORDS_MAX - 1).trimEnd()}…` : text}</bdi>”
+      {long && (
+        <button type="button" className="ask-value-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+          {all ? "Show less" : `Show all, ${charsOf(text)}`}
+        </button>
+      )}
+    </p>
+  );
+}
+
 /** What a one-time code's box says it is for: where it goes, once, and for how long; never kept. */
 function codeHelp(secret: AskSecret): string {
   const where = secret.origin ? ` on ${secret.origin.replace(/^https?:\/\//, "")}` : secret.app ? ` into ${secret.app.name}` : "";
@@ -382,7 +403,7 @@ export function AskSecretBlock({ secret }: { secret: AskSecret }): ReactElement 
       <p className="kos-ask-secret-what">
         <HiddenIcon size={14} title="" />
         <span>
-          <strong>{secret.label}</strong>
+          <strong><bdi>{secret.label}</bdi></strong>
           {!secret.code && <> <code>{secret.handle}</code></>}
           {secret.fields.length > 0 && <span className="kos-ask-secret-fields"> · {secret.fields.map(secretFieldWords).join(", ")}</span>}
         </span>
@@ -409,7 +430,7 @@ export function AskSecretBlock({ secret }: { secret: AskSecret }): ReactElement 
           {secret.targets.map((t, i) => (
             <span key={i}>
               {i > 0 && ", "}
-              {secretFieldWords(t.field)} → “{t.label || "unlabelled"}” ({t.type})
+              {secretFieldWords(t.field)} → “<bdi>{t.label || "unlabelled"}</bdi>” ({t.type})
             </span>
           ))}
           {secret.formAction && <>, a form sending to {secret.formAction}</>}
@@ -476,10 +497,15 @@ function StepWords({ line }: { line: StepLine }): ReactElement {
   );
 }
 
+/** A run of letters read right to left, with the spaces and marks between them: split on, each falls at an odd place. */
+const RIGHT_TO_LEFT = /([\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}](?:[^\p{Script=Latin}\d“”]*[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}])?)/u;
+
 /**
  * Words with a place to break after each slash, so a URL or a path on a
  * narrow card wraps at "/" ("…/api/v2/" over "summary.json") rather than
  * cutting a name mid-word; a word still too long for the line breaks anywhere.
+ * A name in letters read right to left stands apart, so it never turns the
+ * words, the slashes or the numbers beside it.
  */
 export function Breakable({ text }: { text: string }): ReactElement {
   const parts = text.split("/");
@@ -487,7 +513,7 @@ export function Breakable({ text }: { text: string }): ReactElement {
     <>
       {parts.map((part, i) => (
         <Fragment key={i}>
-          {part}
+          {part.split(RIGHT_TO_LEFT).map((run, n) => (n % 2 ? <bdi key={n}>{run}</bdi> : run))}
           {i < parts.length - 1 && (
             <>
               /<wbr />
@@ -513,7 +539,9 @@ function PlaceMark({ tool }: { tool: string }): ReactElement {
   return <GlobeIcon size={14} title="" />;
 }
 
-/** Strings longer than this are cut, with Show all. */
+const charsOf = (text: string): string => `${text.length.toLocaleString("en-US")} characters`;
+
+/** Strings longer than this are cut, with Show all and how much that is. */
 const LONG = 240;
 
 /** The arguments as JSON to copy, or the text as it came when it is not JSON (cut to fit by the host). */
@@ -635,7 +663,7 @@ function LongText({ text }: { text: string }): ReactElement {
       {long && !all ? `${text.slice(0, LONG)}…` : text}
       {long && (
         <button type="button" className="ask-value-more" onClick={() => setAll((v) => !v)}>
-          {all ? "Show less" : "Show all"}
+          {all ? "Show less" : `Show all, ${charsOf(text)}`}
         </button>
       )}
     </span>

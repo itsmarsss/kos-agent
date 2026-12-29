@@ -142,7 +142,9 @@ describe("an ask's notification", () => {
     const aps = (r: ApprovalRequest) => askPush(r, (t) => t).payload.aps as { alert: { body: string }; category: string };
     const held = aps(ask());
     expect(held.category).toBe(ASK_CATEGORY);
-    expect(held.alert.body).not.toContain("\n");
+    // The file's content is not in it, and it says so.
+    expect(held.alert.body).toMatch(/list\.md\nThere is more to read in KOS\.$/);
+    expect(aps(ask({ tool: "files.rm", args: { path: "a.md" } })).alert.body).toBe("Delete a.md");
     const secret = aps(ask({ tool: "secrets.fill", args: { secret: "visa", fields: [] }, asksAlways: true }));
     expect(secret.category).toBe(ASK_CATEGORY);
     expect(secret.alert.body).not.toMatch(/approving runs it now/);

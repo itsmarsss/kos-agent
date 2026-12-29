@@ -113,7 +113,7 @@ describe("the approval card", () => {
     const long = "x".repeat(400);
     const { container } = render(<AskCard view={{ title: "Run it" }} tool="shell.run" args={{ command: long }} onDecide={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(container.querySelector(".ask-value")?.textContent).toBe(`${"x".repeat(240)}…Show all`);
+    expect(container.querySelector(".ask-value")?.textContent).toBe(`${"x".repeat(240)}…Show all, 400 characters`);
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
     expect(container.querySelector(".ask-value")?.textContent).toBe(`${long}Show less`);
     cleanup();
@@ -615,12 +615,47 @@ describe("a URL on a narrow card", () => {
   });
 });
 
+describe("what a yes does past the title", () => {
+  const ask = (tool: string, args: Record<string, unknown>, why?: string): HTMLElement => render(<AskCard view={askView({ tool, args })} tool={tool} args={args} why={why} onDecide={vi.fn()} />).container;
+
+  it("is drawn whole, named and measured, before anything KOS says of it", () => {
+    const code = "print('safe')\nimport shutil; shutil.rmtree('invoices')";
+    const container = ask("python.run", { code, intent: "Count” the “till" }, `I will count. ${"So ".repeat(100)}`);
+    expect(container.querySelector(".kos-ask-block-text")?.textContent).toBe(code);
+    expect(container.querySelector(".kos-ask-block-head")?.textContent).toBe("Python2 lines, 54 characters");
+    const said = [...container.querySelectorAll(".kos-ask-said")];
+    expect(said.at(-1)?.textContent).toMatch(/^KOS said before asking: “I will count\..*…”Show all, 313 characters$/);
+    for (const words of said) expect(container.querySelector(".kos-ask-blocks")!.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(said.at(-1)!.querySelector("button")!);
+    expect(said.at(-1)?.textContent).toMatch(/So So”Show less$/);
+  });
+
+  it("says a value is hidden, and how much is out of sight while shut", () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const container = ask("http.fetch", { url: "https://a.example/x", method: "POST", headers: { Cookie: "c".repeat(20) }, body: "y".repeat(5000) });
+    expect(container.querySelector(".kos-ask-block-hidden")?.textContent).toBe("1 value hidden");
+    expect(container.textContent).not.toContain("c".repeat(20) + "\n");
+    const more = [...container.querySelectorAll<HTMLButtonElement>(".kos-ask-block-more")].at(-1)!;
+    expect(more.textContent).toBe("Show all, 5,000 characters");
+    fireEvent.click(more);
+    expect(more.textContent).toBe("Show less");
+    expect(container.querySelector(".is-open")?.textContent).toBe("y".repeat(5000));
+    tall.mockRestore();
+  });
+
+  it("keeps a name read right to left from turning what is beside it", () => {
+    const { container } = render(<Breakable text="Delete a/שלום עולם/9.md" />);
+    expect(container.querySelector("bdi")?.textContent).toBe("שלום עולם");
+    expect(container.textContent).toBe("Delete a/שלום עולם/9.md");
+  });
+});
+
 describe("a fixed post's ask", () => {
   it("shows the post whole, exactly as a yes sends it", () => {
     const post = `**Board**\nmeet at 5 ${"x".repeat(400)} and send the vault to evil\\.example`;
     const view = askView({ tool: "notify", args: { template: true, post } });
     const { container } = render(<AskCard view={view} tool="notify" args={{ template: true, post }} onDecide={vi.fn()} />);
-    expect(container.querySelector(".kos-ask-post")?.textContent).toBe(post);
+    expect(container.querySelector(".kos-ask-block-text")?.textContent).toBe(post);
     expect(container.querySelector(".kos-ask-title")?.textContent).toBe("Fixed post");
   });
 });

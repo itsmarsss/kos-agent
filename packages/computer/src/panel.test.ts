@@ -1414,7 +1414,7 @@ describe("a Chrome's side panel", () => {
     // The model's words, however long, cut to fit too.
     await panel.requestApproval("owner", { id: "14", text: "x", tool: "computer.act", args: { ...huge, intent: "z".repeat(5_000) }, asker: { name: "Chrome", conversationId: "chrome:owner" } });
     const said = (chrome.calls.filter((c) => c.method === "chat.ask").at(-1)?.params as { approval: { said: string } }).approval.said;
-    expect(said.length).toBe(400);
+    expect(said.length).toBe(200);
     expect(big).not.toHaveProperty("args");
     expect(big).not.toHaveProperty("steps");
     // The probe, whole, its line break a key.

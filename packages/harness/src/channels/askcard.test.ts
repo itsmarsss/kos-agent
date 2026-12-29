@@ -64,10 +64,10 @@ describe("an approval card drawn from the ask view", () => {
     const lines = approvalCard(browserAsk).content.split("\n");
     expect(lines).toEqual([
       "**Needs your OK** · Act on the page",
-      "-# KOS says: “submit the form”",
       "-# In KOS's browser on docs.google.com",
       "1. Click something on the page",
       "2. Press `⏎`",
+      "-# KOS says: “submit the form”",
       "-# ⚠ Clicks, types or fills on the page · browser.act · #40",
     ]);
   });

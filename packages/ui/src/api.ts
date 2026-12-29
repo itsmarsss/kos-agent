@@ -148,6 +148,8 @@ export interface PendingAction {
   summary?: string;
   /** What the card leads with, its ids named by the server: the step's purpose, or what a run of actions acts on. */
   title?: string;
+  /** Where it acts, as the host knows it: a project chat's file is in its project. */
+  place?: string;
   /** What the action does, step by step, when the summary is the model's account of it. */
   mechanics?: string;
   /** The conversation that asked, so a decision can be taken where it lives. */
