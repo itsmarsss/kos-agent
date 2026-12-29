@@ -649,7 +649,7 @@ describe("what a yes does past the title", () => {
     expect(container.querySelector(".kos-ask-block-text")?.textContent).toBe(code);
     expect(container.querySelector(".kos-ask-block-head")?.textContent).toBe("Python");
     const said = [...container.querySelectorAll(".kos-ask-said")];
-    expect(said.at(-1)?.textContent).toMatch(/^KOS said before asking: “I will count\..*…”Show all, 313 characters$/);
+    expect(said.at(-1)?.textContent).toMatch(/^KOS said before asking: “I will count\..*…” Show all, 313 characters$/);
     for (const words of said) expect(container.querySelector(".kos-ask-blocks")!.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(said.at(-1)!.querySelector("button")!);
     expect(said.at(-1)?.textContent).toMatch(/So So”Show less$/);
