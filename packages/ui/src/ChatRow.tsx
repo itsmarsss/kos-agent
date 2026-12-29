@@ -6,9 +6,10 @@ import { threadChip } from "./projectstate.js";
 
 /**
  * A chat in a phone's list: the kit's one row, as a project's page draws its
- * chats. Its state ends the line under the name, what waits behind its turn
- * begins it, and one not read yet has the heavier name. A project's own row
- * is one too: the state said is its busiest thread's.
+ * chats, one line each whatever it has to say: the name, its state, when. What
+ * waits behind its turn is said as the state, and one not read yet has the
+ * heavier name. A project's own row is one too: the state said is its busiest
+ * thread's.
  */
 export function ChatRow({ id, name, href, lead, tone, chat, waiting = false, working = false, here, held, onHold, onOpen }: {
   id: string;
@@ -32,14 +33,14 @@ export function ChatRow({ id, name, href, lead, tone, chat, waiting = false, wor
     <Row
       id={id}
       href={href}
+      size="one"
       title={name}
-      label={name}
+      label={chat?.queued ? `${name}, ${chat.queued} queued` : name}
       unread={chat?.unread ?? false}
       lead={lead}
       {...(tone ? { tone } : { bareLead: true })}
-      {...(chat?.queued ? { meta: [`${chat.queued} queued`] } : {})}
-      status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
-      time={chat && <When at={chat.updatedAt} say="age" />}
+      status={chip && <StatusChip tone={chip.tone} word={chip.tone === "working" && chat?.queued ? `${chat.queued} queued` : chip.word} quiet />}
+      time={chat ? <When at={chat.updatedAt} say="age" /> : ""}
       open={here}
       {...(held ? { held } : {})}
       {...(onHold ? { onHold } : {})}

@@ -199,9 +199,10 @@ describe("Row on a phone", () => {
     expect(container.querySelector(".list-row-trail")!.childElementCount).toBe(0);
   });
 
-  it("leaves out what a row has not, and keeps a row of one line one", () => {
+  it("leaves out what a row has not, and keeps a row of one line one whatever it has to say", () => {
     expect(lines(render(<Row id="a" title="A" meta={["b"]} time="" />).container)).toEqual([["A"], ["b"]]);
-    expect(lines(render(<Row id="b" title="A" status={<i>On</i>} time="1h" />).container)).toEqual([["A", "1h"], ["", "On"]]);
+    const both = render(<Row id="b" title="A" status={<i>On</i>} time="1h" />).container;
+    expect([lines(both), both.querySelector(".list-row-trail")!.textContent]).toEqual([[], "On1h"]);
     const one = render(<Row id="c" title="A" time="1h" />).container;
     expect([lines(one), one.querySelector(".list-row-trail")!.textContent]).toEqual([[], "1h"]);
   });
@@ -210,6 +211,8 @@ describe("Row on a phone", () => {
     render(<Row id="a" title="A" label="A, Failing" meta={["b"]} status={<i>Failed</i>} time="1h" onOpen={() => undefined} />);
     const row = screen.getByRole("button", { name: "A, Failing" });
     expect(row.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent)).toEqual(["1h", "Failed"]);
+    render(<Row id="b" size="one" title="B" label="B, Failing" status={<i>Failed</i>} time="1h" onOpen={() => undefined} />);
+    expect(document.getElementById(screen.getByRole("button", { name: "B, Failing" }).getAttribute("aria-describedby")!)?.textContent).toBe("Failed1h");
   });
 
   it("keeps a row's one action at its end, or in its menu where it has one", () => {

@@ -191,16 +191,19 @@ export function Row(props: RowProps): ReactElement {
     </span>
   );
   /*
-   * A phone's row reads in two lines, each with its own end: the title and
-   * when, what it is and its state. Each line cuts only its own words. A row
-   * of one line, and a compact one, keep both at the row's end.
+   * A phone's row of two lines gives each its own end: the title and when,
+   * what it is and its state. Each line cuts only its own words. A row of one
+   * line keeps the state and the time at its end, each in its own place. What
+   * a row has to say never changes how many lines it is: the list's rows are
+   * all of one kind (docs/components.md, Row).
    */
   const has = (n: ReactNode): boolean => n !== undefined && n !== null && n !== false && n !== "";
   const dot = props.unread && <span className="unread-dot" aria-hidden="true" />;
   const time = phone && dot ? <>{dot}{props.time}</> : props.time;
-  const lined = phone && size !== "compact" && (size === "two" || (has(props.time) && has(props.status)));
+  const lined = phone && size === "two";
   const endsId = useId();
-  const ends = lined ? [has(time) && `${endsId}t`, has(props.status) && `${endsId}s`].filter(Boolean).join(" ") : "";
+  const atEnd = phone && size === "one" && props.action === undefined && (has(props.time) || has(props.status));
+  const ends = lined ? [has(time) && `${endsId}t`, has(props.status) && `${endsId}s`].filter(Boolean).join(" ") : atEnd ? `${endsId}e` : "";
   const titleLine = <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}{!phone && dot}</span>;
   const words = lined ? (
     <>
@@ -313,7 +316,7 @@ export function Row(props: RowProps): ReactElement {
         />
       )}
       {props.edit === undefined && (
-        <span className="list-row-trail">
+        <span className="list-row-trail" {...(atEnd ? { id: `${endsId}e` } : {})}>
           {!lined && props.status}
           {((!lined && time !== undefined) || (!phone && props.actions !== undefined)) && (
             <span className="list-row-end">

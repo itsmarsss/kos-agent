@@ -39,10 +39,10 @@ const GEOMETRY = `(() => {
     for (let i = 1; i < tiles.length; i++) gaps.push(Math.round(tiles[i].top - tiles[i - 1].bottom));
   }
   const tiles = all(".tile").map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), parseFloat(getComputedStyle(e).borderTopLeftRadius)].join("/"); });
-  // A row's end is one stack: a state, a time under it, never two things side by side and never a third.
+  // A row's end is one thing, or in a row of one line its state and its time side by side; never a third.
   const trailing = all(".list-rows > .list-row").filter((row) => {
     const ends = [...row.querySelectorAll(":scope > .list-row-trail > *")].filter(seen).map((e) => e.getBoundingClientRect());
-    return ends.length > 2 || (ends.length === 2 && ends[1].top < ends[0].bottom - 1);
+    return ends.length > (row.matches(".list-row--one") ? 2 : 1);
   }).map((row) => row.dataset.rowId);
   const more = all(":is(.list-row, .tile, .chats-row) button").filter((b) => !b.matches("[data-row-main], .list-row-lead, .list-row-fold-btn, .tile-open") && !b.closest(".list-row-edit, .list-row-fold, .kos-ask")).map((b) => b.getAttribute("aria-label") || b.textContent);
   const small = [];
@@ -333,7 +333,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   });
 
   for (const [what, route, tiled] of LISTS) {
-    it(`${what}: one gutter, no square slab, one stack at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
+    it(`${what}: one gutter, no square slab, nothing piled at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
       await show(route);
       const g = await value<Geometry>(GEOMETRY);
       expect(g.rows).toBeGreaterThan(0);
@@ -408,4 +408,41 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).not.toBe(`${before}|0`);
     }, 60_000);
   }
+
+  /** Chats in every state at once, in the list and in a project: what the fixture's quiet ones never show. */
+  const BUSY = `{ let kept; Object.defineProperty(window, "ANSWERS", { configurable: true, get: () => kept, set: (a) => {
+    kept = a;
+    const list = a["/api/conversations"], one = list.find((c) => c.id === "bakery:weekend-menu"), T = one.updatedAt;
+    const states = [{ activity: "needs-you", unread: true }, { activity: "working", queued: 2 }, { activity: "error", unread: true, title: "A very long name for a chat that no phone can fit on a line" }, { activity: "working", updatedAt: T - 9e5 }, { unread: true }];
+    states.forEach((s, i) => list.push({ ...one, id: "busy-" + i, title: "Chat " + i, projectSlug: null, ...s }, { ...one, id: "bakery:busy-" + i, title: "Chat " + i, ...s }));
+  } }); }`;
+  for (const width of [390, 320])
+    it(`at ${width} px, rows of one list are of one height, each name on the same line, its state and its time each in one place`, async () => {
+      await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+      const { identifier } = (await raw("Page.addScriptToEvaluateOnNewDocument", { source: BUSY })) as { identifier: string };
+      try {
+        for (const route of ["/chats", "/project/bakery", "/history", "/schedule", "/inbox", "/inbox/decided", "/blobs", "/memory", "/secrets", "/files"]) {
+          await go(route);
+          await until(`document.querySelectorAll(".list-row[data-row-id]").length > 1`);
+          await pass(400);
+          const uneven = await value<string[]>(`[...document.querySelectorAll("ul.list-rows")].flatMap((list) => {
+            const rows = [...list.children].filter((r) => r.matches(".list-row") && r.getBoundingClientRect().height > 1);
+            const at = (what, of) => { const seen = [...new Set(rows.map(of).filter((x) => x !== null))]; return seen.length > 1 ? [what + " " + seen.join(", ") + " in " + rows.map((r) => r.dataset.rowId).join(" ")] : []; };
+            const box = (r, sel) => { const e = r.querySelector(sel); return e && e.textContent.trim() ? e.getBoundingClientRect() : null; };
+            const half = (n) => Math.round(n * 2) / 2;
+            return [
+              ...at("heights", (r) => half(r.getBoundingClientRect().height)),
+              ...at("names", (r) => { const b = box(r, ".list-row-title"); return b && half(b.top + b.height / 2 - r.getBoundingClientRect().top); }),
+              ...at("times", (r) => { const b = box(r, ".list-row-time .when"); return b && Math.round(b.right); }),
+              ...at("states", (r) => { const b = box(r, ":is(.list-row-state, .list-row-trail) > .status-chip"); return b && Math.round(b.right); }),
+              ...rows.filter((r) => r.querySelector(".list-row-title").getBoundingClientRect().width < 80 && r.querySelector(".list-row-title").scrollWidth > r.querySelector(".list-row-title").clientWidth).map((r) => "a name cut short in " + r.dataset.rowId),
+            ];
+          })`);
+          expect(uneven, route).toEqual([]);
+        }
+      } finally {
+        await raw("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+        await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      }
+    }, 120_000);
 });

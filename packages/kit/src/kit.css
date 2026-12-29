@@ -1938,6 +1938,12 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   :where([data-phone]) .list-row.is-unread .list-row-title { font-weight: 700; }
   :where([data-phone]) .list-row-time > .unread-dot { width: 7px; height: 7px; margin: 0 6px 1px 0; }
   :where([data-phone]) .list-row-time > .unread-dot:only-child { margin-right: 0; }
+  /* A row of one line: the name, the state as its dot and word, the time in a column of its own with the unread dot at its start, so each is in one place down the list. The name gives way first, but not to nothing. */
+  :where([data-phone]) .list-row--one > .list-row-main { min-width: 5.75rem; }
+  :where([data-phone]) .list-row--one > .list-row-trail { min-width: 0; }
+  :where([data-phone]) .list-row--one > .list-row-trail > .status-chip { flex: 0 1 auto; min-width: 0; height: auto; padding: 0; border: 0; background: none; }
+  :where([data-phone]) .list-row--one > .list-row-trail .list-row-time { display: flex; align-items: center; justify-content: flex-end; min-width: var(--time-w, 40px); }
+  :where([data-phone]) .list-row--one .list-row-time > .unread-dot { margin: 0 auto 0 0; }
   /* A row that opens says so by opening, not with a chevron. */
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:not(.list-row-main--still)) .list-row-fold-btn:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-trail > .list-row-fold-btn:only-child) > .list-row-main:not(.list-row-main--still):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-right: -12px; }
