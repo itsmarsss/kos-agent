@@ -57,11 +57,20 @@ public struct AskSummary: View {
 /// much there is and opens it in place.
 public struct AskBlockView: View {
   private let block: AskBlock
+  private let reach: CGFloat
   @State private var open: Bool
 
+  /// How far past its words, above and below, a press on the button counts: 44 points of it under a thumb.
+  #if os(iOS)
+    public static let thumb: CGFloat = 12
+  #else
+    public static let thumb: CGFloat = 0
+  #endif
+
   /// `open` to draw it unfolded, as a picture of it does.
-  public init(_ block: AskBlock, open: Bool = false) {
+  public init(_ block: AskBlock, open: Bool = false, reach: CGFloat = Self.thumb) {
     self.block = block
+    self.reach = reach
     _open = State(initialValue: open)
   }
 
@@ -79,7 +88,7 @@ public struct AskBlockView: View {
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
       if face.left > 0 {
-        Button(open ? "Show less" : "Show all, \(block.size ?? "\(block.text.count.formatted()) characters")") { open.toggle() }.buttonStyle(KOSButtonStyle(.ghost, small: true))
+        Button(open ? "Show less" : "Show all, \(block.size ?? "\(block.text.count.formatted()) characters")") { open.toggle() }.buttonStyle(KOSButtonStyle(.ghost, small: true, reach: reach))
           // Its words in line with the block's.
           .padding(.leading, -8)
       }

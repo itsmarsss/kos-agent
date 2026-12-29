@@ -177,4 +177,23 @@ struct AnswerTests {
     #expect(width(KOSButtonStyle(.secondary, capsule: true)) <= 90)
     #expect(width(ChipStyle(selected: false)) <= 90)
   }
+
+  /// A block's button takes a thumb's 44 points and is drawn no taller for it.
+  @Test func aBlocksButtonReachesPastItsWords() async throws {
+    let block = AskBlock(label: "Python", text: (1...20).map { "line \($0)" }.joined(separator: "\n"), size: "20 lines, 150 characters", code: true)
+    func drawn(_ reach: CGFloat) -> Drawn { Drawn(AskBlockView(block, reach: reach).padding(30).frame(width: 330)) }
+    let plain = drawn(0)
+    let words = "Show all, 20 lines, 150 characters"
+    let shown = try #require(plain.element(words)?.frame)
+    #expect(drawn(12).size == plain.size)
+    for y in [shown.midY - 21, shown.midY + 21] {
+      #expect(plain.element("Show less") == nil)
+      plain.click(CGPoint(x: shown.midX, y: y))
+      #expect(plain.element("Show less") == nil)
+      let phone = drawn(12)
+      phone.click(CGPoint(x: shown.midX, y: y))
+      await phone.until(turns: 40) { phone.element("Show less") != nil }
+      #expect(phone.element("Show less") != nil, "a press at \(y), the words at \(shown)")
+    }
+  }
 }
