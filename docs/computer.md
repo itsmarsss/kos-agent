@@ -713,8 +713,10 @@ a list of lines on `chat.ask`, the glance and the Inbox's asks
 (`shared/src/askwhole.ts`), 180 characters at most. It is read from the ask,
 never from which tool it is: every argument stands in the title or the place
 as written, and the card holds nothing else, no warning, block or steps, nor
-any field the rule does not know. An ask with `barred` (a payment, a delete, a
-secret), or one nobody judged, has none: it is weighed on its card. A row (the iPhone's Inbox), a menu (the
+any field the rule does not know. An ask barred for what it does (a payment, a
+delete, a secret, a send, something for good, access, or what KOS cannot
+tell), or one nobody judged, has none: it is weighed on its card. A row or a
+menu offers no Always for an ask with `barred`. A row (the iPhone's Inbox), a menu (the
 Mac's) or a notification approves only with `whole`, every line drawn uncut;
 without it the yes there opens the card, as it does in the iPhone's Inbox at
 the accessibility text sizes. An app from before `whole` is told `openFirst`
