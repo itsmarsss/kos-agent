@@ -35,16 +35,12 @@ describe("an ask said whole in a few short lines", () => {
     expect(whole("files.rm", { path: "notes/old\u200B.md" })).toBeUndefined();
   });
 
-  it("is nothing for an ask barred for what it does, or one nobody judged, though its words would fit", () => {
+  it("is nothing for an ask only its button approves, or one nobody judged, though its words would fit", () => {
     const pay = { tool: "mcp.shop.pay", args: { basket: "seeds" } };
     const view = askView(pay);
     expect(askWhole(view, pay.args, null)?.[0]).toContain("seeds");
-    for (const category of ["money", "deletes", "secret", "sends", "permanent", "access", "unknown"] satisfies AskBar["category"][]) expect(askWhole(view, pay.args, { reason: "may spend money", category })).toBeUndefined();
+    for (const category of ["money", "deletes", "secret", "sends", "permanent", "access", "other", "unknown"] satisfies AskBar["category"][]) expect(askWhole(view, pay.args, { reason: "may spend money", category })).toBeUndefined();
     expect(askWhole(view, pay.args, undefined)).toBeUndefined();
-    // Its button's for no reason of its own, and all of it in sight: a press on a row is a press. Not after outside text.
-    const other: AskBar = { reason: "reaches past the asking chat's own folder", category: "other" };
-    expect(askWhole(view, pay.args, other)).toBeDefined();
-    expect(askWhole(askView({ ...pay, taint: [{ kind: "page", where: "a.example" }] }), pay.args, other)).toBeUndefined();
   });
 
   it("is nothing where the card warns, or has more than these words to it", () => {

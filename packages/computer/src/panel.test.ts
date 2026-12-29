@@ -1656,10 +1656,9 @@ describe("whether a device's row or menu may approve an ask", () => {
   it("is said by its whole in a few lines, absent where there is more to it", () => {
     expect(of("files.rm", { path: "notes/old.md" }).whole).toEqual(["Delete notes/old.md", "In notes"]);
     for (const sent of [of("files.write", { path: "a.md", content: "b" }), of("files.rm", { path: "notes/old.md" }, { detached: "stopped" }), of("shell.run", { command: "y".repeat(250_000) }), approvalOf({ id: "9", text: "x" })]) expect(sent).not.toHaveProperty("whole");
-    // A payment, though its words would fit, and one nobody judged; one that is only not a key's may be.
+    // A payment, though its words would fit, and one nobody judged.
     expect(of("mcp.shop.pay", { basket: "seeds" }).whole).toBeDefined();
     expect(of("mcp.shop.pay", { basket: "seeds" }, { barred: { reason: "may spend money", category: "money" } })).not.toHaveProperty("whole");
-    expect(of("mcp.shop.pay", { basket: "seeds" }, { barred: { reason: "reaches past the asking chat's own folder", category: "other" } }).whole).toBeDefined();
     expect(of("mcp.shop.pay", { basket: "seeds" }, { barred: undefined })).not.toHaveProperty("whole");
   });
 

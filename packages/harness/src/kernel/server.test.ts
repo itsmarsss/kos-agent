@@ -198,7 +198,7 @@ describe("handleApiRequest", () => {
     const judged = approvals.map((a) => ({ command: (JSON.parse(a.args) as { command: string }).command, row: a.whole !== undefined, as: a.barred?.category ?? "a key's", why: a.barred?.reason }));
     expect(judged).toHaveLength(commands.length);
     const plain = ["git status", "ls"];
-    expect(judged.filter((j) => !plain.includes(j.command) && (j.row || j.as === "other" || j.as === "a key's"))).toEqual([]);
+    expect(judged.filter((j) => !plain.includes(j.command) && (j.row || j.as === "a key's"))).toEqual([]);
   });
 
   it("says of every ask whether only its button decides it, whatever the chat's mode", async () => {
