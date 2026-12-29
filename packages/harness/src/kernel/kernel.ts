@@ -112,6 +112,7 @@ import { CronService, type CronFireResult } from "./cronservice.js";
 import { MemoryExtractor, STUCK_TRIES, type ExtractionReport } from "../memory/extractor.js";
 import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, type BackfillReport, type BackfillWindow, type ChatPlan, type PlanOptions } from "../memory/backfill.js";
 import { MEMORY_JOB } from "../memory/job.js";
+import { UPKEEP_SYSTEM, upkeepTools } from "../memory/upkeep.js";
 import type { ReviewQueue } from "../memory/review.js";
 import type { CallerStore } from "../memory/callers.js";
 import type { SecretUses } from "../ops/secretuses.js";
@@ -171,7 +172,7 @@ import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { describeActive, describeProject, type ProjectSchema } from "../systems/schema.js";
-import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, ranIn, turnOrigin, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, ranIn, scheduled, turnOrigin, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
 import {
   deleteProject as cascadeDeleteProject,
   type DeleteProjectResult,
@@ -213,7 +214,7 @@ import { keepSafely, watchCall, type AfterCallDeps } from "./aftercall.js";
 import { CallHealth } from "./callhealth.js";
 import { OutsideRows } from "./outsiderows.js";
 import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult, type ResumeOptions } from "./decisions.js";
-import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./context.js";
+import { assembleSystemPrompt, turnClock, withoutTurnContext, channelGuidance } from "./context.js";
 import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted } from "./guarded.js";
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
@@ -1023,7 +1024,7 @@ export class Kernel {
     secretUses: SecretUses;
     pageLog: PageLog;
     /** What a job of KOS's upkeep would find to do (memory/upkeep.ts). */
-    upkeepWork: (job: CronJob) => string[] | undefined;
+    upkeepWork: (job: CronJob, seen: ReadonlySet<string>) => string[] | undefined;
     permissions: PermissionStore;
     settings: SettingsStore;
     memoryWriter: MemoryWriter;
@@ -1302,7 +1303,7 @@ export class Kernel {
         if (Number.isInteger(jobId)) this.bus.emit({ kind: "cron:fired", jobId, name: label, ok, error });
       },
       backup: args.backup,
-      run: (job) => this.runScheduledJob(job),
+      run: (job, seen) => this.runScheduledJob(job, seen),
       place: (job) => this.jobPlace(job),
       ready: (job) => this.reach.ready(job.task),
       work: args.upkeepWork,
@@ -1709,6 +1710,8 @@ export class Kernel {
       maxIterations?: number;
       /** Which model class answers; the reasoning route unless a job says cheap. */
       task?: Task;
+      /** The whole of the turn's system prompt, for a run that needs nothing else a turn carries: no recall, projects, skills or notes, and no engine preset; its words and the time alone. */
+      bare?: string;
       /** An aside: borrow this chat's history and identity, record nothing. */
       contextFrom?: string;
       priorTurns?: ModelMessage[];
@@ -1891,7 +1894,7 @@ export class Kernel {
         // project's: none of the owner's own claims, and nothing of the log.
         const guestScopes = guest ? (guest.project ? [projectScope(guest.project)] : []) : undefined;
         // What the turn gathers before the model is asked is let go on Stop, not waited for: the engine then starts nothing.
-        const recall = (await untilAborted(this.memoryRetriever.recall(userId, text, {
+        const recall = (opts.bare ? undefined : await untilAborted(this.memoryRetriever.recall(userId, text, {
           factLimit: MATCHED_LIMIT,
           eventLimit: 4,
           projectSlug: conversation?.projectSlug ?? null,
@@ -1907,7 +1910,9 @@ export class Kernel {
         // Pinned entries and the owner's standing preferences are what every
         // conversation should know without having to match them, so they
         // bypass retrieval.
-        const standing = guestScopes
+        const standing = opts.bare
+          ? []
+          : guestScopes
           ? this.facts.standing(userId, guestScopes, STANDING_LIMIT)
           : this.facts.standing(userId, [GLOBAL_SCOPE, ...(conversation?.projectSlug ? [projectScope(conversation.projectSlug)] : []), ...(own ? [own] : [])], STANDING_LIMIT);
         recall.facts = withStanding(standing, recall.facts);
@@ -2027,7 +2032,7 @@ export class Kernel {
         // A guest's work is shown the room's project alone, and its tables only where sql reaches them.
         const projects = guest ? this.manifest.list().filter((p) => p.slug === guest.project) : this.manifest.list();
         const tablesOf = guest ? (guest.project === conversation?.projectSlug && guest.project !== MAINTENANCE.slug ? guest.project : undefined) : (conversation?.projectSlug ?? undefined);
-        const { system, turnContext } = assembleSystemPrompt({
+        const { system, turnContext } = opts.bare ? { system: opts.bare, turnContext: turnClock(Date.now(), this.profile.timezone) } : assembleSystemPrompt({
           baseSystem: this.system,
           profile: this.profile,
           now: Date.now(),
@@ -2228,7 +2233,8 @@ export class Kernel {
             // them. Sent as the bare text, this engine never saw any of
             // it: no memory, no date, no file.
             prompt: priorForSdk(
-              (await untilAborted(this.shelved([
+              // A bare run starts from no history, and what its chat holds by now is its own words.
+              opts.bare ? [] : (await untilAborted(this.shelved([
                 ...this.sessions.historyForPrompt(opts.contextFrom ?? sessionId),
                 ...(opts.priorTurns ?? []),
               ]), stop.signal)) ?? [],
@@ -2246,6 +2252,7 @@ export class Kernel {
             // The turn's own pictures, which a prompt string cannot carry.
             attachments: userContent.filter((b): b is ImageBlock => b.type === "image"),
             system,
+            ...(opts.bare ? { bare: true } : {}),
             tools,
             cwd: this.workspace.root,
             ...pick,
@@ -2867,6 +2874,9 @@ export class Kernel {
       this.sessions.clear(id, "run");
       this.chatTaints.clear(id);
     }
+    // A memory job on KOS's own brief has that brief's tools and nothing a chat's turn carries. A scope the owner set on its thread still narrows it.
+    const scope = this.conversations.get(id)?.toolAllow ?? undefined;
+    const allow = upkeepTools(job)?.filter((tool) => allowsTool(scope, tool));
     const mark = this.audit.lastId();
     const since = Date.now();
     /*
@@ -2882,6 +2892,7 @@ export class Kernel {
       res = await this.runTurn(prompt, this.profile.ownerId, id, {
         origin: "system",
         task: job.task,
+        ...(allow ? { allow, bare: UPKEEP_SYSTEM } : {}),
         via: "schedule",
         from: { kind: "schedule", name: job.name, id: String(job.id) },
       });
@@ -7022,6 +7033,15 @@ export class Kernel {
     this.cron.start();
   }
 
+  /** What each scheduled run going on now is not shown again, by job. */
+  private readonly jobSeen = new Map<number, ReadonlySet<string>>();
+
+  /** That, for the run the current call is part of. */
+  seenByJob(): ReadonlySet<string> | undefined {
+    const id = scheduled.getStore();
+    return id === undefined ? undefined : this.jobSeen.get(id);
+  }
+
   /**
    * One scheduled job, in its own thread, with the guarded toolbox.
    *
@@ -7032,7 +7052,7 @@ export class Kernel {
    * whatever happened: a run where every action failed is the one most
    * worth being able to read afterwards.
    */
-  private async runScheduledJob(job: CronJob): Promise<CronExecResult> {
+  private async runScheduledJob(job: CronJob, seen?: ReadonlySet<string>): Promise<CronExecResult> {
     // A role's schedule with no role behind it: the owner deleted the file by
     // hand. Switched off and said so, rather than run as nobody in a thread
     // of its own.
@@ -7047,6 +7067,7 @@ export class Kernel {
     // turn's is: a claim the job makes is attributed to it and lands in the
     // job's project.
     const previousConversation = this.currentConversationId;
+    if (seen) this.jobSeen.set(job.id, seen);
     if (jobSession) {
       this.currentConversationId = jobSession;
       this.working.add(jobSession);
@@ -7085,6 +7106,7 @@ export class Kernel {
       }
       return result;
     } finally {
+      this.jobSeen.delete(job.id);
       this.currentConversationId = previousConversation;
       if (jobSession) this.endTurn(jobSession);
     }

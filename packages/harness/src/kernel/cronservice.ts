@@ -50,8 +50,8 @@ export interface CronServiceDeps {
   /** Tell the caretaker how the job did, so a failure is noticed and told. */
   report: (key: string, label: string, ok: boolean, error: string | null) => void;
   backup: { ensureRepo: () => Promise<void>; take: (message: string) => Promise<{ skipped: string[] }> };
-  /** Run the job in its own thread with the guarded toolbox. The kernel's. */
-  run: (job: CronJob) => Promise<CronExecResult>;
+  /** Run the job in its own thread with the guarded toolbox. The kernel's. `seen`: what its last good run was shown, when it is to be shown only the rest. */
+  run: (job: CronJob, seen: ReadonlySet<string> | undefined) => Promise<CronExecResult>;
   /**
    * The conversation a job's runs speak in, which is the lane it queues on:
    * a blob's thread for a blob's job, so it waits behind the owner's turn
@@ -61,11 +61,11 @@ export interface CronServiceDeps {
   /** Why a scheduled run should wait now (the model out of reach, a dark wake), or null when it may start. */
   ready?: (job: CronJob) => Promise<string | null>;
   /**
-   * What a run of this job would find to do, one key an item, read without a
-   * model; undefined when KOS cannot tell, and such a job always runs. A
+   * What a run of this job shown nothing of `seen` again would have been
+   * shown once it ended, one key an item, read without a model; undefined when KOS cannot tell, and such a job always runs. A
    * scheduled run with no item its last good run did not have is not started.
    */
-  work?: (job: CronJob) => string[] | undefined;
+  work?: (job: CronJob, seen: ReadonlySet<string>) => string[] | undefined;
   /** Told that a run fired and never reached the model, so the outage is watched from then. */
   unreachable?: (job: CronJob, detail: string) => void;
   /** Told that a run reached the model, which ends any outage its route had. */
@@ -87,7 +87,7 @@ export class CronService {
   start(): void {
     this.scheduler = new CronScheduler(
       this.deps.crons,
-      (job) => this.deps.enqueue(() => this.runLogged(job), this.deps.place?.(job) ?? cronSessionId(job.id)),
+      (job, { scheduled }) => this.deps.enqueue(() => this.runLogged(job, scheduled), this.deps.place?.(job) ?? cronSessionId(job.id)),
       {
         killSwitch: this.deps.killSwitch,
         maxSelfPromptsPerHour: () => this.deps.selfPromptsPerHour(),
@@ -163,9 +163,9 @@ export class CronService {
   }
 
   /** What a job would find to do. A check that fails says nothing, and the job runs. */
-  private workOf(job: CronJob): string[] | undefined {
+  private workOf(job: CronJob, seen: ReadonlySet<string>): string[] | undefined {
     try {
-      return this.deps.work?.(job);
+      return this.deps.work?.(job, seen);
     } catch (err) {
       console.error(`[cron] ${job.name}: could not tell what there is to do: ${err instanceof Error ? err.message : String(err)}`);
       return undefined;
@@ -174,14 +174,12 @@ export class CronService {
 
   /** Whether everything a job would find to do was there when it last ran well, and it left it. */
   private idle(job: CronJob): boolean {
-    const work = this.workOf(job);
-    if (!work) return false;
     const seen = new Set(this.deps.crons.seen(job.id));
-    return work.every((item) => seen.has(item));
+    return this.workOf(job, seen)?.every((item) => seen.has(item)) ?? false;
   }
 
   /** One run, on the record: the run log and the health report both hear how it went. */
-  private async runLogged(job: CronJob): Promise<CronExecResult> {
+  private async runLogged(job: CronJob, scheduled: boolean): Promise<CronExecResult> {
     const runId = this.deps.runs.start("cron", String(job.id));
     const key = `cron:${job.id}`;
     try {
@@ -196,9 +194,11 @@ export class CronService {
         return { ran: true, type: "actions", results: [] };
       }
       // As it stood before the run: what comes up while it works is the next run's.
-      const work = this.workOf(job);
+      // Run now looks at everything again.
+      const seen = new Set(scheduled ? this.deps.crons.seen(job.id) : []);
+      const work = this.workOf(job, seen);
       // The turn or the steps it runs are this run's: kept on each, so they nest under it.
-      const result = await ranIn.run(runId, () => this.deps.run(job));
+      const result = await ranIn.run(runId, () => this.deps.run(job, scheduled && work ? seen : undefined));
       if (result.ran && result.type === "self_prompt" && result.later) {
         /*
          * Its turn is waiting on the owner, and its run with it.

@@ -619,3 +619,14 @@ describe("screen work handed to a subagent", () => {
     expect(handed).toBe(1);
   });
 });
+
+it("tells a bare run its own system prompt alone, and names it so the engine asks no model to", async () => {
+  run.queries = [];
+  run.script = async function* () { yield result(1); };
+  const tools = box([], () => ({ content: "" }));
+  await runSdkChat({ prompt: "Tidy.", system: "You tidy.", tools, cwd: "/tmp", bare: true, env: { ANTHROPIC_API_KEY: "k" } });
+  await runSdkChat({ prompt: "Hello.", system: "You are KOS.", tools, cwd: "/tmp", env: { ANTHROPIC_API_KEY: "k" } });
+  expect(run.queries[0]!.options).toMatchObject({ systemPrompt: "You tidy.", title: "KOS" });
+  expect(run.queries[1]!.options["systemPrompt"]).toMatchObject({ type: "preset", append: "You are KOS." });
+  expect(run.queries[1]!.options).not.toHaveProperty("title");
+});

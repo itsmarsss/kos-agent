@@ -6,7 +6,7 @@ import { groundedIn } from "../memory/grounded.js";
 import { importPage, listPages, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
 import { applyResolution, parseLean } from "../memory/resolve.js";
 import type { ReviewQueue } from "../memory/review.js";
-import { KEEP_EXCHANGES, longThreads, staleClaims, type UpkeepThreads } from "../memory/upkeep.js";
+import { KEEP_EXCHANGES, threadsToNote, tidyList, type Seen, type UpkeepThreads } from "../memory/upkeep.js";
 import { heardWith, ownerLines } from "../models/heard.js";
 import type { ModelMessage } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
@@ -93,6 +93,8 @@ export interface MemoryToolDeps {
   pages?: PageLog;
   /** Days without use before a claim counts as stale. */
   staleDays?: number;
+  /** In a job's scheduled run, what its last good run was shown, which its lists leave out; elsewhere they list everything. */
+  seen?: () => Seen | undefined;
   /** Threads, for observations: the transcripts, the conversations, where notes go, and who is busy. */
   threads?: UpkeepThreads & { sessions: { fold: (id: string, part: ModelMessage[], summary: ModelMessage[]) => boolean } };
 }
@@ -497,17 +499,19 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     {
       name: "memory.review",
       description:
-        "What memory tidying has to look at: pairs of claims that may be one thing or may disagree, claims nobody has used for a long time, and the pages that exist. For the dream job; decide with memory.merge, memory.archive, memory.flag and memory.page.",
+        "What memory tidying has to look at: pairs of claims that may be one thing or may disagree, claims nobody has used for a long time, and the pages that exist. A scheduled run is given only what is new since the last one, with claimsChanged naming the pages whose claims changed since. For the dream job; decide with memory.merge, memory.archive, memory.flag and memory.page.",
       inputSchema: { type: "object", properties: {} },
     },
     () => {
       const ws = requireServices(ctx).workspace;
+      const { pairs, stale, edited, changed } = tidyList({ ownerId, facts, workspace: ws, pages: deps.pages, staleDays: deps.staleDays }, deps.seen?.());
       return JSON.stringify({
-        pairs: facts.pairs(ownerId).map((p) => ({ why: p.why, a: brief(p.a), b: brief(p.b) })),
-        stale: staleClaims(facts, ownerId, deps.staleDays).map(brief),
+        pairs: pairs.map((p) => ({ why: p.why, a: brief(p.a), b: brief(p.b) })),
+        stale: stale.map(brief),
         pages: listPages(ws).map((p) => ({ name: p.name, updated: new Date(p.updatedAt).toISOString().slice(0, 10) })),
         // The owner edited these since they were written: read them back first.
-        editedPages: deps.pages ? deps.pages.edited(ws) : [],
+        editedPages: edited,
+        ...(changed ? { claimsChanged: changed } : {}),
         projects: [...new Set(facts.all(ownerId).map((f) => f.scope).filter((s) => s.startsWith("project:")))],
         pending: deps.review?.pending().length ?? 0,
       });
@@ -698,7 +702,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       const t = deps.threads;
       if (!t) throw new Error("memory.threads needs the conversations");
       const who = caller();
-      return JSON.stringify(longThreads(t, ownerId, (project) => who.everywhere || (!who.guest && project === (who.project ?? null))));
+      return JSON.stringify(threadsToNote(t, ownerId, (project) => who.everywhere || (!who.guest && project === (who.project ?? null)), deps.seen?.()));
     },
     { floor: "safe" },
     { tags: ["memory"] },

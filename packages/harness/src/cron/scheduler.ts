@@ -11,7 +11,7 @@ export interface KillSwitch {
 }
 
 /** Runs a fired job (typically wraps runCronJob with its deps). */
-export type CronRunner = (job: CronJob) => Promise<unknown>;
+export type CronRunner = (job: CronJob, how: { scheduled: boolean }) => Promise<unknown>;
 
 export interface SchedulerOptions {
   killSwitch?: KillSwitch;
@@ -304,7 +304,7 @@ export class CronScheduler {
       this.defer(job, slot, false);
       return { fired: false, reason: "deferred", error: wait };
     }
-    const outcome = await this.fire(job);
+    const outcome = await this.fire(job, true);
     if (outcome.fired && outcome.deferred) this.defer(job, slot, retry);
     return outcome;
   }
@@ -398,7 +398,7 @@ export class CronScheduler {
   private readonly firing = new Set<number>();
 
   /** Run a job now, applying the kill switch, the rate limit, and the one-at-a-time guard. */
-  async fire(job: CronJob): Promise<FireOutcome> {
+  async fire(job: CronJob, scheduled = false): Promise<FireOutcome> {
     if (this.options.killSwitch?.halted) {
       return { fired: false, reason: "halted" };
     }
@@ -420,7 +420,7 @@ export class CronScheduler {
     this.firing.add(job.id);
     try {
       if (job.type === "self_prompt") this.selfPromptFires.push(this.now());
-      const result = await this.run(job);
+      const result = await this.run(job, { scheduled });
       // A run that never reached the model did not run: it is not marked, so it is still missed.
       const deferred = this.options.deferredBy?.(result) ?? null;
       if (deferred) return { fired: true, result, deferred };
