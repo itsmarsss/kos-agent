@@ -17,6 +17,8 @@ import { removeTree, stopChromeGroup } from "./testing.js";
  */
 
 const WAIT = { timeout: 15_000, interval: 50 };
+/** The site signs a visitor in this long after it is asked: a visit is over when Chrome has the answer, not when the site has the question. */
+const SIGN_IN_MS = 300;
 const CHROME = findChrome(undefined);
 
 const running = (pid: number): boolean => {
@@ -42,8 +44,11 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
     site = createServer((req, res) => {
       asked.push(req.url);
       if (req.url === "/") cookies.push(req.headers.cookie);
-      res.writeHead(200, { "content-type": "text/html", ...(req.headers.cookie ? {} : { "set-cookie": "session=made-up; Max-Age=86400" }) });
-      res.end("<title>Site</title>");
+      const known = req.headers.cookie !== undefined;
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "text/html", ...(known ? {} : { "set-cookie": "session=made-up; Max-Age=86400" }) });
+        res.end('<title>Site</title><img src="/drawn" alt="">');
+      }, known ? 0 : SIGN_IN_MS);
     });
     await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
     base = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
@@ -73,10 +78,12 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   };
   /** What the browser had to say of itself. */
   const reports: string[] = [];
+  const drawn = (): number => asked.filter((url) => url === "/drawn").length;
+  /** Over once the page asks for its picture, so its answer, cookie and all, is Chrome's: a browser closed before that was never signed in. */
   const visit = async (live: BrowserLive): Promise<void> => {
-    const seen = cookies.length;
+    const seen = drawn();
     await live.openTab(base);
-    await vi.waitFor(() => expect(cookies.length).toBeGreaterThan(seen), WAIT);
+    await vi.waitFor(() => expect(drawn()).toBeGreaterThan(seen), WAIT);
   };
   const holder = (): number => Number(readlinkSync(join(profile, "SingletonLock")).split("-").pop());
 
