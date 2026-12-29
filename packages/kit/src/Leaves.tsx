@@ -12,10 +12,12 @@ import { openerOf, restoreFocus } from "./useFocusTrap.js";
  *
  * The focus goes back to what opened it first, as `inert` would only drop
  * it; `back={false}` for a menu, which gives it to its own anchor, or leaves
- * it where the choice put it.
+ * it where the choice put it. `here` is for what holds its own last content
+ * and has no `AnimatePresence` (a list's pane).
  */
-export function Leaves({ children, back = true }: { children: ReactNode; back?: boolean }): ReactElement {
-  const here = useIsPresent();
+export function Leaves({ children, back = true, here: told }: { children: ReactNode; back?: boolean; here?: boolean }): ReactElement {
+  const present = useIsPresent();
+  const here = told ?? present;
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   // Opened again before it had gone: let go before what is in it asks for the focus, which its own layout effects do ahead of this one's.

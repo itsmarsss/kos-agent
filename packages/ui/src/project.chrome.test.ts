@@ -312,6 +312,7 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
     await open(768, 900, "/projects", CARDS);
     await value(`(document.querySelector('[aria-label="Details of Bakery"]').click(), true)`);
     await until(`!!document.querySelector(".list-pane--sheet")`, "the sheet");
+    await until(`Math.round(document.querySelector(".list-pane--sheet").getBoundingClientRect().right) === innerWidth`, "the sheet all the way in");
     await settled("the sheet at rest");
     const sheet = (await rect(".list-pane--sheet"))!;
     expect(sheet.left).toBeGreaterThanOrEqual(0);

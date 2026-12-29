@@ -77,7 +77,7 @@ export interface FocusTrapOptions {
   stays?: boolean | undefined;
 }
 
-const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+export const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 const coarse = (): boolean => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /**

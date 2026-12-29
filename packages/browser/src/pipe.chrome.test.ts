@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,6 +17,8 @@ import { removeTree, stopChromeGroup } from "./testing.js";
  */
 
 const WAIT = { timeout: 15_000, interval: 50 };
+/** The site signs a visitor in this long after it is asked: a visit is over when Chrome has the answer, not when the site has the question. */
+const SIGN_IN_MS = 300;
 const CHROME = findChrome(undefined);
 
 const running = (pid: number): boolean => {
@@ -36,14 +38,20 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   let profile: string;
   /** Every address asked of the site. */
   let asked: (string | undefined)[];
+  /** How many times a page of the site asked for its picture, signed in. */
+  let drawn: number;
   const lives: { live: BrowserLive; host: ChromeHost }[] = [];
 
   beforeAll(async () => {
     site = createServer((req, res) => {
       asked.push(req.url);
       if (req.url === "/") cookies.push(req.headers.cookie);
-      res.writeHead(200, { "content-type": "text/html", ...(req.headers.cookie ? {} : { "set-cookie": "session=made-up; Max-Age=86400" }) });
-      res.end("<title>Site</title>");
+      if (req.url === "/drawn" && req.headers.cookie) drawn++;
+      const known = req.headers.cookie !== undefined;
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "text/html", ...(known ? {} : { "set-cookie": "session=made-up; Max-Age=86400" }) });
+        res.end('<title>Site</title><img src="/drawn" alt="">');
+      }, known ? 0 : SIGN_IN_MS);
     });
     await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
     base = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
@@ -55,6 +63,7 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   beforeEach(() => {
     cookies = [];
     asked = [];
+    drawn = 0;
     profile = mkdtempSync(join(tmpdir(), "kos-pipe-"));
   });
   afterEach(async () => {
@@ -73,10 +82,11 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   };
   /** What the browser had to say of itself. */
   const reports: string[] = [];
+  /** Over once the page asks for its picture signed in, so the cookie is Chrome's: a browser closed before that never had it. */
   const visit = async (live: BrowserLive): Promise<void> => {
-    const seen = cookies.length;
+    const seen = drawn;
     await live.openTab(base);
-    await vi.waitFor(() => expect(cookies.length).toBeGreaterThan(seen), WAIT);
+    await vi.waitFor(() => expect(drawn).toBeGreaterThan(seen), WAIT);
   };
   const holder = (): number => Number(readlinkSync(join(profile, "SingletonLock")).split("-").pop());
 
@@ -112,6 +122,17 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
     await visit(second);
     expect(holder()).not.toBe(before);
     expect(cookies.at(-1)).toBe("session=made-up");
+  });
+
+  it("lets a Chrome whose line was lost finish closing by itself, still signed in", async () => {
+    const first = kos();
+    await visit(first);
+    first["cdp"].close();
+    await first.shutdown();
+    // The hold on the profile is let go at the end of a close nothing cut short.
+    expect(lstatSync(join(profile, "SingletonLock"), { throwIfNoEntry: false })).toBeUndefined();
+    await visit(kos());
+    expect(cookies).toEqual([undefined, "session=made-up"]);
   });
 
   it("goes when KOS is gone without a word, leaving nothing signed in behind", async () => {

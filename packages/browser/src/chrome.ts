@@ -171,6 +171,8 @@ export class ChromeHost {
   private child: ChildProcess | null = null;
   private starting: Promise<CdpSocket> | null = null;
   private pipe: ChromePipe | null = null;
+  /** How often it was told to stop: a start that finds it changed was called off. */
+  private stopsAsked = 0;
   private readonly exitListeners = new Set<() => void>();
 
   constructor(private readonly options: ChromeOptions) {}
@@ -219,9 +221,15 @@ export class ChromeHost {
    * network service would cut off the cookies it is still writing. If it has
    * not gone within the grace period, its whole process group (renderers, GPU
    * process and all) is killed. Resolves once the browser has exited, so its
-   * profile can be deleted without Chrome still writing to it.
+   * profile can be deleted without Chrome still writing to it. A start that
+   * has not come to its Chrome yet is called off.
    */
   stop(graceMs = STOP_GRACE_MS): Promise<void> {
+    this.stopsAsked++;
+    return this.quit(graceMs);
+  }
+
+  private quit(graceMs = STOP_GRACE_MS): Promise<void> {
     const child = this.child;
     this.child = null;
     this.pipe = null;
@@ -251,13 +259,16 @@ export class ChromeHost {
   }
 
   private async start(): Promise<CdpSocket> {
+    const asked = this.stopsAsked;
     const launch = this.options.launch?.() ?? {};
     const binary = findChrome(launch.binary, this.options.exists);
     if (!binary) throw new Error(NO_CHROME);
-    // One this end lost touch with still holds the profile.
-    await this.stop();
+    // One this end lost touch with still holds the profile. Its line gone it closes by itself, and a signal could cut off a cookie it is writing.
+    await this.waitExit();
+    await this.quit();
     mkdirSync(this.options.profileDir, { recursive: true });
     await endLeftover(this.options.profileDir);
+    if (this.stopsAsked !== asked) throw new Error("Chrome was stopped as it started");
     const spawn = this.options.spawn ?? nodeSpawn;
     const child = spawn(binary, chromeArgs({ profileDir: this.options.profileDir, ...launch }), {
       // Chrome reads its commands on 3 and answers on 4.
@@ -289,13 +300,13 @@ export class ChromeHost {
     }
     if (answered === false) await within(exitOf(child), GONE_MS);
     if (ended(child)) throw new Error(`Chrome exited with ${child.exitCode ?? child.signalCode} before it answered`);
-    await this.stop();
+    await this.quit();
     throw new Error(NOT_STARTED);
   }
 }
 
 /** What a promise gives, or undefined when it has given nothing in time. */
-async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+export async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => resolve(undefined), ms);

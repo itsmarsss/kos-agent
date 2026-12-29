@@ -282,6 +282,22 @@ for (const width of [375, 390]) {
       expect(await value<number>(`document.querySelectorAll('[role="menu"]').length`)).toBe(1);
     }, 60_000);
 
+    it("a question asked in a page over its list gives the focus back to its button, its Back entry gone", async () => {
+      await open("/blobs");
+      await until(`!!document.querySelector("main [data-row-id] .list-row-main")`);
+      await value(`(document.querySelector("main [data-row-id] .list-row-main").click(), true)`);
+      const ask = `document.querySelector(".list-over:not(.is-floating) .list-pane-danger button")`;
+      await until(`!!${ask}`);
+      await value(`(window.steps = 0, addEventListener("popstate", () => window.steps++), ${ask}.focus(), ${ask}.click(), true)`);
+      const cancel = `[...document.querySelectorAll(".confirm-pop button")].find((b) => b.textContent.trim() === "Cancel")`;
+      await until(`!!${cancel}`);
+      await pause(300);
+      await value(`(${cancel}.click(), true)`);
+      await until(`window.steps > 0 && !document.querySelector(".confirm-pop")`);
+      await pause(200);
+      expect(await value(`document.activeElement === ${ask} && !!document.querySelector(".list-pane--page")`)).toBe(true);
+    }, 60_000);
+
     it("a file a search chose, then opened, shuts by Back and by its own back", async () => {
       const chosen = `#/files/${encodeURIComponent(FILE(3))}`;
       for (const close of [false, true]) {

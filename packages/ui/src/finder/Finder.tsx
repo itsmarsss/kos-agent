@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
 
-import { BulkBar, DownloadIcon, EmptyState, FilterBar, IconButton, ListLayout, type MenuAbout, MoreIcon, toast, useChoice, useListKeys, useOverlayScroll, usePaneMode, type ChipOption, type OverflowItem } from "@kos/kit";
+import { BulkBar, DownloadIcon, EmptyState, FilterBar, IconButton, ListLayout, type MenuAbout, MoreIcon, PaneSheet, toast, useChoice, useListKeys, useOverlayScroll, usePaneMode, type ChipOption, type OverflowItem } from "@kos/kit";
 
 import { api, type Attachment, type DirEntry, type FileSearch, type Project } from "../api.js";
 import { useBackCloses } from "../backcloses.js";
@@ -1374,8 +1374,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           {viewBox}
         </div>
         {/* Put away, the preview is off until its toggle brings it back; the columns' last column goes with its file. */}
-        {beside ? pane(beside, "beside", view === "columns" && listed ? clearChoice : () => setPreviewOn(false)) : infoEntry && pane(infoEntry, "sheet", closeInfo)}
-        {beside && infoEntry && pane(infoEntry, "sheet", closeInfo)}
+        <PaneSheet over={!beside}>{beside ? pane(beside, "beside", view === "columns" && listed ? clearChoice : () => setPreviewOn(false)) : infoEntry && pane(infoEntry, "sheet", closeInfo)}</PaneSheet>
+        <PaneSheet over>{beside && infoEntry && pane(infoEntry, "sheet", closeInfo)}</PaneSheet>
       </div>
       {overlays}
     </div>

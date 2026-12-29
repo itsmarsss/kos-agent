@@ -19,12 +19,15 @@ class FakeChrome implements CdpSocket {
   /** Whether a screenshot comes back: a page that has painted. */
   still = false;
   cookies: Record<string, unknown>[] = [];
+  /** What it is asked and never answers: a Chrome too busy. */
+  silent: string[] = [];
   onmessage: ((ev: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
 
   send(data: string): void {
     const m = JSON.parse(data) as { id: number; method: string; params: Record<string, unknown>; sessionId?: string };
     this.sent.push(m);
+    if (this.silent.includes(m.method)) return;
     const reply = (result: Record<string, unknown>): void => this.onmessage?.({ data: JSON.stringify({ id: m.id, result }) });
     switch (m.method) {
       case "Target.getTargets":
@@ -495,15 +498,45 @@ describe("the owner's tabs, and an agent's second one", () => {
     expect(order).toEqual(["Storage.setCookies", "Browser.close"]);
     // KOS waits for Chrome to be gone, so what it writes as it closes is written.
     expect(host.exited).toBe(1);
-    await expect(live.ensure()).rejects.toThrow(/closed/);
+    await expect(live.ensure()).rejects.toThrow("KOS is stopping");
   });
 
-  it("stops the Chrome it started when KOS stops, even one it had lost touch with", async () => {
+  it("stops the Chrome it started when KOS stops, even one it had lost touch with, and waits until it has", async () => {
     const { live, host } = setup();
     await live.ensure();
     for (const l of host.exits) l();
-    await live.shutdown();
-    expect(host.stops).toBe(1);
+    let gone!: () => void;
+    host.stop = () => new Promise<void>((r) => (gone = r));
+    let done = false;
+    const closing = live.shutdown().then(() => (done = true));
+    await flush();
+    // Its line gone it closes by itself: given the time to, before any signal.
+    expect(host.exited).toBe(1);
+    expect(gone).toBeDefined();
+    expect(done).toBe(false);
+    // Nor does a turn still running start another meanwhile.
+    await expect(live.ensure()).rejects.toThrow("KOS is stopping");
+    gone();
+    await closing;
+  });
+
+  it("asks a Chrome that says nothing of its cookies to close all the same, and signals it inside a host's 8 s", async () => {
+    const { live, chrome, host } = setup();
+    await live.ensure();
+    chrome.silent = ["Storage.getCookies", "Browser.close"];
+    host.waitExit = (ms) => new Promise((r) => setTimeout(r, ms));
+    vi.useFakeTimers();
+    try {
+      const closing = live.shutdown();
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(chrome.calls("Browser.close")).toHaveLength(1);
+      expect(host.stops).toBe(0);
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(host.stops).toBe(1);
+      await closing;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("loads the configured extensions over the protocol once attached", async () => {
