@@ -1,0 +1,27 @@
+{
+  "(shell)": [
+    "a.brand.side-brand \"KOS, Overview\" (off-screen)",
+    "a.health.side-health \"All workingThinks with claude-opus-4-8\" (off-screen)",
+    "a.side-link \"Artifacts\" (off-screen)",
+    "a.side-link \"Blobs\" (off-screen)",
+    "a.side-link \"Calendar\" (off-screen)",
+    "a.side-link \"Chats\" (off-screen)",
+    "a.side-link \"Files\" (off-screen)",
+    "a.side-link \"Inbox7, 7 waiting\" (off-screen)",
+    "a.side-link \"Memory\" (off-screen)",
+    "a.side-link \"Projects\" (off-screen)",
+    "a.side-link \"Runs\" (off-screen)",
+    "a.side-link \"Secrets\" (off-screen)",
+    "a.side-link \"Settings\" (off-screen)",
+    "a.side-link \"Usage\" (off-screen)",
+    "a.side-version \"0000000 · Dec 16\" (off-screen)",
+    "button.rail-group-fold \"ExpandLibrary\" (off-screen)",
+    "button.rail-group-fold \"ExpandSystem\" (off-screen)",
+    "button.side-link.side-more \"More…\" (off-screen)",
+    "button.side-link.side-search \"Refresh\" (off-screen)",
+    "button.side-link.side-search \"Search⌘K\" (off-screen)"
+  ],
+  "/chats/primary%3Aowner": [
+    "button.msg-mark \"More for your message “seed demo project\" (transparent)"
+  ]
+}

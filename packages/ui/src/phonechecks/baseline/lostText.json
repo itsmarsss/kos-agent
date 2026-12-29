@@ -1,0 +1,326 @@
+{
+  "(shell)": [
+    "\"0000000\" (off-screen)",
+    "\"All working\" (off-screen)",
+    "\"Artifacts\" (off-screen)",
+    "\"Blobs\" (off-screen)",
+    "\"Calendar\" (off-screen)",
+    "\"Chats\" (off-screen)",
+    "\"Dec 16\" (off-screen)",
+    "\"Files\" (off-screen)",
+    "\"Inbox\" (off-screen)",
+    "\"KOS\" (display-none)",
+    "\"Library\" (off-screen)",
+    "\"Memory\" (off-screen)",
+    "\"More…\" (off-screen)",
+    "\"Projects\" (off-screen)",
+    "\"Refresh\" (off-screen)",
+    "\"Search\" (off-screen)",
+    "\"Secrets\" (off-screen)",
+    "\"Settings\" (off-screen)",
+    "\"System\" (off-screen)",
+    "\"Thinks with\" (display-none)",
+    "\"claude-opus-4-8\" (display-none)"
+  ],
+  "/artifacts?view=trash": [
+    "\"Artifacts\" (display-none)"
+  ],
+  "/blobs": [
+    "\"0\" (display-none)",
+    "\"Needs you\" (display-none)",
+    "\"Working\" (display-none)",
+    "shell: \"Runs\" (off-screen)",
+    "shell: \"Usage\" (off-screen)"
+  ],
+  "/blobs/new": [
+    "\"0\" (display-none)",
+    "\"Needs you\" (display-none)",
+    "\"Working\" (display-none)",
+    "shell: \"Runs\" (off-screen)",
+    "shell: \"Usage\" (off-screen)"
+  ],
+  "/blobs/recap": [
+    "\"Artifacts\" (display-none)",
+    "\"Blobs\" (off-screen)",
+    "\"Chats\" (display-none)",
+    "\"Delete\" (display-none)",
+    "\"Edit\" (display-none)",
+    "\"Every day at 6:00 PM\" (display-none)",
+    "\"Everything KOS can do\" (display-none)",
+    "\"Files & folders\" (display-none)",
+    "\"Its own chat\" (display-none)",
+    "\"Last run\" (display-none)",
+    "\"Never run\" (display-none)",
+    "\"Next\" (display-none)",
+    "\"No project has asked it yet.\" (display-none)",
+    "\"None yet\" (display-none)",
+    "\"Nothing said yet\" (display-none)",
+    "\"On\" (display-none)",
+    "\"Open in Files\" (display-none)",
+    "\"Pause\" (display-none)",
+    "\"Reach\" (display-none)",
+    "\"Reports each run\" (display-none)",
+    "\"Runs\" (display-none)",
+    "\"Schedule\" (display-none)",
+    "\"Shared memory\" (display-none)",
+    "\"Thinking model\" (display-none)",
+    "\"Tomorrow 11:00 PM\" (display-none)",
+    "\"Writes a short recap of the day\" (display-none)",
+    "\"claude-opus-4-8 · Ask\" (visibility-hidden)",
+    "\"in 13h\" (display-none)",
+    "\"recap\" (display-none)",
+    "shell: \"Usage\" (off-screen)"
+  ],
+  "/builds": [
+    "shell: \"Usage\" (off-screen)"
+  ],
+  "/calendar": [
+    "\"Calendar\" (display-none)",
+    "\"KOS\" (display-none)"
+  ],
+  "/chats": [
+    "\"Ask KOS\" (display-none)",
+    "\"New chat\" (display-none)",
+    "\"New project\" (display-none)",
+    "\"Plan my week\" (display-none)",
+    "\"Recent\" (display-none)",
+    "\"Send\" (display-none)",
+    "\"What needs me today?\" (display-none)",
+    "\"What ran overnight?\" (display-none)"
+  ],
+  "/chats/new": [
+    "\"1\" (visibility-hidden)",
+    "\"Archived\" (visibility-hidden)",
+    "\"Bakery\" (visibility-hidden)",
+    "\"Chats\" (visibility-hidden)",
+    "\"Maintenance\" (visibility-hidden)",
+    "\"Projects\" (visibility-hidden)",
+    "\"now\" (visibility-hidden)"
+  ],
+  "/chats/primary%3Aowner": [
+    "\"1\" (visibility-hidden)",
+    "\"Archived\" (visibility-hidden)",
+    "\"Bakery\" (visibility-hidden)",
+    "\"Chats\" (visibility-hidden)",
+    "\"Maintenance\" (visibility-hidden)",
+    "\"Projects\" (visibility-hidden)",
+    "\"Thu, Dec 17, 2026\" (clipped)",
+    "\"claude-opus-4-8 · Ask\" (visibility-hidden)",
+    "\"now\" (visibility-hidden)",
+    "\"seed demo project\" (clipped)"
+  ],
+  "/files/.": [
+    "\"Projects\" (off-screen)"
+  ],
+  "/history": [
+    "\"Any project\" (display-none)",
+    "shell: \"Usage\" (off-screen)"
+  ],
+  "/home": [
+    "\"0 chats\" (display-none)",
+    "\"1 chat\" (display-none)",
+    "\"KOS\" (display-none)",
+    "\"Maintenance\" (display-none)",
+    "\"Map\" (display-none)",
+    "\"no modules\" (display-none)",
+    "\"quiet\" (display-none)"
+  ],
+  "/inbox/decided": [
+    "\"#6\" (clipped)",
+    "\"#7\" (clipped)",
+    "\"#9\" (clipped)"
+  ],
+  "/memory": [
+    "\"0\" (display-none)",
+    "\"Pinned\" (display-none)",
+    "\"Preferences\" (display-none)",
+    "\"To decide\" (display-none)"
+  ],
+  "/project/bakery": [
+    "\"Projects\" (display-none)"
+  ],
+  "/project/bakery/project%3Abakery": [
+    "\"1\" (display-none)",
+    "\"1,147\" (display-none)",
+    "\"12\" (display-none)",
+    "\"2\" (display-none)",
+    "\"4\" (display-none)",
+    "\"Artifacts\" (display-none)",
+    "\"Chats\" (off-screen)",
+    "\"Files & folders\" (display-none)",
+    "\"New\" (display-none)",
+    "\"Open here\" (display-none)",
+    "\"Orders\" (display-none)",
+    "\"Overview\" (display-none)",
+    "\"Projects\" (off-screen)",
+    "\"Schedules\" (display-none)",
+    "\"Suppliers\" (display-none)",
+    "\"Tables\" (display-none)",
+    "\"Weekend menu post\" (display-none)",
+    "\"claude-opus-4-8 · Ask\" (visibility-hidden)",
+    "\"in 13h\" (display-none)",
+    "\"in 3d\" (display-none)"
+  ],
+  "/schedule": [
+    "\"0\" (display-none)",
+    "\"Any project\" (display-none)",
+    "\"Failing\" (display-none)",
+    "\"On the calendar\" (display-none)",
+    "shell: \"Usage\" (off-screen)"
+  ],
+  "/schedule/kos.backup": [
+    "\"0\" (display-none)",
+    "\"Any project\" (display-none)",
+    "\"Failing\" (display-none)",
+    "\"On the calendar\" (display-none)",
+    "shell: \"Usage\" (off-screen)"
+  ],
+  "/secrets": [
+    "shell: \"Runs\" (off-screen)",
+    "shell: \"Usage\" (off-screen)"
+  ],
+  "/settings": [
+    "\"Appearance\" (display-none)",
+    "\"Change\" (display-none)",
+    "\"Chats\" (off-screen)",
+    "\"Comfortable\" (display-none)",
+    "\"Compact\" (display-none)",
+    "\"Copy\" (display-none)",
+    "\"Dark\" (display-none)",
+    "\"Density\" (display-none)",
+    "\"KOS\" (display-none)",
+    "\"KOS's face\" (display-none)",
+    "\"Light\" (display-none)",
+    "\"Name\" (display-none)",
+    "\"Open Memory\" (display-none)",
+    "\"Owner id\" (display-none)",
+    "\"Standard\" (display-none)",
+    "\"Standing rules\" (display-none)",
+    "\"Theme\" (display-none)",
+    "\"This browser\" (display-none)",
+    "\"Time zone\" (display-none)",
+    "\"UTC\" (display-none)",
+    "\"You\" (display-none)",
+    "\"claude-opus-4-8\" (display-none)",
+    "\"owner\" (display-none)"
+  ],
+  "/settings/behaviour": [
+    "\"Connections\" (display-none)",
+    "\"Defaults\" (display-none)",
+    "\"Devices\" (display-none)",
+    "\"Extensions\" (display-none)",
+    "\"General\" (display-none)",
+    "\"Memory & context\" (display-none)",
+    "\"Models\" (display-none)",
+    "\"Security\" (display-none)",
+    "\"Settings\" (display-none)",
+    "\"System\" (display-none)"
+  ],
+  "/settings/connections": [
+    "\"Behaviour\" (display-none)",
+    "\"Devices\" (display-none)",
+    "\"Extensions\" (display-none)",
+    "\"General\" (display-none)",
+    "\"Memory & context\" (display-none)",
+    "\"Models\" (display-none)",
+    "\"Security\" (display-none)",
+    "\"Settings\" (display-none)",
+    "\"System\" (display-none)"
+  ],
+  "/settings/devices": [
+    "\"Behaviour\" (display-none)",
+    "\"Connections\" (display-none)",
+    "\"Extensions\" (display-none)",
+    "\"General\" (display-none)",
+    "\"Memory & context\" (display-none)",
+    "\"Models\" (display-none)",
+    "\"Security\" (display-none)",
+    "\"Settings\" (display-none)",
+    "\"System\" (display-none)"
+  ],
+  "/settings/extensions": [
+    "\"Behaviour\" (display-none)",
+    "\"Connections\" (display-none)",
+    "\"Devices\" (display-none)",
+    "\"General\" (display-none)",
+    "\"Memory & context\" (display-none)",
+    "\"Models\" (display-none)",
+    "\"Security\" (display-none)",
+    "\"Settings\" (display-none)",
+    "\"System\" (display-none)"
+  ],
+  "/settings/general": [
+    "\"Behaviour\" (display-none)",
+    "\"Chats\" (off-screen)",
+    "\"Connections\" (display-none)",
+    "\"Devices\" (display-none)",
+    "\"Extensions\" (display-none)",
+    "\"KOS\" (display-none)",
+    "\"Memory & context\" (display-none)",
+    "\"Models\" (display-none)",
+    "\"Security\" (display-none)",
+    "\"Settings\" (display-none)",
+    "\"claude-opus-4-8\" (display-none)"
+  ],
+  "/settings/memory": [
+    "\"Behaviour\" (display-none)",
+    "\"Connections\" (display-none)",
+    "\"Devices\" (display-none)",
+    "\"Extensions\" (display-none)",
+    "\"General\" (display-none)",
+    "\"Models\" (display-none)",
+    "\"Security\" (display-none)",
+    "\"Settings\" (display-none)",
+    "\"System\" (display-none)"
+  ],
+  "/settings/models": [
+    "\"$10.26\" (display-none)",
+    "\"A model provider\" (display-none)",
+    "\"Behaviour\" (display-none)",
+    "\"Chats run on\" (display-none)",
+    "\"Connections\" (display-none)",
+    "\"Devices\" (display-none)",
+    "\"Extensions\" (display-none)",
+    "\"General\" (display-none)",
+    "\"Last 30 days\" (display-none)",
+    "\"Memory & context\" (display-none)",
+    "\"Security\" (display-none)",
+    "\"Settings\" (display-none)",
+    "\"System\" (display-none)",
+    "\"Usage and prices\" (display-none)"
+  ],
+  "/settings/security": [
+    "\"Behaviour\" (display-none)",
+    "\"Browsers\" (display-none)",
+    "\"Connections\" (display-none)",
+    "\"Devices\" (display-none)",
+    "\"Extensions\" (display-none)",
+    "\"General\" (display-none)",
+    "\"Memory & context\" (display-none)",
+    "\"Models\" (display-none)",
+    "\"None remembered\" (display-none)",
+    "\"Settings\" (display-none)",
+    "\"System\" (display-none)"
+  ],
+  "/settings/system": [
+    "\"Behaviour\" (display-none)",
+    "\"Connections\" (display-none)",
+    "\"Devices\" (display-none)",
+    "\"Extensions\" (display-none)",
+    "\"General\" (display-none)",
+    "\"KOS\" (display-none)",
+    "\"Memory & context\" (display-none)",
+    "\"Models\" (display-none)",
+    "\"Security\" (display-none)",
+    "\"Settings\" (display-none)"
+  ],
+  "/usage": [
+    "\"Rates\" (display-none)",
+    "\"Runs\" (off-screen)"
+  ],
+  "/usage/rates": [
+    "\"7\" (off-screen)",
+    "\"Runs\" (off-screen)",
+    "\"Usage\" (off-screen)"
+  ]
+}

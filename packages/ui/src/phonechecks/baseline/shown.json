@@ -1,0 +1,142 @@
+{
+  "/artifacts": {
+    "rows": 6,
+    "words": 29
+  },
+  "/artifacts?view=trash": {
+    "rows": 2,
+    "words": 3
+  },
+  "/blobs": {
+    "rows": 7,
+    "words": 18
+  },
+  "/blobs/new": {
+    "rows": 31,
+    "words": 59
+  },
+  "/blobs/recap": {
+    "rows": 1,
+    "words": 2
+  },
+  "/builds": {
+    "rows": 5,
+    "words": 17
+  },
+  "/calendar": {
+    "rows": 39,
+    "words": 196
+  },
+  "/chats": {
+    "rows": 5,
+    "words": 11
+  },
+  "/chats/new": {
+    "rows": 3,
+    "words": 11
+  },
+  "/chats/primary%3Aowner": {
+    "rows": 9,
+    "words": 27
+  },
+  "/files": {
+    "rows": 9,
+    "words": 10
+  },
+  "/files/.": {
+    "rows": 6,
+    "words": 18
+  },
+  "/history": {
+    "rows": 7,
+    "words": 29
+  },
+  "/home": {
+    "rows": 28,
+    "words": 80
+  },
+  "/inbox": {
+    "rows": 10,
+    "words": 46
+  },
+  "/inbox/decided": {
+    "rows": 7,
+    "words": 35
+  },
+  "/memory": {
+    "rows": 5,
+    "words": 25
+  },
+  "/project/bakery": {
+    "rows": 15,
+    "words": 44
+  },
+  "/project/bakery/project%3Abakery": {
+    "rows": 9,
+    "words": 24
+  },
+  "/projects": {
+    "rows": 3,
+    "words": 13
+  },
+  "/schedule": {
+    "rows": 13,
+    "words": 42
+  },
+  "/schedule/kos.backup": {
+    "rows": 18,
+    "words": 52
+  },
+  "/secrets": {
+    "rows": 7,
+    "words": 31
+  },
+  "/settings": {
+    "rows": 10,
+    "words": 19
+  },
+  "/settings/behaviour": {
+    "rows": 17,
+    "words": 30
+  },
+  "/settings/connections": {
+    "rows": 7,
+    "words": 15
+  },
+  "/settings/devices": {
+    "rows": 25,
+    "words": 38
+  },
+  "/settings/extensions": {
+    "rows": 7,
+    "words": 16
+  },
+  "/settings/general": {
+    "rows": 10,
+    "words": 22
+  },
+  "/settings/memory": {
+    "rows": 21,
+    "words": 41
+  },
+  "/settings/models": {
+    "rows": 16,
+    "words": 33
+  },
+  "/settings/security": {
+    "rows": 25,
+    "words": 53
+  },
+  "/settings/system": {
+    "rows": 37,
+    "words": 75
+  },
+  "/usage": {
+    "rows": 12,
+    "words": 36
+  },
+  "/usage/rates": {
+    "rows": 8,
+    "words": 14
+  }
+}
