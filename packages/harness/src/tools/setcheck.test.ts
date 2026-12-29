@@ -271,7 +271,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     const wall = (abi: number) => commandWall({ python: "p", abi });
     expect(checkGives({ tables: [], fetches: true }, wall(6))).toBe("Uses the network\nRuns without asking again");
     expect(checkGives({ tables: [], fetches: true }, wall(4))).toBe("Can still stop KOS\nUses the network\nRuns without asking again");
-    expect(checkGives({ tables: ["shop_orders"], fetches: true }, wall(2))).toBe("Can still stop KOS and empty its files\nUses the network, could send out what it reads\nRuns without asking again\nReads shop_orders");
+    expect(checkGives({ tables: ["shop_orders"], fetches: true }, wall(2))).toBe("Can still stop KOS and empty its files and yours\nUses the network, could send out what it reads\nRuns without asking again\nReads shop_orders");
     expect(checkGives({ tables: [], fetches: true }, commandWall({ why: "this kernel has no Landlock" }))).toBe("Can read and change your workspace's files, KOS's own too, and send them out\nRuns without asking again");
   });
 

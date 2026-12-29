@@ -129,6 +129,17 @@ describe("an approval as plain lines", () => {
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(script(warned));
     expect(warned.join("\n").split(UNHELD)).toHaveLength(2);
+    const run = { id: "9", text: "Approve shell.run?", tool: "shell.run", args: { command: "docker ps" } };
+    for (const [given, says] of [
+      [{ ...run, reason: "can reach Docker, as good as full access", fullAccess: true }, "as good as full access"],
+      [{ ...run, reason: "a command that may write", heldByTaint: true, taint: [{ kind: "page" as const, where: "a.example" }] }, "even in Auto"],
+    ] as const) {
+      const lines = approvalLines(given);
+      const warning = lines.findIndex((line) => line.startsWith("⚠") && line.includes(says));
+      expect(warning).toBeGreaterThan(0);
+      expect(warning).toBeLessThan(lines.findIndex((line) => line === "command: docker ps"));
+      expect(lines.join("\n").split(says)).toHaveLength(2);
+    }
     const quiet = approvalLines({ ...ask, reason: "Uses the network" });
     expect(quiet.at(-1)).toBe("Uses the network");
     expect(quiet.join("\n")).not.toContain("⚠");

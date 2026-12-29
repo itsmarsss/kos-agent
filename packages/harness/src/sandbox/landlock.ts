@@ -306,6 +306,6 @@ export function commandWall(wall: Landlock | NoLandlock): CommandWall {
   if ("why" in wall && wall.unsure) return { holds: "refused", detail: `Commands do not run: ${wall.why}. The next one tries again` };
   if ("why" in wall) return { holds: "none", detail: `Commands can read KOS's keys: ${wall.why}` };
   if (wall.abi >= 6) return { holds: "all" };
-  const leaves = wall.abi < 3 ? "stop KOS and empty its files" : "stop KOS";
+  const leaves = wall.abi < 3 ? "stop KOS and empty its files and yours" : "stop KOS";
   return { holds: "part", leaves, detail: `Commands, daemons, modules and accounts can still ${leaves}: this kernel's Landlock is ${wall.abi}, and 6 is needed` };
 }
