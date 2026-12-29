@@ -27,7 +27,7 @@ those.
 pnpm --filter @kos/ui phone:check       # every phone check; the scan is judged on Linux only
 pnpm --filter @kos/ui phone:look        # the scan on this machine, written beside it, judged by nothing
 pnpm --filter @kos/ui phone:baseline    # write the shorter baselines (the scan's: on Linux)
-PHONE_BASELINE=reset:alignment pnpm --filter @kos/ui phone:baseline
+PHONE_BASELINE=reset:widthChecks pnpm --filter @kos/ui phone:baseline   # a static check; the scan's, on Linux
 pnpm --filter @kos/ui phone:webkit      # Safari's engine against Chrome
 ```
 
@@ -40,13 +40,35 @@ violation someone is accepting, and is read as one.
 A violation is a line of words with no line number and no measure that
 follows the type, so an unrelated edit does not change it.
 
-A run in CI says how many each check still accepts, against `main`'s, in the
-`static` job's summary (`scripts/ci/phonecounts.mjs`).
+A run in CI says what each check still accepts, against `main`'s, in the
+`static` job's summary (`scripts/ci/phonecounts.mjs`): the lines added apart
+from the lines gone, since a page that lost its rows takes its lines out as a
+mended one does, and each page that `shown.json` now asks less of. It prints;
+it fails nothing.
+
+### Making the scan's baseline again
+
+It is made where it is judged, on GitHub's Linux runner. On any other computer
+a reset of a scan's check fails. Push the branch, then:
+
+```
+gh workflow run some.yml --ref my-branch -f phone=alignment,lostText
+gh run download <run> -n phone-baseline -D packages/ui/src/phonechecks
+```
+
+`phone=shrink` takes out what has gone and nothing else. The run only reads and
+commits nothing: what it wrote is its `phone-baseline` file, there also when
+the run is red, which it is while a check you did not name no longer holds.
+
+`baseline/chrome.json` is the Chrome the last reset ran in. A failure names it
+and the one that ran: where they differ (a new runner image) and the change did
+not touch what is told, make the baseline again.
 
 ### What no baseline accepts
 
-- **Broken**: a page that crashed, a widget that failed, or a read the
-  made-up host has no answer for (`{}` is not a page). Add the answer to
+- **Broken**: a page that crashed, a widget that failed, a page that says
+  something went wrong (`.ops-alert--err`), or a read the made-up host has no
+  answer for (`{}` is not a page). Add the answer to
   `answers.json`, made up in the shape the host sends.
 - **Empty**: a page with no words, at a desk or on a phone, or with no row on
   a phone.
@@ -57,12 +79,12 @@ A run in CI says how many each check still accepts, against `main`'s, in the
 
 While a page is any of these, no list is judged and none is written.
 
-## The scan (`phonescan.chrome.test.ts`)
+## The scan (`phonescan1` to `phonescan3.chrome.test.ts`)
 
 A real Chrome opens every page at 1280 x 800 and at 390 x 844 with a coarse
 pointer, dark theme, against the made-up host `phonetaps.chrome.test.ts`
 uses (`phonetaps.fixture.json`, the clock pinned to its day; `answers.json`
-holds the reads that host has no answer for). `probe.ts` is bundled beside
+goes over it with the reads that host has no answer for, or an empty one). `probe.ts` is bundled beside
 the dashboard and measures from inside the page. The pages are split over
 `phonescan1` to `phonescan3.chrome.test.ts` (`PARTS` in `pages.ts`), so CI's
 Chrome shards share them; they run when those shards do.
@@ -79,7 +101,7 @@ and it is judged there alone. A scan on a Mac is for looking.
 | `alignment` | Every row starts and ends on the page's gutter (`--page-gutter`). A row is the widest thing round a text that is most of the page across and no taller than 100 px. Its left x is its first text's, unless that is set from the centre or the right; its right x is the end of the control or picture it ends in. Where words end follows the type and is not judged. | `left x=54`, one line for each distinct x more than 1 px off |
 | `smallTaps` | Nothing to press is under 44 px, counting the `::after` box round it. Fields and links in a line of words are passed over, as in `phonetaps.chrome.test.ts`. | `button.chip "Auto" under 44 wide`, one line for each such button |
 | `overflow`, `desktopOverflow` | Nothing is wider than the window, and no words run past the nearest thing that cuts them unless it says so with an ellipsis, a line clamp or a fade. | `section.settings-card cuts "OAuth client JSON" with no ellipsis` |
-| `transitions` | A change of screen arrives with a transition, and `prefers-reduced-motion: reduce` stops it moving. Driven on every page with no knowledge of it: the route changing, then the first tab not chosen, the first menu button, the first row, the first control that opens a dialog, each the first a finger could reach; a press that changes nothing is told. | `row: sheet arrives with no transition`, `menu: menu still moves under reduced motion` |
+| `transitions` | A change of screen arrives with a transition, and `prefers-reduced-motion: reduce` stops it moving. Driven on every page with no knowledge of it: the route changing (each page come to from Home, newly opened), then the first tab not chosen, the first menu button, the first row, the first control that opens a dialog, each the first a finger could reach; a press that changes nothing is told. | `row: sheet arrives with no transition`, `menu: menu still moves under reduced motion` |
 
 The shell (everything outside `<main>`) is told once, under `(shell)`, as
 Home and a page of the sidebar's More draw it (`SHELL_PAGES`). What another
