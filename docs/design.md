@@ -493,8 +493,10 @@ fingertip does not scale with the density setting.
   across a form with 300 px to show itself in. The messages kept 32 to
   163 px of such a window; they keep most of it.
 - **A phone's frame.** The bar at the top is under every sheet, drawer and
-  panel, which bring their own ×; the menu drawer opens by a swipe in from
-  the left edge (`watchEdgeSwipe`) and shuts by a swipe back to it, and
+  panel, which bring their own ×; the menu drawer opens by its button, on a page
+  with no Back, and by a swipe in from the left edge (`watchEdgeSwipe`) where nothing
+  sent you to the page (chosen from the menu, or opened by its address: the
+  entry's `kosRoot`); it shuts by a swipe back to it, and
   holds Refresh as a row of its own (the pages update live, so there is no
   pull to refresh); notes come in under the bar, off what is pinned to the
   bottom, under whichever bar is at the top (`--top-bar-h`: the page's bar
@@ -539,7 +541,18 @@ fingertip does not scale with the density setting.
 - A row's page on a phone is pushed in from the right over its list on the
   spring, from the frame after the tap, and taken back off to the right by
   Back; a finger pulling it from the window's left edge moves it, and lets
-  go to shut it or to put it back. A page's bar and tabs stay still as the tab changes. What
+  go to shut it or to put it back. A whole page opened from another goes back
+  to that page the same two ways, by its bar's Back and by the pull
+  (`sender`, `pagepull.ts`): under the finger is a still copy of the page as
+  it was left (`stillCopy`: what was in the window, inert, its frames and
+  videos only their room, its fields empty: nothing typed is ever in it),
+  which stays until the real one is drawn. The last three are kept, none of
+  Secrets or of a page that holds a secret, typed or shown once
+  (`HOLDS_SECRET`), and all go on signing out, a new theme or a new width; with
+  none, the page's name is there. A page whose thing is gone is gone past
+  (`gonepages.ts`). A page that is saving, or asks before it goes, waits
+  where it lay; a Back that is refused puts the page back;
+  asked to move less, it is a cut. A page's bar and tabs stay still as the tab changes. What
   is under them moves past them on a phone, the way the tab lies, on the same
   spring; a finger pulls it there or half way and back (`SubPager`, the
   Inbox's so far), but not from a strip of chips, a field or the window's

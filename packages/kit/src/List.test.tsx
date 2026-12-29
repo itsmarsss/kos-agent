@@ -240,6 +240,16 @@ describe("RowGroup", () => {
     expect(container.querySelector(".group-head")).toBeNull();
     expect(screen.getByRole("list", { name: "Last runs" }).classList.contains("list-rows--bare")).toBe(true);
   });
+
+  it("says it holds nothing as a row of its list, at the size its rows have", () => {
+    const { rerender } = render(<RowGroup title="Schedules" empty="None yet" />);
+    const line = (): Element => within(screen.getByRole("list")).getByText("None yet");
+    expect([...line().classList]).toEqual(["list-row", "list-row--one", "list-row--empty"]);
+    rerender(<RowGroup bare label="Tables" empty="None yet" />);
+    expect(line().classList.contains("list-row--compact")).toBe(true);
+    rerender(<RowGroup bare label="Tables" empty={false} />);
+    expect(screen.queryByText("None yet")).toBeNull();
+  });
 });
 
 describe("Row on touch", () => {

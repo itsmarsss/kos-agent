@@ -318,7 +318,7 @@ export function pageName(route: Route, named?: string): string {
   return named?.trim() || PAGE_NAMES[route.name];
 }
 
-/** A page as a place to go back to, for "Back to …": the chat, the project, else the page's name. */
+/** A page as a place to go back to, for "Back to …": the chat, the project, the folder by its name, else the page's name. */
 export function placeWords(route: Route): string {
   if (route.name === "chats" && route.id) return "the chat";
   if (route.name === "project") return route.id ? "the chat" : "the project";
@@ -326,6 +326,7 @@ export function placeWords(route: Route): string {
   if (route.name === "artifacts" && route.id) return "the artifact";
   if (route.name === "artifacts" && route.trash) return "the trash";
   if (route.name === "settings") return "Settings";
+  if (route.name === "files" && route.path && route.path !== ".") return route.path.slice(route.path.lastIndexOf("/") + 1);
   return PAGE_NAMES[route.name];
 }
 

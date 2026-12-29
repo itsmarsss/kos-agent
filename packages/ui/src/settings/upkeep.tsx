@@ -1,4 +1,4 @@
-import { SettingRow, SettingsCard, Switch, toast } from "@kos/kit";
+import { SettingRow, SettingsCard, SHOWN_ONCE, Switch, toast } from "@kos/kit";
 import { momentWords, SYSTEM_SCHEDULE_ABOUT } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
@@ -130,7 +130,7 @@ export function OtherAppsCard(): ReactElement {
   return (
     <SettingsCard title="Other apps" sub="It sees what KOS knows about you only under the tags you allow, adds to it only if you say so, and never sees a project or another app.">
       {issued && (
-        <SettingRow label={`Key for ${issued.name}`} description="Copy it now: it is not stored and cannot be shown again." below={<code className="setting-key">{issued.token}</code>} />
+        <SettingRow label={`Key for ${issued.name}`} description="Copy it now: it is not stored and cannot be shown again." below={<code className="setting-key" {...SHOWN_ONCE}>{issued.token}</code>} />
       )}
       {callers.map((c) => (
         <SettingRow

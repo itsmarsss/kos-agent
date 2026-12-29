@@ -263,12 +263,15 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     }
   }, 30_000);
 
-  it("goes back to the list it uncovered, whatever was before it", async () => {
+  it("goes back to the tab that sent it, then to the one before", async () => {
     await value(`(location.hash = "#/settings/models", 1)`);
     await until(`${AT_REST} && document.querySelector(".set-bar .page-bar-title")?.textContent === "Models"`);
     await value(`(location.hash = "#/settings/security", 1)`);
     await until(`document.querySelector(".set-bar .page-bar-title")?.textContent === "Security"`);
     await tap(".set-bar .page-bar-back");
+    await until(`document.querySelector(".set-bar .page-bar-title")?.textContent === "Models"`);
+    // Out to the list, where the next begins.
+    await film("history.back()");
     await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
   }, 30_000);
 

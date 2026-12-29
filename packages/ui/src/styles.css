@@ -1643,6 +1643,17 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 /* The calendar and an artifact full size are surfaces, as the chats and the files are: the whole width. */
 .ops-page--wide { --list-max: 100%; }
 
+/* A page pulled from the left edge (pagepull.ts), and the still copy of the one before under it: the window's box each, scrolled
+   as the window was, only while they move. */
+.ops.is-pulled, .page-under { position: fixed; inset: 0; box-sizing: border-box; overflow: hidden; background: var(--bg); will-change: transform; }
+.ops.is-pulled { z-index: 26; top: var(--pulled-top, 0); min-height: 0; box-shadow: 0 0 0 1px var(--line), var(--float); }
+.page-under { z-index: 25; pointer-events: none; }
+/* Over the real page while that is drawn. */
+.page-under.is-landing { z-index: 27; }
+.page-under :is(*, *::before, *::after) { animation: none !important; transition: none !important; }
+.page-under > .ops-page { opacity: 1 !important; transform: none !important; }
+.page-under-name { margin: 0; padding: 0 var(--page-gutter); line-height: var(--page-bar-h, 52px); color: var(--muted); font-size: var(--text-lg); font-weight: 600; }
+
 /* Exactly the viewport, so nothing behind the chat can scroll. The pane takes
    whatever is left after the top bar rather than guessing at its height. */
 .ops-page--full {

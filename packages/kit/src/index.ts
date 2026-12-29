@@ -34,7 +34,7 @@ export {
 export { KindMark, Markdown, Mention, MentionNames, RefChip, RefLinks } from "./Markdown.js";
 export { BlockActions, KosBlockView, type BlockText } from "./KosBlock.js";
 export { Field, Req, type FieldProps } from "./Field.js";
-export { checkOrigin, hintWords, masksText, OriginList, PassphraseField, PAYMENT_FRAMES, SecretField, clearSecretValues, readSecretValues, takeSecretValues, type OriginListProps, type OriginMode, type PassphraseFieldProps, type SecretFieldProps } from "./Secrets.js";
+export { checkOrigin, hintWords, masksText, OriginList, PassphraseField, PAYMENT_FRAMES, SecretField, clearSecretValues, HOLDS_SECRET, readSecretValues, SHOWN_ONCE, takeSecretValues, type OriginListProps, type OriginMode, type PassphraseFieldProps, type SecretFieldProps } from "./Secrets.js";
 export { Tex } from "./Tex.js";
 export { MessageTime, TimeCard, TimeLine, Timed, useTimeReveal, useToday, type TimeRevealProps } from "./ChatTime.js";
 export { Tooltip, type TooltipAnchorProps, type TooltipProps } from "./Tooltip.js";
@@ -48,7 +48,7 @@ export { ChartLoading, PLACEHOLDER_DELAY_MS, PLACEHOLDER_MIN_MS, showAt, SLOW_MS
 export { useUnconfirmed } from "./unconfirmed.js";
 export { SheetFoot, SheetHead, type SheetFootProps } from "./Sheet.js";
 export { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
-export { BackButton, Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, NewButton, OverflowMenu, PageBar, PageBarShell, StatusChip, useCrumbsFolded, useDetailsClose, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type PageStatus, type StatusTone } from "./PageBar.js";
+export { BackButton, Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, NewButton, OverflowMenu, PageBar, PageBarShell, StatusChip, useBarBack, useCrumbsFolded, useDetailsClose, type BarPress, type Crumb, type OverflowItem, type PageBack, type PageBarProps, type PageDetails, type PageSearch, type PageStatus, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
 export { viewerKeys } from "./viewerkeys.js";
@@ -95,6 +95,7 @@ export { DangerZone, HowTo, ScopePill, SCOPE_WORDS, SettingRow, SettingRowsLoadi
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
 export { MonthPicker, type MonthPickerProps } from "./MonthPicker.js";
 export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS, LONG_PRESS_SLOP, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
+export { movedAlready, pageMoved, place as placePull, slide, watchPull, type Pull } from "./PagePush.js";
 export { SubPager, type SubPagerProps } from "./SubPager.js";
 export { usePagePush } from "./PagePush.js";
 export { DetailPane, Facts, ListLayout, PaneSection, PaneSheet, usePaneMode, useWindowMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
@@ -111,20 +112,25 @@ export {
   arrivedByStep,
   closeTo,
   dropLayer,
+  entryKey,
   goBack,
-  goUp,
   keepPlace,
   keptPlace,
   layerLeft,
   offOwnLayer,
   onArrive,
   onFreeLayer,
+  overPage,
+  passOver,
+  openRoot,
   position,
   previousHash,
   pushLayer,
   releaseLayer,
   replaceHash,
+  sender,
   startHistory,
   watchStepKeys,
   type Arrival,
+  type Sender,
 } from "./navhistory.js";

@@ -1,4 +1,4 @@
-import { Card, Collapse, DrawerRow, EmptyState, NavIcon, Row, RowGroup, When } from "@kos/kit";
+import { Card, Collapse, DrawerRow, NavIcon, Row, RowGroup, When } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api, type ArtifactSummary, type PageSummary } from "./api.js";
@@ -82,9 +82,8 @@ export interface ArtifactRailProps {
 }
 
 function Rows({ items, open, onOpen }: ArtifactRailProps): ReactElement {
-  if (items.length === 0) return <EmptyState variant="inline">None yet</EmptyState>;
   return (
-    <RowGroup bare label="Artifacts">
+    <RowGroup bare label="Artifacts" empty={items.length === 0 && "None yet"}>
       {items.map((a) => (
         <Row key={a.id} id={a.id} size="compact" lead={<NavIcon name={a.artifactKind} />} tone="muted" title={a.title} label={`${a.title}, ${a.kind === "html" ? KIND_WORD[a.artifactKind] : "Widget page"}`} open={a.id === open} time={<When at={a.updatedAt} />} onOpen={() => onOpen(a)} />
       ))}

@@ -15,17 +15,17 @@ afterEach(() => {
 });
 
 describe("the leaving copy of a chat", () => {
-  it("is inert and unread, has no ids, keeps what a field holds, and takes no frame or canvas with it", () => {
+  it("is inert and unread, has no ids, nothing typed, and takes no frame or canvas with it", () => {
     const el = document.createElement("section");
     el.id = "chat";
     el.innerHTML = `<div id="box"><textarea></textarea><iframe src="about:blank"></iframe><canvas></canvas></div>`;
     el.querySelector("textarea")!.value = "half a sentence";
-    const { copy } = leavingCopy(el);
+    const { copy } = leavingCopy(el)!;
     expect(copy.inert).toBe(true);
     expect(copy.getAttribute("aria-hidden")).toBe("true");
     expect(copy.classList.contains("is-leaving")).toBe(true);
     expect(copy.querySelectorAll("[id]").length + (copy.id ? 1 : 0)).toBe(0);
-    expect(copy.querySelector("textarea")!.value).toBe("half a sentence");
+    expect(copy.querySelector("textarea")!.value).toBe("");
     expect(copy.querySelector("iframe, canvas")).toBeNull();
   });
 
@@ -37,7 +37,7 @@ describe("the leaving copy of a chat", () => {
     b!.checked = true;
     el.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked = true;
     el.querySelector("select")!.value = "two";
-    const { copy } = leavingCopy(el);
+    const { copy } = leavingCopy(el)!;
     document.body.append(copy);
     const room = copy.querySelector(".artifact-frame") as HTMLElement;
     expect(room.tagName).toBe("DIV");
@@ -73,9 +73,11 @@ const step = (uaSlide: boolean): void => {
 describe("Back from a phone's chat", () => {
   it("slides a copy of the chat off, taken once for the step", () => {
     const view = render(<Stack shown />);
+    const chat = view.container.querySelector(".chats-view");
     const copies = vi.spyOn(Node.prototype, "cloneNode");
     step(false);
-    expect(copies).toHaveBeenCalledTimes(1);
+    // Each box is copied by itself: the chat's own, once.
+    expect(copies.mock.contexts.filter((e) => e === chat)).toHaveLength(1);
     act(() => view.rerender(<Stack shown={false} />));
     expect(document.querySelector(".chats-view.is-leaving")).not.toBeNull();
     copies.mockRestore();

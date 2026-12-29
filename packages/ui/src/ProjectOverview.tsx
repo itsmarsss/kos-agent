@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
-import { ChatIcon, ClockIcon, EmptyState, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, When, useSheetMode } from "@kos/kit";
+import { ChatIcon, ClockIcon, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, When, useSheetMode } from "@kos/kit";
 import { bytesWords, kindWord, momentWords, STATE_WORDS } from "@kos/shared";
 
 import { titleOf } from "./AgentEditor.js";
@@ -292,6 +292,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
         <div className="project-ov-grid">
           <RowGroup
             title="Chats"
+            empty={!orchestrator && chats.length === 0 && "None yet"}
             count={chats.length + (orchestrator ? 1 : 0)}
             action={
               chats.length > shownChats.length ? (
@@ -307,12 +308,12 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
             {shownChats.map((c) => (
               <Row key={c.id} {...keyed(`chat:${c.id}`)} size="one" lead={<ChatIcon size={15} />} tone="accent" title={c.title} status={chipOf(c)} time={<When at={c.updatedAt} />} />
             ))}
-            {!orchestrator && chats.length === 0 && <EmptyState variant="inline">None yet</EmptyState>}
           </RowGroup>
 
           <div className="project-ov-col">
             <RowGroup
               title="Schedules"
+              empty={everyJob.length === 0 && "None yet"}
               count={everyJob.length}
               action={
                 <span className="project-ov-acts">
@@ -343,7 +344,6 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
                   />
                 );
               })}
-              {everyJob.length === 0 && <EmptyState variant="inline">None yet</EmptyState>}
             </RowGroup>
             {blobs.length > 0 && (
               <RowGroup title="Blobs" count={blobs.length}>
@@ -395,6 +395,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
           )}
           <RowGroup
             title="Files"
+            empty={detail !== undefined && files.length === 0 && "Empty"}
             count={detail?.files.length ?? 0}
             action={
               <a className="link" href={hrefFor({ name: "files", path: folder })}>
@@ -405,7 +406,6 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
             {files.map((f) => (
               <Row key={f.path} {...keyed(`file:${f.path}`)} size="one" lead={<FileIcon name={f.name} kind={f.kind} size={16} />} tone="muted" title={f.name} status={f.kind === "file" ? <span className="project-ov-size">{bytesWords(f.size)}</span> : undefined} time={<When at={f.modifiedAt} />} />
             ))}
-            {detail && files.length === 0 && <EmptyState variant="inline">Empty</EmptyState>}
           </RowGroup>
           {sites.length > 0 && (
             <RowGroup title="Sites" count={sites.length}>

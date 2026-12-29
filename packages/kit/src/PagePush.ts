@@ -40,12 +40,17 @@ const TAKEN_MS = 1000;
  * swipe, `PopStateEvent.hasUAVisualTransition`): the page that step shuts
  * has already slid away under the finger, so it is not slid again.
  */
-let browserMovedAt = 0;
+let movedAt = 0;
+/** The page has been moved off already, by the browser or under a finger: what its going brings within TAKEN_MS is a cut. */
+export function pageMoved(): void {
+  movedAt = Date.now();
+}
+export const movedAlready = (): boolean => Date.now() - movedAt < TAKEN_MS;
 if (typeof window !== "undefined") {
   window.addEventListener(
     "popstate",
     (e) => {
-      if ((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) browserMovedAt = Date.now();
+      if ((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) pageMoved();
     },
     { capture: true },
   );
@@ -58,7 +63,7 @@ const overAt = (at: number): string => `translate3d(${Math.round(at * window.inn
 const underAt = (at: number): string => `translate3d(${Math.round(-(1 - at) * UNDER_SHIFT * window.innerWidth * 10) / 10}px, 0, 0)`;
 
 /** Where the page stands: 0 in, 1 out at the right. */
-function place(over: HTMLElement | null, under: HTMLElement | null, at: number): void {
+export function place(over: HTMLElement | null, under: HTMLElement | null, at: number): void {
   if (over) over.style.transform = overAt(at);
   if (under) under.style.transform = underAt(at);
 }
@@ -74,6 +79,101 @@ export function drawnAt(over: HTMLElement): number {
 export function curveFor(velocity: number): { easing: string; ms: number } {
   if (typeof CSS !== "undefined" && CSS.supports("animation-timing-function", "linear(0, 1)")) return springCurve(velocity);
   return { easing: "cubic-bezier(0.32, 0.72, 0, 1)", ms: 360 };
+}
+
+/** The page and what is under it sent from `from` to `to` on the spring, at `velocity` in ways a second; undefined where nothing is to move. */
+export function slide(over: HTMLElement | null, under: HTMLElement | null, from: number, to: 0 | 1, velocity: number): Animation[] | undefined {
+  if (Math.abs(to - from) < 0.001 || !over || typeof over.animate !== "function" || motionStill()) return undefined;
+  const { easing, ms } = curveFor(Math.max(0, velocity));
+  const timing: KeyframeAnimationOptions = { duration: ms, easing, fill: "forwards" };
+  const runs = [over.animate([{ transform: overAt(from) }, { transform: overAt(to) }], timing)];
+  if (under) runs.push(under.animate([{ transform: underAt(from) }, { transform: underAt(to) }], timing));
+  return runs;
+}
+
+/** One pull from the left edge, told as it goes: where it stands is in widths across, 0 as it lay. */
+export interface Pull {
+  /** Asked as a finger comes down at the edge: whether there is a page here for it to pull. */
+  ready: () => boolean;
+  /** Asked where it is not: whether the edge is this page's all the same (one is on its way), and the touch nobody's. */
+  holds?: () => boolean;
+  start: () => void;
+  move: (at: number) => void;
+  /** Let go: whether far or fast enough to go over, and the finger's speed in widths a second. */
+  end: (over: boolean, speed: number) => void;
+  /** The browser took the touch, mid-pull or before it. */
+  taken: (pulling: boolean) => void;
+}
+
+/**
+ * The finger's part of a page pulled off to the right, a row's page over its
+ * list or a whole page over the one before: from the left edge, across more
+ * than down, never with a sheet up. The touch is kept from the menu drawer,
+ * which opens from the same edge where there is nothing to pull.
+ */
+export function watchPull(el: HTMLElement, pull: Pull): () => void {
+  let start: { x: number; y: number } | null = null;
+  let pulling = false;
+  let at = 0;
+  let speed = 0;
+  let last = { x: 0, t: 0 };
+  const down = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || !t || t.clientX > PULL_EDGE || sheetOpen()) return;
+    if (!pull.ready()) {
+      if (pull.holds?.()) e.stopPropagation();
+      return;
+    }
+    start = { x: t.clientX, y: t.clientY };
+    last = { x: t.clientX, t: e.timeStamp };
+    e.stopPropagation();
+    // Only a touch from the edge is listened to as it moves, and held from scrolling once it pulls: any other scrolls freely.
+    el.addEventListener("touchmove", move, { passive: false });
+  };
+  const done = (): void => {
+    start = null;
+    pulling = false;
+    el.removeEventListener("touchmove", move);
+  };
+  const move = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (!pulling) {
+      if (Math.abs(dy) > PULL_START && Math.abs(dy) >= Math.abs(dx)) start = null;
+      else if (dx > PULL_START && dx > 1.5 * Math.abs(dy)) {
+        pulling = true;
+        pull.start();
+      }
+      if (!pulling) return;
+    }
+    e.preventDefault();
+    speed = (t.clientX - last.x) / Math.max(1, e.timeStamp - last.t);
+    last = { x: t.clientX, t: e.timeStamp };
+    at = Math.min(1, Math.max(0, (dx - PULL_START) / window.innerWidth));
+    pull.move(at);
+  };
+  const up = (): void => {
+    const was = pulling;
+    done();
+    if (was) pull.end(at > TURN_SHARE || speed > FLICK_SPEED, (speed * 1000) / window.innerWidth);
+  };
+  const cancel = (): void => {
+    const had = start !== null;
+    const was = pulling;
+    done();
+    if (had) pull.taken(was);
+  };
+  el.addEventListener("touchstart", down, { passive: true });
+  el.addEventListener("touchend", up, { passive: true });
+  el.addEventListener("touchcancel", cancel, { passive: true });
+  return () => {
+    el.removeEventListener("touchstart", down);
+    done();
+    el.removeEventListener("touchend", up);
+    el.removeEventListener("touchcancel", cancel);
+  };
 }
 
 /** The floating page drawn where the page at rest is: the layout's box in the document. */
@@ -127,7 +227,6 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
   const at = useRef(1);
   const speed = useRef(0);
   const moving = useRef<Animation[]>([]);
-  const taken = useRef(0);
   const shown = useRef(stage);
   shown.current = stage;
 
@@ -143,7 +242,7 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
   // Derived as it renders, so the page is over the list from the commit after the tap and never a frame later.
   if (was !== open) {
     setWas(open);
-    const cut = !on || motionStill() || Date.now() - Math.max(taken.current, browserMovedAt) < TAKEN_MS;
+    const cut = !on || motionStill() || movedAlready();
     if (open) {
       if (stage === "list" && typeof window !== "undefined") {
         listY.current = window.scrollY;
@@ -172,16 +271,12 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
       const way = to - at.current;
       const v = way === 0 ? 0 : speed.current / way;
       speed.current = 0;
-      const o = over.current;
-      if (Math.abs(way) < 0.001 || !o || typeof o.animate !== "function" || motionStill()) {
+      const runs = slide(over.current, under.current, at.current, to, v);
+      if (!runs) {
         at.current = to;
-        place(o, under.current, to);
+        place(over.current, under.current, to);
         return then();
       }
-      const { easing, ms } = curveFor(Math.max(0, v));
-      const timing: KeyframeAnimationOptions = { duration: ms, easing, fill: "forwards" };
-      const runs = [o.animate([{ transform: overAt(at.current) }, { transform: overAt(to) }], timing)];
-      if (under.current) runs.push(under.current.animate([{ transform: underAt(at.current) }, { transform: underAt(to) }], timing));
       moving.current = runs;
       runs[0]!.finished.then(
         () => {
@@ -249,91 +344,46 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
   // A finger from the left edge pulls the page.
   useEffect(() => {
     const el = root.current;
-    if (!on || !el) return;
-    let start: { x: number; y: number } | null = null;
-    let pulling = false;
-    let last = { x: 0, t: 0 };
-    const down = (e: TouchEvent): void => {
-      const t = e.touches[0];
-      if (e.touches.length !== 1 || !t || t.clientX > PULL_EDGE || shown.current !== "page") return;
-      // A sheet over the page has it until it shuts, as the menu drawer's own swipe does.
-      if (sheetOpen()) return;
-      start = { x: t.clientX, y: t.clientY };
-      last = { x: t.clientX, t: e.timeStamp };
-      // The menu drawer opens from the same edge; on a row's page it is the way back instead.
-      e.stopPropagation();
-      // Only a touch from the edge is listened to as it moves, and held from scrolling once it pulls: any other scrolls freely.
-      el.addEventListener("touchmove", move, { passive: false });
+    if (!on || !el) return undefined;
+    const put = (): void => {
+      pageY.current = over.current?.scrollTop ?? pageY.current;
+      setStage((s) => (s === "drag" ? "page" : s));
     };
-    const done = (): void => {
-      start = null;
-      el.removeEventListener("touchmove", move);
-    };
-    const move = (e: TouchEvent): void => {
-      const t = e.touches[0];
-      if (!start || !t) return;
-      const dx = t.clientX - start.x;
-      const dy = t.clientY - start.y;
-      if (!pulling) {
-        if (Math.abs(dy) > PULL_START && Math.abs(dy) >= Math.abs(dx)) start = null;
-        else if (dx > PULL_START && dx > 1.5 * Math.abs(dy)) {
-          pulling = true;
-          pageY.current = window.scrollY;
-          at.current = 0;
-          setStage("drag");
-        }
+    return watchPull(el, {
+      ready: () => shown.current === "page",
+      start: () => {
+        pageY.current = window.scrollY;
+        at.current = 0;
+        setStage("drag");
+      },
+      move: (to) => {
+        at.current = to;
+        place(over.current, under.current, to);
+      },
+      end: (shut, widths) => {
+        speed.current = widths;
+        if (!shut) return go(0, put);
+        close.current?.();
+        // A page that did not shut (it asked first) goes back in.
+        requestAnimationFrame(() => {
+          if (shown.current === "drag") go(0, put);
+        });
+        return undefined;
+      },
+      /*
+       * The browser took the touch (iOS Safari's own Back from the edge, mid-pull or before it): the page is put back at
+       * once, not sprung, and the shut the browser's Back brings a moment later is a cut, so nothing slides twice.
+       */
+      taken: (pulling) => {
+        pageMoved();
         if (!pulling) return;
-      }
-      e.preventDefault();
-      speed.current = (t.clientX - last.x) / Math.max(1, e.timeStamp - last.t);
-      last = { x: t.clientX, t: e.timeStamp };
-      at.current = Math.min(1, Math.max(0, (dx - PULL_START) / window.innerWidth));
-      place(over.current, under.current, at.current);
-    };
-    const up = (): void => {
-      done();
-      if (!pulling) return;
-      const shut = at.current > TURN_SHARE || speed.current > FLICK_SPEED;
-      // The spring's speed is in widths a second.
-      speed.current = (speed.current * 1000) / window.innerWidth;
-      pulling = false;
-      const back = (): void => go(0, () => {
-        pageY.current = over.current?.scrollTop ?? pageY.current;
-        setStage((s) => (s === "drag" ? "page" : s));
-      });
-      if (!shut) return back();
-      close.current?.();
-      // A page that did not shut (it asked first) goes back in.
-      requestAnimationFrame(() => {
-        if (shown.current === "drag") back();
-      });
-    };
-    /*
-     * The browser took the touch (iOS Safari's own Back from the edge, mid-pull or before it): the page is put back at
-     * once, not sprung, and the shut the browser's Back brings a moment later is a cut, so nothing slides twice.
-     */
-    const cancel = (): void => {
-      if (start) taken.current = Date.now();
-      if (pulling) {
-        pulling = false;
         speed.current = 0;
         halt();
         at.current = 0;
         place(over.current, under.current, 0);
-        pageY.current = over.current?.scrollTop ?? pageY.current;
-        setStage((s) => (s === "drag" ? "page" : s));
-      }
-      done();
-    };
-    el.addEventListener("touchstart", down, { passive: true });
-    el.addEventListener("touchend", up, { passive: true });
-    el.addEventListener("touchcancel", cancel, { passive: true });
-    return () => {
-      el.removeEventListener("touchstart", down);
-      done();
-      el.removeEventListener("touchend", up);
-      el.removeEventListener("touchcancel", cancel);
-    };
+        put();
+      },
+    });
   }, [on, go, halt]);
 
   if (stage === "list" && !open) kept.current = null;
