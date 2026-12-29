@@ -1,15 +1,22 @@
 /** The longest a call's arguments run and are still laid out whole: past it only a head of them is, which says so. */
-export const ASK_MAX = 200_000;
-/** Of a call past it: how much of each text is laid out, how much in all, and how deep. */
-const TEXT_MAX = 4_000;
+export const ASK_MAX = 100_000;
+/** How much of a call past it is laid out, how much of one argument its title is read from, and how deep. */
 const HEAD_MAX = 40_000;
+const NAMED_MAX = 4_000;
 const DEPTH_MAX = 12;
+/** The least of an argument worth showing: one with less room is named instead. */
+const PART_MIN = 24;
 
-/** The head of a call too long to lay out: each text cut where its "…" is, and how much of the whole is there. */
+type Args = Record<string, unknown>;
+
+/** The head of a call too long to lay out. */
 export interface AskHead {
-  args: string | Record<string, unknown>;
+  /** Its arguments, each long one cut in its middle, saying there how much is left out. */
+  args: string | Args;
   shown: number;
   of: number;
+  /** The arguments left out altogether, by name. */
+  missing: string[];
 }
 
 function parsed(args: string): unknown {
@@ -20,52 +27,93 @@ function parsed(args: string): unknown {
   }
 }
 
-const isList = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isList = (v: unknown): v is Args => !!v && typeof v === "object" && !Array.isArray(v);
+const sizeOf = (v: unknown): number => (typeof v === "string" ? v.length + 2 : (JSON.stringify(v) ?? "").length);
+const leftOut = (n: number, what: string): string => `⟨${n.toLocaleString("en-US")} ${what} left out⟩`;
 
-/** A value cut to what is left of a head, in the order a card reads it: short arguments before lists, so no long one hides a path. */
-function headOf(value: unknown, left: { chars: number }, depth = 0): unknown {
-  if (typeof value === "string") {
-    const kept = value.slice(0, Math.min(TEXT_MAX, Math.max(0, left.chars)));
-    left.chars -= kept.length + 2;
-    return kept.length < value.length ? `${kept}…` : value;
-  }
-  if (!value || typeof value !== "object") {
-    left.chars -= 5;
-    return value;
-  }
-  if (depth >= DEPTH_MAX) return "…";
-  if (Array.isArray(value)) {
+/** A text's start and end with how much is left out between, or as much of it as there is room for. */
+export function cutText(text: string, room: number): string {
+  if (text.length <= room) return text;
+  const mark = leftOut(text.length, "characters");
+  const kept = Math.max(0, room - (room > 2 * mark.length ? mark.length : 1));
+  const end = Math.floor(kept * 0.4);
+  return `${text.slice(0, kept - end)}${room > 2 * mark.length ? leftOut(text.length - kept, "characters") : "…"}${text.slice(text.length - end)}`;
+}
+
+/** What of a list there is room for, from its start and from its end. */
+function cutList(list: unknown[], room: number, missing: string[], name: string, depth: number): unknown[] {
+  const take = (items: Iterable<unknown>, budget: number): unknown[] => {
     const out: unknown[] = [];
-    for (const item of value) {
-      if (left.chars <= 0) return [...out, "…"];
-      out.push(headOf(item, left, depth + 1));
+    let left = budget;
+    for (const item of items) {
+      if (left < PART_MIN) break;
+      out.push(laid(item, left, missing, name, depth + 1));
+      left -= sizeOf(item) + 1;
     }
     return out;
-  }
-  const kept = new Map<string, unknown>();
-  const entries = Object.entries(value);
-  const flat = ([, v]: [string, unknown]): boolean => !v || typeof v !== "object";
-  for (const [key, item] of [...entries.filter(flat), ...entries.filter((e) => !flat(e))]) {
-    if (left.chars <= 0) break;
-    const name = key.length > TEXT_MAX ? `${key.slice(0, TEXT_MAX)}…` : key;
-    left.chars -= name.length;
-    kept.set(name, headOf(item, left, depth + 1));
-  }
-  return Object.fromEntries(kept);
+  };
+  const start = take(list, room * 0.6);
+  const rest = list.length - start.length;
+  const end = take((function* () {
+    for (let i = list.length - 1; i >= start.length; i--) yield list[i];
+  })(), room * 0.4).reverse();
+  return [...start, ...(rest > end.length ? [leftOut(rest - end.length, "more")] : []), ...end];
+}
+
+/**
+ * The arguments there is room for, the shortest first and an equal share to
+ * each long one: no long argument, nor many, push out a short one, which is
+ * where a path, an amount or an address stands. The rest are named.
+ */
+function cutFields(args: Args, room: number, missing: string[], name: string, depth: number): Args {
+  const fields = Object.entries(args).map(([key, value]) => ({ key, value, size: key.length + sizeOf(value) + 4 }));
+  const kept = new Map<string, [string, unknown]>();
+  let left = room;
+  [...fields].sort((a, b) => a.size - b.size).forEach(({ key, value, size }, i) => {
+    const share = Math.floor(left / (fields.length - i));
+    const called = cutText(key, Math.floor(share / 2));
+    if (size > share && share - called.length - 4 < PART_MIN) {
+      missing.push(name ? `${name}.${key}` : key);
+      return;
+    }
+    kept.set(key, size <= share ? [key, value] : [called, laid(value, share - called.length - 4, missing, name ? `${name}.${key}` : key, depth + 1)]);
+    left -= Math.min(size, share);
+  });
+  return Object.fromEntries(fields.flatMap(({ key }) => (kept.has(key) ? [kept.get(key)!] : [])));
+}
+
+function laid(value: unknown, room: number, missing: string[], name: string, depth: number): unknown {
+  if (sizeOf(value) <= room) return value;
+  if (typeof value === "string") return cutText(value, room);
+  if (depth >= DEPTH_MAX || !value || typeof value !== "object") return "…";
+  return Array.isArray(value) ? cutList(value, room, missing, name, depth) : cutFields(value as Args, room, missing, name, depth);
+}
+
+/** A call's arguments as they are, or nothing in them for what is no list of them. */
+export function argsOf(args: string | Args): Args {
+  const value = typeof args === "string" ? parsed(args) : args;
+  return isList(value) ? value : {};
+}
+
+/** Whether a call is too long to lay out whole: it takes no yes but on the dashboard, once its Details are open. */
+export function askIsCut(args: string | Args): boolean {
+  return (typeof args === "string" ? args.length : isList(args) ? sizeOf(args) : 0) > ASK_MAX;
 }
 
 /** The head of a call's arguments, where they are too long to lay out whole; nothing for one that is not. */
-export function askHead(args: string | Record<string, unknown>): AskHead | undefined {
-  const of = typeof args === "string" ? args.length : isList(args) ? JSON.stringify(args).length : 0;
-  if (of <= ASK_MAX) return undefined;
+export function askHead(args: string | Args): AskHead | undefined {
+  if (!askIsCut(args)) return undefined;
+  const of = typeof args === "string" ? args.length : sizeOf(args);
+  const missing: string[] = [];
   const value = typeof args === "string" ? parsed(args) : args;
-  const head = isList(value) ? (headOf(value, { chars: HEAD_MAX }) as Record<string, unknown>) : `${String(args).slice(0, TEXT_MAX)}…`;
-  return { args: head, shown: typeof head === "string" ? head.length - 1 : Math.min(of, JSON.stringify(head).length), of };
+  const head = isList(value) ? cutFields(value, HEAD_MAX, missing, "", 0) : cutText(String(args), HEAD_MAX);
+  return { args: head, shown: Math.min(of, sizeOf(head)), of, missing };
 }
 
-/** A call's arguments as they are laid out, the head of one too long; an empty list for anything that is not one. */
-export function argsOf(given: string | Record<string, unknown>): Record<string, unknown> {
-  const args = askHead(given)?.args ?? given;
+/** The arguments a call is titled from: every one of them there however long the call, a long one by its start and end. */
+export function askNamed(args: string | Args): string | Args {
+  if (!askIsCut(args)) return args;
   const value = typeof args === "string" ? parsed(args) : args;
-  return isList(value) ? value : {};
+  if (!isList(value)) return cutText(String(args), NAMED_MAX);
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, laid(item, NAMED_MAX, [], key, 1)]));
 }

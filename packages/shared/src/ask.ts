@@ -5,7 +5,7 @@
  * KOS for Chrome, KOS for Mac and KOS for iPhone, which cannot.
  */
 
-import { argsOf, askHead } from "./askargs.js";
+import { argsOf, askHead, askNamed, cutText, type AskHead } from "./askargs.js";
 import { askBlock, askBlocks, saysIntent, type AskBlock } from "./askblocks.js";
 import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle, listWords } from "./browsegrant.js";
 import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
@@ -83,6 +83,12 @@ export interface AskView {
    * sends the owner to the dashboard.
    */
   tooLong?: boolean;
+  /**
+   * The arguments are too long to lay out, so what is drawn is a head of
+   * them: a yes is given only on the dashboard, once Details, which has all
+   * of them, has been opened.
+   */
+  cut?: boolean;
   /**
    * A yes is as good as full access (AskInput.fullAccess): it is given only
    * where its reason stands beside the button, never from a notification, a
@@ -267,6 +273,11 @@ export function fullAccessElsewhere(id: number | string): string {
   return `#${id} is ${FULL_ACCESS}. A yes needs its card opened, in its chat or the Inbox on the dashboard or a paired device. A no can be sent here: "/deny ${id}".`;
 }
 
+/** Said where a call too long to lay out takes no yes: anywhere but the dashboard, whose card has all of it. */
+export function cutAskElsewhere(id: number | string): string {
+  return `#${id} is too long to approve here. Open it in the dashboard's Inbox. A no can be sent here: "/deny ${id}".`;
+}
+
 /** What a remembered yes covers, as its button says it: the site, the folder, the host, the program, where it sends. */
 export function alwaysWords(scope: string | null, names?: ActionNames): string {
   const parts = scopeParts(scope);
@@ -372,7 +383,7 @@ function serverLines(a: Record<string, unknown>): StepLine[] {
   const args = Array.isArray(a.args) ? a.args.filter((x): x is string => typeof x === "string") : [];
   const free = strings(a.tools).filter(([, floor]) => floor === "safe").map(([tool]) => tool);
   const changed = Array.isArray(a.changed) ? a.changed.filter((x): x is string => typeof x === "string") : [];
-  const hides = /\[hidden, \d+ characters\]|\[secret /.test(JSON.stringify([a.command, a.args, a.env, a.headers]));
+  const hides = /\[hidden, \d+ characters[,\]]|\[secret /.test(JSON.stringify([a.command, a.args, a.env, a.headers]));
   return [
     ...(changed.length ? [`Changed: ${changed.join(", ")}`] : []),
     typeof a.command === "string" ? `Runs ${[a.command, ...args].map(word).join(" ")}` : `Connects to ${String(a.url)}`,
@@ -551,18 +562,18 @@ function headAlone(tool: string, title: string): string {
 const ENDS_WITH_IT: ReadonlySet<string> = new Set(["shell.run", "python.run", "browser.eval", "sql", "notify", "chats.handoff", "builds.run"]);
 
 /** A call's title and the blocks that hold what it does not. */
-function titleAndBlocks(input: AskInput, a: Record<string, unknown>, place: string | undefined): { title: string; blocks: AskBlock[] } {
+function titleAndBlocks(input: AskInput & { named: AskInput["args"] }, a: Record<string, unknown>, place: string | undefined): { title: string; blocks: AskBlock[] } {
   const { tool, names, where, platform } = input;
   // Arguments that are not a list of them are shown as they came.
-  const raw = askHead(input.args)?.args ?? input.args;
-  if (typeof raw === "string" && raw.trim() && !Object.keys(a).length && !/^\{\s*\}$/.test(raw.trim())) return { title: summarizeAction(tool, a, names, where, platform), blocks: [askBlock("Given", raw, true)] };
+  if (typeof input.args === "string" && input.args.trim() && !Object.keys(a).length && !/^\{\s*\}$/.test(input.args.trim())) return { title: summarizeAction(tool, a, names, where, platform), blocks: [askBlock("Given", input.args, true)] };
+  const named = argsOf(input.named);
   // A shell command's folder is its place line, so its title is the command alone.
-  const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
+  const titled = { ...named, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
   const home = tool === "shell.run" ? undefined : where;
   const summary = summarizeAction(tool, titled, names, home, platform, input.targets ?? undefined);
   const whole =
     tool === "http.fetch"
-      ? `${httpVerb(a)} ${summarizeAction(tool, { url: a.url }).slice("Fetch ".length)}`
+      ? `${httpVerb(a)} ${summarizeAction(tool, { url: named.url }).slice("Fetch ".length)}`
       : tool.startsWith("mcp.")
         ? summary.replace(/^((?:Use )?[^\s:]+ on [^\s:]+): .*$/s, "$1")
         : summary;
@@ -579,6 +590,9 @@ function titleAndBlocks(input: AskInput, a: Record<string, unknown>, place: stri
 
 /** What the blocks that hold the thing itself are called. */
 const HOLDS_IT: ReadonlySet<string> = new Set(["Command", "Python", "Script", "SQL", "Message", "Brief", "Task"]);
+
+/** The longest a place runs. */
+const PLACE_MAX = 4_000;
 
 /** The longest KOS's own account of a step runs: it is no part of what a yes does. */
 const SAID_MAX = 200;
@@ -622,19 +636,28 @@ function titleSaysPlace(tool: string, title: string, args: Record<string, unknow
   return title.startsWith(`://${host}`, at) && /^(?:[/?#\s]|$)/.test(title.slice(at + 3 + host.length));
 }
 
-/** What is said first of a call whose head alone is laid out, or nothing. */
-function cutBlocks(args: AskInput["args"]): AskBlock[] {
-  const head = askHead(args);
-  return head ? [askBlock("Not all shown", `${head.shown.toLocaleString("en-US")} of ${head.of.toLocaleString("en-US")} characters are shown here.`)] : [];
+/** The most arguments named as not shown, and the longest a name runs there. */
+const MISSING_MAX = 30;
+const MISSING_NAME_MAX = 60;
+
+/** What is said first of a call whose head alone is laid out. */
+function cutBlock({ shown, of, missing }: AskHead): AskBlock {
+  const names = missing.slice(0, MISSING_MAX).map((n) => seenLine(cutText(n, MISSING_NAME_MAX)));
+  const more = missing.length - names.length;
+  return askBlock("Not all shown", [`${shown.toLocaleString("en-US")} of ${of.toLocaleString("en-US")} characters are shown here.`, ...(names.length ? [`Not shown: ${names.join(", ")}${more ? ` and ${more.toLocaleString("en-US")} more` : ""}`] : [])].join("\n"));
 }
 
-function laidOut(input: AskInput): AskView {
+function laidOut(given: AskInput): AskView {
+  // Too long to lay out: what is drawn is its head, but its title, where it acts and whether it uses a secret are read from all of it.
+  const head = askHead(given.args);
+  const input = { ...given, args: head?.args ?? given.args, named: askNamed(given.args) };
   const { tool, args, reason, rule, names, platform } = input;
+  const first = head ? [cutBlock(head)] : [];
   const a = argsOf(args);
   if (tool === BROWSE_GRANT_TOOL) {
     const grant = grantView(a, input);
-    const others = [...cutBlocks(args), ...askBlocks(tool, a, "", names)];
-    return others.length ? { ...grant, ...(input.plain ? plainSteps(grant.steps, others) : { blocks: others }) } : grant;
+    const others = [...first, ...askBlocks(tool, a, "", names)];
+    return others.length ? { ...grant, ...(head ? { cut: true } : {}), ...(input.plain ? plainSteps(grant.steps, others) : { blocks: others }) } : grant;
   }
   const risk = askRisk(reason);
   const acting = actionSteps(tool, args, platform, input.targets ?? undefined);
@@ -647,16 +670,16 @@ function laidOut(input: AskInput): AskView {
   const one = acting?.length === 1 && acting[0]!.every((p) => "text" in p) ? stepText(acting[0]!) : undefined;
   const alone = one !== undefined && one.length <= TITLE_STEP_MAX ? one : undefined;
   const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : tool === SERVER_TRUST ? serverLines(a) : undefined));
-  const place = askPlace(input);
+  const place = askPlace(given);
   const { title, blocks: parts } = acting
     ? { title: alone ?? (tool === "computer.act" ? "Use your Mac" : "Act on the page"), blocks: askBlocks(tool, a, "", names) }
     : titleAndBlocks(input, a, place?.words);
-  const blocks = [...cutBlocks(args), ...parts];
+  const blocks = [...first, ...parts];
   // A fixed post asked about carries the post: what the owner reads is what is sent.
   const post = tool === "notify" && a.template === true && typeof a.post === "string" && a.post ? a.post : undefined;
-  const always = !(input.asksAlways ?? usesSecret(tool, args));
+  const always = !(input.asksAlways ?? usesSecret(tool, argsOf(given.args)));
   const after = taintLine(input.taint);
-  const notice = askNotice(input);
+  const notice = askNotice(given);
   // The rule's own words go under Details wherever the notice said something else.
   const said = reason?.trim() ? upperFirst(reason.trim()).replace(/[.]?$/, ".") : undefined;
   const detail = said && notice && notice.words !== said && notice.words !== `${risk ?? ""}.` ? said : undefined;
@@ -669,12 +692,13 @@ function laidOut(input: AskInput): AskView {
     ...(blocks.length && !input.plain ? { blocks } : {}),
     ...(post ? { post } : {}),
     ...(intent ? { said: intent } : {}),
-    ...(place && (input.plain || !titleSaysPlace(tool, title, a)) ? { place: place.words } : {}),
+    ...(place && (input.plain || !titleSaysPlace(tool, title, argsOf(given.args))) ? { place: cutText(place.words, PLACE_MAX) } : {}),
     ...(input.plain ? plainSteps(steps, blocks.filter((b) => !post || b.label !== "Post")) : steps ? { steps } : {}),
     ...(risk ? { risk } : {}),
     ...(notice ? { notice: notice.words, ...(notice.warns ? { warns: true } : {}) } : {}),
     ...(detail ? { detail } : {}),
     ...(input.fullAccess ? { openFirst: true } : {}),
+    ...(head ? { cut: true } : {}),
     ...(detachedWords(input) ? { detached: detachedWords(input)! } : {}),
     ...(after ? { after } : {}),
     // A call that places a secret is asked about every time: nothing is remembered for it, so nothing is offered.

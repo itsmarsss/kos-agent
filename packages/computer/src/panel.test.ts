@@ -1774,9 +1774,9 @@ describe("an ask on a device", () => {
 
   it("counts its words once for what a device is sent, and sends no post with one too long", () => {
     const asked = (chars: number) => approvalOf({ id: "21", text: "x", tool: "notify", args: { template: true, post: "y".repeat(chars) } });
-    expect(asked(150_000)).toMatchObject({ post: expect.any(String), blocks: expect.any(Array) });
-    expect(asked(250_000)).toMatchObject({ tooLong: true });
-    expect(asked(250_000)).not.toHaveProperty("post");
-    expect(JSON.stringify(asked(250_000)).length).toBeLessThan(2_000);
+    expect(asked(90_000)).toMatchObject({ post: expect.any(String), blocks: expect.any(Array) });
+    expect(asked(150_000)).toMatchObject({ tooLong: true });
+    expect(asked(150_000)).not.toHaveProperty("post");
+    expect(JSON.stringify(asked(150_000)).length).toBeLessThan(2_000);
   });
 });

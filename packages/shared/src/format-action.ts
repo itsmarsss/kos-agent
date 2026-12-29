@@ -4,7 +4,7 @@
  */
 
 import { actionOf } from "./actionlines.js";
-import { askHead } from "./askargs.js";
+import { askHead, askNamed } from "./askargs.js";
 import { PRESS_TIMES_MAX, readStep, type DragEnd, type Step } from "./browsersteps.js";
 import { httpAct, httpVerb, namedAsRead, secretsNamed, sqlChanges } from "./callact.js";
 import { landing, reachWords, type FileHome } from "./filehome.js";
@@ -34,9 +34,8 @@ function truncate(s: string, n = MAX_VALUE): string {
   return `${t.slice(0, n - 1 - tail)}…${t.slice(t.length - tail)}`;
 }
 
-/** A call's arguments, the head of ones too long to lay out; what is not a list of them stands as it came. */
-function parseArgs(given: string | Record<string, unknown>): Record<string, unknown> {
-  const args = askHead(given)?.args ?? given;
+/** A call's arguments; what is not a list of them stands as it came. */
+function parseArgs(args: string | Record<string, unknown>): Record<string, unknown> {
   if (typeof args === "object" && args !== null) return args;
   try {
     const v = JSON.parse(args) as unknown;
@@ -46,6 +45,9 @@ function parseArgs(given: string | Record<string, unknown>): Record<string, unkn
   }
   return { raw: args };
 }
+
+/** A call's arguments to lay out: the head of ones too long to. */
+const headArgs = (args: string | Record<string, unknown>): Record<string, unknown> => parseArgs(askHead(args)?.args ?? args);
 
 /** ", open to Members, everyone" for an access list; nothing for one that lets nobody else in. */
 function whoOf(access: unknown): string {
@@ -485,7 +487,9 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
   const parts = list.flatMap((written: unknown) => {
     // A stored call holds what the model wrote: an action written as a line is read as the guard read it.
     const item = actionOf(tool, written);
-    const action = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+        // Not an action at all: shown as it came.
+    if (!item || typeof item !== "object") return [{ ...words(uncut(item)), raw: item }];
+    const action = item as Record<string, unknown>;
     const part = { ...(computer ? computerAction(action, keys) : browserStep(action, keys, targets)), raw: item };
     // A press repeated in one step reads as that many presses, counted like presses given one by one.
     return Array.from({ length: computer ? 1 : pressTimes(action) }, () => part);
@@ -501,7 +505,7 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
  * elements its refs point at.
  */
 export function actionSteps(tool: string, args: string | Record<string, unknown>, platform: KeyPlatform = "mac", targets?: AskTargets): StepLine[] | undefined {
-  return ACTING.has(tool) ? linesOf(actParts(tool, parseArgs(args), platform, targets)) : undefined;
+  return ACTING.has(tool) ? linesOf(actParts(tool, headArgs(args), platform, targets)) : undefined;
 }
 
 /**
@@ -512,14 +516,14 @@ export function actionSteps(tool: string, args: string | Record<string, unknown>
  * mechanics.
  */
 export function stepActions(tool: string, args: string | Record<string, unknown>, platform: KeyPlatform = "mac"): string[] | undefined {
-  const a = parseArgs(args);
+  const a = headArgs(args);
   if (typeof a.intent !== "string" || !a.intent.trim()) return undefined;
   return actionSteps(tool, a, platform)?.map(stepText);
 }
 
 /** stepActions as one line. */
 export function stepMechanics(tool: string, args: string | Record<string, unknown>, platform: KeyPlatform = "mac"): string | undefined {
-  const a = parseArgs(args);
+  const a = headArgs(args);
   if (typeof a.intent !== "string" || !a.intent.trim()) return undefined;
   const lines = actionSteps(tool, a, platform);
   return lines ? sentence(lines) : undefined;
@@ -565,7 +569,7 @@ export function summarizeAction(
   platform: KeyPlatform = "mac",
   targets?: AskTargets,
 ): string {
-  const a = parseArgs(args);
+  const a = parseArgs(askNamed(args));
   // The path a file tool reaches from the turn's home, and where it is when that is outside it; as written at the root.
   const at = (raw: unknown, as: "read" | "change"): string => {
     if (!where || where.home.folder === "" || (raw !== undefined && typeof raw !== "string")) return fmtVal(raw);
@@ -865,7 +869,7 @@ export function detailLines(
   names?: ActionNames,
   where?: ActionHome,
 ): string[] {
-  const a = parseArgs(args);
+  const a = headArgs(args);
   const lines: string[] = [];
   // Prefer a short summary line first.
   lines.push(summarizeAction(tool, a, names, where));
