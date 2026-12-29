@@ -106,7 +106,14 @@ struct ChatTests {
     let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, code: "123456").frame())["data"] as? [String: Any])
     #expect(no["code"] == nil)
     let plain = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false).frame())["data"] as? [String: Any])
-    #expect(plain["code"] == nil)
+    #expect(plain["code"] == nil && plain["keyed"] == nil)
+  }
+
+  @Test func saysAYesWasAKeys() throws {
+    let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, keyed: true).frame())["data"] as? [String: Any])
+    #expect(yes["keyed"] as? Bool == true)
+    let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, keyed: true).frame())["data"] as? [String: Any])
+    #expect(no["keyed"] == nil)
   }
 
   @Test func readsAnAskForAOneTimeCode() throws {

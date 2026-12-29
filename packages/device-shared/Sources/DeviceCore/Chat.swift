@@ -212,6 +212,24 @@ public enum StepPiece: Decodable, Equatable, Sendable {
 /// One line of an ask's steps: "Press ", ⌘−, " 4 times, then ", ⌘Home.
 public typealias StepLine = [StepPiece]
 
+/// Whether only an ask's button approves it, as KOS judged it: `barred` is null where a key may, else why not. Nothing
+/// said, by an older KOS, is a no to the key.
+public enum AskBarred: Decodable, Equatable, Sendable {
+  case unsaid, no, yes
+
+  public init(from decoder: Decoder) throws {
+    self = try decoder.singleValueContainer().decodeNil() ? .no : .yes
+  }
+}
+
+extension KeyedDecodingContainer {
+  /// A key left out and a null are not the same here, as they are for an optional.
+  func decode(_: AskBarred.Type, forKey key: Key) throws -> AskBarred {
+    guard contains(key) else { return .unsaid }
+    return try decodeNil(forKey: key) ? .no : .yes
+  }
+}
+
 /// An approval to decide in the window, as every card lays it out (`askView`): what KOS wants to do, where, each
 /// action it takes, why it asks and what a remembered yes keeps; then the arguments, cut to fit, for Details.
 public struct ChatApproval: Decodable, Equatable, Sendable {
@@ -261,6 +279,8 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
   /// The whole ask in a few short lines: a row or a menu offers Approve only where it draws every one of them uncut.
   /// Absent, from an older KOS or for an ask with more to it, a yes there opens the card.
   public let whole: [String]?
+  /// Whether a key may approve it, or only its button.
+  public let barred: AskBarred
   /// What a yes does that the title cannot hold, each whole.
   public let blocks: [AskBlock]?
 
@@ -268,7 +288,7 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
     id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
     steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool? = nil, risk: String? = nil, why: String? = nil, reason: String? = nil,
     notice: String? = nil, warns: Bool? = nil, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expiresAt: Double? = nil,
-    secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, blocks: [AskBlock]? = nil
+    secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, barred: AskBarred = .unsaid, blocks: [AskBlock]? = nil
   ) {
     self.id = id
     self.tool = tool
@@ -295,6 +315,7 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
     self.detached = detached
     self.after = after
     self.whole = whole
+    self.barred = barred
     self.blocks = blocks
   }
 }
@@ -558,7 +579,7 @@ public enum ChatEvent: Sendable {
   /// What an @ may name, by the start of it.
   case mentions(String)
   /// `code` is the one-time code typed on the card of an ask for one; it goes only with a yes.
-  case decide(approval: String, approved: Bool, remember: Bool, code: String? = nil)
+  case decide(approval: String, approved: Bool, remember: Bool, code: String? = nil, keyed: Bool = false)
   case list
   case switchTo(conversation: String)
   case models
@@ -599,8 +620,8 @@ public enum ChatEvent: Sendable {
     case .attach(let part): return try Outbound.chatEvent("chat.attach", data: part)
     case .stop(let chat): return try Outbound.chatEvent("chat.stop", data: Stop(chat: chat))
     case .mentions(let q): return try Outbound.chatEvent("chat.mentions", data: Mentions(q: q))
-    case .decide(let approval, let approved, let remember, let code):
-      return try Outbound.chatEvent("chat.decide", data: Decide(approval: approval, approved: approved, remember: remember ? true : nil, code: approved ? code : nil))
+    case .decide(let approval, let approved, let remember, let code, let keyed):
+      return try Outbound.chatEvent("chat.decide", data: Decide(approval: approval, approved: approved, remember: remember ? true : nil, code: approved ? code : nil, keyed: approved && keyed ? true : nil))
     case .list: return try Outbound.chatEvent("chat.list", data: Empty())
     case .switchTo(let conversation): return try Outbound.chatEvent("chat.switch", data: Switch(conversation: conversation))
     case .models: return try Outbound.chatEvent("chat.models", data: Empty())
@@ -678,6 +699,8 @@ public enum ChatEvent: Sendable {
     let approved: Bool
     let remember: Bool?
     let code: String?
+    /// A key gave the yes and not its button: KOS judges it again.
+    let keyed: Bool?
   }
   private struct Switch: Encodable { let conversation: String }
   private struct Model: Encodable { let model: String }

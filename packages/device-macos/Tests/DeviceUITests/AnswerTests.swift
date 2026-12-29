@@ -144,7 +144,7 @@ struct AnswerTests {
   /// Too narrow for the remembered yes beside them, Deny and Approve share the row in halves.
   @Test func denyAndApproveAreEqual() throws {
     for (name, ask) in AskCases.all where name == "browser" || name == "typed" {
-      let drawn = Drawn(AskCard(ask: ask) { _, _, _, _ in }.padding(12).frame(width: 330).background(Theme.bg))
+      let drawn = Drawn(AskCard(ask: ask) { _, _, _, _, _ in }.padding(12).frame(width: 330).background(Theme.bg))
       try drawn.save("approval-\(name)")
       let deny = try #require(drawn.frames["Deny"]), approve = try #require(drawn.frames["Approve"])
       #expect(abs(deny.width - approve.width) <= 1 && deny.width > 100, "\(name): Deny \(deny.width), Approve \(approve.width)")

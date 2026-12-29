@@ -147,13 +147,13 @@ struct RenderTests {
 
   @Test func theAskCards() throws {
     for (name, ask) in AskCases.all {
-      let card = AskCard(ask: ask) { _, _, _, _ in }.padding(12).frame(width: ChatView.size.width).background(Theme.bg)
+      let card = AskCard(ask: ask) { _, _, _, _, _ in }.padding(12).frame(width: ChatView.size.width).background(Theme.bg)
       let size = try render("ask-\(name)", card, width: ChatView.size.width)
       #expect(size.width <= ChatView.size.width + 0.5)
     }
     // A card wider than the window's: the remembered yes, Deny and Approve on one row, Approve rightmost.
     for (name, ask) in AskCases.all where name == "browser" || name == "owner" {
-      let card = AskCard(ask: ask) { _, _, _, _ in }.padding(12).frame(width: 640).background(Theme.bg)
+      let card = AskCard(ask: ask) { _, _, _, _, _ in }.padding(12).frame(width: 640).background(Theme.bg)
       _ = try render("ask-\(name)-wide", card, width: 640)
     }
     // Details unfolded: why it asks, fields by name, a list numbered, a long string cut, in a box that scrolls.

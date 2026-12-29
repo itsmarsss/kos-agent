@@ -111,15 +111,19 @@ public final class ChatModel: ObservableObject {
     public let whole: [String]?
     /// What a yes does that the title cannot hold, each whole; none from an older KOS, whose arguments are under Details.
     public let blocks: [AskBlock]
+    /// KOS says a key may approve it; else only its button does.
+    public let keyApproves: Bool
 
     /// Its card is opened before a yes: not all of it is in sight before, or there is a code to type.
     public var opensToApprove: Bool { whole == nil || secret?.asksCode == true }
+    /// The same of a press by a key, which approves no ask that is its button's.
+    public func opensToApprove(keyed: Bool) -> Bool { opensToApprove || (keyed && !keyApproves) }
 
     public init(
       id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool = false, risk: String? = nil, why: String? = nil, reason: String? = nil,
       notice: String? = nil, warns: Bool = false, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expires: Date? = nil,
-      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, blocks: [AskBlock] = []
+      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, keyApproves: Bool = false, blocks: [AskBlock] = []
     ) {
       self.id = id
       self.secret = secret
@@ -128,6 +132,7 @@ public final class ChatModel: ObservableObject {
       // A block beside the title is not in a few lines, whatever was said of them.
       self.whole = whole?.isEmpty == false && blocks.isEmpty ? whole : nil
       self.blocks = blocks
+      self.keyApproves = keyApproves
       self.summary = summary
       self.title = title
       self.chat = chat
@@ -648,7 +653,8 @@ public final class ChatModel: ObservableObject {
   /// What the owner copied, read once as they asked and sent as their message.
   public var sendClipboard: () -> Void = {}
   /// `code` is the one-time code typed on the card of an ask for one.
-  public var decide: (_ approval: String, _ approved: Bool, _ remember: Bool, _ code: String?) -> Void = { _, _, _, _ in }
+  /// `keyed` for a yes a key gave.
+  public var decide: (_ approval: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool) -> Void = { _, _, _, _, _ in }
   public var list: () -> Void = {}
   public var switchTo: (String) -> Void = { _ in }
   public var chooseModel: (String) -> Void = { _ in }
@@ -821,15 +827,17 @@ public final class ChatModel: ObservableObject {
   }
 
   /// An approval answered: its card goes at once, and a yes goes on working. A yes to an ask for a one-time code
-  /// goes only with a code the card takes; without one it is no answer, and the card stays to type it in.
-  public func answer(_ id: String, approved: Bool, remember: Bool = false, code: String? = nil) {
+  /// goes only with a code the card takes; without one it is no answer, and the card stays to type it in. Nor is a yes
+  /// by a key (`keyed`) to an ask that is its button's.
+  public func answer(_ id: String, approved: Bool, remember: Bool = false, code: String? = nil, keyed: Bool = false) {
     guard let ask = asks.first(where: { $0.id == id }) else { return }
     let typed = code.flatMap(OneTimeCode.typed)
     if approved && ask.secret?.asksCode == true && typed == nil { return }
+    if approved && keyed && !ask.keyApproves { return }
     asks.removeAll { $0.id == id }
     if approved { working = true }
     leave(ask)
-    decide(id, approved, remember, approved ? typed : nil)
+    decide(id, approved, remember, approved ? typed : nil, approved && keyed)
     // Their own answer brings them back to the box, but not from another code begun.
     if !asks.contains(where: { $0.id == codeBegun }) {
       summoned = .box

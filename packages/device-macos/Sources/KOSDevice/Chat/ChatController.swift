@@ -132,7 +132,7 @@ final class ChatController {
     model.askStanding = { [weak self] ids in self?.ask(ids) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
-    model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
+    model.decide = { [weak self] id, approved, remember, code, keyed in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code, keyed: keyed)) }
     model.list = { [weak self] in self?.tell(.list) }
     model.keepWords(in: .file())
     model.hears(by: voice)

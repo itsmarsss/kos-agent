@@ -150,8 +150,8 @@ public struct ChatView: View {
             Working(in: model)
           }
           ForEach(model.asks) { ask in
-            AskCard(ask: ask, summons: model.keys == .ask(ask.id) ? model.summons : nil, codeBegun: { model.codeBegun($0, on: ask.id) }, pressed: { model.wentTo(ask.id) }, returns: { model.returnApproves(ask.id) }) { id, approved, remember, code in
-              model.answer(id, approved: approved, remember: remember, code: code)
+            AskCard(ask: ask, summons: model.keys == .ask(ask.id) ? model.summons : nil, codeBegun: { model.codeBegun($0, on: ask.id) }, pressed: { model.wentTo(ask.id) }, returns: { model.returnApproves(ask.id) }) { id, approved, remember, code, keyed in
+              model.answer(id, approved: approved, remember: remember, code: code, keyed: keyed)
             }
           }
           if let consent = model.consent { ConsentCard(consent: consent) }
@@ -598,8 +598,8 @@ private struct ConsentCard: View {
 
 /// An approval to decide in the thread, as the dashboard's card asks it (`AskSummary`): who asks and how long it
 /// has on one quiet line, what KOS wants to do and where, each step with its keys as keycaps, why in a sentence, the
-/// arguments under Details, then the remembered yes as quiet words, Deny and Approve. Focused, Return approves and
-/// Escape or ⌘⌫ denies. An ask for a one-time code has its masked box (`AskCodeField`) above the buttons, and Approve
+/// arguments under Details, then the remembered yes as quiet words, Deny and Approve. Focused, Return approves where
+/// KOS says a key may, else goes to the Approve button, and Escape or ⌘⌫ denies. An ask for a one-time code has its masked box (`AskCodeField`) above the buttons, and Approve
 /// only once a code is in it.
 struct AskCard: View {
   let ask: ChatModel.Ask
@@ -609,12 +609,15 @@ struct AskCard: View {
   /// The owner pressed into the code's field; and whether Return in it is a yes.
   var pressed: () -> Void = {}
   var returns: () -> Bool = { true }
-  let answer: (_ id: String, _ approved: Bool, _ remember: Bool, _ code: String?) -> Void
+  let answer: (_ id: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool) -> Void
   /// What is typed in the code's box, for this card alone: sent with the yes, then emptied.
   @State private var code = ""
   @FocusState private var focused: Bool
   /// The focus came by the Tab key, not a click or the window's own first focus: only then does Return approve.
   @State private var byTab = false
+  /// Return went to Approve, which only a press of it gives: it takes the focus until that moves on.
+  @State private var toButton = false
+  @FocusState private var onButton: Bool
   /// A decision has gone: a second press or a held key sends nothing more.
   @State private var decided = false
 
@@ -674,23 +677,28 @@ struct AskCard: View {
     .onChange(of: focused) { _, now in byTab = now && AskKeys.cameByTab(NSApp.currentEvent) }
     // Down only: a held key's repeats are other phases, and are not heard.
     .onKeyPress(keys: [.return, .escape, .delete], phases: .down) { press in
-      guard let approved = AskKeys.decision(press.key, command: press.modifiers.contains(.command), focused: focused, byTab: byTab, canApprove: canApprove) else {
-        return .ignored
+      switch AskKeys.decision(
+        press.key, command: press.modifiers.contains(.command), focused: focused || onButton, byTab: byTab && !onButton, canApprove: canApprove, keyApproves: ask.keyApproves) {
+      case .approve: decide(approved: true, remember: false, keyed: true)
+      case .deny: decide(approved: false, remember: false)
+      case .goToButton: toButton = true
+      case nil: return .ignored
       }
-      decide(approved: approved, remember: false)
       return .handled
     }
+    .onChange(of: toButton) { if toButton { onButton = true } }
+    .onChange(of: onButton) { if !onButton { toButton = false } }
   }
 
   /// Whether a yes may go now: not for an ask too long to show, nor for a code's ask before a code is in its box.
   private var canApprove: Bool { !ask.tooLong && (ask.secret?.asksCode != true || OneTimeCode.typed(code) != nil) }
 
-  private func decide(approved: Bool, remember: Bool) {
+  private func decide(approved: Bool, remember: Bool, keyed: Bool = false) {
     guard !decided, !approved || canApprove else { return }
     decided = true
     let typed = approved && ask.secret?.asksCode == true ? OneTimeCode.typed(code) : nil
     code = ""
-    answer(ask.id, approved, remember, typed)
+    answer(ask.id, approved, remember, typed, keyed)
   }
 
   @ViewBuilder private func approve(wide: Bool) -> some View {
@@ -698,7 +706,15 @@ struct AskCard: View {
       Button { decide(approved: true, remember: false) } label: { Text("Approve").frame(maxWidth: wide ? .infinity : nil) }
         .buttonStyle(KOSButtonStyle(.primary))
         .disabled(!canApprove)
-        .help("Approve (Return, once Tab has moved to the card)")
+        .help(ask.keyApproves ? "Approve (Return, once Tab has moved to the card)" : "Only its button approves it.")
+        .focusable(toButton)
+        .focused($onButton)
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm + 2, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-3).opacity(onButton ? 1 : 0))
+        // Space presses it, as it does any button here. A second Return is no yes.
+        .onKeyPress(.space, phases: .down) { _ in
+          decide(approved: true, remember: false)
+          return .handled
+        }
     }
   }
 
@@ -763,8 +779,11 @@ struct Switcher: View {
 }
 
 /// The approval card's keys, apart from the view so they can be tested: Return approves only with the card
-/// focused by Tab (a click or the window's own first focus is no yes), Escape and ⌘⌫ deny with the card focused.
+/// focused by Tab (a click or the window's own first focus is no yes) and only where KOS says a key may; Escape and ⌘⌫
+/// deny with the card focused.
 enum AskKeys {
+  enum Act { case approve, deny, goToButton }
+
   /// The Tab key's virtual key code.
   static let tab: UInt16 = 48
 
@@ -774,13 +793,13 @@ enum AskKeys {
     return event.keyCode == tab
   }
 
-  /// What a key on the card decides: true to approve, false to deny, nil for nothing.
-  static func decision(_ key: KeyEquivalent, command: Bool, focused: Bool, byTab: Bool, canApprove: Bool) -> Bool? {
+  /// What a key on the card does; nil for nothing.
+  static func decision(_ key: KeyEquivalent, command: Bool, focused: Bool, byTab: Bool, canApprove: Bool, keyApproves: Bool) -> Act? {
     guard focused else { return nil }
     switch key {
-    case .return: return byTab && canApprove ? true : nil
-    case .escape: return false
-    case .delete: return command ? false : nil
+    case .return: return byTab && canApprove ? (keyApproves ? .approve : .goToButton) : nil
+    case .escape: return .deny
+    case .delete: return command ? .deny : nil
     default: return nil
     }
   }

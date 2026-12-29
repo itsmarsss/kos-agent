@@ -69,7 +69,8 @@ public struct StatusPanelActions {
   public var stop: () -> Void = {}
   public var toggleMute: () -> Void = {}
   public var stopListening: () -> Void = {}
-  public var approve: (String) -> Void = { _ in }
+  /// `keyed` where a key pressed the row.
+  public var approve: (_ ask: String, _ keyed: Bool) -> Void = { _, _ in }
   public var deny: (String) -> Void = { _ in }
   public var takeOver: () -> Void = {}
   public var handBack: () -> Void = {}
@@ -375,7 +376,7 @@ public struct StatusPanel: View {
   }
 
   /// A row pressed, by the pointer or Return. The pause is a switch and leaves the panel up; any other is done with.
-  private func press(_ row: StatusRow) {
+  private func press(_ row: StatusRow, keyed: Bool = false) {
     // A row that decides, pressed before it has stood where it is: the press was aimed at what was there before.
     guard StatusPanelRule.mayPress(row, placed: placed[row.id], ask: ask, now: Date()) else { return }
     switch row.kind {
@@ -383,7 +384,7 @@ public struct StatusPanel: View {
     case .stop: actions.stop()
     case .mute: actions.toggleMute()
     case .stopListening: actions.stopListening()
-    case .approve(let id): actions.approve(id)
+    case .approve(let id): actions.approve(id, keyed)
     case .deny(let id): actions.deny(id)
     case .takeOver: actions.takeOver()
     case .handBack: actions.handBack()
@@ -407,7 +408,7 @@ public struct StatusPanel: View {
     case .upArrow: picked = Self.step(picked, by: -1, of: rows.count)
     case .return, .space:
       guard let picked, rows.indices.contains(picked) else { return .ignored }
-      self.press(rows[picked])
+      self.press(rows[picked], keyed: true)
     case .escape: actions.close()
     default: return .ignored
     }

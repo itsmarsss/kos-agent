@@ -422,7 +422,7 @@ public final class Phone: ObservableObject {
     chat.unqueue = { [weak self] chat, id in self?.tell(.unqueue(chat: chat, mid: id)) }
     chat.askStanding = { [weak self] ids in self?.ask(ids) }
     // Decided in the chat, the glance or the Inbox, by its id each way; the others drop it too.
-    chat.decide = { [weak self] id, approved, remember, code in
+    chat.decide = { [weak self] id, approved, remember, code, _ in
       self?.glance.settled(id)
       self?.board.inbox.settledElsewhere(id)
       self?.decided(id, approved: approved, remember: remember, code: code)

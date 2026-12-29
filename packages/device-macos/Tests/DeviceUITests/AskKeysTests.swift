@@ -8,19 +8,25 @@ import Testing
 @Suite("The approval card's keys")
 struct AskKeysTests {
   @Test func returnApprovesOnlyACardReachedByTab() {
-    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: true, canApprove: true) == true)
+    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: true, canApprove: true, keyApproves: true) == .approve)
     // Focused by a click, or by the window's own first focus: Return is no yes.
-    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: false, canApprove: true) == nil)
-    #expect(AskKeys.decision(.return, command: false, focused: false, byTab: true, canApprove: true) == nil)
+    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: false, canApprove: true, keyApproves: true) == nil)
+    #expect(AskKeys.decision(.return, command: false, focused: false, byTab: true, canApprove: true, keyApproves: true) == nil)
     // Too long to have been sent whole: there is nothing here to approve.
-    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: true, canApprove: false) == nil)
+    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: true, canApprove: false, keyApproves: true) == nil)
+  }
+
+  @Test func returnGoesToTheButtonOfAnAskOnlyThatApproves() {
+    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: true, canApprove: true, keyApproves: false) == .goToButton)
+    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: false, canApprove: true, keyApproves: false) == nil)
+    #expect(AskKeys.decision(.return, command: false, focused: true, byTab: true, canApprove: false, keyApproves: false) == nil)
   }
 
   @Test func escapeAndCommandDeleteDenyAFocusedCard() {
-    #expect(AskKeys.decision(.escape, command: false, focused: true, byTab: false, canApprove: true) == false)
-    #expect(AskKeys.decision(.delete, command: true, focused: true, byTab: false, canApprove: true) == false)
-    #expect(AskKeys.decision(.delete, command: false, focused: true, byTab: false, canApprove: true) == nil)
-    #expect(AskKeys.decision(.escape, command: false, focused: false, byTab: false, canApprove: true) == nil)
+    #expect(AskKeys.decision(.escape, command: false, focused: true, byTab: false, canApprove: true, keyApproves: false) == .deny)
+    #expect(AskKeys.decision(.delete, command: true, focused: true, byTab: false, canApprove: true, keyApproves: false) == .deny)
+    #expect(AskKeys.decision(.delete, command: false, focused: true, byTab: false, canApprove: true, keyApproves: true) == nil)
+    #expect(AskKeys.decision(.escape, command: false, focused: false, byTab: false, canApprove: true, keyApproves: true) == nil)
   }
 
   @Test func onlyATabKeyPressIsFocusByTab() throws {

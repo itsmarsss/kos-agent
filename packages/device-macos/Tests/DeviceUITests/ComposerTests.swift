@@ -438,7 +438,7 @@ struct ComposerTests {
   @Test(arguments: ["button", "press", "menu bar"]) func wordsForTheChatAreNoCode(by way: String) async throws {
     let box = Box { $0.ask(Self.code) }
     var codes: [String?] = []
-    box.chat.decide = { _, _, _, code in codes.append(code) }
+    box.chat.decide = { _, _, _, code, _ in codes.append(code) }
     box.chat.summon()
     await box.until(turns: 20) { box.typesCode }
     try #require(box.typesCode, "the keys are with \(box.drawn.keysWith)")

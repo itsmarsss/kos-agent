@@ -241,9 +241,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.onSetPaused = { [unowned self] on in setPausedHere(on) }
     menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil }
     if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
-    // A yes that needs the card (the menu does not say all of it, or there is a code to type) opens the window to it.
-    menu.onDecide = { [unowned self] id, approved in
-      if approved, chat.model.asks.first(where: { $0.id == id })?.opensToApprove == true { chat.open(to: id) } else { chat.model.answer(id, approved: approved) }
+    // A yes that needs the card (the menu does not say all of it, there is a code to type, or a key gave it and only a button may) opens the window to it.
+    menu.onDecide = { [unowned self] id, approved, keyed in
+      if approved, chat.model.asks.first(where: { $0.id == id })?.opensToApprove(keyed: keyed) == true { chat.open(to: id) } else { chat.model.answer(id, approved: approved, keyed: keyed) }
     }
     // Every status KOS tells the window moves the menu bar, the window and whether the Mac stays awake for it.
     chat.onDrawn = { [unowned self] in turnChanged() }
