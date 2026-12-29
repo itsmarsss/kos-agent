@@ -542,6 +542,12 @@ describe("GuardedTools", () => {
       expect(approvals.pending().at(-1)).toMatchObject({ reason: "outside this project, in the books project", beyondAuto: false, rule: { tool: "files.write" } });
     });
 
+    it("keeps the own reason of a tool that asks in every mode", async () => {
+      registry.register({ name: "cron.set_check", description: "c", inputSchema: { type: "object" } }, () => "set", { floor: "risky", asksAlways: true, why: "Can read and change your files" });
+      await auto().execute("cron.set_check", { id: 1 });
+      expect(approvals.pending().at(-1)).toMatchObject({ reason: "Can read and change your files", beyondAuto: true, rule: null });
+    });
+
     it("lets nothing through while the kill switch is thrown, safe or risky, and asks nothing either", async () => {
       risky("files.rm");
       registry.register({ name: "files.list", description: "l", inputSchema: { type: "object" } }, () => "listed", { floor: "safe" });
