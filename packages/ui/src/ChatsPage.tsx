@@ -1066,6 +1066,8 @@ export function ChatsPage({
     openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
+    // Nor is the last one counted as read: come back to before this one is, it would stay empty.
+    setLoadedFor(null);
     setUnread(null);
     // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
     // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
