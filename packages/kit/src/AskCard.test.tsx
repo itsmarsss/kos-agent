@@ -618,11 +618,11 @@ describe("a URL on a narrow card", () => {
 describe("what a yes does past the title", () => {
   const ask = (tool: string, args: Record<string, unknown>, why?: string): HTMLElement => render(<AskCard view={askView({ tool, args })} tool={tool} args={args} why={why} onDecide={vi.fn()} />).container;
 
-  it("is drawn whole, named and measured, before anything KOS says of it", () => {
+  it("is drawn whole and named, before anything KOS says of it", () => {
     const code = "print('safe')\nimport shutil; shutil.rmtree('invoices')";
     const container = ask("python.run", { code, intent: "Count” the “till" }, `I will count. ${"So ".repeat(100)}`);
     expect(container.querySelector(".kos-ask-block-text")?.textContent).toBe(code);
-    expect(container.querySelector(".kos-ask-block-head")?.textContent).toBe("Python2 lines, 54 characters");
+    expect(container.querySelector(".kos-ask-block-head")?.textContent).toBe("Python");
     const said = [...container.querySelectorAll(".kos-ask-said")];
     expect(said.at(-1)?.textContent).toMatch(/^KOS said before asking: “I will count\..*…”Show all, 313 characters$/);
     for (const words of said) expect(container.querySelector(".kos-ask-blocks")!.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

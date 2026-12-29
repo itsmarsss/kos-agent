@@ -27,7 +27,9 @@ import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion } from "motion/react";
 import { InboxPage } from "./InboxPage.js";
 const now = Date.now();
-const ask = (id, over) => ({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
+// Why each asks, in the host's own words for that tool.
+const REASONS = { "python.run": "Python in the container", "browser.act": "clicks, types or fills on the page", "files.write": "outside this project, in the bakery project", "files.rm": "outside this project, in the bakery project", "secrets.fill": "risky tool" };
+const ask = (id, over) => ({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: REASONS[over.tool] ?? "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
 const approvals = [
   // Titles and names as KOS composes them from the arguments, none written by hand.
   location.search.includes("blocks") ? ask(31, { tool: "python.run", args: JSON.stringify({ code: ["import csv, shutil", ...Array.from({ length: 30 }, (_, i) => "total" + i + " = count('till-" + i + ".csv', 'a longer name for the day it was counted on')"), "shutil.rmtree('invoices')"].join("\\n"), why: "x".repeat(900) }) }) : ask(31, {}),
@@ -246,10 +248,10 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
         return { head: b.querySelector("p").innerText.replace(/\\s+/g, " "), more: more?.textContent, cut: pre.scrollHeight > pre.clientHeight + 1, lines: pre.clientHeight / parseFloat(getComputedStyle(pre).lineHeight), fits: box.left >= 0 && box.right <= innerWidth && pre.scrollWidth <= pre.clientWidth, reach: more ? parseFloat(getComputedStyle(more, "::after").height) || 0 : 0 };
       })`;
       const shut = await value<{ head: string; more: string; cut: boolean; lines: number; fits: boolean; reach: number }[]>(read);
-      expect(shut.map((b) => b.head)).toEqual([expect.stringMatching(/^Python 32 lines, [\d,]+ characters$/), "Why 900 characters"]);
+      expect(shut.map((b) => b.head)).toEqual(["Python", "Why"]);
+      expect(shut.map((b) => b.more)).toEqual([expect.stringMatching(/^Show all, 32 lines, [\d,]+ characters$/), "Show all, 900 characters"]);
       for (const b of shut) {
         expect(b).toMatchObject({ cut: true, fits: true, lines: 9 });
-        expect(b.more).toBe(`Show all, ${b.head.replace(/^(Python|Why) /, "")}`);
         if (width < 600) expect(b.reach).toBeGreaterThanOrEqual(44);
       }
       await value(`document.querySelectorAll(".list-pane .kos-ask-block-more").forEach((b) => b.click())`);

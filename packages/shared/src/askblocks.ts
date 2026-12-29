@@ -14,7 +14,7 @@ export interface AskBlock {
   label: string;
   /** All of it, its line breaks kept, a character that hides or reorders text as its code point, a secret by its name. */
   text: string;
-  /** How much there is, said beside the label where it is more than a line: "12 lines, 340 characters". */
+  /** How much there is, set where it is more than a line, and said only where part of it is out of sight: "12 lines, 340 characters". */
   size?: string;
   /** Set when a value in it is not shown, for the surface to say beside the label: "1 value hidden". */
   hidden?: string;

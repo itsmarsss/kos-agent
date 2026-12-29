@@ -76,7 +76,7 @@ describe("an approval card drawn from the ask view", () => {
     const req = { id: "60", text: "x", tool: "http.fetch", args: { url: "https://supplier.example.com/orders", method: "POST", headers: { Cookie: "c".repeat(20) }, body: '{"sacks":20}' } } satisfies ApprovalRequest;
     const { content, files } = approvalCard(req);
     expect(content).toContain("Send to");
-    expect(content).toMatch(/-# Request · 2 lines, \d+ characters · 1 value hidden\n```\nPOST https:\/\/supplier\.example\.com\/orders\nCookie: \[hidden, 20 characters\]\n```/);
+    expect(content).toMatch(/-# Request · 1 value hidden\n```\nPOST https:\/\/supplier\.example\.com\/orders\nCookie: \[hidden, 20 characters\]\n```/);
     expect(content).toContain('-# Body\n```\n{"sacks":20}\n```');
     expect(files).toBeUndefined();
     const text = approvalLines(req).join("\n");

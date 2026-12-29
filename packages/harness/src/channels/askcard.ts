@@ -90,11 +90,11 @@ function unplaced(reason: string | null | undefined, view: AskView): string | un
   return (view.place ?? "").includes(said.replace(/^(on|in) /i, "")) ? undefined : said;
 }
 
-/** One part of what a yes does: its name, how much it is and how much of it is shown, then as much as fits. */
+/** One part of what a yes does: its name and, where it is cut, how much it is and how much is left out, then as much as fits. */
 function blockLines(b: AskBlock, max: number): string[] {
   const shown = cut(b.text, max);
   const left = b.text.length - shown.length;
-  const head = [literal(b.label), b.size, b.hidden, ...(left > 0 ? [`${left.toLocaleString("en-US")} characters left out where the … is, whole in ${ARGS_FILE}`] : [])].filter(Boolean).join(" · ");
+  const head = [literal(b.label), b.hidden, ...(left > 0 ? [b.size, `${left.toLocaleString("en-US")} characters left out where the … is, whole in ${ARGS_FILE}`] : [])].filter(Boolean).join(" · ");
   return [`-# ${head}`, CODE_FENCE, shown.split(CODE_FENCE).join("'''"), CODE_FENCE];
 }
 

@@ -4,7 +4,7 @@ import type { AskBlock } from "@kos/shared";
 
 /**
  * What a yes does that the card's title cannot hold: each part under its
- * name, with how much there is and whether a value in it is hidden. One
+ * name, with whether a value in it is hidden. One
  * taller than the card gives it is shut at a line's edge and opens in place;
  * its button, there only when something is out of sight, says how much it is.
  */
@@ -39,7 +39,6 @@ function Block({ block }: { block: AskBlock }): ReactElement {
     <div className="kos-ask-block" role="group" aria-label={label}>
       <p className="kos-ask-block-head">
         <bdi className="kos-ask-block-name">{label}</bdi>
-        {size && <span>{size}</span>}
         {hidden && <span className="kos-ask-block-hidden">{hidden}</span>}
       </p>
       <pre ref={pre} id={id} className={`kos-ask-block-text${code ? " kos-ask-block-text--code" : ""}${open ? " is-open" : ""}`} dir={code ? "ltr" : "auto"}>

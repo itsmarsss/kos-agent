@@ -52,8 +52,8 @@ a line warning that a yes runs it now and the result goes to its chat; for
 an ask raised after the turn read text the owner did not write, a line
 naming it ("After reading: an email from x@y"); the command in a code block, each step
 numbered with the keys it presses as inline code, or each part of what a yes
-does (code, a message, a request, arguments) under its name with its size and
-how many characters were left out; KOS's own words, small, as "KOS says" and
+does (code, a message, a request, arguments) under its name and, where it is
+cut, its size and how many characters were left out; KOS's own words, small, as "KOS says" and
 "KOS said before asking"; and a small line with
 why it asks, the tool, the number and when it lapses, a relative time
 Discord itself keeps counting down. Anything the card cuts goes with it

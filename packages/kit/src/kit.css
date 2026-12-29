@@ -915,7 +915,7 @@ p.list-loading { padding: 4px 0; }
 .kos-ask-title--quiet { color: var(--muted); font-size: var(--text-sm); font-weight: 600; letter-spacing: 0.01em; }
 .kos-ask-said { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere; }
 .kos-ask-said span { color: var(--faint); }
-/* What a yes does past the title: each part named, its size beside it, at most nine lines until opened; cut through no line. */
+/* What a yes does past the title: each part named, its size on its button, at most nine lines until opened; cut through no line. */
 .kos-ask-blocks { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 2px 0; }
 .kos-ask-block { min-width: 0; }
 .kos-ask-block-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0 0 3px; color: var(--faint); font-size: var(--text-sm); line-height: 1.4; }
