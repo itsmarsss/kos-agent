@@ -27,6 +27,8 @@ export function outcomeWords(a: DecidedAction): string {
 export const outcomePlace = (a: DecidedAction): string => outcomeWords(a).replace(/^(approved|denied|lapsed)[\s:;,]*/, "");
 
 export interface InboxDecidedProps {
+  /** It is the page shown, not one on its way in or out: its keys are heard. */
+  here?: boolean;
   /** The Inbox's bar, whose search this list is searched by. */
   bar: ReactNode;
   /** Waiting and Decided, first in the filter row. */
@@ -39,7 +41,7 @@ export interface InboxDecidedProps {
   onOpenChat: (id: string) => void;
 }
 
-export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }: InboxDecidedProps): ReactElement {
+export function InboxDecided({ here = true, bar, pages, query, mark, highlight, onOpenChat }: InboxDecidedProps): ReactElement {
   const phone = useSheetMode();
   const list = useRef<HTMLDivElement>(null);
   const decided = useDecidedModel({ query, mark, highlight });
@@ -63,7 +65,7 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
     current,
     setCurrent,
     list,
-    enabled: listens,
+    enabled: here && listens,
     onOpen: openRow,
     onPreview: (key) => (shown === key ? close() : openRow(key)),
     onEscape: () => {

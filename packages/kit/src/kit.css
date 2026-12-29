@@ -1813,6 +1813,14 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* Under the sub-pages, the filters stay one row that scrolls sideways, not a second and third row of boxes. */
   .list-filter-bar--pages .chips--scroll { flex-wrap: nowrap; overflow-x: auto; }
 }
+/* Sub-pages moving past each other (SubPager.tsx): the one coming is over the page at rest, its bar and its tabs drawn by that one. Clipped at the window's edges, never a second scroller. */
+.sub-pager, .sub-page { min-width: 0; }
+@media (max-width: 640px) {
+  .sub-pager { touch-action: pan-y pinch-zoom; }
+  .sub-pager.is-moving { position: relative; margin-inline: calc(-1 * var(--page-gutter, 0px)); padding-inline: var(--page-gutter, 0px); overflow-x: clip; }
+  .sub-page.is-over { position: absolute; top: 0; left: var(--page-gutter, 0px); right: var(--page-gutter, 0px); }
+  .sub-page.is-over .page-bar, .sub-pager:not([data-tabs-away]) .sub-page.is-over .list-pages { visibility: hidden; }
+}
 /* A toast never lies over the pane beside a list, where its verbs are: it sits to the pane's left, and moves there and back as the pane comes and goes. At the lowest weight, so
    a drawer's or a dialog's own place for toasts (the app's sheet) wins whenever one is open over the page. */
 :where(body:has(.list-layout--beside)) .kos-toasts { transition: right 180ms cubic-bezier(0.4, 0, 0.2, 1); }

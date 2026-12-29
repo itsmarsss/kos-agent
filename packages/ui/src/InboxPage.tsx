@@ -12,6 +12,7 @@ import {
   RowGroup,
   RowsLoading,
   StatusChip,
+  SubPager,
   useHeldMenu,
   heldItems,
   useListKeys,
@@ -26,10 +27,10 @@ import {
 
 import type { FailingJob, InboxData } from "./api.js";
 import { chatOf, type Action } from "./inbox/actions.js";
-import { useInboxModel } from "./inbox/model.js";
+import { useInboxModel, type InboxModel } from "./inbox/model.js";
 import { InboxDecided } from "./InboxDecided.js";
 import { AskPane, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
-import { askIdOf, askKey, waitMeta, waitSaid, waitTitle, type WaitFilter, type Waiting } from "./inboxstate.js";
+import { askIdOf, askKey, waitMeta, waitSaid, waitTitle, type InboxSub, type WaitFilter, type Waiting } from "./inboxstate.js";
 import { ConfirmButton } from "./kit.js";
 import { replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
@@ -69,7 +70,6 @@ const FILTER_WORDS: Record<WaitFilter, string> = { all: "All", ask: "Approvals",
 
 export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenChat, onOpenBrowser, onDismissFailure, onOpenFailure, onFixFailure, onChanged }: InboxPageProps): ReactElement {
   const phone = useSheetMode();
-  const list = useRef<HTMLDivElement>(null);
   const inbox = useInboxModel({
     data,
     view,
@@ -77,6 +77,67 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     deciding,
     ports: { decide: onDecide, openChat: onOpenChat, openBrowser: onOpenBrowser, fixFailure: onFixFailure, showFailure: onOpenFailure, dismissFailure: onDismissFailure, changed: onChanged },
   });
+  const { sub, query, setQuery, total, chosen, again } = inbox;
+  /** Whether the bar says how many wait beside its title: a phone's does on the Waiting tab only. */
+  const barCounts = total > 0 && (sub === "waiting" || !phone);
+  const pages: SubPages = {
+    label: "Inbox",
+    current: sub,
+    pages: [
+      { id: "waiting", label: <span>Waiting <Count n={total} said={barCounts} /></span>, href: hrefFor({ name: "inbox" }) },
+      { id: "decided", label: "Decided", href: hrefFor({ name: "inbox", view: "decided" }) },
+    ],
+    onGo: replaceHash,
+  };
+  // On a phone the count is said only over what waits: beside what was decided it would count rows that are not listed.
+  const bar = (of: InboxSub, toList?: () => void): ReactElement => (
+    <PageBar
+      title="Inbox"
+      {...(barCounts ? { count: total } : {})}
+      search={{
+        value: query,
+        onChange: setQuery,
+        noun: of === "waiting" ? "what waits" : "what was decided",
+        onEscape: () => {
+          again();
+          toList?.();
+        },
+      }}
+    />
+  );
+  return (
+    <div className="inbox">
+      <SubPager
+        current={sub}
+        held={chosen.length > 0}
+        onChange={(id) => replaceHash(pages.pages.find((p) => p.id === id)!.href)}
+        pages={[
+          { id: "waiting", node: <InboxWaiting inbox={inbox} read={data !== null} highlight={highlight} barCounts={barCounts} pages={pages} bar={(toList) => bar("waiting", toList)} deciding={deciding} onOpenChat={onOpenChat} /> },
+          { id: "decided", node: <InboxDecided here={sub === "decided"} bar={bar("decided")} pages={pages} query={query} {...(data?.decided ? { mark: data.decided } : {})} {...(highlight !== undefined ? { highlight } : {})} onOpenChat={onOpenChat} /> },
+        ]}
+      />
+    </div>
+  );
+}
+
+interface InboxWaitingProps {
+  inbox: InboxModel;
+  /** The Inbox has been read: before it, the list is being read, not empty. */
+  read: boolean;
+  highlight: number | undefined;
+  /** The bar says how many wait, so nothing under it does. */
+  barCounts: boolean;
+  pages: SubPages;
+  /** The Inbox's bar, given the way from its search back to the list. */
+  bar: (toList: () => void) => ReactElement;
+  deciding: ReadonlySet<number>;
+  onOpenChat: (id: string) => void;
+}
+
+/** What waits on the owner: the kinds as filters, one list, and the row open. */
+function InboxWaiting({ inbox, read, highlight, barCounts, pages, bar, deciding, onOpenChat }: InboxWaitingProps): ReactElement {
+  const phone = useSheetMode();
+  const list = useRef<HTMLDivElement>(null);
   const { sub, query, setQuery, filter, setFilter, rows, ids, total, choice, chosen, open, shown, current, setCurrent, openRow, focus, busy, decide, again } = inbox;
   const { mode, close, focusRow, listens } = useListPane(list, inbox, open !== undefined);
   const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
@@ -154,37 +215,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     [],
   );
 
-  /** Whether the bar says how many wait beside its title: a phone's does on the Waiting tab only. */
-  const barCounts = total > 0 && (sub === "waiting" || !phone);
   const chips: ChipOption<WaitFilter>[] = inbox.kinds.map(({ kind, count }) => [kind, <>{FILTER_WORDS[kind]} <Count n={count} said={kind === "all" && barCounts && count === total} /></>] as const);
-  const pages: SubPages = {
-    label: "Inbox",
-    current: sub,
-    pages: [
-      { id: "waiting", label: <span>Waiting <Count n={total} said={barCounts} /></span>, href: hrefFor({ name: "inbox" }) },
-      { id: "decided", label: "Decided", href: hrefFor({ name: "inbox", view: "decided" }) },
-    ],
-    onGo: replaceHash,
-  };
-  // On a phone the count is said only over what waits: beside what was decided it would count rows that are not listed.
-  const bar = <PageBar title="Inbox" {...(barCounts ? { count: total } : {})} search={{
-        value: query,
-        onChange: setQuery,
-        noun: sub === "waiting" ? "what waits" : "what was decided",
-        onEscape: () => {
-          again();
-          focusRow(keyAt);
-        },
-      }} />;
-
-  if (sub === "decided") {
-    return (
-      <div className="inbox">
-        <InboxDecided bar={bar} pages={pages} query={query} {...(data?.decided ? { mark: data.decided } : {})} {...(highlight !== undefined ? { highlight } : {})} onOpenChat={onOpenChat} />
-      </div>
-    );
-  }
-
   // The filter row stays in its cell, hidden and inert, under the bar that takes its place: choosing never moves the list.
   const filterRow = (
     <div className="inbox-filters">
@@ -206,7 +237,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     </div>
   );
 
-  const state = listState(data !== null, total, rows.length);
+  const state = listState(read, total, rows.length);
   const base = open ? { mode, chip: inbox.chipOf(open), actions: inbox.actions(open), onClose: close } : null;
   const pane =
     open && base ? (
@@ -222,8 +253,8 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     ) : undefined;
 
   return (
-    <div className="inbox">
-      <ListLayout bar={bar} filter={filterRow} mode={mode} pane={pane}>
+    <>
+      <ListLayout bar={bar(() => focusRow(keyAt))} filter={filterRow} mode={mode} pane={pane}>
         <div
           ref={list}
           className={`inbox-rows${phone ? " inbox-rows--under-chips" : ""}`}
@@ -258,7 +289,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
         </div>
       </ListLayout>
       {held.menu}
-    </div>
+    </>
   );
 }
 
