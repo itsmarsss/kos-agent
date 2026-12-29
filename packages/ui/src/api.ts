@@ -182,6 +182,8 @@ export interface PendingAction {
   after?: string;
   /** The host's one plain sentence saying why it asks. */
   notice?: string;
+  /** That sentence warns: the turn read outside text, or a yes is as good as full access. */
+  warns?: boolean;
   /** Why it asks in the rule's own words, for Details, where the notice said it plainly. */
   detail?: string;
   /** The elements a browser call's refs point at, as the asking turn's looks named them. */

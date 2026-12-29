@@ -1,4 +1,4 @@
-import { askRisk, briefModel, MESSAGE_MENU_LOOK, ownLineState, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, readStepEnd, STEP_MARK, stepTime, timeMarks, turnFoot, writeRef, workingLine, type AskView, type ChatMode, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, newMessageId, type HadMessage, CHAT_ASKS, startsChat, type ChatLink, chatAgeSaid, type StoryStep } from "@kos/shared";
+import { briefModel, MESSAGE_MENU_LOOK, ownLineState, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, readStepEnd, STEP_MARK, stepTime, timeMarks, turnFoot, writeRef, workingLine, type ChatMode, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, newMessageId, type HadMessage, CHAT_ASKS, startsChat, type ChatLink, chatAgeSaid, type StoryStep } from "@kos/shared";
 import { AskCard, backIn, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, dictated, ease, type Edited, type Editing, EditingLine, Elapsed, EMPTY_DRAFT, Face, GivenBack, type HeardBox, holdWords, type MenuMessage, MessageMark, type MessageMenuWays, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, saidOfChat, KosLink, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, Steps, type StepsRow, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, turnWords, unquoted, useDismiss, useEditing, useHeardBox, useMessageMenu, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots, EmptyChat, When, CHAT_LINE_ID } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { Calendar, keepCalendars, type AtWork } from "./calendar.js";
-import { asked, drawn, EMPTY, givenBackAsk, type Named, nameOf, placeOf, replacedBy, saidAgain, isCommand, isShown, notSent, PANEL_COMMANDS, mineKey, sent, settled, shown, statused, storyParts, toldNow, unsentTaken, withoutIds, wordsOf, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
+import { asked, askShown, drawn, EMPTY, givenBackAsk, type Named, nameOf, placeOf, replacedBy, saidAgain, isCommand, isShown, notSent, PANEL_COMMANDS, mineKey, sent, settled, shown, statused, storyParts, toldNow, unsentTaken, withoutIds, wordsOf, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { chatLink, cureOf, linkWords } from "./linkwords.js";
 import { boxOf, boxParts, keepWords, panelKept } from "./panelkept.js";
@@ -1696,20 +1696,7 @@ function Extra({ extra }: { extra: Extra }): ReactElement {
 
 /** An approval, as the dashboard draws it: the kit's AskCard, laid out by the host. */
 function Ask({ approval, decide }: { approval: Approval; decide: (approved: boolean, remember?: boolean, code?: string) => void }): ReactElement {
-  const { title, summary, tool, place, steps, always, alwaysTip, alwaysNote, tooLong, secret } = approval;
-  // An older host sends the rule's words alone.
-  const risk = approval.risk ?? askRisk(approval.reason);
-  const view: AskView = {
-    title: title ?? summary ?? tool,
-    ...(place ? { place } : {}),
-    ...(steps ? { steps } : {}),
-    ...(risk ? { risk } : {}),
-    ...(always ? { always, ...(alwaysTip ? { alwaysTip } : {}) } : {}),
-    ...(alwaysNote ? { alwaysNote } : {}),
-    ...(tooLong ? { tooLong } : {}),
-    // The secret a fill places, and where: decided here, beside the page it goes into.
-    ...(secret ? { secret } : {}),
-  };
+  const view = askShown(approval);
   // Decided once: the card waits for KOS to settle it, so a held key or a second press sends nothing more.
   const [busy, setBusy] = useState(false);
   const once = (approved: boolean, remember?: boolean, code?: string): void => {
