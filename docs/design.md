@@ -538,9 +538,17 @@ fingertip does not scale with the density setting.
 - A row's page on a phone is pushed in from the right over its list on the
   spring, from the frame after the tap, and taken back off to the right by
   Back; a finger pulling it from the window's left edge moves it, and lets
-  go to shut it or to put it back. A page's tabs (Runs' History, Schedules
-  and Builds) stay still as the tab changes; a fold opens from nothing to
-  its height, holding the room of what is still being read.
+  go to shut it or to put it back. A page's bar and tabs stay still as the tab changes. What
+  is under them moves past them on a phone, the way the tab lies, on the same
+  spring; a finger pulls it there or half way and back (`SubPager`, the
+  Inbox's so far), but not from a strip of chips, a field or the window's
+  edge, and not while rows are chosen. A desk fades it. A fold opens from
+  nothing to its height, holding the room of what is still being read.
+- A list says what changed in it: a row that goes fades where it stood as the
+  ones under it close up, one that comes rises in, and a list that became
+  another (a filter, many rows at once) fades in whole. A pane that goes on
+  to the next row brings it in on the rise, so one ask is never taken for the
+  last. The kit's `ListLayout` does both; a page asks for nothing.
 - Content arrives with a fade and an 8 px rise; something that floats (a
   menu, a popover, a sheet) with a fade and a scale from 0.98. A phone's
   sheet from the foot rises from the window's edge on the spring and goes

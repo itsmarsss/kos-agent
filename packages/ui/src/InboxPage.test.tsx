@@ -501,3 +501,29 @@ describe("what else waits", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 });
+
+describe("Decided, read ahead", () => {
+  it("is drawn from its first frame, read once while the Inbox was idle, and again only when more is decided", async () => {
+    const rows = [1, 2].map((id) => ({ id, tool: "files.write", summary: `Write ${id}.md`, conversationId: "c1", requestedAt: at - 60_000, decidedAt: at - id * 1000, status: "approved" as const, decidedBy: "owner", decidedVia: "dashboard", decidedDevice: null, asker: "KOS" }));
+    let release = (): void => undefined;
+    const history = vi.spyOn(api, "approvalHistory").mockResolvedValue(rows as never);
+    const p = props({ data: inbox({ decided: { total: 2, latest: at - 1000 } }) });
+    const { rerender } = render(page(p));
+    expect(history).not.toHaveBeenCalled();
+    await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    // A poll that says nothing new reads nothing again; one more decided does.
+    rerender(page({ ...p, data: inbox({ decided: { total: 2, latest: at - 1000 } }) }));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 600))));
+    expect(history).toHaveBeenCalledTimes(1);
+    rerender(page({ ...p, data: inbox({ decided: { total: 3, latest: at } }) }));
+    await waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+    // Its own read has not answered, and the rows are there.
+    history.mockReturnValue(new Promise((r) => (release = () => r(rows as never))));
+    rerender(page({ ...p, data: inbox({ decided: { total: 3, latest: at } }), view: "decided" }));
+    expect(document.querySelector('[data-row-id="decided:1"]')).not.toBeNull();
+    release();
+    await act(async () => undefined);
+  });
+});

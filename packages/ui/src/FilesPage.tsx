@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
-import { NotFound, PageBar } from "@kos/kit";
+import { NotFound, PageBar, PHONE_WIDTH } from "@kos/kit";
 
 import { api } from "./api.js";
 import { isGone } from "./found.js";
@@ -10,7 +10,6 @@ import { openedFileHref } from "./finder/open.js";
 import { parentOf } from "./finder/model.js";
 import { previousHash, replaceHash } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
-import { PHONE_DENSITY } from "./touch.js";
 
 /**
  * The workspace, browsed and kept in order.
@@ -42,7 +41,7 @@ function shutFile(folder: string): void {
   const prev = previousHash();
   const was = prev === undefined ? undefined : parseRoute(prev);
   // An address with no folder is the workspace at a desk, and a phone's places: not the folder a file there was opened over.
-  const rootIsPlaces = typeof window.matchMedia === "function" && window.matchMedia(PHONE_DENSITY).matches;
+  const rootIsPlaces = typeof window.matchMedia === "function" && window.matchMedia(PHONE_WIDTH).matches;
   if (was?.name === "files" && (was.path ?? (rootIsPlaces ? undefined : ".")) === folder) history.back();
   // The folder by its own address, the workspace's too: with none, a phone would land on its places.
   else replaceHash(hrefFor({ name: "files", path: folder }));

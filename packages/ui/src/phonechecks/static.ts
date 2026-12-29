@@ -25,12 +25,8 @@ export interface Finding {
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 const ROOTS = ["packages/ui/src", "packages/kit/src"];
 
-/**
- * The modules that may ask for a width: none yet. The one the architecture
- * plan adds (the kit's form factor) is named here when it lands, and its
- * checks leave the baseline.
- */
-export const WIDTH_MODULES: readonly string[] = [];
+/** The one module that may ask for a width: the kit's form factor. */
+export const WIDTH_MODULES: readonly string[] = ["packages/kit/src/formfactor.ts"];
 
 /** Selectors that mean "on a phone" or "narrow" with no query round them: an attribute or class a script sets from a width. */
 const PHONE_SELECTOR = /\[data-(phone|narrow)[\]=~|^$*]|--phone\b|\.is-narrow\b/;

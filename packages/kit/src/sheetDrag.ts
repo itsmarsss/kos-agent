@@ -1,5 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 
+import { PHONE_WIDTH } from "./formfactor.js";
+
 /**
  * A sheet from the foot of a phone's window (docs/design.md, Touch): it
  * rises from the bottom edge, shows a grabber, and a finger pulling it down
@@ -7,9 +9,6 @@ import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
  * shuts, else it settles back. Recall, comments, Quick Look and a phone's
  * drawers are all one of these; `.kos-sheet` in kit.css draws it.
  */
-
-/** The width a sheet comes from the foot under: a phone's (the dashboard's 640 px density). */
-const SHEET_QUERY = "(max-width: 640px)";
 
 /** How far, in px, a finger travels before the move is read as a pull or as a scroll. */
 const SLOP = 6;
@@ -194,7 +193,7 @@ function watch(query: string, heard: () => void): () => void {
 }
 
 /** Whether a sheet comes from the foot here: the window is a phone's, kept as it turns. */
-export function useSheetMode(query: string = SHEET_QUERY): boolean {
+export function useSheetMode(query: string = PHONE_WIDTH): boolean {
   const read = (): boolean => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
   return useSyncExternalStore(
     (heard) => watch(query, heard),

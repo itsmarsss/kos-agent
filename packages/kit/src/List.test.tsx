@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { useRef, useState, type ReactElement } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DetailPane, ListLayout, paneModeOf, PaneSection, type PaneMode } from "./DetailPane.js";
+import { DetailPane, ListLayout, PaneSection, type PaneMode } from "./DetailPane.js";
 import { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice } from "./List.js";
 import { useListKeys } from "./useListKeys.js";
 
@@ -17,7 +17,14 @@ const press = (key: string, init: KeyboardEventInit = {}, target: Element | Docu
   fireEvent.keyDown(target, { key, ...init });
 };
 
+/** At a desk's width: this file's windows are a phone's unless said. */
+const atDesk = (): void => {
+  beforeEach(() => void vi.stubGlobal("matchMedia", (media: string) => ({ matches: false, media, addEventListener: () => undefined, removeEventListener: () => undefined })));
+  afterEach(() => void vi.unstubAllGlobals());
+};
+
 describe("Row", () => {
+  atDesk();
   it("draws its title over its meta joined by dots, and its status and time at the right", () => {
     const { container } = render(
       <ul>
@@ -171,12 +178,47 @@ describe("a row held by a finger", () => {
 });
 
 describe("Row's standing action", () => {
+  atDesk();
   it("is the trail's last, after the time, and there without a pointer over the row", () => {
     const { container } = render(<ul><Row id="a" title="A" meta={["why"]} time="2d" action={<button type="button">Fix</button>} /></ul>);
     const trail = container.querySelector(".list-row-trail")!;
     expect([...trail.children].map((e) => e.className)).toEqual(["list-row-end", "list-row-action"]);
     expect(trail.querySelector(".list-row-action button")?.textContent).toBe("Fix");
     expect(trail.querySelector(".list-row-acts")).toBeNull();
+  });
+});
+
+describe("Row on a phone", () => {
+  beforeEach(() => void vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })));
+  afterEach(() => void vi.unstubAllGlobals());
+  const lines = (c: HTMLElement) => [...c.querySelectorAll(".list-row-line")].map((l) => [...l.children].map((e) => e.textContent));
+
+  it("ends the title's line with the time and the line under it with the state, and keeps nothing at its end", () => {
+    const { container } = render(<Row id="a" title="Pay on portal.example.com" meta={["Price watch asks"]} status={<span>25m left</span>} time="4m ago" actions={<button type="button">x</button>} onOpen={() => undefined} />);
+    expect(lines(container)).toEqual([["Pay on portal.example.com", "4m ago"], ["Price watch asks", "25m left"]]);
+    expect(container.querySelector(".list-row-trail")!.childElementCount).toBe(0);
+  });
+
+  it("leaves out what a row has not, and keeps a row of one line one whatever it has to say", () => {
+    expect(lines(render(<Row id="a" title="A" meta={["b"]} time="" />).container)).toEqual([["A"], ["b"]]);
+    const both = render(<Row id="b" title="A" status={<i>On</i>} time="1h" />).container;
+    expect([lines(both), both.querySelector(".list-row-trail")!.textContent]).toEqual([[], "On1h"]);
+    const one = render(<Row id="c" title="A" time="1h" />).container;
+    expect([lines(one), one.querySelector(".list-row-trail")!.textContent]).toEqual([[], "1h"]);
+  });
+
+  it("says the time and the state of a row whose name is given it", () => {
+    render(<Row id="a" title="A" label="A, Failing" meta={["b"]} status={<i>Failed</i>} time="1h" onOpen={() => undefined} />);
+    const row = screen.getByRole("button", { name: "A, Failing" });
+    expect(row.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent)).toEqual(["1h", "Failed"]);
+    render(<Row id="b" size="one" title="B" label="B, Failing" status={<i>Failed</i>} time="1h" onOpen={() => undefined} />);
+    expect(document.getElementById(screen.getByRole("button", { name: "B, Failing" }).getAttribute("aria-describedby")!)?.textContent).toBe("Failed1h");
+  });
+
+  it("keeps a row's one action at its end, or in its menu where it has one", () => {
+    const fix = <button type="button">Fix</button>;
+    expect(render(<Row id="a" title="A" meta={["b"]} action={fix} />).container.querySelector(".list-row-trail")!.textContent).toBe("Fix");
+    expect(render(<Row id="b" title="A" meta={["b"]} action={fix} onHold={() => undefined} />).container.querySelector(".list-row-trail")!.textContent).toBe("");
   });
 });
 
@@ -646,10 +688,28 @@ function Pane({ mode, onClose = () => undefined }: { mode: PaneMode; onClose?: (
   );
 }
 
-describe("DetailPane", () => {
-  it("is beside the list from 1100 px, a sheet from 641, the page at a phone's 640 and below", () => {
-    expect([1440, 1100, 1099, 641, 640, 390].map(paneModeOf)).toEqual(["beside", "beside", "sheet", "sheet", "page", "page"]);
+describe("a row that is a link, or unread", () => {
+  it("opens in the app on a plain press, and leaves any other to the browser", () => {
+    const onOpen = vi.fn();
+    render(<ul><Row id="c1" title="Weekend menu" href="#/chats/c1" onOpen={onOpen} /></ul>);
+    const link = screen.getByRole("link", { name: "Weekend menu" });
+    expect(link.getAttribute("href")).toBe("#/chats/c1");
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onOpen).toHaveBeenCalledWith("c1");
   });
+
+  it("says unread with its name, and draws it before the time on a phone", () => {
+    render(<ul><Row id="c1" title="Weekend menu" unread time="6h" onOpen={vi.fn()} /></ul>);
+    expect(screen.getByRole("button", { name: "Weekend menu, unread" })).not.toBeNull();
+    const time = document.querySelector(".list-row-time")!;
+    expect(time.firstElementChild?.className).toBe("unread-dot");
+    expect(time.textContent).toBe("6h");
+  });
+});
+
+describe("DetailPane", () => {
 
   it("beside, sits after the list under the bar and the filters, with its actions and danger line", () => {
     const onClose = vi.fn();

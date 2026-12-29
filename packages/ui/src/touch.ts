@@ -186,9 +186,6 @@ export function takeEdges(win: Window = window): () => void {
   };
 }
 
-/** The width under which the page takes a phone's density (the tokens in styles.css's 640px block): its gutter, its composer row. */
-export const PHONE_DENSITY = "(max-width: 640px)";
-
 /** Where a drawer `width` px wide stands for a finger `offset` px from where it rests open: never past open (0), never past shut (its own width off the edge). */
 export function acrossAt(offset: number, width: number): number {
   return Math.max(-width, Math.min(0, Math.round(offset)));
