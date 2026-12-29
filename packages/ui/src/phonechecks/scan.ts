@@ -103,9 +103,11 @@ export function extraScrollers(f: PageFacts): string[] {
   return f.scrollers.all.length === 0 && f.alignment.rows > 0 ? ["nothing scrolls its rows"] : [];
 }
 
+/** Moved, and not only laid out again as its reads landed one after another. */
+const slides = (m: Motion): boolean => m.moved && m.slid;
 const animated = (m: Motion): boolean => m.moved || m.faded || m.ran.length > 0;
 const told = (m: Motion, calm: Motion | null): string =>
-  `${m.kind} ${m.entered[0] ?? ""}: ${animated(m) ? [m.moved ? "moves" : "", m.faded ? "fades" : "", ...m.ran].filter(Boolean).join("; ") : "no transition"}${calm ? `; reduced motion: ${calm.moved ? "moves" : calm.faded ? "fades" : "still"}` : ""}`;
+  `${m.kind} ${m.entered[0] ?? ""}: ${animated(m) ? [m.moved ? "moves" : "", m.faded ? "fades" : "", ...m.ran].filter(Boolean).join("; ") : "no transition"}${calm ? `; reduced motion: ${slides(calm) ? "moves" : calm.faded ? "fades" : "still"}` : ""}`;
 
 /**
  * What an interaction did, as violations: a press changed nothing, it
@@ -117,7 +119,7 @@ export function motionViolations(how: string, plain: Motion | null, reduced: Mot
   const out: string[] = [];
   if (plain?.kind === "nothing" && how !== "route") out.push(`${how}: the press changes nothing`);
   if (plain && plain.kind !== "nothing" && !animated(plain)) out.push(`${how}: ${plain.kind} arrives with no transition`);
-  if (reduced && reduced.kind !== "nothing" && reduced.moved) out.push(`${how}: ${reduced.kind} still moves under reduced motion`);
+  if (reduced && reduced.kind !== "nothing" && slides(reduced)) out.push(`${how}: ${reduced.kind} still moves under reduced motion`);
   return out;
 }
 
