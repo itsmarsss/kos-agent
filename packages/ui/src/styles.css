@@ -6498,7 +6498,7 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
    presenting, so it is the 16:9 slide the room sees, held as a card. */
 html.has-presenter { overflow: hidden; }
 .presenter { position: fixed; inset: 0; z-index: 150; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--text); outline: none; }
-.presenter-head { display: flex; align-items: center; gap: 16px; padding: calc(10px + env(safe-area-inset-top, 0px)) 20px 10px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.presenter-head { display: flex; align-items: center; gap: 16px; padding: calc(10px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 10px max(20px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
 .presenter-title { flex: 1 1 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .presenter-title h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .presenter-clock { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -6531,10 +6531,19 @@ html.has-presenter { overflow: hidden; }
 .presenter-notes-body p { margin: 0 0 0.6em; text-wrap: pretty; }
 .presenter-notes-body p:last-child { margin-bottom: 0; }
 .presenter-notes-none { color: var(--muted); }
+/* Too narrow for the head in one line: the title, the clock and End keep it, and what is said of the audience's window folds under them. */
+@media (max-width: 1000px) {
+  .presenter-head { flex-wrap: wrap; gap: 6px 12px; }
+  .presenter-title { overflow: hidden; }
+  .presenter-acts { display: contents; }
+  .presenter-acts > * { order: 3; }
+  .presenter-acts > :last-child { order: 1; }
+  .presenter-head::after { content: ""; order: 2; flex: 0 0 100%; }
+  .presenter-trouble { max-width: 100%; }
+}
 /* A window too narrow for the two columns: one, and it scrolls. */
 @media (max-width: 900px) {
   .presenter { overflow-y: auto; grid-template-rows: auto auto; }
-  .presenter-head { flex-wrap: wrap; }
   .presenter-body { grid-template-columns: minmax(0, 1fr); padding: 16px; }
   .presenter-stage { container-type: normal; }
   .presenter-slide--current { width: 100%; }
@@ -6870,7 +6879,7 @@ html.has-presenter { overflow: hidden; }
 .lightbox .icon-btn:disabled { opacity: 0.3; }
 .lightbox-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 0 4.5rem; pointer-events: none; }
 .lightbox-frame { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; }
-.lightbox-img { display: block; max-width: 100%; max-height: calc(100vh - 9rem); object-fit: contain; border-radius: var(--r-sm); box-shadow: var(--float); cursor: zoom-in; touch-action: none; user-select: none; pointer-events: auto; transition: transform 160ms ease-out; }
+.lightbox-img { display: block; color: #f2f4f8; max-width: 100%; max-height: calc(100vh - 9rem); object-fit: contain; border-radius: var(--r-sm); box-shadow: var(--float); cursor: zoom-in; touch-action: none; user-select: none; pointer-events: auto; transition: transform 160ms ease-out; }
 .lightbox-img.is-zoomed { cursor: grab; transition: none; }
 .lightbox-prev, .lightbox-next { position: absolute; top: 50%; z-index: 1; width: 2.5rem; height: 2.5rem; transform: translateY(-50%); }
 .lightbox-prev { left: 1rem; }
