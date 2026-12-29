@@ -273,7 +273,7 @@ struct RenderTests {
   @Test func anInboxAskCutShortIsTheDashboards() throws {
     let row = #"{"id":32,"tool":"files.write","title":"Write file notes/a.md","requestedAt":1761800000000,"whole":["Write file notes/a.md"],"always":"Always allow","barred":null,"cut":true}"#
     let pending = try JSONDecoder().decode(Routes.Pending.self, from: Data(row.utf8))
-    #expect(pending.rowYes().opens && pending.rowAlways() == nil && pending.card().tooLong)
+    #expect(pending.rowYes().opens && pending.card().tooLong)
     #expect(!Routes.Pending(id: 33, tool: "files.rm", requestedAt: 1).card().tooLong)
   }
 

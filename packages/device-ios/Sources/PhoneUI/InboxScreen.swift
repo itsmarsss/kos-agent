@@ -85,9 +85,6 @@ struct InboxScreen: View {
         }
         .contextMenu {
           yes(ask)
-          if let always = ask.rowAlways(onCard: onlyOnCard(ask)) {
-            Button { decide(ask, true, remember: true) } label: { Label(always, systemImage: "checkmark.seal") }
-          }
           Button(role: .destructive) { decide(ask, false) } label: { Label("Deny", systemImage: "xmark") }
         }
         .pageRow()
@@ -105,8 +102,8 @@ struct InboxScreen: View {
     return Button { if yes.opens { open = ask } else { decide(ask, true) } } label: { Label(yes.label, systemImage: yes.symbol) }
   }
 
-  private func decide(_ ask: Routes.Pending, _ approved: Bool, remember: Bool = false) {
-    Task { if await !inbox.decide(ask, approved: approved, remember: remember, from: .row) { open = ask } }
+  private func decide(_ ask: Routes.Pending, _ approved: Bool) {
+    Task { if await !inbox.decide(ask, approved: approved, from: .row) { open = ask } }
   }
 
   @ViewBuilder

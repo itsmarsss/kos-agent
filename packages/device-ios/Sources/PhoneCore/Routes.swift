@@ -53,8 +53,6 @@ public enum Routes {
     public let after: String?
     /// The whole of it in a few short lines, for a row that draws them all to approve from; else its card is opened.
     public let whole: [String]?
-    /// Whether KOS bars it from all but its button.
-    public let barred: AskBarred
     /// What a yes does that the title cannot hold, each whole.
     public let blocks: [AskBlock]?
     /// Only its head was sent, so its card offers no yes: the dashboard's does.
@@ -64,14 +62,13 @@ public enum Routes {
       id: Int, tool: String, args: String? = nil, reason: String? = nil, summary: String? = nil, mechanics: String? = nil, title: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, risk: String? = nil, why: String? = nil,
       notice: String? = nil, detail: String? = nil, warns: Bool? = nil, conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
-      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, barred: AskBarred = .unsaid, blocks: [AskBlock]? = nil, cut: Bool? = nil
+      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, blocks: [AskBlock]? = nil, cut: Bool? = nil
     ) {
       self.id = id
       self.secret = secret
       self.detached = detached
       self.after = after
       self.whole = whole
-      self.barred = barred
       self.blocks = blocks
       self.cut = cut
       self.tool = tool
@@ -99,8 +96,6 @@ public enum Routes {
 
     /// An ask for a one-time code: decided only on its card, with the code typed there.
     public var asksCode: Bool { secret?.asksCode == true }
-    /// The remembered yes its row offers: none of an ask that is its button's, which keeps it on its card.
-    public func rowAlways(onCard: Bool = false) -> String? { barred == .no && !rowYes(onCard: onCard).opens ? always : nil }
     /// How its row offers a yes: by itself where the row draws the whole of it, else by opening the card.
     /// `onCard` for one whose yes is given only there.
     public func rowYes(onCard: Bool = false) -> (label: String, symbol: String, opens: Bool) {

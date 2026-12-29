@@ -730,7 +730,7 @@ as written, and the card holds nothing else, no warning, block or steps, nor
 any field the rule does not know. An ask with `barred`, or one nobody judged, has
 none, but for one KOS says is `plain`, which the chat's Auto would have run: it
 is weighed on its card. A row or a
-menu offers no Always for an ask with `barred`. A row (the iPhone's Inbox), a menu (the
+menu offers no Always: that is its card's, and KOS keeps none given elsewhere. A row (the iPhone's Inbox), a menu (the
 Mac's) or a notification approves only with `whole`, every line drawn uncut;
 without it the yes there opens the card, as it does in the iPhone's Inbox at
 the accessibility text sizes. An app from before `whole` is told `openFirst`
