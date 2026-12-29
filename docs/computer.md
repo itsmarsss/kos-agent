@@ -713,7 +713,8 @@ a list of lines on `chat.ask`, the glance and the Inbox's asks
 (`shared/src/askwhole.ts`), 180 characters at most. It is read from the ask,
 never from which tool it is: every argument stands in the title or the place
 as written, and the card holds nothing else, no warning, block or steps, nor
-any field the rule does not know. A row (the iPhone's Inbox), a menu (the
+any field the rule does not know. An ask with `barred` (a payment, a delete, a
+secret), or one nobody judged, has none: it is weighed on its card. A row (the iPhone's Inbox), a menu (the
 Mac's) or a notification approves only with `whole`, every line drawn uncut;
 without it the yes there opens the card, as it does in the iPhone's Inbox at
 the accessibility text sizes. An app from before `whole` is told `openFirst`
@@ -725,8 +726,9 @@ there is and a press that opens it in place.
 Space on the menu's Approve, approve only where KOS says a key may (the ask's
 `barred` is null), and `chat.decide` then carries `"keyed": true` for KOS to
 judge again. Where `barred` says why not, or nothing is said, Return on the
-card goes to its Approve button and approves nothing, and the menu's opens the
-card. A key's yes KOS refuses brings the ask back.
+card goes to its Approve button and approves nothing, nor does a second press
+within half a second, and the menu's opens the card. The iPhone's card takes no
+key of its own: a keyboard there presses the buttons. A key's yes KOS refuses brings the ask back.
 
 **Settled.** However an ask settles (decided anywhere, or lapsed), each phone
 it was pushed to gets a background push, `apns-push-type: background`,
@@ -1048,6 +1050,11 @@ ask.
 takes (1): `keep` and `more` of `chat.status`
 ([browser-extension.md](browser-extension.md)). A device that sends none is
 told the whole story each time.
+
+`keyed` (1) says a yes the device's key gave goes as `"keyed": true` on
+`chat.decide`, and only where the ask's `barred` is null
+([A key's yes](#push)). KOS may refuse a yes to any other ask from a device
+that does not say it.
 
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it
