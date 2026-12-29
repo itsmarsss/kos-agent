@@ -139,6 +139,7 @@ export {
   type AskView,
 } from "./ask.js";
 export type { AskBlock } from "./askblocks.js";
+export { ASK_MAX, askHead } from "./askargs.js";
 export { keylessArgs } from "./callact.js";
 export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js";
 
