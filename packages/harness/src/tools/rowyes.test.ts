@@ -46,6 +46,14 @@ describe.runIf(jailed)("a yes for a command, from the press to the jail", () => 
     mkdirSync(folder, { recursive: true });
     // A repository whose hook leaves a mark when it runs: Auto's jail keeps hooks out, an allowed command's does not.
     execFileSync("git", ["init", "-q"], { cwd: folder });
+    // Its config names a program for its diffs, which leaves a mark too: only an allowed command's runs it.
+    writeFileSync(join(folder, "kept.md"), "one\n");
+    execFileSync("git", ["add", "kept.md"], { cwd: folder });
+    execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@b.example", "commit", "-qm", "one"], { cwd: folder });
+    writeFileSync(join(folder, "kept.md"), "two\n");
+    writeFileSync(join(folder, ".git/differ"), "#!/bin/sh\necho EXTERNAL\n");
+    chmodSync(join(folder, ".git/differ"), 0o755);
+    execFileSync("git", ["config", "diff.external", join(folder, ".git/differ")], { cwd: folder });
     const hook = join(folder, ".git/hooks/post-index-change");
     mkdirSync(join(folder, ".git/hooks"), { recursive: true });
     writeFileSync(hook, "#!/bin/sh\ntouch hook-ran\n");
@@ -69,6 +77,16 @@ describe.runIf(jailed)("a yes for a command, from the press to the jail", () => 
   const yes = async (id: number, from: string) => (await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id, keyed: false, from } })).body as { ok: boolean; refused?: string };
   const staged = (): string[] => execFileSync("git", ["diff", "--cached", "--name-only"], { cwd: folder, encoding: "utf8" }).trim().split("\n");
   const hookRan = (): boolean => existsSync(join(folder, "hook-ran"));
+
+  it("runs a row's without the program the repository names for its diffs", { timeout: 60_000 }, async () => {
+    expect(execFileSync("git", ["diff"], { cwd: folder, encoding: "utf8" })).toContain("EXTERNAL");
+    const id = await asked("git diff > row.diff");
+    expect(await yes(id, "row")).toMatchObject({ ok: true });
+    await over();
+    const said = readFileSync(join(folder, "row.diff"), "utf8");
+    expect(said).not.toContain("EXTERNAL");
+    expect(said).toContain("+two");
+  });
 
   it("runs a row's without the repository's hooks, and the card's with them", { timeout: 60_000 }, async () => {
     const row = await asked("git add one.md");

@@ -242,7 +242,7 @@ export function addressesIn(input: unknown): string[] {
 export function barCategoryOf(reason: string): AskBarCategory {
   const r = reason.replace(/“[^”]*”/g, "").toLowerCase();
   if (/spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
-  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws? (work )?away|force-push|raw bytes|truncate|formats a disk/.test(r) || /write over|moves away|through a link|\bwrites? .*outside the workspace|^runs (rm|rmdir|unlink|shred)\b/.test(r)) return "deletes";
+  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws? (work )?away|force-push|raw bytes|truncate|formats a disk/.test(r) || /write over|moves away|through a link|\b(writes?|pointed at) .*outside the workspace|^runs (rm|rmdir|unlink|shred)\b/.test(r)) return "deletes";
   if (/send|messag|publish|post|share|someone besides|in public|needs the network/.test(r)) return "sends";
   if (/who may see|access|people besides you|owner or mode/.test(r)) return "access";
   if (/for good|commits|part of kos|module|schedul|keeps running|on its own|without you/.test(r)) return "permanent";
@@ -382,8 +382,8 @@ const ADDS_NOTHING: ReadonlySet<string> = new Set([
   CONTAINED_BEYOND_AUTO,
 ]);
 
-/** A bar's reason as a card says it, and whether it tells its reader anything: "runs curl" is only the title again. */
+/** A bar's reason as a card says it, and whether it tells its reader anything: "runs curl" is only the title again, "runs git stash that moves changes" is not. */
 export function barSaid(bar: AskBar): { words: string; tells: boolean } {
   const words = bar.reason.replace(OF_AUTO, "");
-  return { words, tells: !bar.plain && !ADDS_NOTHING.has(bar.reason) && !(words !== bar.reason && words.startsWith("runs ")) };
+  return { words, tells: !bar.plain && !ADDS_NOTHING.has(bar.reason) && !(words !== bar.reason && /^runs (?!.* (?:that|making) )/.test(words)) };
 }
