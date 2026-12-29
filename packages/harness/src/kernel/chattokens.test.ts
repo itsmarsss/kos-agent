@@ -28,6 +28,7 @@ vi.mock("@anthropic-ai/claude-agent-sdk", async (actual) => ({
 }));
 
 const { Kernel } = await import("./kernel.js");
+const { createDashboardServer } = await import("./server.js");
 const { connectChannel } = await import("./channel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
@@ -209,6 +210,19 @@ describe("what a chat has used", () => {
     expect(told.at(-1)!.window).toBeDefined();
     kernel.clearSession(CHAT);
     expect(told.at(-1)).toEqual({ chat: { input: 100, cached: 0, output: 10, agents: 0 }, turn: { input: 100, cached: 0, output: 10, agents: 0 } });
+  });
+
+  it("is read by who holds the dashboard's token, one chat at a time", async () => {
+    kernel.spend.record({ conversationId: CHAT, task: "reasoning", provider: "anthropic", model: MODEL, inputTokens: 30, outputTokens: 3, contextTokens: 30 });
+    const server = createDashboardServer(kernel, { token: "secret" });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as { port: number };
+    const read = (id: string, headers = {}): Promise<Response> => fetch(`http://127.0.0.1:${port}/api/context?conversationId=${encodeURIComponent(id)}`, { headers });
+    const mine = { authorization: "Bearer secret" };
+    expect((await read(CHAT)).status).toBe(401);
+    expect(((await (await read(CHAT, mine)).json()) as { tokens: ChatTokens }).tokens).toEqual(kernel.tokens.of(CHAT));
+    expect(((await (await read("chat:other", mine)).json()) as { tokens?: ChatTokens }).tokens).toBeUndefined();
+    await new Promise((r) => server.close(r));
   });
 
   it("is not told on a surface that draws a turn, where a room's others may read", () => {

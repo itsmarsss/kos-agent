@@ -95,6 +95,14 @@ In a chat:
 - The header says where it sits: an agent names its project, a project
   chat says it orchestrates the project. When it began and was last used,
   and what it is for, are at the foot of its ⋯.
+- **Tokens** stand at the end of a chat's header: new over cached. New is
+  what was not read from the cache (what was written to it included) and
+  the output. A press opens this turn beside this chat, the sub-agents'
+  part, and how much of the model's window the last message took. The
+  chat's figure is every use recorded under it, KOS's own small calls for
+  it (its name, its memory, a compaction) among them; the turn's is its own
+  messages and its sub-agents'. It is told as each model message starts and
+  ends, to the dashboard alone, never on a channel. The rows are `token_usage`'s.
 - On a phone the header is the one every surface has: KOS, or "Can't reach
   KOS" in its place, with an amber hand and count for what waits on you
   and an amber globe where the chat read outside text, over the chat's

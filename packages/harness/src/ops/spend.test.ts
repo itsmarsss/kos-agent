@@ -433,5 +433,7 @@ describe("storing the cached share", () => {
       cacheCreationTokens: 0,
       reportedCostUSD: 0,
     });
+    // It counts in its chat, which has no turn or window until its next message.
+    expect(store.ofChat("old")).toEqual({ chat: { input: 1000, cached: 0, output: 500, agents: 0 } });
   });
 });
