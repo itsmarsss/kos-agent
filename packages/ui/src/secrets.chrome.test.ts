@@ -308,7 +308,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     const title = await value<{ scroll: number; client: number }>(`(() => { const t = document.querySelector(".page-bar-title-text"); return { scroll: t.scrollWidth, client: t.clientWidth }; })()`);
     expect(title.scroll, "the title is cut").toBeLessThanOrEqual(title.client);
     expect(await value<string>(`document.querySelector(".page-bar .status-chip")?.textContent ?? ""`)).toBe("Open");
-    expect(await value<string>(`document.querySelector(".page-bar-acts > :last-child")?.getAttribute("aria-label") ?? ""`)).toBe("New secret");
+    expect(await value<string>(`document.querySelector(".page-bar-acts > .icon-btn:last-child")?.textContent ?? ""`)).toBe("New secret");
     await value(`${rowOf("Rogers Mill portal")}.querySelector("[data-row-main]").click()`);
     await until(`!!document.querySelector(".list-pane--page .secret-switch") && !document.querySelector(".list-over.is-floating")`, "the page");
     const past = await value<number[]>(`[...document.querySelectorAll(".secret-switch [role=switch]")].map((s) => Math.ceil(s.getBoundingClientRect().right))`);

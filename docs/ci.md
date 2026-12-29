@@ -65,7 +65,10 @@ newest commit, and a run on that same commit can hold an update back until
 (those for macOS alone, say) or no test has the Swift name, and says what else
 was skipped.
 
-It checks no types and proves nothing for a merge: it refuses `main`, and has
+Beside the tests one job checks the types of every package, as the full run
+does, so a wrong type in a test is told here; not when only Swift is named.
+
+It proves nothing for a merge: it refuses `main`, and has
 no job called `check`, which is what GitHub's rules, the plan and the VM's
 updater read (`scripts/ci/some.test.mjs`).
 

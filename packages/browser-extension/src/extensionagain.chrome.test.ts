@@ -193,6 +193,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: "And gift wrap?", mid, story: QUEUED_STORY });
     await becomes("document.querySelector('.msg-word')?.textContent ?? ''", "Queued");
     await shot("queued");
+    await still();
     await choose("And gift wrap", "Edit");
     expect(await went("chat.unqueue", 1)).toMatchObject({ chat: "chrome:owner", mid });
     await call("chat.unqueued", { chat: "chrome:owner", mid, taken: true, text: "And gift wrap?" });

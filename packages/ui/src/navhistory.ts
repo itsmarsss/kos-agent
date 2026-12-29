@@ -3,6 +3,7 @@ export {
   adoptLayer,
   arrivalCount,
   arrivedByStep,
+  atRest,
   closeTo,
   dropLayer,
   goBack,

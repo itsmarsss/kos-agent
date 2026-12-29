@@ -84,7 +84,7 @@ function Card({ entry, h }: { entry: DirEntry; h: RowHandlers }): ReactElement {
       </button>
       {editing && (
         <span className="finder-card-words">
-          <RenameField entry={entry} onDone={(to, byKey) => h.renamed(entry, to, byKey)} />
+          <RenameField entry={entry} newName={h.newName} onDone={(to, byKey) => h.renamed(entry, to, byKey)} />
         </span>
       )}
     </li>

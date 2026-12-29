@@ -32,7 +32,7 @@ export function agentSide(a: AgentInfo): string {
   if (t?.activity === "working") return "working";
   if (t?.activity === "needs-you") return "needs you";
   if (t?.activity === "error") return "failed";
-  if (a.job && !a.job.enabled) return "paused";
+  if (a.job && !a.job.enabled) return "off";
   if (a.job?.nextRunAt) return `next ${momentWords(a.job.nextRunAt)}`;
   if (t?.lastSaid) return timeWords(t.updatedAt);
   return "on request";

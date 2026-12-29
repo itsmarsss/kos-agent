@@ -987,7 +987,10 @@ with a pin.
 }
 ```
 
-3. KOS: `{ "t": "welcome", "name": "<device name>", "signature": "<Ed25519 over 'kos-device/1|host|<device nonce>|<device id>'>", "here"?: "<HMAC-SHA256 under the local secret over 'kos-device/1|host-here|<device nonce>|<device id>'>" }`.
+3. KOS: `{ "t": "welcome", "name": "<device name>", "signature": "<Ed25519 over 'kos-device/1|host|<device nonce>|<device id>'>", "chat": true, "here"?: "<HMAC-SHA256 under the local secret over 'kos-device/1|host-here|<device nonce>|<device id>'>" }`.
+   `chat` says this KOS shows devices its chats, so one whose chat has not
+   come in 6 seconds is still starting ("Connecting"), not one that cannot
+   talk there.
    `here` goes only to a Mac that proved it is here, and proves KOS is
    the one on this computer too; KOS for Mac answers the vault calls only
    on a line that carried it.

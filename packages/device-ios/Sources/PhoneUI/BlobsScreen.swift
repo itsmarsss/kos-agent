@@ -49,7 +49,7 @@ enum BlobState {
     case "error": return ("Its last turn failed", Theme.danger)
     default:
       guard let job = blob.job else { return ("On request", Theme.muted) }
-      return job.enabled ? ("Scheduled", Theme.violet) : ("Paused", Theme.muted)
+      return job.enabled ? ("Scheduled", Theme.violet) : ("Off", Theme.muted)
     }
   }
 }

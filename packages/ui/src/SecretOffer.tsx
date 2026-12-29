@@ -120,34 +120,38 @@ export function SecretOffer({ gate, draft, onDraft }: { gate: SecretGate; draft:
       {putBack && (
         <div className="secret-offer" role="status">
           <span className="secret-offer-text">Not saved as a secret.</span>
-          <button type="button" className="btn btn--sm" onClick={restore}>
-            Put it back in the draft
-          </button>
-          <IconButton tone="bare" label="Leave it out" onClick={() => change({ taken: undefined })}>
-            <CloseIcon size={12} title="" />
-          </IconButton>
+          <div className="secret-offer-acts">
+            <button type="button" className="btn btn--sm" onClick={restore}>
+              Put it back in the draft
+            </button>
+            <IconButton tone="bare" label="Leave it out" onClick={() => change({ taken: undefined })}>
+              <CloseIcon size={12} title="" />
+            </IconButton>
+          </div>
         </div>
       )}
       {offered && (
         <div className="secret-offer" role="status">
           <span className="secret-offer-text">{held && "Not sent. "}This looks like {found.what}.</span>
-          {ready && !offer.taken && (
-            <button
-              type="button"
-              className="btn btn--sm"
-              onClick={() => {
-                const after = withoutSecret(draft, found);
-                change({ taken: { seed: { kind: found.kind, field: found.field, value: found.value }, before: draft, after }, held: undefined });
-                onDraft(after);
-                setOpen(true);
-              }}
-            >
-              Save as a secret instead
-            </button>
-          )}
-          <IconButton tone="bare" label="Send it as it is" onClick={() => change({ declined: new Set(offer.declined).add(key!), held: undefined })}>
-            <CloseIcon size={12} title="" />
-          </IconButton>
+          <div className="secret-offer-acts">
+            {ready && !offer.taken && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => {
+                  const after = withoutSecret(draft, found);
+                  change({ taken: { seed: { kind: found.kind, field: found.field, value: found.value }, before: draft, after }, held: undefined });
+                  onDraft(after);
+                  setOpen(true);
+                }}
+              >
+                Save as a secret instead
+              </button>
+            )}
+            <IconButton tone="bare" label="Send it as it is" onClick={() => change({ declined: new Set(offer.declined).add(key!), held: undefined })}>
+              <CloseIcon size={12} title="" />
+            </IconButton>
+          </div>
         </div>
       )}
       {/* At the body: a composer can be a form itself (the landing's), and a form holds no form. */}

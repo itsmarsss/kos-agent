@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTree, stopChromeGroup } from "@kos/browser/testing";
+import { devtoolsOf, startChrome as startChromeOn } from "@kos/shared/testing";
 import { expect } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -227,6 +228,9 @@ export async function openWithClock(url: string): Promise<{ page: string; forwar
   return { page, forward: clockOf(page) };
 }
 
+/** What else the next welcome says: `chat`, that this KOS shows its chats here, which one from before panels does not. */
+export const welcoming: { chat?: true | undefined } = {};
+
 export const startExtension = (): Promise<void> => startFrom(DIST);
 
 /** The built extension in a folder of the test's own, for one that rebuilds it under Chrome. */
@@ -242,6 +246,7 @@ export async function startFrom(dist: string): Promise<void> {
   events.length = hellos.length = pressed.length = 0;
   device = deviceKey = undefined;
   gone = false;
+  welcoming.chat = undefined;
   server = createServer((req, res) => {
     // KOS's pairing, as the real one answers it (readable from any origin, no preflight); the page KOS's tab opens.
     if (req.url === "/api/devices/pair" && req.method === "POST") {
@@ -306,7 +311,7 @@ export async function startFrom(dist: string): Promise<void> {
         const key = keys.get(id);
         const ok = key && verify(null, Buffer.from(deviceProof(challenge, id)), key, Buffer.from(String(m["signature"]), "base64"));
         if (!ok) return ws.close(4003, "not a paired device");
-        ws.send(JSON.stringify({ t: "welcome", name: "Test Chrome", signature: sign(null, Buffer.from(hostProof(String(m["nonce"]), id)), host.privateKey).toString("base64") }));
+        ws.send(JSON.stringify({ t: "welcome", ...welcoming, name: "Test Chrome", signature: sign(null, Buffer.from(hostProof(String(m["nonce"]), id)), host.privateKey).toString("base64") }));
         // The device's line before this one is put out, as the real one does it, and it may hear so only later.
         const before = lines.get(id);
         if (before && before !== ws) setTimeout(() => before.close(4009, "replaced"), 200);
@@ -331,15 +336,8 @@ export async function startFrom(dist: string): Promise<void> {
 /** A Chrome of its own with the extension of `dist` in it, its popup open (`popup`), paired with nothing yet. */
 export async function startChrome(dist = DIST): Promise<void> {
   profile = mkdtempSync(join(tmpdir(), "kos-extension-"));
-  const port = 9800 + Math.floor(Math.random() * 100);
-  chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "--mute-audio", "about:blank"], { stdio: "ignore", detached: true });
-  let version: { webSocketDebuggerUrl: string } | undefined;
-  // A CI machine can take a while to bring Chrome up; ten seconds once was not enough.
-  for (const end = Date.now() + 30_000; Date.now() < end && !version; ) {
-    version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-    if (!version) await pause(LOOK_MS);
-  }
-  devtools = await Devtools.open(version!.webSocketDebuggerUrl);
+  chrome = startChromeOn(CHROME!, profile, ["--enable-unsafe-extension-debugging", "--mute-audio"]);
+  devtools = await Devtools.open(await devtoolsOf(chrome, profile));
   // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
   const { targetId } = (await devtools.send("Target.createTarget", { url: "chrome://extensions/" })) as { targetId: string };
   const chromes = await devtools.attach((u) => u.startsWith("chrome://extensions"));

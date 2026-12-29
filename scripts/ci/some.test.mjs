@@ -89,23 +89,27 @@ describe("the workflow that runs them", () => {
   it("can be taken for no full run: by name, by job, by a tree it passed, or on main", () => {
     // By `check`, GitHub's rules for main and the VM's updater; by the workflow's file, the plan and the updater.
     expect(readdirSync(folder).sort()).toEqual(["ci.yml", "some.yml"]);
-    expect(names(text)).toEqual(["pick", "some", "some ${{ matrix.part.name }}", "some-swift", "some Swift of ${{ matrix.of.package }}"]);
+    expect(names(text)).toEqual(["pick", "some", "some ${{ matrix.part.name }}", "some-types", "some-swift", "some Swift of ${{ matrix.of.package }}"]);
     for (const name of names(text)) expect(["plan", "check", ...JOBS]).not.toContain(name);
     expect(names(ci)).toContain("check");
     expect(/^name: (.*)$/m.exec(text)[1]).not.toBe(/^name: (.*)$/m.exec(ci)[1]);
     expect(text).not.toMatch(/name: Tree/);
     // A run on main would stand among the checks of a commit the updater takes. Every other job needs this one.
     expect(text).toContain("\n  pick:\n    if: github.ref != 'refs/heads/main'\n");
-    expect(text.match(/\n {4}needs: pick\n/g)).toHaveLength(2);
+    expect(text.match(/\n {4}needs: pick\n/g)).toHaveLength(3);
     expect(/\non:\n((?: .*\n)+)/.exec(text)[1].match(/^ {2}\w+:/gm)).toEqual(["  workflow_dispatch:"]);
   });
 
   it("may only read, holds no secret and leaves no cache", () => {
     expect(text.match(/permissions:[^]*?\n\n/g)).toEqual(["permissions:\n  contents: read\n\n"]);
     expect(text).not.toMatch(/secrets\.|github\.token/);
-    expect([...text.matchAll(/uses: actions\/cache(\S*)@/g)].map(([, part]) => part)).toEqual(["/restore"]);
+    expect([...text.matchAll(/uses: actions\/cache(\S*)@/g)].map(([, part]) => part)).toEqual(["/restore", "/restore"]);
     expect(text).not.toMatch(/^\s+cache:/m);
     for (const [, action] of text.matchAll(/uses: (.*)/g)) expect(action).toMatch(/^[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+  });
+
+  it("checks the types by the command the full run does", () => {
+    for (const yaml of [text, ci]) expect(yaml).toContain("\n      - run: pnpm typecheck\n");
   });
 
   it("gives what was typed to no script as its text", () => {
@@ -119,7 +123,7 @@ describe("the workflow that runs them", () => {
       const end = lines.findIndex((next, i) => i > at && next.trim() && next.search(/\S/) <= key);
       return [lines.slice(at, end === -1 ? undefined : end).join("\n")];
     });
-    expect(scripts).toHaveLength(9);
+    expect(scripts).toHaveLength(12);
     expect(scripts.at(-1)).toContain('--filter "$FILTER"');
     for (const script of scripts) expect(script).not.toContain("${{");
   });

@@ -169,6 +169,11 @@ export function topHint(said: string): string | undefined {
  * write, so pip, npm, Go, Cargo and anything that follows XDG would fail to
  * cache or install for the user; and a cache is code the next run loads, so
  * none is shared with another home.
+ *
+ * Homebrew's and Debian's Python turn every pip install away (PEP 668) lest
+ * it change their own packages; the jail lets this one write no folder of
+ * theirs, so pip may go on, and a plain install it cannot make there goes to
+ * the user base here. Not PIP_USER, which a virtual environment's pip refuses.
  */
 export function cacheEnv(cache: string): Record<string, string> {
   return {
@@ -176,6 +181,7 @@ export function cacheEnv(cache: string): Record<string, string> {
     npm_config_cache: join(cache, "npm"),
     PIP_CACHE_DIR: join(cache, "pip"),
     PYTHONUSERBASE: join(cache, "python"),
+    PIP_BREAK_SYSTEM_PACKAGES: "1",
     GOCACHE: join(cache, "go", "build"),
     GOMODCACHE: join(cache, "go", "mod"),
     CARGO_HOME: join(cache, "cargo"),

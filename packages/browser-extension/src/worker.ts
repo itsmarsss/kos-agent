@@ -66,6 +66,8 @@ export interface KosState {
   link: LinkState;
   detail?: string;
   askFirst: boolean;
+  /** It says it shows its chats here: until it has shown this one, it is only slow to. */
+  chats: boolean;
   /** The owner disconnected it: no line until Connect. */
   held: boolean;
   /** Its ids from before it was paired again. */
@@ -1940,6 +1942,7 @@ function popupState(): PopupState {
         link: line.state,
         ...(line.detail ? { detail: line.detail } : {}),
         askFirst: asksFirst(settings, p.device),
+        chats: links.get(p.device)?.chats === true,
         held: held.has(p.device),
         ...(p.was ? { was: p.was } : {}),
         ...(p.face ? { face: p.face } : {}),

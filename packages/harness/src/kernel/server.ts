@@ -854,7 +854,7 @@ export async function handleApiRequest(
     const name = decodeURIComponent(path.slice(HOOKS_PREFIX.length));
     const job = kernel.crons.list().find((c) => c.name === name);
     if (!job) return { status: 404, body: { error: "no such job" } };
-    if (!job.enabled) return { status: 409, body: { error: `${job.name} is paused` } };
+    if (!job.enabled) return { status: 409, body: { error: `${job.name} is off` } };
     void kernel.fireCron(job.id).catch((err: unknown) => {
       console.error(`hook ${job.name}: ${err instanceof Error ? err.message : String(err)}`);
     });

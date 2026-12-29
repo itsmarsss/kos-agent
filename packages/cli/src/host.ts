@@ -1036,6 +1036,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.setHandsOn((device, conversation) => computer.handsOn(device, conversation));
   kernel.setHeardOverWork((ago) => computer.heardOverWork(ago));
 
+  // A phone on the Wi-Fi line connects while Kernel.boot runs, before there is a chat to show it.
+  computer.up();
+
   // The two upgrades the dashboard server takes: the dashboard's own socket, and a paired device's.
   const live = createDashboardSocket(kernel, { ...owner, ...(writeKey ? { writeKey } : {}), hostNames });
   // The port, held since before boot, answers as the dashboard from now on.

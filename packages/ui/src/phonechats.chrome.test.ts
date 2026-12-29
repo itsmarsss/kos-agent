@@ -295,6 +295,9 @@ for (const width of [375, 390]) {
           // Back steps to the file as the search chose it.
           await value("(history.back(), true)");
           await until(`!location.hash.includes("open=1") && !!document.querySelector(".preview")`);
+          // And stays on it: the step past the first preview's entry lands under the new one, not on it.
+          await pause(500);
+          expect(await value<boolean>(`!!document.querySelector(".preview")`)).toBe(true);
           continue;
         }
         // Its own Back lands on the folder, the file chosen in it, and opens nothing over it.

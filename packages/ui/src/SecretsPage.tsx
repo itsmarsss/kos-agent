@@ -5,13 +5,12 @@ import {
   EmptyState,
   FilterBar,
   hintWords,
-  IconButton,
   ListLayout,
   listState,
+  NewButton,
   PageBar,
   pageArrive,
   ease,
-  PlusIcon,
   Row,
   RowGroup,
   RowsLoading,
@@ -220,18 +219,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       {...(ready ? { status: { tone: "live", word: mode === "page" ? "Open" : "Vault open", onPress: () => void (window.location.hash = SECURITY) } } : {})}
       {...(locked ? { status: { tone: "needs", word: mode === "page" ? "Locked" : "Vault locked", ...(opensByPassphrase(status) ? { onPress: toPassphrase } : {}) } } : {})}
       {...(locked ? {} : { search: { value: query, onChange: setQuery, noun: "secrets", onEscape: () => focusRow(keyAt) } })}
-      primary={
-        // On a phone a + at the bar's end, so the title and the vault's state keep their room.
-        !ready ? undefined : mode === "page" ? (
-          <IconButton label="New secret" onClick={() => setAdding(true)}>
-            <PlusIcon size={16} title="" />
-          </IconButton>
-        ) : (
-          <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
-            New secret
-          </button>
-        )
-      }
+      primary={ready && <NewButton label="New secret" onClick={() => setAdding(true)} />}
     />
   );
   const row = (s: SecretSummary): ReactElement => (

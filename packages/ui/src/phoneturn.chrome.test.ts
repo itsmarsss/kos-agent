@@ -43,7 +43,10 @@ describe.skipIf(!CHROME)("the Inbox's tabs under a finger at 390 px, in a real C
     const rest = await open();
     const steps = await value<number>("history.length");
     await finger("touchStart", 330);
-    for (const x of [310, 280, 240, 190, 150]) await finger("touchMove", x), await pause(30);
+    for (const x of [310, 280, 240, 190, 150]) {
+      await finger("touchMove", x);
+      await pause(30);
+    }
     const mid = await drawn();
     expect([mid.bar, mid.tabs, mid.wide, mid.sideways, mid.hash]).toEqual([rest.bar, rest.tabs, 0, 0, "#/inbox"]);
     expect(mid.lists).toEqual([rest.lists[0]! - 170, rest.lists[0]! + 390 - 170]);
@@ -59,12 +62,18 @@ describe.skipIf(!CHROME)("the Inbox's tabs under a finger at 390 px, in a real C
   it("springs back from a short pull, and leaves a finger going down to the page", async () => {
     const rest = await open();
     await finger("touchStart", 330);
-    for (const x of [315, 300, 290]) await finger("touchMove", x), await pause(120);
+    for (const x of [315, 300, 290]) {
+      await finger("touchMove", x);
+      await pause(120);
+    }
     await finger("touchEnd");
     await until(`document.querySelectorAll(".sub-page").length === 1`);
     expect(await drawn()).toEqual(rest);
     await finger("touchStart", 330, 600);
-    for (const y of [580, 520, 440]) await finger("touchMove", 320, y), await pause(30);
+    for (const y of [580, 520, 440]) {
+      await finger("touchMove", 320, y);
+      await pause(30);
+    }
     await finger("touchMove", 100, 430);
     expect((await drawn()).lists).toEqual(rest.lists);
     await finger("touchEnd");
@@ -75,7 +84,10 @@ describe.skipIf(!CHROME)("the Inbox's tabs under a finger at 390 px, in a real C
     const row = await value<number>(`(() => { const r = document.querySelector(".inbox .list-row").getBoundingClientRect(); return r.top + r.height / 2; })()`);
     await finger("touchStart", 330, row);
     await pause(700);
-    for (const x of [300, 200, 120]) await finger("touchMove", x, row), await pause(30);
+    for (const x of [300, 200, 120]) {
+      await finger("touchMove", x, row);
+      await pause(30);
+    }
     expect((await drawn()).lists).toEqual(rest.lists);
     await finger("touchEnd");
     expect(await value<number>(`document.querySelectorAll('[role="menu"]').length`)).toBe(1);

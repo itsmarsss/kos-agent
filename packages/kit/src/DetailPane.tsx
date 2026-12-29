@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
+import { Component, createContext, createRef, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefCallback, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { useEdgeFade } from "./edgefade.js";
@@ -69,6 +69,10 @@ export interface ListLayoutProps {
  * A list page's frame: the bar, the one row under it, the list, and the pane
  * beside it, over it, or in its place, by the window's width. On a phone the
  * pane is pushed over the list as a page and taken back off it (`usePagePush`).
+ * The bar, the list and the pane are the same elements at every width, so a
+ * window crossing one keeps what is typed in them, its caret and the focus;
+ * but for the list under a phone's page, which is not drawn: a window crossing
+ * 640 px with a pane open keeps the pane's, and makes the bar and list anew.
  */
 export function ListLayout({ bar, filter, pane, mode: given, className, children }: ListLayoutProps): ReactElement {
   const fromWindow = usePaneMode();
@@ -76,47 +80,38 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
   const open = pane !== undefined && pane !== null && pane !== false;
   const push = usePagePush(mode === "page", open, pane);
   const shift = usePaneShift(mode === "beside", open, pane);
+  const aside = useRef<HTMLDivElement>(null);
   const col = useRef<HTMLDivElement>(null);
   useRowMoves(col);
-  usePaneMoves(mode === "page" ? push.root : shift.root, pane);
-  if (mode === "page") {
-    const { stage } = push;
-    const moving = stage !== "list" && stage !== "page";
-    const cls = ["list-layout", "list-layout--page", stage === "page" && "has-pane", moving && "is-pushing", className].filter(Boolean).join(" ");
-    return (
-      <div className={cls} ref={push.root}>
-        {stage !== "page" && (
-          <div className="list-under" ref={push.under} {...(moving ? { inert: true, "aria-hidden": true } : {})}>
-            {bar}
-            {filter}
-            <div className="list-split">
-              <div className="list-col" ref={col}>{children}</div>
-            </div>
-          </div>
-        )}
-        {stage !== "list" && (
-          <div className={`list-over${moving ? " is-floating" : ""}`} ref={push.over}>
-            <PagePushContext.Provider value={push.close}>
-              <PaneModeContext.Provider value={mode}>{push.pane}</PaneModeContext.Provider>
-            </PagePushContext.Provider>
-          </div>
-        )}
-      </div>
-    );
-  }
-  const cls = ["list-layout", `list-layout--${mode}`, open && "has-pane", className].filter(Boolean).join(" ");
+  usePaneMoves(push.root, pane);
+  const page = mode === "page";
+  const { stage } = push;
+  const moving = page && stage !== "list" && stage !== "page";
+  const room = !page ? "aside" : stage === "list" ? "none" : "over";
+  const has = page ? stage === "page" : open;
+  const cls = ["list-layout", `list-layout--${mode}`, has && "has-pane", moving && "is-pushing", className].filter(Boolean).join(" ");
+  const root: RefCallback<HTMLDivElement> = useCallback((el) => {
+    push.root.current = el;
+    shift.root.current = el;
+  }, []);
   return (
-    <div className={cls} ref={shift.root}>
-      {bar}
-      {filter}
-      <div className="list-split">
-        <div className="list-col" ref={col}>{children}</div>
-        <PaneModeContext.Provider value={mode}>
-          <div className="list-aside" {...(open ? {} : { inert: true, "aria-hidden": true })}>
-            {shift.pane}
+    <div className={cls} ref={root}>
+      {(!page || stage !== "page") && (
+        <div className="list-under" ref={push.under} {...(moving ? { inert: true, "aria-hidden": true } : {})}>
+          {bar}
+          {filter}
+          <div className="list-split">
+            <div className="list-col" ref={col}>{children}</div>
+            {!page && <div className="list-aside" ref={aside} {...(open ? {} : { inert: true, "aria-hidden": true })} />}
           </div>
-        </PaneModeContext.Provider>
-      </div>
+        </div>
+      )}
+      {room === "over" && <div className={`list-over${moving ? " is-floating" : ""}`} ref={push.over} />}
+      <Seat at={room} into={() => (room === "over" ? push.over.current : aside.current)}>
+        <PagePushContext.Provider value={page ? push.close : null}>
+          <PaneModeContext.Provider value={mode}>{page ? push.pane : shift.pane}</PaneModeContext.Provider>
+        </PagePushContext.Provider>
+      </Seat>
     </div>
   );
 }
@@ -155,68 +150,55 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   const mode = props.mode ?? fromLayout ?? fromWindow;
   const box = useRef<HTMLElement>(null);
   const sheet = mode === "sheet";
+  const page = mode === "page";
   useFocusTrap(box, sheet, { onEscape: props.onClose, stays: !sheet });
   const top = usePaneTop(box, mode === "beside");
   const body = useEdgeFade<HTMLDivElement>(undefined, "y");
   const scrolls = useOverlayScroll(body);
-  usePageEscape(mode === "page", props.onClose);
+  usePageEscape(page, props.onClose);
   // A pull from the window's edge shuts the page as its back does.
   const pushClose = useContext(PagePushContext);
   useEffect(() => {
-    if (mode !== "page" || !pushClose) return;
+    if (!page || !pushClose) return;
     pushClose.current = props.onClose;
     return () => {
       if (pushClose.current === props.onClose) pushClose.current = null;
     };
-  }, [mode, pushClose, props.onClose]);
+  }, [page, pushClose, props.onClose]);
 
   // As the page, its bar says the title, and the state when there is one: the head keeps the face and the line under it.
   // As the page with nothing of its own to say under the bar's title (no mark, no line), it draws no head at all, not an empty strip.
-  const bare = mode === "page" && !props.mark && !props.sub && !props.desc && !props.headActs && !(props.pill && !props.status);
+  const bare = page && !props.mark && !props.sub && !props.desc && !props.headActs && !(props.pill && !props.status);
   const head = !bare && (
-    <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={mode === "page" && props.status ? undefined : props.pill} desc={props.desc} tools={props.headActs} {...(mode === "page" ? {} : { onClose: props.onClose })} />
+    <PaneHead mark={props.mark} title={page ? "" : props.title} sub={props.sub} pill={page && props.status ? undefined : props.pill} desc={props.desc} tools={props.headActs} {...(page ? {} : { onClose: props.onClose })} />
   );
-  const acts = mode !== "page" && (props.primary || props.actions) && (
-    <div className="list-pane-acts">
-      {props.primary}
-      {props.actions}
-    </div>
-  );
-  const danger = props.danger && <div className="list-pane-danger">{props.danger}</div>;
-
-  if (mode === "page") {
-    return (
-      <section className="list-pane list-pane--page" aria-label={props.title}>
-        <PageBar title={props.title} back={{ label: `Back to ${props.backLabel}`, onBack: props.onClose }} {...(props.status ? { status: props.status } : {})} {...(props.menu ? { menu: props.menu } : {})} />
-        <div className="list-pane-body">
-          {head}
-          {props.children}
-        </div>
-        {danger}
-        {props.primary && <div className="list-pane-bottom">{props.primary}</div>}
-      </section>
-    );
-  }
-
   const pane = (
     <aside
       ref={box}
       className={`list-pane list-pane--${mode}`}
       aria-label={props.title}
-      {...(sheet ? { role: "dialog", "aria-modal": "true" as const } : {})}
+      {...(sheet ? { role: "dialog", "aria-modal": "true" as const } : page ? { role: "region" } : {})}
       {...(top !== null ? { style: { "--pane-top": `${top}px` } as CSSProperties } : {})}
     >
-      <div className="list-pane-body" ref={scrolls}>
+      {page && <PageBar title={props.title} back={{ label: `Back to ${props.backLabel}`, onBack: props.onClose }} {...(props.status ? { status: props.status } : {})} {...(props.menu ? { menu: props.menu } : {})} />}
+      {/* As the page it is the window that scrolls. */}
+      <div className="list-pane-body" ref={page ? undefined : scrolls}>
         {head}
         {props.children}
       </div>
-      {acts}
-      {danger}
+      {!page && (props.primary || props.actions) && (
+        <div className="list-pane-acts">
+          {props.primary}
+          {props.actions}
+        </div>
+      )}
+      {props.danger && <div className="list-pane-danger">{props.danger}</div>}
+      {page && props.primary && <div className="list-pane-bottom">{props.primary}</div>}
     </aside>
   );
-  // The same boxes beside the list and as a sheet, unstyled beside it, so a window crossing 1100 px keeps what was typed.
+  // The same boxes at every width, unstyled but for a sheet's, so a window crossing one keeps what was typed.
   return (
-    <Seat over={sheet}>
+    <Seat at={sheet ? "body" : "here"} into={() => (sheet ? document.body : null)}>
       <div className={sheet ? "list-pane-backdrop" : "list-pane-seat"} {...(sheet ? { onClick: props.onClose } : {})}>
         <div className={sheet ? "list-pane-sheet" : "list-pane-seat"} {...(sheet ? { onClick: (e) => e.stopPropagation() } : {})}>
           {pane}
@@ -226,8 +208,11 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   );
 }
 
-/** One place in the tree whose elements sit here, or over the page at the body's end: moved between the two, never made again. */
-function Seat({ over, children }: { over: boolean; children: ReactNode }): ReactElement {
+/**
+ * One place in the tree whose elements sit in another box, `into`'s, or here
+ * without one: moved between them as `at` changes, never made again.
+ */
+function Seat({ at, into, children }: { at: string; into: () => HTMLElement | null; children: ReactNode }): ReactElement {
   const [box] = useState(() => {
     const el = document.createElement("div");
     el.className = "list-pane-seat";
@@ -236,20 +221,37 @@ function Seat({ over, children }: { over: boolean; children: ReactNode }): React
   return (
     <>
       {/* Before the portal, so what is in it is in the document when its own effects run. */}
-      <SeatPlace box={box} over={over} />
+      <SeatPlace box={box} at={at} into={into} />
       {createPortal(children, box)}
     </>
   );
 }
 
-function SeatPlace({ box, over }: { box: HTMLElement; over: boolean }): ReactElement {
-  const here = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    if (over) moveInto(document.body, box);
-    else if (here.current?.parentElement) moveInto(here.current.parentElement, box, here.current);
-  }, [box, over]);
-  useLayoutEffect(() => () => box.remove(), [box]);
-  return <span ref={here} hidden />;
+/** Puts the box in its place. A class, for what only one can do: take the box out of a place before React takes that place away, and what is in it with it. */
+class SeatPlace extends Component<{ box: HTMLElement; at: string; into: () => HTMLElement | null }> {
+  private readonly here = createRef<HTMLSpanElement>();
+  override getSnapshotBeforeUpdate(prev: { at: string }): null {
+    if (prev.at !== this.props.at) moveInto(document.body, this.props.box);
+    return null;
+  }
+  override componentDidMount(): void {
+    this.place();
+  }
+  override componentDidUpdate(prev: { at: string }): void {
+    if (prev.at !== this.props.at) this.place();
+  }
+  override componentWillUnmount(): void {
+    this.props.box.remove();
+  }
+  private place(): void {
+    const { box, into } = this.props;
+    const there = into();
+    if (there) moveInto(there, box);
+    else if (this.here.current?.parentElement) moveInto(this.here.current.parentElement, box, this.here.current);
+  }
+  override render(): ReactElement {
+    return <span ref={this.here} hidden />;
+  }
 }
 
 /** `box` moved into `parent` with its focus, its selection and its scrolling: by `moveBefore` where the browser has it, else by hand. */
