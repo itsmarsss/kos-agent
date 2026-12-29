@@ -17,7 +17,7 @@ import {
   useHeldMenu,
   heldItems,
   useListKeys,
-  usePaneMode,
+  useListPane,
   useSheetMode,
   When,
   type ChipOption,
@@ -27,7 +27,6 @@ import {
 import { errorWords } from "@kos/shared";
 
 import { api, type FailingJob, type InboxData, type PendingAction } from "./api.js";
-import { useBackCloses } from "./backcloses.js";
 import { capWords } from "./blobstate.js";
 import { InboxDecided } from "./InboxDecided.js";
 import { AskPane, type AskKeyPress, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
@@ -98,20 +97,16 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
   const sub: InboxSub = view === "decided" || (highlight !== undefined && linkedDecided) ? "decided" : "waiting";
   const [filter, setFilter] = useState<WaitFilter>("all");
   const [query, setQuery] = useState("");
-  /** The row in the pane. */
-  const [shown, setShown] = useState<string | null>(null);
-  /** Where the keys are. */
-  const [current, setCurrent] = useState<string | null>(null);
   /** Asks being denied from the BulkBar. */
   const [denying, setDenying] = useState<ReadonlySet<number>>(new Set());
   /** What the last a or d came to on the open ask, when it decided nothing. */
   const [keyNote, setKeyNote] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const press = useRef<AskKeyPress | null>(null);
-  const mode = usePaneMode();
   const now = useNow(TICK_MS);
 
   const items = useMemo(() => waitingOf(data), [data]);
+  const { mode, shown, setShown, current, setCurrent, open: openRow, close, focusRow, listens } = useListPane(list, (key) => items.some((w) => w.key === key));
   const rows = useMemo(() => items.filter((w) => waitShown(w, filter, query)), [items, filter, query]);
   const ids = useMemo(() => rows.map((w) => w.key), [rows]);
   const askIds = useMemo(() => rows.filter((w) => w.kind === "ask").map((w) => w.key), [rows]);
@@ -132,33 +127,6 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
   useEffect(again, [query, filter, again]);
   const shownAt = useShownSince(`${openSays}\n${lookAgain}`);
   useEffect(() => setKeyNote(null), [openSays]);
-
-  /** The focus onto a row, once the list is drawn again. */
-  const focusFrame = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
-  const focusRow = useCallback((id: string | null): void => {
-    cancelAnimationFrame(focusFrame.current);
-    focusFrame.current = requestAnimationFrame(() => {
-      const box = list.current;
-      const row = [...(box?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id)?.querySelector<HTMLElement>("[data-row-main]");
-      (row ?? box?.querySelector<HTMLElement>("[data-row-main][tabindex='0']") ?? box)?.focus();
-    });
-  }, []);
-
-  const openRow = useCallback((key: string): void => {
-    setCurrent(key);
-    setShown(key);
-  }, []);
-  // Shut, the pane gives the focus back to the row it showed.
-  // On a phone the row is tapped again, never focused for a keyboard that is not there.
-  const close = useCallback((): void => {
-    if (shown !== null) {
-      setCurrent(shown);
-      if (mode !== "page") focusRow(shown);
-    }
-    setShown(null);
-  }, [shown, focusRow, mode]);
-  useBackCloses(open !== undefined && mode !== "beside", close);
 
   /**
    * Rows settled from here, by key: when one leaves the list, the next is
@@ -276,7 +244,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     current,
     setCurrent,
     list,
-    enabled: sub === "waiting" && !(mode === "page" && open),
+    enabled: sub === "waiting" && listens,
     onOpen: openRow,
     onPreview: (key) => (shown === key ? close() : openRow(key)),
     onChoose: (key, extend) => askIdOf(key) !== null && choice.toggle(key, extend),

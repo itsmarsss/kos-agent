@@ -1,6 +1,7 @@
 import { EASE } from "@kos/shared";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
+import { PHONE_WIDTH } from "./formfactor.js";
 import { ChevronDown, CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
 import { GroupHead } from "./PageParts.js";
@@ -94,8 +95,6 @@ export interface RowFoldControl {
 /** How long a finger rests on a row before its menu opens, and how far it may wander meanwhile. */
 export const LONG_PRESS_MS = 500;
 export const LONG_PRESS_SLOP = 10;
-/** The width under which a list is a phone's (the dashboard's `data-phone` layout, kit.css). */
-export const PHONE_WIDTH = "(max-width: 640px)";
 
 /**
  * A long press by a finger: `act` once it has rested long enough without

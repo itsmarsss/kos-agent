@@ -7472,7 +7472,7 @@ img.ov-shape { object-fit: fill; }
   .cal-page .list-filter-bar > .chips--scroll { flex: 0 1 auto; flex-wrap: wrap; overflow: visible; contain: none; }
 }
 /* Below a wide desk the bar keeps the span whole: Calendar is the sidebar's, so its crumb goes. */
-@media (max-width: 1100px) { .cal-bar-head .crumbs { display: none; } }
+@media (max-width: 1099px) { .cal-bar-head .crumbs { display: none; } }
 /* On the narrowest phones the span keeps its room: the one-tap view switch is in the menu with the rest. */
 @media (max-width: 340px) { .cal-view-switch { display: none; } }
 /* Alone in the row (a phone, whose layers are in the menu), the accounts start it. */

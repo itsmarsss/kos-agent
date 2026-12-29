@@ -1,10 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { AUTO_DECIDER, dayWords, decidedWords, momentWords, toolWords } from "@kos/shared";
-import { Count, DetailPane, EmptyState, Facts, FilterBar, ListLayout, PaneSection, Row, RowGroup, RowsLoading, StatusPill, Tag, useListKeys, usePaneMode, When, type ChipOption, type SubPages } from "@kos/kit";
+import { Count, DetailPane, EmptyState, Facts, FilterBar, ListLayout, PaneSection, Row, RowGroup, RowsLoading, StatusPill, Tag, useListKeys, useListPane, When, type ChipOption, type SubPages } from "@kos/kit";
 
 import { api, type DecidedAction, type DecidedStatus, type InboxData } from "./api.js";
-import { useBackCloses } from "./backcloses.js";
 import { capWords } from "./blobstate.js";
 import { askMark } from "./InboxPanes.js";
 
@@ -86,10 +85,7 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
   const [linked, setLinked] = useState<DecidedAction | null>(null);
   /** A link to an ask there is no record of. */
   const [missing, setMissing] = useState<number | null>(null);
-  const [shown, setShown] = useState<string | null>(null);
-  const [current, setCurrent] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const mode = usePaneMode();
   /** How many rows the owner has paged to, kept when the list is read again. */
   const wanted = useRef(DECIDED_FIRST);
   const markKey = mark ? `${mark.total}:${mark.latest ?? ""}` : "";
@@ -201,31 +197,10 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
   // The linked ask heads the list while nothing is filtered; once the owner filters, the list is theirs.
   const listed = useMemo(() => (!linked || filter !== "all" || q || rows.some((r) => r.id === linked.id) ? rows : [linked, ...rows]), [rows, linked, filter, q]);
   const ids = useMemo(() => listed.map((a) => decidedKey(a.id)), [listed]);
+  const find = (key: string): DecidedAction | undefined => listed.find((a) => decidedKey(a.id) === key) ?? (linked && decidedKey(linked.id) === key ? linked : undefined);
+  const { mode, shown, setShown, current, setCurrent, open: openRow, close, listens } = useListPane(list, (key) => find(key) !== undefined);
   const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
-  const open = shown === null ? undefined : (listed.find((a) => decidedKey(a.id) === shown) ?? (linked && decidedKey(linked.id) === shown ? linked : undefined));
-
-  const focusFrame = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
-  const focusRow = useCallback((id: string | null): void => {
-    cancelAnimationFrame(focusFrame.current);
-    focusFrame.current = requestAnimationFrame(() => {
-      const box = list.current;
-      const row = [...(box?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id)?.querySelector<HTMLElement>("[data-row-main]");
-      (row ?? box?.querySelector<HTMLElement>("[data-row-main][tabindex='0']") ?? box)?.focus();
-    });
-  }, []);
-  const openRow = useCallback((key: string): void => {
-    setCurrent(key);
-    setShown(key);
-  }, []);
-  const close = useCallback((): void => {
-    if (shown !== null) {
-      setCurrent(shown);
-      if (mode !== "page") focusRow(shown);
-    }
-    setShown(null);
-  }, [shown, focusRow, mode]);
-  useBackCloses(open !== undefined && mode !== "beside", close);
+  const open = shown === null ? undefined : find(shown);
 
   // A linked row is scrolled to once it is drawn, which may be a page or a read after the link came.
   const scrolledTo = useRef<number | undefined>(undefined);
@@ -242,7 +217,7 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
     current,
     setCurrent,
     list,
-    enabled: !(mode === "page" && open),
+    enabled: listens,
     onOpen: openRow,
     onPreview: (key) => (shown === key ? close() : openRow(key)),
     onEscape: () => {

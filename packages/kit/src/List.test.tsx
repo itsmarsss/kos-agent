@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@te
 import { useRef, useState, type ReactElement } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { DetailPane, ListLayout, paneModeOf, PaneSection, type PaneMode } from "./DetailPane.js";
+import { DetailPane, ListLayout, PaneSection, type PaneMode } from "./DetailPane.js";
 import { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice } from "./List.js";
 import { useListKeys } from "./useListKeys.js";
 
@@ -647,9 +647,6 @@ function Pane({ mode, onClose = () => undefined }: { mode: PaneMode; onClose?: (
 }
 
 describe("DetailPane", () => {
-  it("is beside the list from 1100 px, a sheet from 641, the page at a phone's 640 and below", () => {
-    expect([1440, 1100, 1099, 641, 640, 390].map(paneModeOf)).toEqual(["beside", "beside", "sheet", "sheet", "page", "page"]);
-  });
 
   it("beside, sits after the list under the bar and the filters, with its actions and danger line", () => {
     const onClose = vi.fn();

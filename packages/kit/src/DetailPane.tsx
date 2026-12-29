@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from "react-dom";
 
 import { useEdgeFade } from "./edgefade.js";
+import { BESIDE_WIDTH, SHEET_WIDTH } from "./formfactor.js";
 import { sheetOpen } from "./layers.js";
 import { useOverlayScroll } from "./OverlayScroll.js";
 import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
@@ -30,23 +31,13 @@ export type PaneMode = "beside" | "sheet" | "page";
 /** The beside pane's gap under the bar, as a card stands apart from it. */
 const PANE_GAP = 8;
 
-/** The widths the pane changes at. */
-export const PANE_BESIDE_MIN = 1100;
-/** One past the phone's 640 (useSheetMode and the stylesheets' `max-width: 640px`), so a window of exactly 640 is a phone to all three. */
-export const PANE_SHEET_MIN = 641;
-
-export function paneModeOf(width: number): PaneMode {
-  if (width >= PANE_BESIDE_MIN) return "beside";
-  return width >= PANE_SHEET_MIN ? "sheet" : "page";
-}
-
 /** The pane's mode for the window as it is, kept as the window changes. */
 export function usePaneMode(): PaneMode {
-  const read = (): PaneMode => (typeof window === "undefined" || typeof window.matchMedia !== "function" ? "beside" : paneModeOf(window.matchMedia(`(min-width: ${PANE_BESIDE_MIN}px)`).matches ? PANE_BESIDE_MIN : window.matchMedia(`(min-width: ${PANE_SHEET_MIN}px)`).matches ? PANE_SHEET_MIN : 0));
+  const read = (): PaneMode => (typeof window === "undefined" || typeof window.matchMedia !== "function" ? "beside" : window.matchMedia(BESIDE_WIDTH).matches ? "beside" : window.matchMedia(SHEET_WIDTH).matches ? "sheet" : "page");
   const [mode, setMode] = useState(read);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
-    const queries = [PANE_BESIDE_MIN, PANE_SHEET_MIN].map((w) => window.matchMedia(`(min-width: ${w}px)`));
+    const queries = [BESIDE_WIDTH, SHEET_WIDTH].map((q) => window.matchMedia(q));
     const change = (): void => setMode(read());
     for (const q of queries) q.addEventListener("change", change);
     change();
