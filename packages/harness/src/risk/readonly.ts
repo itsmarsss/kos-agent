@@ -1,5 +1,5 @@
 import { done, type Program } from "./argv.js";
-import { gitCommand, READERS } from "./readers.js";
+import { READERS, withoutExtDiff } from "./readers.js";
 import { callsOf, shown } from "./shellwords.js";
 
 /**
@@ -69,8 +69,6 @@ interface Word {
   text: string;
   /** Holds an unquoted < or >: a redirection, not an argument. */
   redirect: boolean;
-  /** Where the word ends in the line, so an option can be put after it. */
-  end: number;
 }
 
 type Token = { kind: "word"; word: Word } | { kind: "join" };
@@ -94,10 +92,10 @@ function tokens(command: string): Token[] | undefined {
   let globHead = false;
   let quote: string | null = null;
   let bad = false;
-  const flush = (end: number): void => {
+  const flush = (): void => {
     if (globHead && text !== "[") bad = true;
     if (glob && text.startsWith("-")) bad = true;
-    if (have) out.push({ kind: "word", word: { text, redirect, end } });
+    if (have) out.push({ kind: "word", word: { text, redirect } });
     text = "";
     redirect = false;
     have = false;
@@ -138,19 +136,19 @@ function tokens(command: string): Token[] | undefined {
       continue;
     }
     if (ch === "|" || ch === ";" || ch === "\n") {
-      flush(i);
+      flush();
       out.push({ kind: "join" });
       if (ch === "|" && next === "|") i++;
       continue;
     }
     if (/\s/.test(ch)) {
-      flush(i);
+      flush();
       continue;
     }
     if (ch === "`" || ch === "(" || ch === ")" || ch === "$" || ch === "{" || ch === "}") return undefined;
     if (ch === "&") {
       if (next === "&") {
-        flush(i);
+        flush();
         out.push({ kind: "join" });
         i++;
         continue;
@@ -172,7 +170,7 @@ function tokens(command: string): Token[] | undefined {
     have = true;
   }
   if (quote) return undefined;
-  flush(command.length);
+  flush();
   return bad ? undefined : out;
 }
 
@@ -237,12 +235,11 @@ export function readOnlyLine(command: string, options: ReadOnlyOptions = {}): st
   if (commands.some((c) => c.length === 0) || commands.length !== calls.length) return undefined;
   // What a redirect names is the shell's reading too: written nowhere but to the bin, and no file a read must ask for.
   if (calls.some((call) => call.redirects.some(({ does, target }) => (does === "reads" ? namesProtected(shown(target)) : target !== "/dev/null")))) return undefined;
-  const inserts: number[] = [];
   for (const [n, words] of commands.entries()) {
     const argWords = arguments_(words);
     if (!argWords || argWords.length === 0) return undefined;
     const args = argWords.map((w) => w.text);
-    // Read twice, as the places here are the line's and the words there are the shell's: it is sure only where both agree.
+    // Read twice: it is sure only where both readers agree.
     if (JSON.stringify(args) !== JSON.stringify(calls[n]!.words.map(shown))) return undefined;
     const first = args[0]!;
     if (first.includes("=") || words[0]!.redirect) return undefined;
@@ -251,16 +248,8 @@ export function readOnlyLine(command: string, options: ReadOnlyOptions = {}): st
     if (first === "git" && !options.gitHeld) return undefined;
     if (pathArgs(first, args.slice(1)).some(namesProtected)) return undefined;
     if (!readsOnly(calls[n]!.words)) return undefined;
-    if (first === "git") {
-      const command = gitCommand(args.slice(1));
-      const at = typeof command === "string" ? 0 : command.at + 1;
-      const diffs = args[at] === "diff" ? at : args[at] === "stash" && args[at + 1] === "show" ? at + 1 : -1;
-      if (diffs >= 0) inserts.push(argWords[diffs]!.end);
-    }
   }
-  let line = command;
-  for (const at of inserts.reverse()) line = `${line.slice(0, at)} --no-ext-diff${line.slice(at)}`;
-  return line;
+  return withoutExtDiff(command);
 }
 
 /** True when every command on the line is a known read-only program used read-only. */

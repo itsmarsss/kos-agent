@@ -1,5 +1,5 @@
 import { asksFor, done, has, options, parse, type Grammar, type Program, type Verdict } from "./argv.js";
-import { namesVariable, shown, varies } from "./shellwords.js";
+import { callsOf, namesVariable, shown, varies } from "./shellwords.js";
 
 /**
  * The programs that read, for both rules: what runs unasked in any mode
@@ -184,6 +184,26 @@ function git(args: readonly string[], place: Parameters<typeof done>[3]): Verdic
   if (!program) return asksFor(`git ${shown(name)}`);
   const does = done(`git ${name}`, program, args.slice(at + 1), place);
   return elsewhere && typeof does !== "string" && does.acts ? "git pointed elsewhere" : does;
+}
+
+/**
+ * The line with each `git diff` and `git stash show` told --no-ext-diff:
+ * else they run diff.external, a program the repository's config names,
+ * and no setting takes it away (sandbox/githold.ts).
+ */
+export function withoutExtDiff(line: string): string {
+  const calls = callsOf(line);
+  if (typeof calls === "string") return line;
+  const after: number[] = [];
+  for (const { words, ends } of calls) {
+    const git = words.findIndex((word) => !/^[A-Za-z_]\w*=/.test(word));
+    const command = words[git] === "git" ? gitCommand(words.slice(git + 1)) : "";
+    if (typeof command === "string") continue;
+    const at = git + 1 + command.at;
+    if (command.name === "diff") after.push(ends[at]!);
+    else if (command.name === "stash" && words[at + 1] === "show") after.push(ends[at + 1]!);
+  }
+  return after.reverse().reduce((told, at) => `${told.slice(0, at)} --no-ext-diff${told.slice(at)}`, line);
 }
 
 export const READERS: Readonly<Record<string, Program>> = {

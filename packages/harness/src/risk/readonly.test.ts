@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { withoutExtDiff } from "./readers.js";
 import { isReadOnlyCommand, readOnlyLine } from "./readonly.js";
 
 /**
@@ -276,6 +277,11 @@ describe("read-only command lines", () => {
     expect(readOnlyLine("git log -p -3", held)).toBe("git log -p -3");
     expect(readOnlyLine("cat diff", held)).toBe("cat diff");
     expect(readOnlyLine("git diff --ext-diff", held)).toBeUndefined();
+  });
+
+  it("tells each git diff of any line --no-ext-diff, and leaves the rest of the line", () => {
+    expect(withoutExtDiff("CI=1 git diff 'a b' >out && git -C sub 'diff';npm test # git diff")).toBe("CI=1 git diff --no-ext-diff 'a b' >out && git -C sub 'diff' --no-ext-diff;npm test # git diff");
+    for (const line of ["git log -p", "echo git diff", "git stash", "git diff $(rm a)"]) expect(withoutExtDiff(line)).toBe(line);
   });
 
   it("asks for every git line where git cannot be held", () => {

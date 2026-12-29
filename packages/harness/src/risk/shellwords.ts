@@ -20,6 +20,8 @@ export interface Redirect {
 /** One program call: its words, quotes and backslashes taken away and what the shell would put there marked, and its redirects. */
 export interface Call {
   words: string[];
+  /** Where in the line each word ends, so an option can be put after it. */
+  ends: number[];
   redirects: Redirect[];
 }
 
@@ -112,7 +114,7 @@ export function callsOf(line: string): Call[] | string {
   if (tooLong(line)) return "a line of over 20 KB";
   if (UNSEEN.test(line)) return "an unseen character";
   const calls: Call[] = [];
-  let call: Call = { words: [], redirects: [] };
+  let call: Call = { words: [], ends: [], redirects: [] };
   let word = "";
   let started = false;
   /** The word so far holds a quote or a backslash, so its digits are no descriptor. */
@@ -123,7 +125,7 @@ export function callsOf(line: string): Call[] | string {
   let ended = false;
   let trouble: string | undefined;
 
-  const endWord = (): void => {
+  const endWord = (at: number): void => {
     if (!started) return;
     if (waiting) {
       // >&2 and >&- name a descriptor. >&file is bash's alone, whose 3.2 reads the name's quotes twice, and >&-x is >&- and a word to it.
@@ -138,18 +140,19 @@ export function callsOf(line: string): Call[] | string {
       if (ended) trouble ??= "words after &>, which not every shell reads alike";
       // [ on its own is the program, not a glob.
       call.words.push(word === GLOBS["["] ? "[" : word);
+      call.ends.push(at);
     }
     word = "";
     started = false;
     quoted = false;
   };
   /** Ends the call; false when there was none, which is no line the shell takes. */
-  const endCall = (): boolean => {
-    endWord();
+  const endCall = (at: number): boolean => {
+    endWord(at);
     if (waiting) trouble ??= "a redirect with no target";
     const any = call.words.length > 0 || call.redirects.length > 0;
     if (any) calls.push(call);
-    call = { words: [], redirects: [] };
+    call = { words: [], ends: [], redirects: [] };
     ended = false;
     return any;
   };
@@ -252,7 +255,7 @@ export function callsOf(line: string): Call[] | string {
         word = "";
         started = false;
       }
-      endWord();
+      endWord(i);
       if (waiting) return "a redirect with no target";
       if (c === "&") ended = true;
       waiting = { does: op === "<" || op === "<&" ? "reads" : op.endsWith(">>") || op === "<>" ? "changes" : "truncates", duplicates: op.endsWith("&") };
@@ -263,21 +266,21 @@ export function callsOf(line: string): Call[] | string {
       // |& and ;; are another shell's or a case's.
       const join = /^[|;&]+/.exec(line.slice(i))![0];
       if (!JOINS.has(join)) return `${join} between commands`;
-      if (!endCall()) return `${join} with no command before it`;
+      if (!endCall(i)) return `${join} with no command before it`;
       i += join.length - 1;
       continue;
     }
     if (c === "\n") {
-      endCall();
+      endCall(i);
       continue;
     }
     if (c === " " || c === "\t") {
-      endWord();
+      endWord(i);
       continue;
     }
     word += GLOBS[c] ?? c;
     started = true;
   }
-  endCall();
+  endCall(line.length);
   return trouble ?? calls;
 }

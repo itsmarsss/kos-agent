@@ -15,9 +15,9 @@ describe("a shell line read", () => {
   });
 
   it("knows a redirect wherever it stands, and a descriptor from a word", () => {
-    expect(callsOf("make 2>&1")).toEqual([{ words: ["make"], redirects: [] }]);
+    expect(callsOf("make 2>&1")).toEqual([{ words: ["make"], ends: [4], redirects: [] }]);
     expect(callsOf("echo a>b 2>>c <d '2'>e x2>f >&2")).toEqual([
-      { words: ["echo", "a", "2", "x2"], redirects: [{ does: "truncates", target: "b" }, { does: "changes", target: "c" }, { does: "reads", target: "d" }, { does: "truncates", target: "e" }, { does: "truncates", target: "f" }] },
+      { words: ["echo", "a", "2", "x2"], ends: [4, 6, 20, 25], redirects: [{ does: "truncates", target: "b" }, { does: "changes", target: "c" }, { does: "reads", target: "d" }, { does: "truncates", target: "e" }, { does: "truncates", target: "f" }] },
     ]);
   });
 
