@@ -42,7 +42,7 @@ describe("an ask's blocks", () => {
 
   it("say beside the label that a key in it is hidden", () => {
     const text = `Use sk_live_${"4".repeat(24)} for it`;
-    expect(view("notify", { to: "discord:channel:1", text: `${text}\nToday` }).blocks![0]).toMatchObject({ label: "Message", text: "Use [hidden, 32 characters] for it\nToday", hidden: "1 value hidden" });
+    expect(view("notify", { to: "discord:channel:1", text: `${text}\nToday` }).blocks![0]).toMatchObject({ label: "Message", text: "Use [hidden, 32 characters, ends “4444”] for it\nToday", hidden: "1 value hidden" });
   });
 
   it("say how much one long line is", () => {

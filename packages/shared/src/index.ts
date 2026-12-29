@@ -125,6 +125,7 @@ export {
   folded,
   askView,
   FULL_ACCESS,
+  cutAskElsewhere,
   fullAccessElsewhere,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
@@ -139,7 +140,7 @@ export {
   type AskView,
 } from "./ask.js";
 export type { AskBlock } from "./askblocks.js";
-export { ASK_MAX, askHead } from "./askargs.js";
+export { ASK_MAX, askIsCut } from "./askargs.js";
 export { ASK_WHOLE_MAX, askWhole } from "./askwhole.js";
 export { keylessArgs } from "./callact.js";
 export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js";

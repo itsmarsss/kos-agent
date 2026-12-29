@@ -150,6 +150,10 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const codeForm = useRef<HTMLFormElement>(null);
   const [codeReady, setCodeReady] = useState(false);
   const [codeError, setCodeError] = useState<string>();
+  // Only a head of this one is drawn: a yes waits until Details, which has all of it, has been opened.
+  const given = typeof args === "string" ? args : JSON.stringify(args ?? "");
+  const [readFor, setReadFor] = useState<string>();
+  const unread = view.cut === true && readFor !== given;
   const decide = (which: "yes" | "always" | "no"): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
     if (busy || pressed || unconfirmed) return;
@@ -184,7 +188,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   // A key presses what the buttons would: no yes where none is drawn or it waits on a code.
   useImperativeHandle(pressRef, () => ({
     press: (approved) => {
-      if (approved && (view.tooLong === true || (asksCode && !codeReady))) return;
+      if (approved && (view.tooLong === true || unread || (asksCode && !codeReady))) return;
       decide(approved ? "yes" : "no");
     },
   }));
@@ -204,7 +208,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     if (busy || unconfirmed || e.repeat || e.target !== e.currentTarget) return;
     if (e.key === "Enter") {
-      if (tooLong || !keyboardFocused(e.currentTarget)) return;
+      if (tooLong || unread || !keyboardFocused(e.currentTarget)) return;
       e.preventDefault();
       if (e.currentTarget.dataset[HANDED]) {
         setHeld("The next ask. Read it, then Tab to decide.");
@@ -219,7 +223,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   };
   // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
   const tooLong = view.tooLong === true;
-  const always = noRemember || tooLong ? undefined : view.always;
+  const always = noRemember || tooLong || view.cut ? undefined : view.always;
   const working = (which: "yes" | "always" | "no", words: string): ReactNode =>
     busy && pressed === which ? (
       <>
@@ -314,8 +318,9 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           />
         </form>
       )}
-      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} />}
+      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
+      {unread && !tooLong && <p className="kos-ask-meta">Open Details to approve.</p>}
       {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
       {/* In the order they are tabbed through: the remembered yes, quiet, then Deny, then Approve, last. */}
       <div className="kos-ask-actions">
@@ -342,7 +347,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           {working("no", labels?.no ?? "Deny")}
         </button>
         {!tooLong && (
-          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || unconfirmed || (asksCode && !codeReady)} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : "Approve (Enter)"} onClick={() => decide("yes")}>
+          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || unconfirmed || unread || (asksCode && !codeReady)} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : "Approve (Enter)"} onClick={() => decide("yes")}>
             {lapsed ? "Lapsed" : working("yes", labels?.yes ?? "Approve")}
           </button>
         )}
@@ -563,7 +568,7 @@ function parsed(args: string | Record<string, unknown>): { value: unknown; json:
 /** About how long the details take to open, the spring settling. */
 const DETAILS_OPEN_MS = 320;
 
-export function AskDetails({ tool, args, detail }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined }): ReactElement {
+export function AskDetails({ tool, args, detail, onOpen }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined; onOpen?: () => void }): ReactElement {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const scroll = useOverlayScroll<HTMLDivElement>();
@@ -587,7 +592,10 @@ export function AskDetails({ tool, args, detail }: { tool: string; args?: string
   };
   return (
     <div className="ask-details" ref={box}>
-      <button type="button" className="ask-details-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="ask-details-toggle" aria-expanded={open} onClick={() => {
+        if (!open) onOpen?.();
+        setOpen(!open);
+      }}>
         {open ? <ChevronDown size={12} title="" /> : <ChevronRight size={12} title="" />}
         Details
       </button>

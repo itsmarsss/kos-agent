@@ -55,8 +55,14 @@ function isTokenHead(part: string): boolean {
 /** A path, not a token: "./tools/x.sh", "~/bin/run", "/usr/local/bin/tool". */
 const isPath = (word: string): boolean => word.includes("/") && (word.includes(".") || word.startsWith("~/") || /^\/[a-z/_-]+$/.test(word));
 
-/** How a key's own text goes on where it is a name in an address after all: in a word, then a dot, or what a shell puts one in by. */
-const GOES_ON = /^[\p{L}\p{N}_-]*["'\\]{0,8}(?:[.\u3002\uFF0E\uFF61]["'\\]{0,8}[\p{L}\p{N}_-]|[${])/u;
+/**
+ * How a key's own text goes on where it is a name in an address after all:
+ * in more of a word, quotes and a line a shell joins, then a dot, or what a
+ * shell or an address writes one by.
+ */
+const GOES_ON = /^(?:[\p{L}\p{N}_"'-]|\\(?:\r?\n)?)*(?:[.\u3002\uFF0E\uFF61](?:["']|\\(?:\r?\n)?)*[\p{L}\p{N}_-]|[${%])/u;
+/** A command's words put in there; the backtick that closes a quoted value is not one. */
+const RUN_IN = /^[\p{L}\p{N}_"'-]*`/u;
 
 /** The longest address is a host by; a host is at most 253 characters. */
 const HOST_REACH = 300;
@@ -69,7 +75,7 @@ const HOST_REACH = 300;
  */
 function mayBePlace(text: string, from: number, to: number): boolean {
   const after = text.slice(to, to + HOST_REACH);
-  if (GOES_ON.test(after)) return true;
+  if (GOES_ON.test(after) || (RUN_IN.test(after) && text[from - 1] !== "`")) return true;
   const word = /\S*$/.exec(text.slice(Math.max(0, from - HOST_REACH), from))![0];
   // With no "//": "root@place:x", "place:8080", "place/take".
   if (!word.includes("//")) return word.endsWith("@") || /^[:/]/.test(after);
@@ -80,7 +86,15 @@ function mayBePlace(text: string, from: number, to: number): boolean {
   return !rest.includes("@");
 }
 
-const hiddenWords = (length: number): string => `[hidden, ${length} characters]`;
+/** The shortest hidden value whose end is said, and how much of it. */
+const TAIL_FROM = 16;
+const TAIL = 4;
+
+/** A value that is not shown, as it is said to be there: how long it is and, of a long one, how it ends, so what goes on from it can be read. */
+function hiddenWords(value: string): string {
+  const ends = value.length >= TAIL_FROM ? `, ends “${value.slice(-TAIL).replace(/[“”]/g, '"')}”` : "";
+  return `[hidden, ${value.length} characters${ends}]`;
+}
 
 /** A text with each key written in it hidden and counted, a saved secret still by its reference. */
 function keysHidden(text: string): { text: string; hid: number } {
@@ -91,7 +105,7 @@ function keysHidden(text: string): { text: string; hid: number } {
     if (bearer !== undefined && (bearer.includes(".") || isPath(bearer))) return key;
     if (mayBePlace(text, at, at + key.length)) return key;
     hid += 1;
-    return hiddenWords(key.length);
+    return hiddenWords(key);
   });
   return { text: out, hid };
 }
@@ -118,7 +132,7 @@ function provedValue(value: string): { text: string; hid: number } {
     .map((piece, i) => {
       if (i % 2 || !piece.trim()) return piece;
       hid += 1;
-      return hiddenWords(piece.length);
+      return hiddenWords(piece);
     })
     .join("");
   return { text, hid };

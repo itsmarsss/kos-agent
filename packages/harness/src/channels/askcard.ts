@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { actionSteps, askHead, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, keylessArgs, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, askIsCut, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, keylessArgs, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
 
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
@@ -36,6 +36,8 @@ const TEXT_MAX = 1000;
 /** The longest its title may, and each line KOS adds to it: together with the small print they leave a card room for the act. */
 const HEAD_MAX = 300;
 const LINE_MAX = 140;
+/** The longest what a browsing grant never covers may run: KOS's own words, drawn whole. */
+const NOTICE_MAX = 800;
 /** The file every step rides in when a card cannot hold them all. */
 const STEPS_FILE = "steps.txt";
 /** Where the whole call goes when the card cannot show all of it. */
@@ -57,7 +59,7 @@ export function placesSecret(req: ApprovalRequest): boolean {
 }
 
 /** The model's words, all of it, made literal: a masked link or a mention in them reads as written and does nothing. */
-const words = (text: string, max = WHY_MAX): string => literal(cut(text.trim().replace(/\s*\n+\s*/g, " "), max));
+const words = (text: string, max = WHY_MAX): string => cut(literal(text.trim().replace(/\s*\n+\s*/g, " ").slice(0, 2 * max)), max);
 
 /** One of KOS's own lines about an ask, made literal and kept to a line's length. */
 const line = (text: string): string => cut(literal(text), LINE_MAX);
@@ -165,16 +167,18 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // A title that is cut says so, and the call goes with it whole.
   const headCut = title !== literal(head);
   // Nor is a call too long to lay out drawn whole.
-  const partly = headCut || askHead(args) !== undefined;
+  const partly = headCut || askIsCut(args);
   const lead = [
     `${asks} · ${title}`,
     ...(headCut ? [`-# This line is cut where the … is, whole in ${ARGS_FILE}`] : []),
+    // No yes is taken here for what no card but the dashboard's can show all of.
+    ...(askIsCut(args) ? [`-# Too long to approve here. Open it in the dashboard's Inbox, #${req.id}.`] : []),
     ...(view.place ? [`-# ${line(view.place)}`] : []),
     // Said before any yes: why it asks though the chat may be in Auto, then what the owner did not write that came first,
     // which may be what suggested this.
     ...(req.heldByTaint && view.notice ? [`⚠ ${line(view.notice)}`] : []),
     // A browsing grant's card says what it never covers, before any yes.
-    ...(tool === BROWSE_GRANT_TOOL && view.notice ? [view.warns ? `⚠ ${literal(view.notice)}` : `-# ${literal(view.notice)}`] : []),
+    ...(tool === BROWSE_GRANT_TOOL && view.notice ? [cut(view.warns ? `⚠ ${literal(view.notice)}` : `-# ${literal(view.notice)}`, NOTICE_MAX)] : []),
     ...(view.after ? [`⚠ ${line(view.after)}`] : []),
     // Said before any yes: nobody is waiting on this one's result.
     ...(view.detached ? [`⚠ ${line(view.detached)}`] : []),
@@ -183,7 +187,9 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   const account = [...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []), ...said];
   // Offered only by the one rule every surface keeps; said why when it is not.
   const note = offersAlways(req) ? undefined : view.alwaysNote;
-  const small = [...account, smallPrint(req, view.risk, [unplaced(req.reason, view), note].filter(Boolean).join(" · ") || undefined)].join("\n");
+  const print = smallPrint(req, view.risk, [unplaced(req.reason, view), note].filter(Boolean).join(" · ") || undefined);
+  // The first thing to go where a card has no room: it is no part of what a yes does.
+  let small = [...account, print].join("\n");
   const json = callJson(tool, args);
   const callFile = { attachment: Buffer.from(`${json}\n`, "utf8"), name: ARGS_FILE };
   const join = (lines: string[]): string => noPreviews(lines.join("\n"));
@@ -197,15 +203,17 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     let held = parts.length;
     const others = (): string[] => [...parts.slice(0, held).flatMap((b) => blockLines(b, DETAIL_MAX)), ...(held < parts.length ? [`-# ${partsLeft(parts.length - held)}`] : [])];
     while (held > 0 && others().join("\n").length > OTHERS_MAX) held -= 1;
-    const under = others();
-    const text = (n: number, more?: string): string => join([...lead, ...shown.slice(0, n), ...(more ? [`-# ${more}`] : []), ...under, small]);
+    const text = (n: number, more?: string): string => join([...lead, ...shown.slice(0, n), ...(more ? [`-# ${more}`] : []), ...others(), small]);
     const whole = text(shown.length, longest ? `A step is cut short here; the whole call is in ${ARGS_FILE}` : undefined);
     if (whole.length <= CARD_MAX) return { content: whole, ...(longest || partly || held < parts.length || parts.some((b) => b.text.length > DETAIL_MAX) ? { files: [callFile] } : {}) };
     // More steps than a message holds: as many as fit, and every one of them
     // in a file on the card, so none is approved unseen.
     const more = (n: number): string => `${steps.length - n} more step${steps.length - n === 1 ? "" : "s"}; every one is in ${STEPS_FILE}, the whole call in ${ARGS_FILE}`;
     let n = shown.length;
-    while (n > 0 && text(n, more(n)).length > CARD_MAX) n -= 1;
+    const over = (): boolean => text(n, more(n)).length > CARD_MAX;
+    while (n > 0 && over()) n -= 1;
+    while (held > 0 && over()) held -= 1;
+    if (over()) small = print;
     return { content: text(n, more(n)), files: [{ attachment: Buffer.from(`${steps.map(plainStep).join("\n")}\n`, "utf8"), name: STEPS_FILE }, callFile] };
   }
 
@@ -218,7 +226,10 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     if (whole.length <= CARD_MAX) return { content: whole, ...(others.some((l) => l.includes(ARGS_FILE)) || partly ? { files: [callFile] } : {}) };
     // Where it goes is still said.
     const rest = (view.blocks ?? []).filter((b) => b.label !== "Post").slice(0, 3).flatMap((b) => blockLines(b, DETAIL_MAX));
-    return { content: join([...lead, `-# The post is longer than a card holds; it is whole in ${ARGS_FILE}`, ...rest, small]), files: [callFile] };
+    const longer = (): string => join([...lead, `-# The post is longer than a card holds; it is whole in ${ARGS_FILE}`, ...rest, small]);
+    if (longer().length > CARD_MAX) small = print;
+    while (rest.length && longer().length > CARD_MAX) rest.splice(-4);
+    return { content: longer(), files: [callFile] };
   }
 
   if (view.blocks) {
@@ -236,6 +247,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     const max = [CODE_MAX, CODE_MAX / 2, DETAIL_MAX].find((m) => text(m).length <= CARD_MAX);
     let n = blocks.length;
     while (max === undefined && n > 0 && text(DETAIL_MAX, n).length > CARD_MAX) n -= 1;
+    if (text(DETAIL_MAX, n).length > CARD_MAX) small = print;
     const content = max === undefined ? text(DETAIL_MAX, n) : text(max);
     const whole = !partly && max !== undefined && blocks.every((b) => b.text.length <= max);
     return { content, ...(whole ? {} : { files: [callFile] }) };
@@ -255,6 +267,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
       ...(more ? [`-# ${more}`] : []),
       small,
     ]);
+  if (text().length > CARD_MAX) small = print;
   const whole = text();
   if (!partial && !headCut && whole.length <= CARD_MAX) return { content: whole };
   return { content: text(`The whole call is in ${ARGS_FILE}`).slice(0, CARD_MAX + 100), files: [callFile] };
@@ -308,13 +321,13 @@ export function parseApprovalCustomId(customId: string): { id: string; approved:
 /**
  * The card's buttons: Approve, Deny, and the remembered yes only where the
  * one rule every surface keeps offers it, in the words of what it keeps. A
- * secret's card has no Approve: a link to the ask on the dashboard instead,
+ * secret's card, and one too long to lay out, has no Approve: a link to the ask on the dashboard instead,
  * where there is an address to link to, and Deny, which is always safe.
  */
 export function approvalButtons(req: ApprovalRequest, dashboardUrl?: string): ActionRowBuilder<ButtonBuilder> {
   const ids = approvalCustomIds(req.id);
   const deny = new ButtonBuilder().setCustomId(ids.deny).setLabel("Deny").setStyle(ButtonStyle.Danger);
-  if (placesSecret(req)) {
+  if (placesSecret(req) || (req.tool !== undefined && askIsCut(req.args ?? {}))) {
     const link = reachableUrl(dashboardUrl, `#/inbox/${encodeURIComponent(req.id)}`);
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
       ...(link ? [new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(link).setLabel("Decide on the dashboard")] : []),
