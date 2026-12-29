@@ -37,7 +37,7 @@ export function useHeader(now?: string): { header: string; fields: (error?: stri
 export function TokenField({ url, set = false, optional = false }: { url: string; set?: boolean; optional?: boolean }): ReactElement {
   return (
     <>
-      <SecretField label={optional ? "Token (optional)" : "Token"} name="token" set={set} {...(set ? {} : { placeholder: "" })} />
+      <SecretField label={optional ? "Token (optional)" : set ? "New token" : "Token"} name="token" set={set} {...(set ? {} : { placeholder: "" })} />
       {sentInClear(url) && (
         <p className="secret-warn" role="note">
           Sent unencrypted
