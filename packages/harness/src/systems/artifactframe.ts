@@ -45,10 +45,10 @@ export const ANSWER_MS = 3000;
 export const FRAME_MS = 30_000;
 const LOOK_MS = 50;
 
-/** Asked in every context. The frame's first, empty document and the page Chrome shows for a refused one are not at about:srcdoc. */
+/** Asked in every context. A frame the artifact holds itself is a level further down. The frame's first, empty document and the page Chrome shows for a refused one are not at about:srcdoc. */
 const LOOK = `(function(){
 if(typeof window.kos==="object"&&window.kos&&document.documentElement.dataset.kind)return {loaded:document.readyState==="complete",pending:Number(window.kos.pending)||0,dropped:Number(window.kos.dropped)||0};
-return parent!==top&&/^about:srcdoc(#|$)/.test(location.href)&&document.readyState==="complete"?"malformed":null})()`;
+return parent!==top&&parent.parent===top&&/^about:srcdoc(#|$)/.test(location.href)&&document.readyState==="complete"?"malformed":null})()`;
 
 export async function lookAtFrame(cdp: Pick<CdpClient, "send">, contexts: readonly FrameContext[]): Promise<FrameLook> {
   const answers = await Promise.all(
@@ -64,7 +64,8 @@ export async function lookAtFrame(cdp: Pick<CdpClient, "send">, contexts: readon
       }
     }),
   );
-  return answers.find((a) => typeof a === "object") ?? answers.find((a) => a !== "absent") ?? "absent";
+  // One that did not answer may yet be the artifact's own.
+  return answers.find((a) => typeof a === "object") ?? (["busy", "malformed"] as const).find((a) => answers.includes(a)) ?? "absent";
 }
 
 /**

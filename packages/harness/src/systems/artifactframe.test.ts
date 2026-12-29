@@ -25,6 +25,7 @@ describe("the artifact's frame", () => {
   it("is found past contexts that have gone or are too busy to answer", async () => {
     expect(await lookAtFrame(tab({ 1: [GONE], 2: [LATE], 3: [LOADED] }), at(1, 2, 3))).toEqual({ at: { sessionId: "s", id: 3 }, ...LOADED });
     expect(await lookAtFrame(tab({ 1: [null], 2: [LATE] }), at(1, 2))).toBe("busy");
+    expect(await lookAtFrame(tab({ 1: ["malformed"], 2: [LATE] }), at(1, 2))).toBe("busy");
     expect(await lookAtFrame(tab({ 1: [null], 2: [GONE] }), at(1, 2))).toBe("absent");
   });
 

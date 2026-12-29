@@ -82,6 +82,9 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
   }, 45_000);
 });
 
+/** A page still loading for 1.5 s with a frame of its own in it that has loaded; then it has the bridge and is complete. */
+const NESTING = `<!doctype html><html><body><script>document.open();document.write("<iframe srcdoc='<p>Inside</p>'></iframe>");setTimeout(function(){document.documentElement.dataset.kind="page";window.kos={};document.close()},1500)</script></body></html>`;
+
 /** Chrome's word of this kind heard a second late, as from a machine with no time for it. */
 function heardLate(late: (e: CdpEvent) => boolean): { mockRestore(): void } {
   const on = CdpClient.prototype.on;
@@ -113,6 +116,18 @@ describe.skipIf(!chrome)("the artifact's frame on a slow machine", () => {
   it("says a page left, not that it is malformed, when the word of it comes late", async () => {
     late = heardLate((e) => e.method === "Runtime.bindingCalled" && /"left"/.test(String((e.params as { payload?: unknown }).payload)));
     expectPlanted("leaving", await checker.check("leaving"));
+  }, 45_000);
+
+  it("does not take a frame the page holds, loaded before the page itself, for the page", async () => {
+    await checker.withBrowser(async ({ cdp }) => {
+      const tab = await SealedTab.open(cdp, { scripts: true, offline: true, track: () => undefined }, () => undefined);
+      try {
+        await tab.navigate(hostDocument(wrapperDocument(NESTING)));
+        expect(await startedFrame(cdp, tab.contexts, () => false)).toMatchObject({ loaded: true });
+      } finally {
+        await tab.close();
+      }
+    });
   }, 45_000);
 
   it("says malformed at once of a frame that has loaded without the bridge", async () => {
