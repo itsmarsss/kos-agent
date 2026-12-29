@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement, type ReactNode, type WheelEvent } from "react";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap } from "@kos/kit";
+import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap, Leaves } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 import { useSignedUrl } from "./signed.js";
@@ -194,74 +194,76 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
   return (
     <AnimatePresence>
       {open && picture && (
-        <m.div
-          ref={box}
-          className="lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Step picture"
-          tabIndex={-1}
-          onKeyDown={onKeyDown}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={ease}
-        >
-          {/* A press on the dim, not the picture or its controls, closes it. */}
-          <div className="lightbox-dim" onClick={onClose} />
-          <div className="lightbox-bar">
-            <span className="lightbox-count" aria-live="polite">
-              {pictures.length > 1 ? `${index! + 1} of ${pictures.length}` : ""}
-            </span>
-            <div className="lightbox-actions">
-              <a className="icon-btn" href={src} download={downloadName(picture.at)} aria-label="Download" title="Download">
-                <DownloadIcon title="" />
-              </a>
-              <IconButton label={copied ? "Copied" : "Copy image"} onClick={copy}>
-                <CopyIcon title="" />
-              </IconButton>
-              <IconButton label="Close" onClick={onClose}>
-                <CloseIcon title="" />
-              </IconButton>
+        <Leaves>
+          <m.div
+            ref={box}
+            className="lightbox"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Step picture"
+            tabIndex={-1}
+            onKeyDown={onKeyDown}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={ease}
+          >
+            {/* A press on the dim, not the picture or its controls, closes it. */}
+            <div className="lightbox-dim" onClick={onClose} />
+            <div className="lightbox-bar">
+              <span className="lightbox-count" aria-live="polite">
+                {pictures.length > 1 ? `${index! + 1} of ${pictures.length}` : ""}
+              </span>
+              <div className="lightbox-actions">
+                <a className="icon-btn" href={src} download={downloadName(picture.at)} aria-label="Download" title="Download">
+                  <DownloadIcon title="" />
+                </a>
+                <IconButton label={copied ? "Copied" : "Copy image"} onClick={copy}>
+                  <CopyIcon title="" />
+                </IconButton>
+                <IconButton label="Close" onClick={onClose}>
+                  <CloseIcon title="" />
+                </IconButton>
+              </div>
             </div>
-          </div>
-          <div className="lightbox-stage">
-            <m.div key={picture.src} className="lightbox-frame" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={spring}>
-            <img
-              className={`lightbox-img${view.scale > 1 ? " is-zoomed" : ""}`}
-              src={src}
-              onError={() => picture.unsigned && signed.again()}
-              alt={picture.caption ?? "What this step saw"}
-              draggable={false}
-              onPointerDown={down}
-              onPointerMove={move}
-              onPointerUp={up}
-              onPointerCancel={() => {
-                pointers.current.clear();
-                gesture.current = null;
-              }}
-              onWheel={wheel}
-              style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
-            />
-            </m.div>
-          </div>
-          {pictures.length > 1 && (
-            <>
-              <IconButton className="lightbox-prev" label="Previous picture" disabled={index === 0} onClick={() => go(index! - 1)}>
-                <ChevronLeft title="" />
-              </IconButton>
-              <IconButton className="lightbox-next" label="Next picture" disabled={index === pictures.length - 1} onClick={() => go(index! + 1)}>
-                <ChevronRight title="" />
-              </IconButton>
-            </>
-          )}
-          {(picture.caption || picture.at) && (
-            <p className="lightbox-caption">
-              {picture.caption}
-              {picture.at && <span className="lightbox-time">{new Date(picture.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
-            </p>
-          )}
-        </m.div>
+            <div className="lightbox-stage">
+              <m.div key={picture.src} className="lightbox-frame" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={spring}>
+              <img
+                className={`lightbox-img${view.scale > 1 ? " is-zoomed" : ""}`}
+                src={src}
+                onError={() => picture.unsigned && signed.again()}
+                alt={picture.caption ?? "What this step saw"}
+                draggable={false}
+                onPointerDown={down}
+                onPointerMove={move}
+                onPointerUp={up}
+                onPointerCancel={() => {
+                  pointers.current.clear();
+                  gesture.current = null;
+                }}
+                onWheel={wheel}
+                style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+              />
+              </m.div>
+            </div>
+            {pictures.length > 1 && (
+              <>
+                <IconButton className="lightbox-prev" label="Previous picture" disabled={index === 0} onClick={() => go(index! - 1)}>
+                  <ChevronLeft title="" />
+                </IconButton>
+                <IconButton className="lightbox-next" label="Next picture" disabled={index === pictures.length - 1} onClick={() => go(index! + 1)}>
+                  <ChevronRight title="" />
+                </IconButton>
+              </>
+            )}
+            {(picture.caption || picture.at) && (
+              <p className="lightbox-caption">
+                {picture.caption}
+                {picture.at && <span className="lightbox-time">{new Date(picture.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
+              </p>
+            )}
+          </m.div>
+        </Leaves>
       )}
     </AnimatePresence>
   );

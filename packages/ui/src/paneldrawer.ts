@@ -1,5 +1,5 @@
-import { useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
-import { useEffect, useLayoutEffect, useMemo, useState, type RefObject } from "react";
+import { motionStill, springCurve, useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { useBackCloses } from "./backcloses.js";
 
@@ -57,10 +57,11 @@ export function panelWidthFor(wanted: number, room: number, list: number, least:
 /**
  * The panel's own element's state: slid shut it is inert, out of the tab
  * order and the reader's view (aria-hidden alone left Tab landing on its
- * buttons in a column no wider than its border); a drawer it is a modal.
+ * buttons in a column no wider than its border); a drawer it is a modal,
+ * until it is shut and on its way out.
  */
 export function panelFrame(hidden: boolean, modal: boolean): { inert?: boolean; role?: "dialog"; "aria-modal"?: boolean } {
-  return { ...(hidden ? { inert: true } : {}), ...(modal ? { role: "dialog", "aria-modal": true } : {}) };
+  return { ...(hidden ? { inert: true } : {}), ...(modal && !hidden ? { role: "dialog", "aria-modal": true } : {}) };
 }
 
 /**
@@ -68,13 +69,54 @@ export function panelFrame(hidden: boolean, modal: boolean): { inert?: boolean; 
  * from the foot, as every other drawer is there.
  */
 export function usePanelSheet(modal: boolean): string {
-  return useSheetMode() && modal ? " kos-sheet kos-sheet--rise" : "";
+  return useSheetMode() && modal ? " kos-sheet" : "";
 }
 
 export interface PanelDrawer {
   open: boolean;
+  /** Drawn as a drawer: open, or on its way out. */
+  drawn: boolean;
   toggle: () => void;
   close: () => void;
+}
+
+/**
+ * The panel's travel as a drawer, the kit's (`fromSide`, `fromFoot`): in from
+ * the page's side, or from a phone's foot, and back out, on the one spring;
+ * turned round, it goes from where it is. Scripted, as the panel is the
+ * column's own element and stays in the page: `drawn` holds it a drawer until
+ * it is out. Asked to move less, it is there and gone at once.
+ */
+function useTravel(panel: RefObject<HTMLElement | null>, open: boolean, foot: boolean, fits: boolean): boolean {
+  const [held, setHeld] = useState(open);
+  if (open && !held) setHeld(true);
+  const run = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    const el = panel.current;
+    const from = run.current && el ? getComputedStyle(el).transform : undefined;
+    const rest = (): void => {
+      run.current?.cancel();
+      run.current = null;
+    };
+    if (!held) return rest();
+    const gone = (): void => {
+      setHeld(false);
+      // Where a finger let go of it is not where it opens next.
+      if (el) el.style.translate = el.style.transition = "";
+    };
+    if (!el || fits || motionStill() || typeof el.animate !== "function") {
+      rest();
+      return open ? undefined : gone();
+    }
+    const out = foot ? "translateY(100%)" : "translateX(100%)";
+    const { easing, ms } = springCurve();
+    rest();
+    // Held at its end, so it is not back at rest for the frame before it is taken out.
+    const going = el.animate([{ transform: from ?? (open ? out : "none") }, { transform: open ? "none" : out }], { duration: ms, easing: CSS.supports("animation-timing-function", "linear(0, 1)") ? easing : "ease-out", fill: "both" });
+    run.current = going;
+    going.onfinish = () => (open ? rest() : gone());
+  }, [open, held, fits]);
+  return held && !fits;
 }
 
 /**
@@ -106,5 +148,6 @@ export function usePanelDrawer(root: RefObject<HTMLElement | null>, fits: boolea
   const sheet = useSheetMode();
   useSheetDrag(panel, open && sheet, close);
   useBackCloses(open, close);
-  return { open, toggle: () => setOpen((v) => !v), close };
+  const drawn = useTravel(panel, open, sheet, fits);
+  return { open, drawn, toggle: () => setOpen((v) => !v), close };
 }

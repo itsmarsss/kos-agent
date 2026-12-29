@@ -7,7 +7,7 @@
  * tokens; each app loads it beside its own stylesheet.
  */
 
-export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageMove, rise, spring, stagger, usePageArrive } from "./motion.js";
+export { arrive, card, ease, float, fromFoot, fromSide, fromTop, hover, inPlace, listItem, pageMove, rise, spring, stagger, usePageArrive } from "./motion.js";
 export {
   AgentFaces,
   EYES,
@@ -79,6 +79,9 @@ export { EmptyChat, type EmptyChatProps } from "./EmptyChat.js";
 export { CHAT_LINE_ID, ChatHead, ChatHeadButton, showWaiting, type ChatHeadProps } from "./ChatHead.js";
 export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announcer.js";
 export { clearToasts, toast, TOAST_ACTION_MS, toastDuration, TOAST_MS, ToastHost, toastWords, type ToastAction, type ToastHandle, type ToastLink, type ToastOptions, type ToastVariant } from "./Toast.js";
+export { springCurve } from "./springCurve.js";
+export { motionStill } from "./still.js";
+export { Leaves } from "./Leaves.js";
 export { restoreFocus, tabStops, useFocusTrap, type FocusTrapOptions } from "./useFocusTrap.js";
 export { openLayer, sheetOpen, type Layer } from "./layers.js";
 export { markChanged, useSheetDrag, useSheetMode } from "./sheetDrag.js";

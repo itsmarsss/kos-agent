@@ -133,7 +133,7 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
     expect(over.foot).toBeLessThanOrEqual(over.sheet);
     await shoot("sheet-390");
     await value(`(document.querySelector(".drawer .sheet-head button").click(), true)`);
-    await until(`!!document.querySelector(".drawer-backdrop[data-leaving]")`);
+    await until(`!!document.querySelector("[data-leaving] > .drawer-backdrop")`);
     const { top, covered } = await value<Lies>(LIES);
     expect([top, covered]).toEqual([64, []]);
     expect(await value(`document.elementFromPoint(150, 28).className`)).toBe("chat-head-open");

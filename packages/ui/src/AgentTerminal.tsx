@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { m } from "motion/react";
+import { m, useIsPresent } from "motion/react";
 
-import { ChevronDown, ChevronRight, ease, spring, StatusDot, useDismiss } from "@kos/kit";
+import { ChevronDown, ChevronRight, ease, fromSide, spring, StatusDot, useDismiss } from "@kos/kit";
 
 import { api, type BuildRecord, type PendingAction } from "./api.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -147,6 +147,7 @@ export function AgentTerminal({
   onDecide: (pendingId: number, approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   deciding: ReadonlySet<number>;
 }): ReactElement {
+  const here = useIsPresent();
   const [build, setBuild] = useState<BuildRecord | null>(null);
   const [waiting, setWaiting] = useState<PendingAction[]>([]);
   const [say, setSay] = useState("");
@@ -200,7 +201,7 @@ export function AgentTerminal({
   }, [build?.events.length, stick]);
 
   // A sheet over the page: Escape closes it, after any menu open in it.
-  useDismiss(true, onClose, { away: false, scroll: false, resize: false, escape: "dialog" });
+  useDismiss(here, onClose, { away: false, scroll: false, resize: false, escape: "dialog" });
 
   const live = build?.status === "running" || build?.status === "waiting";
 
@@ -226,23 +227,9 @@ export function AgentTerminal({
      * page, and going from one agent to the next meant closing and reopening.
      * Full screen is still a click away for when the log is the whole task.
      */
-    <m.div
-      className={`term-wrap ${full ? "is-full" : ""}`}
-      role="dialog"
-      aria-label="Build log"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={ease}
-    >
-      <div className="term-backdrop" onClick={onClose} />
-      <m.div
-        className="term"
-        initial={{ x: 28, opacity: 0 }}
-        animate={{ x: 0, opacity: 1 }}
-        exit={{ x: 28, opacity: 0 }}
-        transition={spring}
-      >
+    <m.div className={`term-wrap ${full ? "is-full" : ""}`} role="dialog" aria-label="Build log" initial="hidden" animate="show" exit="hidden">
+      <m.div className="term-backdrop" onClick={onClose} variants={{ hidden: { opacity: 0 }, show: { opacity: 1 } }} transition={ease} />
+      <m.div className="term" variants={fromSide} transition={spring}>
         <header className="term-head">
           <StatusDot state={buildDot(build?.status ?? "done")} label={build?.status ?? "done"} />
           <span className="term-dir">{build?.dir ?? "…"}</span>

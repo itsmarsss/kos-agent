@@ -550,10 +550,20 @@ fingertip does not scale with the density setting.
   to the next row brings it in on the rise, so one ask is never taken for the
   last. The kit's `ListLayout` does both; a page asks for nothing.
 - Content arrives with a fade and an 8 px rise; something that floats (a
-  menu, a popover, a sheet) with a fade and a scale from 0.98. A phone's
+  menu, a popover, a dialog) with a fade and a scale from 0.98. A drawer on
+  the window's side travels in from past the right edge on the spring and
+  back out past it (`fromSide`), never fading; only the dim fades. A phone's
   sheet from the foot rises from the window's edge on the spring and goes
   back down it (`fromFoot`), never fading; a finger moves it by its
   `translate`, apart from the transform its animation writes.
+- What opens over the page also leaves it: a drawer, a dialog, a menu or a
+  popover is opened and shut by its `open`, or stands in an `AnimatePresence`,
+  never drawn only while there is something to show, which takes it out at
+  once. It leaves with the title and content it had, and shut part way in it
+  turns round from where it is. Leaving, it takes nothing: no press, no key,
+  no focus, which has gone back to what opened it (the kit's `Leaves`, the
+  one child of its `AnimatePresence`), and the page under it is pressed at
+  once (`leaving.test.ts`, `drawers.chrome.test.ts`).
 - Nothing waits on an animation to finish; reduced motion turns them off:
   motion's own through `MotionConfig reducedMotion="user"` at each app's
   root, and every CSS animation and transition by one rule in `kit.css`.

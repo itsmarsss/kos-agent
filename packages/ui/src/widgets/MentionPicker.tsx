@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { createPortal } from "react-dom";
+import { m, useIsPresent } from "motion/react";
+import { ease, float, Leaves } from "@kos/kit";
 
 import { api, type PageSummary } from "../api.js";
 
@@ -29,6 +31,8 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
   const [query, setQuery] = useState("");
   const [pick, setPick] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  /** Shut already, and drawn a moment longer as it fades: it has nothing more to answer. */
+  const here = useIsPresent();
 
   useEffect(() => {
     let live = true;
@@ -48,6 +52,7 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
 
   // Closed when the owner goes elsewhere: a press outside it, focus leaving it, or the window losing focus (a press back in the doc's frame does that).
   useEffect(() => {
+    if (!here) return undefined;
     const away = (e: PointerEvent): void => {
       if (!box.current?.contains(e.target as Node)) onClose(false);
     };
@@ -58,7 +63,7 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
       document.removeEventListener("pointerdown", away, true);
       window.removeEventListener("blur", left);
     };
-  }, [onClose]);
+  }, [onClose, here]);
 
   /** Tab cycles within the picker while it is open: its field, then its rows. */
   const trap = (e: KeyboardEvent<HTMLDivElement>): void => {
@@ -75,63 +80,70 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
 
   // On the page's body, as the other menus are: a scrolling ancestor isolates its stacking, and a later sibling (the composer) would draw over it.
   return createPortal(
-    <div
-      className="mention-picker"
-      ref={box}
-      style={{ left, top }}
-      role="dialog"
-      aria-label="Mention an artifact"
-      onKeyDown={trap}
-      onBlur={(e) => {
-        if (!box.current?.contains(e.relatedTarget as Node | null) && e.relatedTarget !== null) onClose(false);
-      }}
-    >
-      <input
-        autoFocus
-        className="mention-picker-search"
-        placeholder="Mention an artifact…"
-        value={query}
-        role="combobox"
-        aria-expanded="true"
-        aria-controls="mention-picker-list"
-        aria-activedescendant={shown[pick] ? `mention-${shown[pick].id}` : undefined}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setPick(0);
+    <Leaves back={false}>
+      <m.div
+        className="mention-picker"
+        variants={float}
+        initial="hidden"
+        animate="show"
+        exit="hidden"
+        transition={ease}
+        ref={box}
+        style={{ left, top }}
+        role="dialog"
+        aria-label="Mention an artifact"
+        onKeyDown={trap}
+        onBlur={(e) => {
+          if (here && !box.current?.contains(e.relatedTarget as Node | null) && e.relatedTarget !== null) onClose(false);
         }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            if (shown.length) setPick((pick + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length);
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            if (shown[pick]) onPick(shown[pick]);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onClose(true);
-          }
-        }}
-      />
-      <div id="mention-picker-list" role="listbox" aria-label="Artifacts">
-        {all === undefined && <p className="mention-picker-none">Loading…</p>}
-        {all !== undefined && !shown.length && <p className="mention-picker-none">No artifact by that name</p>}
-        {shown.map((p, i) => (
-          <button
-            key={p.id}
-            id={`mention-${p.id}`}
-            type="button"
-            role="option"
-            aria-selected={i === pick}
-            className={i === pick ? "on" : undefined}
-            onMouseMove={() => setPick(i)}
-            onClick={() => onPick(p)}
-          >
-            <span>{p.title}</span>
-            <small>{KIND[p.artifactKind] ?? "Page"}</small>
-          </button>
-        ))}
-      </div>
-    </div>,
+      >
+        <input
+          autoFocus
+          className="mention-picker-search"
+          placeholder="Mention an artifact…"
+          value={query}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="mention-picker-list"
+          aria-activedescendant={shown[pick] ? `mention-${shown[pick].id}` : undefined}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPick(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              if (shown.length) setPick((pick + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length);
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              if (shown[pick]) onPick(shown[pick]);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onClose(true);
+            }
+          }}
+        />
+        <div id="mention-picker-list" role="listbox" aria-label="Artifacts">
+          {all === undefined && <p className="mention-picker-none">Loading…</p>}
+          {all !== undefined && !shown.length && <p className="mention-picker-none">No artifact by that name</p>}
+          {shown.map((p, i) => (
+            <button
+              key={p.id}
+              id={`mention-${p.id}`}
+              type="button"
+              role="option"
+              aria-selected={i === pick}
+              className={i === pick ? "on" : undefined}
+              onMouseMove={() => setPick(i)}
+              onClick={() => onPick(p)}
+            >
+              <span>{p.title}</span>
+              <small>{KIND[p.artifactKind] ?? "Page"}</small>
+            </button>
+          ))}
+        </div>
+      </m.div>
+    </Leaves>,
     document.body,
   );
 }

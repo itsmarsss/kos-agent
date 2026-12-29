@@ -651,8 +651,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   /* Over the strip of dimmed page a drawer's sheet leaves at the top, whatever bar is under it. */
   body:has(.drawer.kos-sheet) .kos-toasts { top: calc(0.5rem + env(safe-area-inset-top, 0px)); }
   /* As the sheet goes, the head under it is a finger's again, and the toasts are back under that. */
-  body:has(.drawer-backdrop[data-leaving]):not(:has(.drawer-backdrop:not([data-leaving]))) .kos-toasts { top: var(--toast-at); }
-  .drawer-backdrop[data-leaving] { pointer-events: none; }
+  body:has([data-leaving] > .drawer-backdrop):not(:has(.kos-leaves:not([data-leaving]) > .drawer-backdrop)) .kos-toasts { top: var(--toast-at); }
 }
 
 /* KOS not there for this tab: a pill held at the top of the page, over it
@@ -2260,11 +2259,12 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
     background: var(--bg);
     box-shadow: var(--float);
     outline: none;
-    animation: panel-drawer-in 180ms cubic-bezier(0.32, 0.72, 0, 1);
   }
+  /* As it travels (paneldrawer.ts) what is past the page's edge is cut, and no focus put in it scrolls the page to it. */
+  .chats.is-project.is-panel-drawer { overflow: clip; }
   .chats.is-project .artifact-strip { display: block; }
 }
-.chats-panel-backdrop { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.35); animation: panel-backdrop-in 180ms ease-out; }
+.chats-panel-backdrop { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.35); }
 /* A phone: the panel is a sheet from the foot (kit.css's .kos-sheet), as every drawer is there, the chat's bar still in sight over it; its backdrop is every pixel beside it, so a tap anywhere off it shuts it. */
 @media (max-width: 640px) {
   .chats-panel-backdrop { position: fixed; z-index: 69; bottom: auto; height: var(--window-h); }
@@ -2280,7 +2280,6 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
     padding: 18px calc(var(--safe-right, 0px) + var(--panel-inset-r)) calc(var(--safe-bottom, 0px) + 12px) calc(var(--safe-left, 0px) + var(--panel-inset-l));
     border: 0;
     border-top: 1px solid var(--line-strong);
-    animation: kos-sheet-rise 260ms cubic-bezier(0.32, 0.72, 0, 1);
   }
   /* The sheet is as tall as what it holds up to its bound, then scrolls: nothing in it is squeezed to fit. */
   .chats.is-project.is-panel-drawer .project-panel > * { flex-shrink: 0; }
@@ -2290,11 +2289,6 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   /* A phone's chevron is a finger high, a row's whole height: a folder's row and a file's are as high, the first with no hairline too. */
   .finder-list--compact .list-rows > .list-row.list-row--compact { min-height: 46px; }
   .finder-list--compact .list-rows > .list-row > .list-row-trail { margin-top: 0; }
-}
-@keyframes panel-drawer-in { from { opacity: 0; transform: translateX(16px); } }
-@keyframes panel-backdrop-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .chats.is-project.is-panel-drawer .project-panel, .chats-panel-backdrop { animation: none; }
 }
 .chats-list { min-width: 0; }
 .chats.is-collapsed .chats-list {
@@ -4617,8 +4611,6 @@ a.health {
 .drawer {
   width: min(40rem, 100vw);
   height: 100%;
-  /* It scales from the edge it hangs by, so it never shows detached from the window's side. */
-  transform-origin: 100% 50%;
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -4627,8 +4619,6 @@ a.health {
 }
 
 .drawer--wide { width: min(56rem, 100vw); }
-/* A sheet floats in with a fade and a scale from 0.98, held at the edge it hangs from. */
-.drawer { transform-origin: right center; }
 
 .drawer-body {
   flex: 1;
@@ -4644,7 +4634,6 @@ a.health {
     max-height: calc(100% - var(--safe-top, 0px) - 3.75rem);
     border-left: 0;
     border-top: 1px solid var(--line-strong);
-    transform-origin: 50% 100%;
   }
   .drawer.kos-sheet > .drawer-body { min-height: 0; }
 }
@@ -4915,9 +4904,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
   border-radius: var(--r-lg);
   box-shadow: var(--float);
   overflow: hidden;
-  animation: recall-in 140ms ease-out;
 }
-@keyframes recall-in { from { opacity: 0; transform: translateY(4px); } }
 .recall-scrim { display: none; }
 .recall-head { flex: none; display: flex; flex-direction: column; gap: 0.6rem; padding: 0.8rem 0.9rem 0.7rem 1rem; border-bottom: 1px solid var(--line); }
 .recall-head-top { display: flex; align-items: center; gap: 0.5rem; }
@@ -4986,7 +4973,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
   .recall-pop { left: 0; right: 0; bottom: 0; width: auto; max-height: min(80dvh, calc(100% - 3rem)); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: var(--safe-bottom, 0px); }
   .recall-open { margin-left: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .recall-pop { animation: none; } .recall-item { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .recall-item { transition: none; } }
 
 /* —— the shell: a sidebar and the page —— */
 .app {
@@ -5516,7 +5503,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   box-shadow: var(--float);
-  animation: quickask-in 140ms ease-out;
 }
 .browserwin.is-driving { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim), var(--float); }
 .browserwin-head {
@@ -5550,9 +5536,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .browserwin:focus { outline: none; }
 .is-driving .browserwin-canvas { cursor: crosshair; }
 .browserwin-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1.5rem; text-align: center; color: var(--muted); font-size: var(--text-md); }
-.browserwin.is-max { animation: none; }
 .browserwin.is-max .browserwin-head { cursor: default; }
-.browserwin.is-fullscreen { left: 0; top: 0; width: 100vw; height: 100vh; border: 0; border-radius: 0; animation: none; }
+.browserwin.is-fullscreen { left: 0; top: 0; width: 100vw; height: 100vh; border: 0; border-radius: 0; }
 .browserwin.is-fullscreen .browserwin-body { border-radius: 0; }
 .browserwin-tabs { display: flex; gap: 0.25rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .browserwin-follow {

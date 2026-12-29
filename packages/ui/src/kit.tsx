@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactElement, type React
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, useDismiss, useFocusTrap } from "@kos/kit";
+import { ease, useDismiss, useFocusTrap, Leaves } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 import { offOwnLayer } from "./navhistory.js";
@@ -181,40 +181,42 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
       {createPortal(
         <AnimatePresence>
           {at && (
-            <m.div
-              className="kos-pop confirm-pop"
-              ref={pop}
-              role="alertdialog"
-              aria-modal="true"
-              aria-label={label}
-              aria-describedby={textId}
-              style={{ top: at.top, left: at.left }}
-              initial={{ opacity: 0, scale: 0.96, y: -4 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: -3 }}
-              transition={ease}
-            >
-              <p className="confirm-text" id={textId}>
-                {text}
-              </p>
-              {/* Cancel first and with the focus, what it confirms last in danger: one stray Enter never destroys. */}
-              <div className="confirm-acts">
-                <button type="button" className="btn btn--sm btn--ghost" autoFocus onClick={close}>
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--sm btn--danger"
-                  onClick={() => {
-                    close();
-                    // Once its own Back entry is gone (the drawer under it keeps its own): a confirm that leaves starts from the entry under the question's.
-                    offOwnLayer(onConfirm);
-                  }}
-                >
-                  {confirmLabel ?? label}
-                </button>
-              </div>
-            </m.div>
+            <Leaves>
+              <m.div
+                className="kos-pop confirm-pop"
+                ref={pop}
+                role="alertdialog"
+                aria-modal="true"
+                aria-label={label}
+                aria-describedby={textId}
+                style={{ top: at.top, left: at.left }}
+                initial={{ opacity: 0, scale: 0.96, y: -4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.97, y: -3 }}
+                transition={ease}
+              >
+                <p className="confirm-text" id={textId}>
+                  {text}
+                </p>
+                {/* Cancel first and with the focus, what it confirms last in danger: one stray Enter never destroys. */}
+                <div className="confirm-acts">
+                  <button type="button" className="btn btn--sm btn--ghost" autoFocus onClick={close}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--danger"
+                    onClick={() => {
+                      close();
+                      // Once its own Back entry is gone (the drawer under it keeps its own): a confirm that leaves starts from the entry under the question's.
+                      offOwnLayer(onConfirm);
+                    }}
+                  >
+                    {confirmLabel ?? label}
+                  </button>
+                </div>
+              </m.div>
+            </Leaves>
           )}
         </AnimatePresence>,
         document.body,

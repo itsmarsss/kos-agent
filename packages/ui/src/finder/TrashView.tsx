@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 
-import { Menu, Row, RowGroup, SheetFoot, When } from "@kos/kit";
+import { Row, RowGroup, SheetFoot, When } from "@kos/kit";
 import { bytesWords } from "@kos/shared";
 
 import { api, type TrashedFile } from "../api.js";
@@ -9,6 +9,7 @@ import { ConfirmButton } from "../kit.js";
 import { Modal } from "../Modal.js";
 import { parentOf } from "./model.js";
 import { toneOf } from "./rows.js";
+import { FinderMenu } from "./Menu.js";
 
 /**
  * The trash, on the kit's rows: what was moved there, from where and when,
@@ -81,19 +82,19 @@ export function TrashView({ onChanged, onDone, onError, onCount, where }: { onCh
           ))}
         </RowGroup>
       )}
-      {menu && (
-        <Menu
-          open
-          at={menu.at}
-          label={`Actions for ${menu.item.name}`}
-          className="finder-menu"
-          onClose={() => setMenu(null)}
-          items={[
-            { label: "Restore", act: () => restore(menu.item) },
-            { label: "Delete forever", act: () => setAsking(menu.item), danger: true, divided: true },
-          ]}
-        />
-      )}
+      <FinderMenu
+        open={
+          menu && {
+            at: menu.at,
+            label: `Actions for ${menu.item.name}`,
+            items: [
+              { label: "Restore", act: () => restore(menu.item) },
+              { label: "Delete forever", act: () => setAsking(menu.item), danger: true, divided: true },
+            ],
+          }
+        }
+        onClose={() => setMenu(null)}
+      />
       <Modal
         open={asking !== null}
         size="sm"
