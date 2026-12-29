@@ -123,6 +123,34 @@ describe("what a turn's steps saw", () => {
     }
   });
 
+  it("comes though KOS was back before its fresh address was known to have failed", async () => {
+    let said: (up: boolean) => void = () => undefined;
+    const watching = vi.spyOn(socket, "onState").mockImplementation((listener) => {
+      said = listener;
+      listener(true);
+      return () => undefined;
+    });
+    const working = fetch;
+    try {
+      const { container: c } = render(<TurnSteps items={[shot(1)]} place={`p${place++}`} />);
+      come(frames(c)[0]!);
+      await waitFor(() => expect(src(frames(c)[0]!)).toBe("/signed/1"));
+      let fail: (why: Error) => void = () => undefined;
+      vi.stubGlobal("fetch", () => new Promise((_, no) => (fail = no)));
+      fireEvent.error(c.querySelector(".step-picture img")!);
+      act(() => said(false));
+      vi.stubGlobal("fetch", working);
+      act(() => said(true));
+      await act(async () => fail(new TypeError("Failed to fetch")));
+      // The address it has is tried again; refused, a fresh one is asked for.
+      expect(src(frames(c)[0]!)).toBe("/signed/1");
+      fireEvent.error(c.querySelector(".step-picture img")!);
+      await waitFor(() => expect(src(frames(c)[0]!)).toBe("/signed/2"));
+    } finally {
+      watching.mockRestore();
+    }
+  });
+
   it("ask for no more addresses once gone", async () => {
     vi.useFakeTimers();
     try {

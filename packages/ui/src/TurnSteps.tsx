@@ -165,9 +165,9 @@ function StepShot({ id, caption, at }: { id: number; caption: string; at: number
     setFailed(src);
     setLost(!again());
   };
-  // KOS may only have been away, as through a restart: asked again once it is back.
+  // KOS may only have been away, as through a restart: asked again once it is back, whether or not it was said to be gone by then.
   useEffect(() => {
-    if (!gone) return;
+    if (loaded) return;
     let up: boolean | undefined;
     return socket.onState((now) => {
       const back = now && up === false;
@@ -177,7 +177,7 @@ function StepShot({ id, caption, at }: { id: number; caption: string; at: number
       setLost(false);
       afresh();
     });
-  }, [gone, afresh]);
+  }, [loaded, afresh]);
   return <StepPicture ref={frame} src={drawn} gone={gone} address={address} caption={caption} at={at} onLoad={() => setLoaded(true)} onError={onError} />;
 }
 
