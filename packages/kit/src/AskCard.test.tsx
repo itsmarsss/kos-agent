@@ -755,7 +755,7 @@ describe("what a yes does past the title", () => {
     const args = { id: 3, skill: "look", script: "line();\n".repeat(90), tables: "none", hash: "ab" };
     const onDecide = vi.fn();
     const pressRef = createRef<AskPress>();
-    const card = (given: Record<string, unknown>): ReactElement => <AskCard view={askView({ tool: "cron.set_check", args: given })} tool="cron.set_check" args={given} onDecide={onDecide} pressRef={pressRef} />;
+    const card = (given: Record<string, unknown>) => <AskCard view={askView({ tool: "cron.set_check", args: given })} tool="cron.set_check" args={given} onDecide={onDecide} pressRef={pressRef} />;
     const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     const { rerender } = render(card(args));
     const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });

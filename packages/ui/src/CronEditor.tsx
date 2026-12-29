@@ -515,7 +515,7 @@ export function CronEditor({
           </Field>
         )}
         {type === "self_prompt" && (scripts.length > 0 || check) && (
-          <Field label="Check first" hint={check ? (checked && check === job?.check ? checked : "KOS starts only when it has news.") : undefined}>
+          <Field label="Check first" hint={checked && check === job?.check ? checked : undefined}>
             <Select
               className="settings-select"
               label="Script that checks first"
@@ -523,7 +523,7 @@ export function CronEditor({
               options={[
                 { value: "", label: "None" },
                 ...scripts.map((s) => ({ value: s.name, label: s.name, hint: s.description })),
-                ...(check && !scripts.some((s) => s.name === check) ? [{ value: check, label: check, hint: "off or not promoted" }] : []),
+                ...(check && !scripts.some((s) => s.name === check) ? [{ value: check, label: check, hint: "not usable" }] : []),
               ]}
               onChange={setCheck}
             />
