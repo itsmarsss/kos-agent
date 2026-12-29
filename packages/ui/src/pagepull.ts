@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 
-import { motionStill, movedAlready, pageMoved, PHONE_WIDTH, placePull, slide, watchPull } from "@kos/kit";
+import { motionStill, movedAlready, pageMoved, placePull, slide, watchPull } from "@kos/kit";
 
 import { onUnauthorized } from "./api.js";
 import { entryKey, onArrive, overPage, sender, type Sender } from "./navhistory.js";
@@ -64,25 +64,26 @@ export function useSender(): Sender | undefined {
 export interface PagePullOptions {
   /** What holds the page: the shell's main. */
   home: RefObject<HTMLElement | null>;
+  /** The window is a phone's: nowhere else is there an edge to pull from. */
+  phone: boolean;
   /** What the page's bar's Back does, while one shows. */
   press: RefObject<(() => void) | null>;
   /** The page it goes back to, by name. */
   name: string;
 }
 
-export function usePagePull({ home, press, name }: PagePullOptions): void {
+export function usePagePull({ home, phone, press, name }: PagePullOptions): void {
   const latest = useRef({ press, name });
   latest.current = { press, name };
 
   useEffect(() => {
     const el = home.current;
-    if (!el || typeof window.matchMedia !== "function") return undefined;
-    const phone = window.matchMedia(PHONE_WIDTH);
-    let width = window.innerWidth;
+    if (!el || !phone) return undefined;
+    let width = el.offsetWidth;
     // The toolbar coming and going changes the height alone.
     const resized = (): void => {
-      if (window.innerWidth === width) return;
-      width = window.innerWidth;
+      if (el.offsetWidth === width) return;
+      width = el.offsetWidth;
       dropCopies();
     };
     window.addEventListener("resize", resized);
@@ -91,12 +92,14 @@ export function usePagePull({ home, press, name }: PagePullOptions): void {
     const signedOut = onUnauthorized(dropCopies);
     // Told before the page draws the address it is going to, so what is there is the page being left.
     const arrivals = onArrive((a) => {
-      if (!phone.matches || a.pos <= a.from || overPage()) return;
+      if (a.pos <= a.from || overPage()) return;
       const from = sender();
       if (from?.at === a.from) keepCopy(el, from);
     });
 
+    /** The shell's main while a finger has it, the page in it: main has no padding, which would hold a sticky bar that far down. */
     let page: HTMLElement | null = null;
+    const shell = el.parentElement ?? el;
     let under: HTMLElement | null = null;
     let scroll = 0;
     let at = 0;
@@ -116,7 +119,7 @@ export function usePagePull({ home, press, name }: PagePullOptions): void {
       rest();
       under?.remove();
       under = null;
-      el.style.minHeight = "";
+      shell.style.minHeight = "";
       if (was && window.scrollY !== scroll) window.scrollTo(0, scroll);
     };
     const back = (speed: number): void => go(0, -speed, put);
@@ -170,32 +173,32 @@ export function usePagePull({ home, press, name }: PagePullOptions): void {
         cover?.remove();
         if (under === cover) {
           under = null;
-          el.style.minHeight = "";
+          shell.style.minHeight = "";
         }
       };
       requestAnimationFrame(look);
     };
 
     const stopPull = watchPull(el, {
-      ready: () => phone.matches && page === null && under === null && latest.current.press.current !== null && (sender() !== undefined || overPage()),
+      ready: () => page === null && under === null && latest.current.press.current !== null && (sender() !== undefined || overPage()),
       start: () => {
         if (motionStill()) return;
-        page = pageIn(el);
-        if (!page) return;
+        page = el;
         scroll = window.scrollY;
         at = 0;
         const from = sender();
         const shot = from && kept.get(entryKey(from.at));
-        const top = Math.max(0, page.getBoundingClientRect().top + scroll);
+        const top = Math.max(0, el.getBoundingClientRect().top + scroll);
         // The document keeps its height, so the window stays where it is scrolled to.
-        el.style.minHeight = `${el.offsetHeight}px`;
+        shell.style.minHeight = `${shell.offsetHeight}px`;
         under = document.createElement("div");
         under.className = "page-under";
         under.setAttribute("aria-hidden", "true");
         under.inert = true;
-        if (shot) under.append(shot.copy);
-        else under.append(Object.assign(document.createElement("p"), { className: "page-under-name", textContent: from ? latest.current.name : "" }));
-        under.style.paddingTop = `${shot?.top ?? 0}px`;
+        if (shot) {
+          shot.copy.style.marginTop = `${shot.top}px`;
+          under.append(shot.copy);
+        } else under.append(Object.assign(document.createElement("p"), { className: "page-under-name", textContent: from ? latest.current.name : "" }));
         page.before(under);
         if (shot) {
           under.scrollTop = shot.scroll;
@@ -233,5 +236,5 @@ export function usePagePull({ home, press, name }: PagePullOptions): void {
       window.removeEventListener("resize", resized);
       dropCopies();
     };
-  }, [home]);
+  }, [home, phone]);
 }

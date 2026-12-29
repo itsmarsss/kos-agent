@@ -73,9 +73,11 @@ const step = (uaSlide: boolean): void => {
 describe("Back from a phone's chat", () => {
   it("slides a copy of the chat off, taken once for the step", () => {
     const view = render(<Stack shown />);
+    const chat = view.container.querySelector(".chats-view");
     const copies = vi.spyOn(Node.prototype, "cloneNode");
     step(false);
-    expect(copies).toHaveBeenCalledTimes(1);
+    // Each box is copied by itself: the chat's own, once.
+    expect(copies.mock.contexts.filter((e) => e === chat)).toHaveLength(1);
     act(() => view.rerender(<Stack shown={false} />));
     expect(document.querySelector(".chats-view.is-leaving")).not.toBeNull();
     copies.mockRestore();

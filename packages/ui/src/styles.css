@@ -1645,8 +1645,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 
 /* A page pulled from the left edge (pagepull.ts), and the still copy of the one before under it: the window's box each, scrolled
    as the window was, only while they move. */
-.ops-page.is-pulled, .page-under { position: fixed; inset: 0; box-sizing: border-box; overflow: hidden; background: var(--bg); will-change: transform; }
-.ops-page.is-pulled { z-index: 26; top: var(--pulled-top, 0); box-shadow: 0 0 0 1px var(--line), var(--float); }
+.ops.is-pulled, .page-under { position: fixed; inset: 0; box-sizing: border-box; overflow: hidden; background: var(--bg); will-change: transform; }
+.ops.is-pulled { z-index: 26; top: var(--pulled-top, 0); min-height: 0; box-shadow: 0 0 0 1px var(--line), var(--float); }
 .page-under { z-index: 25; pointer-events: none; }
 /* Over the real page while that is drawn. */
 .page-under.is-landing { z-index: 27; }

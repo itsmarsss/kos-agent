@@ -857,7 +857,7 @@ export function App(): React.ReactElement {
   const main = useRef<HTMLElement>(null);
   const press = useRef<(() => void) | null>(null);
   const fromName = from ? placeNamed(from.hash) : "";
-  usePagePull({ home: main, press, name: fromName });
+  usePagePull({ home: main, phone, press, name: fromName });
   const barShell = {
     menu: <PhoneMenuButton className="phonebar-menu page-bar-menu" inboxCount={inboxCount} open={menuOpen} onOpen={() => setMenuOpen(true)} />,
     press,
