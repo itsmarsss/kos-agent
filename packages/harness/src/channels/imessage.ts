@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { askHead, askView, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
+import { askIsCut, askView, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
 
 import { HOST_KEYS } from "./hostkeys.js";
 import { offersAlways } from "./offers.js";
@@ -217,7 +217,7 @@ export interface TextAsk {
 
 /** An ask as a text carries it. */
 export function textAsk(req: ApprovalRequest): TextAsk {
-  return { approvable: askHead(req.args ?? {}) === undefined && approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
+  return { approvable: !askIsCut(req.args ?? {}) && approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
 }
 
 /** What a reply to an ask comes to: the decision to pass on, or why there is none. */
@@ -242,8 +242,8 @@ export function notTaken(why: "too long" | "elsewhere", id: string): string {
 export function approvalText(req: ApprovalRequest): string {
   const text = approvalLines(req).join("\n");
   if (req.fullAccess) return `${text.length > APPROVAL_TEXT_MAX ? `${text.slice(0, APPROVAL_TEXT_MAX)}\u2026` : text}\n${fullAccessElsewhere(req.id)}`;
-  if (text.length > APPROVAL_TEXT_MAX) {
-    return `${text.slice(0, APPROVAL_TEXT_MAX)}…\nToo long to approve here: open the dashboard Inbox to see it whole. Reply "deny ${req.id}" to refuse it.`;
+  if (!textAsk(req).approvable) {
+    return `${text.length > APPROVAL_TEXT_MAX ? `${text.slice(0, APPROVAL_TEXT_MAX)}…` : text}\nToo long to approve here: open the dashboard Inbox to see it whole. Reply "deny ${req.id}" to refuse it.`;
   }
   const answer = offersAlways(req) ? `Reply "approve ${req.id}", "always ${req.id}" to stop asking for this, or "deny ${req.id}".` : `Reply "approve ${req.id}" or "deny ${req.id}".`;
   return `${text}\n${answer}`;
