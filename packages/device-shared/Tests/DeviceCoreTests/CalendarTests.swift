@@ -307,7 +307,7 @@ struct CalendarTests {
     let cut = CalendarRunTally(total: 520, states: ["scheduled": 520], more: true)
     #expect(CalendarRuns.words(cut) == "520+ runs, all to come" && CalendarRuns.count(cut) == "520+")
     // Runs a check found nothing new for are counted apart from the skipped, and so said on their own.
-    let checked = try decode(CalendarRunTally.self, from: #"{"total":24,"states":{"ok":2,"skipped":22},"nothingNew":21}"#)
+    let checked = try decode(CalendarRunTally.self, #"{"total":24,"states":{"ok":2,"skipped":22},"nothingNew":21}"#)
     #expect(CalendarRuns.words(checked) == "24 runs: 2 done, 21 with nothing new, 1 skipped")
     #expect(CalendarWords.outcome(run("n", job: 2, "2026-12-03T14:00:00Z", state: "skipped", error: "nothing new")) == "Nothing new")
     #expect(CalendarWords.outcome(run("s", job: 2, "2026-12-03T14:00:00Z", state: "skipped")) == "Skipped")
