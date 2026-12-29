@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { DeviceStore } from "@kos/computer";
+import { DeviceLan, DeviceStore } from "@kos/computer";
 import { AuditLog, isKernelTable, Workspace } from "@kos/harness";
 
 import { runHost, type RunningHost } from "./host.js";
@@ -98,4 +98,28 @@ describe("a host booting after a restart cut a Mac install short", () => {
       ws.close();
     }
   });
+});
+
+describe("a host whose Wi-Fi listener cannot open", () => {
+  it("starts all the same, and says why", async () => {
+    const saved = { ...process.env };
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "kos-boot-")));
+    process.env.HOME = home;
+    process.env.KOS_DEVICE_LAN = "1";
+    const broken = vi.spyOn(DeviceLan.prototype, "sync").mockRejectedValueOnce(new Error("no interfaces to read"));
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let host: RunningHost | undefined;
+    try {
+      const port = await freePort();
+      host = await runHost({ rootDir: join(home, "ws"), allowedHosts: [], host: "127.0.0.1", port, discord: false, sitesPort: 0 });
+      expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(200);
+      expect(said.mock.calls.flat()).toContain("devices: the Wi-Fi listener did not open: no interfaces to read");
+    } finally {
+      await host?.stop();
+      broken.mockRestore();
+      said.mockRestore();
+      process.env = saved;
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
