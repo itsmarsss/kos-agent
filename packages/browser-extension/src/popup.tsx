@@ -1,6 +1,6 @@
 import { KOS_SEED } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { ChatIcon, ChevronLeft, Chips, Collapse, DrawerRow, Face, Field, GearIcon, GlobeIcon, HandIcon, HiddenIcon, IconButton, Menu, MoreIcon, Pill, PlusIcon, Section, ServerIcon, SettingRow, StatusDot, Switch, Tag, type Tone, arrive, ease, fromTop, pageMove, spring, useOverlayScroll } from "@kos/kit";
+import { ChatIcon, ChevronLeft, Chips, Collapse, DeskMenus, DrawerRow, Face, Field, GearIcon, GlobeIcon, HandIcon, HiddenIcon, IconButton, Menu, MoreIcon, Pill, PlusIcon, Section, ServerIcon, SettingRow, StatusDot, Switch, Tag, type Tone, arrive, ease, fromTop, pageMove, spring, useOverlayScroll } from "@kos/kit";
 import { AnimatePresence, LayoutGroup, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -788,7 +788,9 @@ createRoot(document.getElementById("root")!).render(
     {/* The one spring KOS for Mac moves by, for anything not told otherwise: a section making room, a page. */}
     <MotionConfig reducedMotion="user" transition={spring}>
       <SameCode>
-        <Popup />
+        <DeskMenus.Provider value={true}>
+          <Popup />
+        </DeskMenus.Provider>
       </SameCode>
     </MotionConfig>
   </LazyMotion>,

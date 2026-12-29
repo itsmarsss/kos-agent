@@ -40,6 +40,11 @@ type Filter = "all" | "on" | "failing";
 
 const isUpkeep = (c: CronJob): boolean => c.name.startsWith("kos.");
 const blobOf = (c: CronJob): string | undefined => (c.name.startsWith("blob.") ? c.name.slice(5) : undefined);
+/** What it is, before its name: its blob's face, a wrench for KOS's upkeep, a clock. */
+const markOf = (c: CronJob, face: FaceLook | undefined): ReactElement => {
+  const blob = blobOf(c);
+  return blob ? <Face seed={blob} look={face ?? {}} size={30} label="" /> : isUpkeep(c) ? <WrenchIcon size={15} title="" /> : <ClockIcon size={15} title="" />;
+};
 
 /** How its last run went, in a few words: "last ran yesterday 6:00 PM", "2nd failure in a row", "Never run". */
 export function outcomeWords(c: CronJob, now: number = Date.now()): string {
@@ -145,6 +150,7 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
     const chat = job.conversationId;
     return {
       label: jobTitle(job.name),
+      mark: markOf(job, chat ? faces.get(chat) : undefined),
       items: heldItems([
         { label: "Open", act: () => latest.current?.open(id) },
         { label: "Run now", act: () => latest.current?.run(id), disabled: firing === job.id || job.running === true },
@@ -262,7 +268,7 @@ const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, held
       id={id}
       title={title}
       label={`${title}, ${running ? "Running" : failing ? "Failing" : c.enabled ? "On" : "Off"}`}
-      lead={blob ? <Face seed={blob} look={face ?? {}} size={30} label="" /> : isUpkeep(c) ? <WrenchIcon size={15} title="" /> : <ClockIcon size={15} title="" />}
+      lead={markOf(c, face)}
       tone={isUpkeep(c) ? "muted" : "violet"}
       {...(blob ? { bareLead: true } : {})}
       // Narrow, the next run is on the line under the name rather than in a column of its own, so the name keeps the row's width.

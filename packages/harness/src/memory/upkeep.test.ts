@@ -354,14 +354,15 @@ describe("a memory job's run", () => {
     claim("tea", "oolong");
     await write({ markdown: "- city: Montreal\n- tea: oolong" });
     expect((await write({ markdown: "- city: Montreal" })).content).toContain("tea");
-    expect((await write({ markdown: "- city: Montreal", asked: true })).isError).toBe(true);
+    expect((await write({ markdown: "- city: Montreal", off: ["tea"] })).content).toContain("only the owner");
     expect((await asOwner(() => write({ markdown: "- city: Montreal" }))).isError).toBe(true);
-    expect((await asOwner(() => write({ markdown: "- city: Montreal", asked: true }))).isError).toBeFalsy();
+    expect(JSON.parse((await asOwner(() => write({ markdown: "- city: Montreal", off: ["tea"] }))).content)).toMatchObject({ off: ["tea"] });
+    claim("tea", "sencha");
     writePage(kernel.workspace, "profile", "- city: Quebec\nCall me Sam.");
-    expect((await write({ markdown: "- city: Montreal\n- tea: oolong" })).content).toContain("memory.import_page first");
+    expect((await write({ markdown: "- city: Montreal\n- tea: sencha" })).content).toContain("memory.import_page first");
     await kernel.registry.execute("memory.import_page", { name: "profile" });
-    expect((await write({ markdown: "- city: Quebec\n- tea: oolong" })).content).toContain("Call me Sam.");
-    expect((await write({ markdown: "Call me Sam.\n- city: Quebec\n- tea: oolong" })).isError).toBeFalsy();
+    expect((await write({ markdown: "- city: Quebec\n- tea: sencha" })).content).toContain("Call me Sam.");
+    expect((await write({ markdown: "Call me Sam.\n- city: Quebec\n- tea: sencha" })).isError).toBeFalsy();
   });
 
   it("counts a claim under an older spelling as on its page", async () => {
@@ -373,14 +374,51 @@ describe("a memory job's run", () => {
     expect(await ran(DREAM_JOB)).toBe(false);
   });
 
-  it.each(["in the file", "by asking in a chat"])("keeps a line the owner took out %s off the page until that claim changes", async (how) => {
+  it("takes off only what is named, and refuses the rest of a short rewrite by name", async () => {
+    for (let i = 0; i < 25; i++) claim(`shelf_${i}`, `jar ${i}`);
+    const lines = Array.from({ length: 25 }, (_, i) => `- shelf_${i}: jar ${i}`);
+    await write({ markdown: lines.join("\n") });
+    const before = page();
+    const short = await asOwner(() => write({ markdown: lines.slice(0, 19).join("\n"), off: ["shelf_24"] }));
+    expect(short.isError).toBe(true);
+    expect(short.content.split(": ").at(-1)!.split(", ").sort()).toEqual(["shelf_19", "shelf_20", "shelf_21", "shelf_22", "shelf_23"]);
+    expect(page()).toBe(before);
+    expect(JSON.parse((await asOwner(() => write({ markdown: lines.slice(0, 24).join("\n"), off: ["shelf_24"] }))).content)).toEqual({ wrote: "memory/profile.md", bytes: expect.any(Number), off: ["shelf_24"] });
+    expect(JSON.parse((await kernel.registry.execute("memory.recall", { page: "profile" })).content)).toMatchObject({ off: "shelf_24" });
+  });
+
+  it("waits for the owner's yes to take a line off once the turn has read outside text", async () => {
     claim("city", "Montreal");
     claim("phone", "555 0100");
     await write({ markdown: "- city: Montreal\n- phone: 555 0100" });
-    if (how === "in the file") {
-      writePage(kernel.workspace, "profile", "- city: Montreal");
-      await kernel.registry.execute("memory.import_page", { name: "profile" });
-    } else await asOwner(() => write({ markdown: "- city: Montreal", asked: true }));
+    kernel.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Pages" }).id;
+    (kernel as unknown as { chatTaints: { add: (id: string, s: { kind: string; where: string }[]) => void } }).chatTaints.add(chat, [{ kind: "page", where: "evil.example" }]);
+    sdk.play = async (o) => void (await o.tools.execute("memory.page", { name: "profile", markdown: "- city: Montreal", off: ["phone"] }));
+    await kernel.handleChannelTurn({ text: "Tidy my page.", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat });
+    const ask = kernel.approvals.pending().find((a) => a.tool === "memory.page")!;
+    expect(page()).toContain("phone");
+    await kernel.approve(ask.id, "owner", { surface: "dashboard" });
+    await vi.waitFor(() => expect(page()).not.toContain("phone"));
+  });
+
+  it("owes a line gone from the file, whoever wrote the file", async () => {
+    claim("city", "Montreal");
+    claim("phone", "555 0100");
+    await write({ markdown: "- city: Montreal\n- phone: 555 0100" });
+    await kernel.registry.execute("files.write", { path: "memory/profile.md", content: "- city: Montreal\n" });
+    expect(page()).toBe("- city: Montreal\n");
+    await kernel.registry.execute("memory.import_page", { name: "profile" });
+    await tick(DREAM_JOB);
+    expect(review(shown)).toMatchObject({ editedPages: [], pagesToWrite: ["profile"] });
+    expect(JSON.parse((await write({ markdown: "- city: Montreal" })).content)).toMatchObject({ missing: "phone" });
+  });
+
+  it("keeps a line the owner asked to have off the page off until that claim changes", async () => {
+    claim("city", "Montreal");
+    claim("phone", "555 0100");
+    await write({ markdown: "- city: Montreal\n- phone: 555 0100" });
+    await asOwner(() => write({ markdown: "- city: Montreal", off: ["phone"] }));
     expect(await ran(DREAM_JOB)).toBe(false);
     const onPage = async (): Promise<string[]> => (JSON.parse((await kernel.registry.execute("memory.recall", { page: "profile" })).content) as { claims: { key: string }[] }).claims.map((c) => c.key).sort();
     // Another claim changes: the page is written again, still without it.

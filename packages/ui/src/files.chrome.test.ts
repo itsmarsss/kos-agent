@@ -131,6 +131,8 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
   const until = async (expression: string, what: string): Promise<void> => {
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
   };
+  /** A phone's menu is a sheet: come up all the way, for a finger to press a row where it is seen. */
+  const risen = (): Promise<void> => until(`Math.round(document.querySelector(".kos-menu").getBoundingClientRect().bottom) === innerHeight`, "the sheet up").then(() => pause(200));
   const CODES: Record<string, number> = { Enter: 13, Escape: 27, " ": 32, ArrowUp: 38, ArrowDown: 40, j: 74, s: 83, F2: 113 };
   /** A key; `shift` held with it. */
   const key = async (k: string, shift = false): Promise<void> => {
@@ -381,7 +383,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
       // lift of the tap that chose it used to pull the focus back into the closing menu, and the blur shut the field.
       await press(words("README.md"), 700);
       await until(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].some((e) => e.textContent.trim().startsWith("Rename"))`, "the file's menu, Rename in it");
-      await pause(200);
+      await risen();
       await press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((e) => e.textContent.trim().startsWith("Rename"))`);
       await until(`document.activeElement?.classList.contains("finder-rename")`, "the rename field");
       await pause(400);
@@ -411,6 +413,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
       await press(words("supplier-contacts.csv"));
       await press(`[...document.querySelectorAll(".list-bulk button")].find((b) => b.textContent === "More")`);
       await until(`!!document.querySelector(".kos-menu")`, "the menu");
+      await risen();
       await press(`[...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rename"))`);
       await until(`document.activeElement?.classList.contains("finder-rename")`, "the rename field");
       const field = (await rect(q(".finder-rename")))!;
@@ -455,6 +458,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
     expect(await smallBoxes(".finder")).toEqual([]);
     await press(`document.querySelector(".finder-trash .list-row [data-row-main]")`);
     await until(`!!document.querySelector(".kos-menu")`, "the row's menu");
+    await risen();
     expect(await value<string[]>(`[...document.querySelectorAll(".kos-menu-row")].map((r) => r.textContent)`)).toEqual(["Restore", "Delete forever"]);
     const menu = (await rect(q(".kos-menu")))!;
     expect(menu.left).toBeGreaterThanOrEqual(0);

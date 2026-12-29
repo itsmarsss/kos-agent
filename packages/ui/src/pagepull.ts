@@ -3,7 +3,7 @@ import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { type BarPress, motionStill, pageMoved, placePull, slide, watchPull } from "@kos/kit";
 
 import { onUnauthorized } from "./api.js";
-import { entryKey, onArrive, overPage, sender, type Sender } from "./navhistory.js";
+import { entryKey, onArrive, onEntry, overPage, sender, type Sender } from "./navhistory.js";
 import { stillCopy, type StillCopy } from "./stillcopy.js";
 
 /**
@@ -53,7 +53,7 @@ function keepCopy(home: HTMLElement, from: Sender): void {
 
 /** The page that sent you here, followed as the entry shown changes. */
 export function useSender(): Sender | undefined {
-  const key = useSyncExternalStore(onArrive, () => {
+  const key = useSyncExternalStore(onEntry, () => {
     const from = sender();
     return from ? `${from.at} ${from.hash}` : "";
   });
@@ -91,7 +91,7 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
     const signedOut = onUnauthorized(dropCopies);
     // Told before the page draws the address it is going to, so what is there is the page being left.
     const arrivals = onArrive((a) => {
-      if (a.pos <= a.from || overPage()) return;
+      if (a.pos <= a.from) return;
       const from = sender();
       if (from?.at === a.from) keepCopy(el, from);
     });
@@ -162,7 +162,7 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
         placePull(null, under, 1);
         landed();
       };
-      const stop = onArrive(arrived);
+      const stop = onEntry(arrived);
       window.addEventListener("hashchange", arrived);
       const refused = setTimeout(() => {
         stop();

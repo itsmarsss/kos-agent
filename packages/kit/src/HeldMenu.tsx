@@ -20,6 +20,9 @@ export interface HeldMenuOf {
   label: string;
   /** A quiet line over the items: when a message was said. */
   head?: string;
+  /** What a phone's sheet calls it, where `label` says more than its name; and its row's mark. */
+  name?: string;
+  mark?: ReactNode;
   items: readonly MenuItem[];
   /** Rows of its own after the items: a destructive verb that asks once (a confirm), each a `.kos-menu-row` with a menu role. */
   rows?: ReactNode;
@@ -175,7 +178,7 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   };
 
   const menu = (
-    <Menu open={open} onClose={close} label={shown?.label ?? "More"} {...(held ? { at: held.at } : {})} {...held?.hang} {...(shown?.head ? { head: shown.head } : {})} items={open ? [...shown.items] : []} className="kos-menu--held">
+    <Menu open={open} onClose={close} label={shown?.label ?? "More"} {...(held ? { at: held.at } : {})} {...held?.hang} {...(shown?.head ? { head: shown.head } : {})} {...(shown ? { about: { name: shown.name ?? shown.label, ...(shown.head ? { note: shown.head } : {}), mark: shown.mark } } : {})} items={open ? [...shown.items] : []} className="kos-menu--held">
       {open ? shown.rows : null}
     </Menu>
   );

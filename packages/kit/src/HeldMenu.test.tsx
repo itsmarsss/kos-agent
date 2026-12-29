@@ -84,6 +84,7 @@ describe("useHeldMenu", () => {
       const more = screen.getByRole("button", { name: "More for Alpha" });
       expect(more.tabIndex).toBe(0);
       more.focus();
+      fireEvent.keyDown(more, { key: "Enter" });
       fireEvent.click(more);
       const first = screen.getByRole("menuitem", { name: "Open" });
       expect(document.activeElement).toBe(first);

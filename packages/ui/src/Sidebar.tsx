@@ -326,6 +326,7 @@ export function Sidebar({
             onClose={() => setMoreOpen(false)}
             anchor={moreRef}
             label="More"
+            about={{ name: "KOS" }}
             side={railed ? "right" : "above"}
             align={railed ? "end" : "start"}
             items={[

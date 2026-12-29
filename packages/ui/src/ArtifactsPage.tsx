@@ -112,7 +112,7 @@ export function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: Artifact
         </span>
       </button>
       {/* Beside the card's button, not in it: a button holds no other. */}
-      {menu && <ArtifactMenu className="artifact-card-menu" label={`Actions for ${a.title}`} items={menu} />}
+      {menu && <ArtifactMenu className="artifact-card-menu" name={a.title} items={menu} />}
     </div>
   );
 }
@@ -356,9 +356,10 @@ export function ArtifactsPage({
     const asks = verbs.filter((item) => item.confirm);
     return {
       label: a.title,
+      mark: <NavIcon name={a.artifactKind} />,
       // While one is on its way no other is sent, as the card's own buttons hold.
       items: heldItems([{ label: "Open", act: () => onOpen(a.id) }, ...verbs.filter((item) => !item.confirm && !item.danger).map((item) => ({ ...item, divided: false, disabled: ops.busy }))], { danger: verbs.filter((item) => !item.confirm && item.danger).map((item) => ({ ...item, disabled: ops.busy })) }),
-      rows: asks.map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} disabled={ops.busy} onConfirm={item.act} onDone={() => held.close()} />),
+      rows: asks.map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} disabled={ops.busy} onConfirm={item.act} />),
     };
   });
   const card = (a: ArtifactSummary): ReactElement =>

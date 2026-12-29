@@ -23,7 +23,7 @@ import { reachOf } from "./sql.js";
 const QUALIFIED = /^(project|caller|agent):./;
 
 /** The first of these, and how many more. */
-const named = (items: string[], by = ", "): string => `${items.slice(0, 60).join(by)}${items.length > 60 ? `${by}and ${items.length - 60} more` : ""}`;
+const listed = (items: string[], by = ", "): string => `${items.slice(0, 60).join(by)}${items.length > 60 ? `${by}and ${items.length - 60} more` : ""}`;
 
 /** The most of one event an answer holds, as JSON; more than anything a person types. */
 const EVENT_MAX = 20_000;
@@ -353,7 +353,9 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
         );
         const at = typeof input.part === "number" ? Math.floor(input.part) : 1;
         if (at !== 1 && !parts[at - 1]) throw new Error(`${page} has ${parts.length} part${parts.length === 1 ? "" : "s"}`);
-        return JSON.stringify({ page, claims: parts[at - 1] ?? [], ...(at < parts.length ? { part: at, of: parts.length, next: at + 1 } : {}) });
+        const wanted = new Set(claimsOf(page).map((f) => f.key));
+        const off = facts.all(ownerId, [pageScope(page)]).filter((f) => !wanted.has(f.key)).map((f) => f.key);
+        return JSON.stringify({ page, claims: parts[at - 1] ?? [], ...(off.length ? { off: listed(off) } : {}), ...(at < parts.length ? { part: at, of: parts.length, next: at + 1 } : {}) });
       }
       const limit =
         typeof input.limit === "number" && input.limit > 0
@@ -691,10 +693,10 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
   ctx.registerTool(
     {
       name: "memory.page",
-      description: "Write a page the owner can read: memory/<name>.md, rendered from current claims. profile for the owner everywhere, a project slug for that project. Read all its claims first with memory.recall's page, and an existing page with memory.pages: each claim is a line \"- key: value\", and what the page says that is no claim stays, word for word. The answer names the claims still missing from it.",
+      description: "Write a page the owner can read: memory/<name>.md, rendered from current claims. profile for the owner everywhere, a project slug for that project. Read all its claims first with memory.recall's page, and an existing page with memory.pages: each claim is a line \"- key: value\", and what the page says that is no claim stays, word for word. The answer names what came off it and the claims still missing from it.",
       inputSchema: {
         type: "object",
-        properties: { name: { type: "string" }, markdown: { type: "string" }, asked: { type: "boolean", description: "only when the owner asked in this chat to take lines off the page" } },
+        properties: { name: { type: "string" }, markdown: { type: "string" }, off: { type: "array", items: { type: "string" }, description: "only what the owner asked in this chat to have off the page: the claims' keys, or a line that is no claim word for word" } },
         required: ["name", "markdown"],
       },
     },
@@ -706,17 +708,22 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       const now = readPage(ws, name);
       const claims = claimsOf(name);
       const notOurs = deps.pages?.notOurs(ws, name) ?? [];
-      const { dropped, lines, missing } = pageGaps(claims, now ?? "", markdown, notOurs);
+      const off = stringList(input, "off");
+      if (off.length && !(isOwnerTurn() && scheduledJob() === undefined)) throw new Error("only the owner, asking in a chat, has something taken off a page");
+      const gaps = pageGaps(claims, now ?? "", markdown, notOurs);
+      const named = (item: string): boolean => off.includes(item);
+      const dropped = gaps.dropped.filter((key) => !named(key));
+      const lines = gaps.lines.filter((line) => !named(line));
       // A page is never made smaller than it was by a writer that was not given all of it.
-      if (!(input.asked === true && isOwnerTurn() && scheduledJob() === undefined)) {
-        if (now !== undefined && deps.pages?.edited(ws).includes(name)) throw new Error(`${name} was edited since it was written: read it back with memory.import_page first`);
-        if (dropped.length) throw new Error(`not written: these are on the page and still stand, so each keeps its line: ${named(dropped)}`);
-        if (lines.length) throw new Error(`not written: these lines of the page are no claim's, so they stay as they are:\n${named(lines, "\n")}`);
-      }
+      if (now !== undefined && deps.pages?.edited(ws).includes(name)) throw new Error(`${name} was edited since it was written: read it back with memory.import_page first`);
+      if (dropped.length) throw new Error(`not written: these are on the page and still stand, so each keeps its line: ${listed(dropped)}`);
+      if (lines.length) throw new Error(`not written: these lines of the page are no claim's, so they stay as they are:\n${listed(lines, "\n")}`);
+      const taken = gaps.missing.filter(named);
+      const gone = [...taken, ...gaps.lines];
+      const missing = gaps.missing.filter((key) => !named(key));
       const page = writePage(ws, name, markdown);
-      deps.pages?.wrote(name, markdown, facts.all(ownerId, [pageScope(name)]), dropped, notOurs.filter((line) => !lines.includes(line)));
-      const lacks = missing.filter((key) => !dropped.includes(key));
-      return JSON.stringify({ wrote: page.path, bytes: page.bytes, ...(lacks.length ? { missing: named(lacks), note: "each needs its line \"- key: value\", the value as it stands; the page is not up to date until then" } : {}) });
+      deps.pages?.wrote(name, markdown, facts.all(ownerId, [pageScope(name)]), taken, notOurs.filter((line) => !gaps.lines.includes(line)));
+      return JSON.stringify({ wrote: page.path, bytes: page.bytes, ...(gone.length ? { off: gone } : {}), ...(missing.length ? { missing: listed(missing), note: "each needs its line \"- key: value\", the value as it stands; the page is not up to date until then" } : {}) });
     },
     { floor: "safe" },
     { tags: ["memory"] },

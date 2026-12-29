@@ -349,6 +349,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     const paused = a.job ? !a.job.enabled : false;
     return {
       label: titleOf(a.name),
+      mark: <Face seed={a.name} look={a.face ?? {}} size={24} label="" />,
       items: heldItems(
         [
           { label: "Open", act: () => latestActs.current?.open(id) },
@@ -359,7 +360,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         ],
         { select: () => choice.toggle(id) },
       ),
-      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={`Delete ${titleOf(a.name)}? Its thread stays as a chat.`} onConfirm={() => remove([a])} onDone={() => held.close()} />,
+      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={`Delete ${titleOf(a.name)}? Its thread stays as a chat.`} onConfirm={() => remove([a])} />,
     };
   });
   const rowActs = useMemo<RowActs>(

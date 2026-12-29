@@ -16,5 +16,5 @@ export function PhoneChatHead({ state, back, ...head }: PhoneChatHeadProps): Rea
   const { menu } = useContext(PageBarShell);
   const to = useBarBack(back);
   const { down } = useReach();
-  return <ChatHead {...head} state={{ link: down ? "away" : "on", working: false, waiting: 0, held: false, outside: false, ...state }} lead={to ? <BackButton back={to} crumbs={back?.parents ?? []} /> : menu} />;
+  return <ChatHead {...head} state={{ link: down ? "away" : "on", working: false, waiting: 0, held: false, outside: false, ...state }} lead={to ? <BackButton back={to} crumbs={back?.parents ?? []} name={head.name} /> : menu} />;
 }

@@ -125,11 +125,12 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
       act: () => (entry === "copy" ? ways.copy(id, ticked) : entry === "select" ? select(id) : now.current.act(id, entry)),
     }));
   const headOf = (message: MenuMessage): { head?: string } => (message.at ? { head: clockWords(message.at) } : {});
+  const firstLine = (message: MenuMessage): string => message.words.trim().split("\n")[0] || message.of;
   const labelOf = (message: MenuMessage): string => `${MESSAGE_MENU_WORDS.more} for ${message.of}`;
   const held = useHeldMenu((id) => {
     const message = asOpened(id, menuOf(id));
     const items = message ? itemsOf(id, message, true, () => undefined) : [];
-    return message && items.length ? { label: labelOf(message), ...headOf(message), items } : undefined;
+    return message && items.length ? { label: labelOf(message), name: firstLine(message), ...headOf(message), items } : undefined;
   });
   const shown = open ? asOpened(open.id, menuOf(open.id)) : undefined;
   useEffect(() => {
@@ -160,6 +161,7 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
           align={kos ? "start" : "end"}
           // Beside KOS's words there is always room for the time; beside the owner's, not in a narrow thread.
           {...(shown && !kos && narrow ? headOf(shown) : {})}
+          {...(shown ? { about: { name: firstLine(shown), ...(shown.at ? { note: clockWords(shown.at) } : {}) } } : {})}
           items={shown && open ? itemsOf(open.id, shown, false, open.ticked) : []}
           className="kos-menu--snug"
         />

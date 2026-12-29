@@ -74,16 +74,14 @@ export class PageLog {
     if (!columns.has("out")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN out TEXT`);
   }
 
-  /** A page read back, against its claims as they then stand. Words typed into it that are no claim are the page's to keep; a claim's line taken out of it stays out. */
+  /** A page read back, against its claims as they then stand. Words typed into it that are no claim are the page's to keep. A claim's line gone from it is owed: the file is one any chat can write, so who took it out is not known. */
   record(name: string, markdown: string, claims: Fact[] = []): void {
-    const written = this.written(name) ?? "";
-    const { dropped } = pageGaps(claims, written, markdown, []);
-    const before = new Set(proseOf(written));
+    const before = new Set(proseOf(this.written(name) ?? ""));
     const kept = this.keptOf(name);
-    this.put(name, markdown, claims, dropped, kept && [...new Set([...kept, ...proseOf(markdown).filter((line) => !before.has(line))])]);
+    this.put(name, markdown, claims, [], kept && [...new Set([...kept, ...proseOf(markdown).filter((line) => !before.has(line))])]);
   }
 
-  /** A page written, against its claims. `taken`: the keys of those the owner had taken off it. `kept`: the lines of it that are not KOS's. */
+  /** A page written, against its claims. `taken`: the keys of those the owner asked to have off it. `kept`: the lines of it that are not KOS's. */
   wrote(name: string, markdown: string, claims: Fact[], taken: string[], kept: string[]): void {
     this.put(name, markdown, claims, taken, kept);
   }
@@ -103,7 +101,7 @@ export class PageLog {
     return r?.out ? (JSON.parse(r.out) as string[]) : [];
   }
 
-  /** These claims of a page but for those whose line the owner took off it, which stay off until the claim changes. */
+  /** These claims of a page but for those the owner asked to have off it, which stay off until the claim changes. */
   wanted(name: string, claims: Fact[]): Fact[] {
     const out = this.outOf(name);
     return claims.filter((c) => !out.includes(claimMark(c)));
