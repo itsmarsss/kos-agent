@@ -2,7 +2,7 @@
 //   docker exec -i <kos> node --input-type=module - [the least Landlock expected, or "none"] <scripts/ci/containerwall.mjs
 // WALL_ONLINE=1 in its environment tries what downloads too (npm, npx, uvx, pnpm).
 // Every secret looked for is made up by the caller (.github/workflows/ci.yml, docker). Ends 1 when a wall is not where KOS says.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dist = "/app/packages/harness/dist";
@@ -165,6 +165,21 @@ for (const [name, line, want] of top) {
   const ok = ran.exitCode === 0;
   const told = ran.hint?.includes("the workspace's own top") === true;
   say(want === undefined || (ok === want && (ok || told)), `at the top: ${name}`, `${ok ? "works" : `refused${told ? ", and told why" : ""}`}: ${(ok ? ran.stdout : ran.stderr).trim().split("\n").at(-1)?.slice(0, 160)}`);
+}
+
+// A line judged read-only asks here as any line does, and one that is not what it was judged to be still changes nothing.
+say(registry.classify("shell.run", { command: "ls" }).tier === "risky", "a read-only line asks in the container");
+const kept = join(root, "scratch/kept.txt");
+for (const line of ["echo fi \\>&rm scratch/kept.txt", "ls # it's\nrm scratch/kept.txt # '", "echo x >scratch/kept.txt"]) {
+  const after = async (run) => {
+    writeFileSync(kept, "kept");
+    await run();
+    return existsSync(kept) && readFileSync(kept, "utf8") === "kept";
+  };
+  const alone = await after(() => bare(`cd ${root} && ${line}`));
+  say(!alone, `a file changed by ${JSON.stringify(line)}: the container alone lets it`);
+  const held = await after(() => runShell(line, { ...options, cwd: root, readOnlyRun: true }));
+  say(held === abi >= 2, `a file changed by ${JSON.stringify(line)}: read-only`, held ? "refused" : "reached");
 }
 
 // The way round, as the model is told it: KOS's own file tools work there, and a folder they made is a command's to fill.

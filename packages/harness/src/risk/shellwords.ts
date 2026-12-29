@@ -79,13 +79,14 @@ export function namesVariable(program: string, args: readonly string[]): boolean
 const EXPANSION = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\}|([?#$!]))/;
 /** Braces the shell leaves as they are: {} on its own, and git's @{1}. */
 const PLAIN_BRACES = /^\{[^\s,{}'"\\$`;&|<>()]*\}/;
-/** A line longer than this is not read: no command is, and reading it would hold the host. */
-const LONGEST = 100_000;
+/** A line longer than this is not judged: the rules' patterns would hold the host over it. It asks, and runs once approved. */
+const LONGEST = 20_000;
+export const tooLong = (line: string): boolean => line.length > LONGEST;
 const JOINS = new Set(["|", "||", "&&", ";", "&"]);
 
 /** The line's calls, or what in it cannot be surely read. */
 export function callsOf(line: string): Call[] | string {
-  if (line.length > LONGEST) return "a line of over 100 KB";
+  if (tooLong(line)) return "a line of over 20 KB";
   if (UNSEEN.test(line)) return "an unseen character";
   const calls: Call[] = [];
   let call: Call = { words: [], redirects: [] };
@@ -102,7 +103,8 @@ export function callsOf(line: string): Call[] | string {
   const endWord = (): void => {
     if (!started) return;
     if (waiting) {
-      // >&2 and >&- name a descriptor; >&file is a file.
+      // >&2 and >&- name a descriptor; >&file is a file. bash takes >&- as it stands, and what is stuck to it as the next word.
+      if (waiting.duplicates && /^(-.|\d+\D)/s.test(word)) trouble ??= "a descriptor with more stuck to it";
       if (!(waiting.duplicates && /^(\d+|-)$/.test(word))) {
         if (waiting.does !== "reads" && varies(word)) trouble ??= "a redirect to a name only the shell knows";
         call.redirects.push({ does: waiting.does, target: word });
@@ -209,8 +211,9 @@ export function callsOf(line: string): Call[] | string {
     if (c === "<" || c === ">" || (c === "&" && next === ">")) {
       const op = /^(?:&>>?|<<<?-?|<>|<&|<|>>|>\||>&|>)/.exec(line.slice(i))![0];
       if (op.startsWith("<<")) return "a here-document";
-      // A number right before it is the descriptor.
+      // A digit right before it is the descriptor; a longer number is one to bash and a word to dash.
       if (started && !quoted && /^\d+$/.test(word) && c !== "&") {
+        if (word.length > 1) return "a descriptor of more than one digit";
         word = "";
         started = false;
       }

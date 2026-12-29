@@ -209,12 +209,19 @@ const PYTEST = withOptions(
   },
 );
 
+const UNITTEST = withOptions(
+  "python -m unittest",
+  { letters: "vqfcb", valued: "kspt", long: ["verbose", "quiet", "failfast", "catch", "buffer", "locals"], longValued: ["start-directory", "pattern", "top-level-directory", "durations"] },
+  (parsed) => ([...parsed.operands, ...valuesOf(parsed, "-s", "-t", "--start-directory", "--top-level-directory")].every(inWorkspace) ? {} : "python testing outside the workspace"),
+);
+
 function python(args: readonly string[]): Verdict {
   const m = args.findIndex((a) => !/^-[uBIsSEOqb]+$/.test(a));
   if (args[m] === "-m") {
     const rest = args.slice(m + 2);
-    if (args[m + 1] === "unittest") return rest.every(inWorkspace) ? {} : "python testing outside the workspace";
-    return args[m + 1] === "pytest" ? (hidesOption(rest) ? hidden("pytest") : PYTEST(rest)) : "python running a module";
+    const tests = args[m + 1] === "unittest" ? UNITTEST : args[m + 1] === "pytest" ? PYTEST : undefined;
+    if (!tests) return "python running a module";
+    return hidesOption(rest) ? hidden("python testing") : tests(rest);
   }
   const ran = script("python", args, /^(-[uBIsSEOqb]+|-V|--version)$/);
   return typeof ran === "object" && "rest" in ran ? {} : ran;

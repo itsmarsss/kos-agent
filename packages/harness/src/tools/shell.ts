@@ -12,6 +12,7 @@ import { requireServices } from "../modules/loader.js";
 import { CONTAINED_BEYOND_AUTO, destructiveCommand } from "../risk/beyondauto.js";
 import { readOnlyLine } from "../risk/readonly.js";
 import { shellBeyondAuto } from "../risk/shellauto.js";
+import { tooLong } from "../risk/shellwords.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
@@ -405,6 +406,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           beyondAuto: (input) => {
             if (contained) return CONTAINED_BEYOND_AUTO;
             const command = typeof input["command"] === "string" ? input["command"] : "";
+            if (tooLong(command)) return outside(input) ? SOCKETS_REACH : "a line too long to judge";
             const asked = typeof input["cwd"] === "string" && input["cwd"].trim() ? input["cwd"].trim() : ".";
             // Where the line runs, from the workspace root, placed as the run places it: from the turn's home.
             let cwd: string;

@@ -441,6 +441,8 @@ export function readOnlyLine(command: string, options: ReadOnlyOptions = {}): st
     else commands[commands.length - 1]!.push(t.word);
   }
   if (commands.some((c) => c.length === 0) || commands.length !== calls.length) return undefined;
+  // What a redirect names is the shell's reading too: written nowhere but to the bin, and no file a read must ask for.
+  if (calls.some((call) => call.redirects.some(({ does, target }) => (does === "reads" ? namesProtected(shown(target)) : target !== "/dev/null")))) return undefined;
   const inserts: number[] = [];
   for (const [n, words] of commands.entries()) {
     const argWords = arguments_(words);

@@ -30,7 +30,8 @@ describe("a shell line read", () => {
   it.each([
     ["a comment", ["ls # it's\nrm a # '", "#a", "ls;#a", "ls >#a"]],
     ["a comment behind a quote", ["echo $'\\'' ; rm a #'", 'echo $"a"']],
-    ["a redirect inside another", ["echo hi 2>&1>a", "echo >", "echo > > a", "echo &>a rm b"]],
+    ["a descriptor two shells read apart", ["uniq a >&-b", "uniq a >& -b", "uniq a <&-b", "uniq a 2>&-b", "echo >&2-", "echo >&2b", "uniq a 22>new", "uniq a 10<b"]],
+    ["a redirect inside another", ["echo &>&1", "echo >&>a", "echo >|&a", "echo >>|a", "echo >>&1", "echo <>&1", "echo &>|a", "echo hi 2>&1>a", "echo >", "echo > > a", "echo &>a rm b"]],
     ["a substitution", ["echo $(rm a)", "echo `rm a`", 'echo "$(rm a)"', "echo $((1))", "echo $[1]", "cat <(rm a)", "echo ${a:=b}", "echo ${a[1]}", "echo $@", "echo $1", '"$1"']],
     ["a here-document or a here-string", ["cat <<E\nrm a\nE", "cat <<-E\nE", "cat <<< a"]],
     ["braces, groups, functions, arrays, patterns", ["{ rm a; }", "echo {a,b}", "echo {1..3}", "echo a{b}c", "(rm a)", "ls() { rm a; }", "a=(rm b)", "echo @(a|b)", "echo {fd}>a", "case a in a) rm b;; esac"]],
@@ -42,9 +43,9 @@ describe("a shell line read", () => {
     for (const line of lines) expect(typeof callsOf(line), JSON.stringify(line)).toBe("string");
   });
 
-  it("does not read a line of over 100 KB, however it is made", () => {
+  it("does not read a line of over 20 KB, however it is made", () => {
     const began = performance.now();
-    for (const part of ["@{a}", "$A", "a ", "'"]) expect(callsOf(part.repeat(400_000))).toMatch(/100 KB/);
+    for (const part of ["@{a}", "$A", "a ", "'"]) expect(callsOf(part.repeat(400_000))).toMatch(/20 KB/);
     expect(performance.now() - began).toBeLessThan(1_000);
   });
 
