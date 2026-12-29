@@ -1053,6 +1053,9 @@ takes (1): `keep` and `more` of `chat.status`
 ([browser-extension.md](browser-extension.md)). A device that sends none is
 told the whole story each time.
 
+`blocks` (1) says the device's card draws an ask's `blocks`. One that does not
+say it is sent the act in the title and steps as before.
+
 `keyed` (1) says a yes the device's key gave goes as `"keyed": true` on
 `chat.decide`, and only where the ask's `barred` is null
 ([A key's yes](#push)). KOS may refuse a yes to any other ask from a device
