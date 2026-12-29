@@ -22,16 +22,12 @@
     "\"Thinks with\" (display-none)",
     "\"claude-opus-4-8\" (display-none)"
   ],
-  "/artifacts": [
-    "\"New artifact\" (clipped)"
-  ],
   "/artifacts?view=trash": [
     "\"Artifacts\" (display-none)"
   ],
   "/blobs": [
     "\"0\" (display-none)",
     "\"Needs you\" (display-none)",
-    "\"New blob\" (clipped)",
     "\"Working\" (display-none)",
     "shell: \"Runs\" (off-screen)",
     "shell: \"Usage\" (off-screen)"
@@ -73,7 +69,6 @@
     "shell: \"Usage\" (off-screen)"
   ],
   "/builds": [
-    "\"New build\" (clipped)",
     "shell: \"Usage\" (off-screen)"
   ],
   "/calendar": [
@@ -129,7 +124,6 @@
   ],
   "/memory": [
     "\"0\" (display-none)",
-    "\"New claim\" (clipped)",
     "\"Pinned\" (display-none)",
     "\"Preferences\" (display-none)",
     "\"To decide\" (display-none)"
@@ -159,14 +153,10 @@
     "\"in 13h\" (display-none)",
     "\"in 3d\" (display-none)"
   ],
-  "/projects": [
-    "\"New project\" (clipped)"
-  ],
   "/schedule": [
     "\"0\" (display-none)",
     "\"Any project\" (display-none)",
     "\"Failing\" (display-none)",
-    "\"New schedule\" (clipped)",
     "\"On the calendar\" (display-none)",
     "shell: \"Usage\" (off-screen)"
   ],
@@ -174,12 +164,10 @@
     "\"0\" (display-none)",
     "\"Any project\" (display-none)",
     "\"Failing\" (display-none)",
-    "\"New schedule\" (clipped)",
     "\"On the calendar\" (display-none)",
     "shell: \"Usage\" (off-screen)"
   ],
   "/secrets": [
-    "\"New secret\" (clipped)",
     "shell: \"Runs\" (off-screen)",
     "shell: \"Usage\" (off-screen)"
   ],
