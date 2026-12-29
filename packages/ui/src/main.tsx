@@ -7,8 +7,7 @@ import { AudienceWindow } from "./AudienceWindow.js";
 import { audienceRoute } from "./presentlink.js";
 import { clearBoot, TokenGate } from "./TokenGate.js";
 import { applyDensity, applyTheme, followOtherTabs, readDensity, readTheme } from "./theme.js";
-import { passed } from "./gonepages.js";
-import { keepOneEntry, passOver, startHistory, watchStepKeys } from "./navhistory.js";
+import { keepOneEntry, startHistory, watchStepKeys } from "./navhistory.js";
 import { keepScroll } from "./scrollmemory.js";
 import { takeEdges, watchKeyboard, watchZoom } from "./touch.js";
 import { isIosApp, startServiceWorker, watchInstallPrompt } from "./pwa.js";
@@ -34,7 +33,6 @@ startScreenRecorderQuietly();
 // Each entry stamped with its place, so Back and Forward are told from a link; then the keys and buttons that step.
 startHistory();
 watchStepKeys();
-passOver(passed);
 // Back to a page lands where you were on it, though it reads its data again.
 keepScroll();
 // Installable on a phone: the service worker, and Chrome's install prompt held for Settings (docs/pwa.md).

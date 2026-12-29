@@ -1,3 +1,4 @@
+import { passOver } from "./navhistory.js";
 import { hrefFor, parseRoute, type Route } from "./routes.js";
 
 /**
@@ -55,3 +56,5 @@ export function passed(hash: string, here: string): boolean {
   if (thingsOf(route).some((t) => gone.has(t))) return true;
   return route.name === "files" && route.path !== undefined && hrefFor(route) === hrefFor(parseRoute(here));
 }
+
+passOver(passed);

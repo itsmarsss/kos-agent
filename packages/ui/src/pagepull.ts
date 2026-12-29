@@ -247,7 +247,8 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
     };
 
     const theirs = (): boolean => sender() !== undefined || overPage();
-    const stopPull = watchPull(el, {
+    // The shell, not the page: while that is off to the side the edge is the ground's.
+    const stopPull = watchPull(shell, {
       ready: () => page === null && under === null && !asking && bar() !== undefined && theirs(),
       // One on its way, or its copy still over the page come to: a second pull is not the menu's.
       holds: () => page !== null || under !== null || asking || theirs(),

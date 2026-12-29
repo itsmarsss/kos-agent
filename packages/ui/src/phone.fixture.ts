@@ -25,8 +25,7 @@ import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
 import { clearToasts, Row, toast } from "@kos/kit";
 import { App } from "./App.js";
-import { passed } from "./gonepages.js";
-import { passOver, startHistory } from "./navhistory.js";
+import { startHistory } from "./navhistory.js";
 import { keepScroll } from "./scrollmemory.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
@@ -52,7 +51,6 @@ Object.assign(window, { toast, clearToasts });
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
 startHistory();
-passOver(passed);
 keepScroll();
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
 // A row that opens and does not choose, as a blob's own chats are: its lead is words, not a control.

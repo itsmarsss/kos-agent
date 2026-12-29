@@ -47,7 +47,11 @@ export function stillCopy(el: HTMLElement, copies = "copy"): StillCopy | undefin
         // A radio in the copy has a group of its own, or checking it would uncheck the original.
         if (twin.type === "radio" && twin.name) twin.name = `${twin.name}-${copies}`;
         twin.checked = (e as HTMLInputElement).checked;
-      } else if (twin instanceof HTMLElement && box.height > 0) Object.assign(twin.style, { boxSizing: "border-box", height: `${box.height}px` });
+      } else {
+        // A textarea's clone takes its words along.
+        if (twin instanceof HTMLTextAreaElement) twin.value = "";
+        if (twin instanceof HTMLElement && box.height > 0) Object.assign(twin.style, { boxSizing: "border-box", height: `${box.height}px` });
+      }
       return twin;
     }
     if (e !== el && box.height > 0 && (box.bottom < 0 || box.top > height) && BOX.test(getComputedStyle(e).display)) {
