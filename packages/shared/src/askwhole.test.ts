@@ -63,6 +63,10 @@ describe("an ask said whole in a few short lines", () => {
     expect(askWhole({ ...view, later: "a line nobody taught this" } as typeof view, args, null)).toBeUndefined();
   });
 
+  it("is nothing where a line holds what is not seen", () => {
+    for (const unseen of ["\u{FE0F}", "\u{E0101}", "\u{3164}", "\u{FFA0}", "\u{2028}", "\u{2029}", "\u{200B}", "\u{202E}", "\u{0}"]) expect(whole("files.rm", { path: `notes/${unseen}old.md` })).toBeUndefined();
+  });
+
   it("is what the device pictures' samples say, for one KOS says is plain", () => {
     const { status } = JSON.parse(readFileSync(new URL("../fixtures/rowasks.json", import.meta.url), "utf8")) as { status: { tool: string; args: Record<string, unknown>; whole: string[] } };
     expect(askWhole(askView(status), status.args, { reason: "runs a command on KOS's machine", category: "other", plain: true })).toEqual(status.whole);

@@ -7,6 +7,9 @@ export const ASK_WHOLE_MAX = 180;
 /** A value shorter than this may stand in a sentence by chance. */
 const TELLING = 3;
 
+/** What a row would not show as written: controls, line breaks, and what Unicode says is drawn as nothing. */
+const UNSEEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+
 /**
  * What a card may hold and still be said in a few lines: these are in the
  * lines, or say nothing of what one yes does. Anything else, a warning, a
@@ -35,7 +38,7 @@ export function askWhole(view: AskView, args: unknown, barred: AskBar | null | u
   const why = view.notice ?? view.risk;
   const lines = [...does, ...(view.said ? [`KOS says: “${view.said}”`] : []), ...(why ? [why] : [])];
   const text = lines.join("\n");
-  return text.length <= ASK_WHOLE_MAX && lines.every((line) => line.trim() !== "" && !/\p{Cc}/u.test(line) && showInvisible(line) === line) ? lines : undefined;
+  return text.length <= ASK_WHOLE_MAX && lines.every((line) => line.trim() !== "" && !UNSEEN.test(line) && showInvisible(line) === line) ? lines : undefined;
 }
 
 /** Whether every value stands in the words, each in a place of its own. A list is its values; anything but words is not said by its value alone. */
