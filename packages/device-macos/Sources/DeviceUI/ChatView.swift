@@ -34,6 +34,8 @@ public struct ChatView: View {
   /// The room over the thread's first line, and the gap between its items.
   static let threadTop: CGFloat = 16
   static let threadGap: CGFloat = 10
+  /// Under the thread: the last answer's Copy hangs there, clear of the box.
+  static let threadFoot: CGFloat = 14
 
   private var hasCard: Bool { model.paired && model.beside != nil }
   /// The smallest the window may be: the box and a few lines above it.
@@ -158,8 +160,7 @@ public struct ChatView: View {
         .padding(.horizontal, 16)
         // Under the app card the card's gap is the thread's; with none, the thread's own top.
         .padding(.top, hasCard ? Self.threadTop - Self.threadGap : Self.threadTop)
-        // The last answer's Copy hangs under it, clear of the box.
-        .padding(.bottom, 14)
+        .padding(.bottom, Self.threadFoot)
         .textSelection(.enabled)
         .tellsPlace(to: end)
       }

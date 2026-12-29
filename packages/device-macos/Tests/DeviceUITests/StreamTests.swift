@@ -61,7 +61,7 @@ struct StreamTests {
     for n in stride(from: 4, through: 24, by: 4) {
       tell(model, story(n))
       try await settle(host)
-      #expect(below(scroll) < 10, "after \(n) paragraphs")
+      #expect(below(scroll) < ChatView.threadFoot + 2, "after \(n) paragraphs")
     }
     #expect((scroll.documentView?.frame.height ?? 0) > ChatView.size.height)
     // Up to read the beginning.
@@ -84,6 +84,6 @@ struct StreamTests {
     // Their next words bring the end back.
     model.say("and then?")
     try await settle(host)
-    #expect(below(scroll) < 10)
+    #expect(below(scroll) < ChatView.threadFoot + 2)
   }
 }
