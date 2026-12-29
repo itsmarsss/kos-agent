@@ -197,6 +197,15 @@ export class Wents {
     return this.all.find((w) => w.id === id);
   }
 
+  /** One that went without what it was to be about, the latest where its words were said twice: it is about nothing. */
+  unquoted(said: unknown, mid?: unknown): Went | undefined {
+    const mine = this.all.filter((w) => (mid === undefined ? w.id === undefined && w.words.words === said : w.id === mid)).at(-1);
+    if (!mine) return undefined;
+    const { quote: _quote, ...words } = mine.words;
+    mine.words = words;
+    return mine;
+  }
+
   /** The ids of those KOS is not known to have. */
   open(): string[] {
     return this.all.flatMap((w) => (w.id !== undefined && !w.taken ? [w.id] : []));

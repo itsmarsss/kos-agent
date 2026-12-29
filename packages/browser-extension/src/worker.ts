@@ -2400,10 +2400,12 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       // sends it along and it is still what the page holds: not a stale chip from a page gone.
       const about = record(message["quote"]);
       const offered = str(about["text"]).trim();
-      const quoted = web && !hidden && front?.id !== undefined && offered && offered === selectionOf(front.id).trim() ? offered : "";
-      // One that came with words given back, or out of the queue, went to KOS before: it goes as it was, whatever is in front now.
-      const from = str(about["from"]);
-      const kept = !quoted && offered && about["kept"] === true && !(from && offLimits(from.includes("://") ? from : `https://${from}`)) ? { quote: { text: offered, from } } : {};
+      const held = !pausedHere && web && !hidden && front?.id !== undefined && offered === selectionOf(front.id).trim();
+      // One that came with words given back, or out of the queue, goes as it was, whatever is in front now, or selected there.
+      const from = about["kept"] === true ? str(about["from"]) : url;
+      const goes = about["kept"] === true ? !(from && offLimits(from.includes("://") ? from : `https://${from}`)) : held;
+      const quote = offered && goes ? { quote: { text: offered, from } } : {};
+      if (offered && !goes) panel.port.postMessage({ type: "unquoted", mid: message["mid"], said: text });
       const where = !front ? undefined : !web ? { kind: "other" } : hidden ? { kind: "hidden" } : { kind: "page", url, title: front.title ?? "" };
       // The owner's own words to this KOS, typed in this Chrome's panel: what lifts a Stop (asksAfterStop). Only
       // when the panel says they were typed: words a microphone heard may be the room's, and a send that does not
@@ -2419,7 +2421,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const now = Date.now();
       const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}), ...(heardAt ? { heardAgo: heardAt.map((at) => Math.max(0, now - Number(at))) } : {}) } : {};
       // Paused here, the words go alone: KOS is not told of the page in front, nor what is selected on it, until the owner ends it.
-      const page = pausedHere ? { beside: { kind: "paused" }, ...kept } : { ...kept, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}) };
+      const at = pausedHere ? { kind: "paused" } : where;
+      const page = { ...(at ? { beside: at } : {}), ...quote };
       if (again) {
         const { line, at, seen } = message;
         link.event("chat.rewind", { mid: message["mid"], ...named, line, ...(seen !== undefined ? { seen } : { at }), ...(text ? { text } : {}), ...(message["new"] === true ? { new: true } : {}), ...(page.beside ? { beside: page.beside } : {}), ...spoken });

@@ -83,6 +83,9 @@ const MOVES = /^\/(new|switch|fork|agent|archive|here|project)\b/;
 const PAUSED_HERE = "Paused in this Chrome";
 
 /** Where a quote is kept while its words are on their way: its chat and the message's key. */
+/** A quote as it goes: `kept`, it came with words given back or out of the queue; else it is the page's selection, which the worker sends only while the page holds it. */
+type Going = Quote & { kept?: true };
+const keptOf = (words: Pick<Words, "quote">): Going | undefined => words.quote && { ...words.quote, kept: true };
 const NO_QUOTE: Quote = { text: "", from: "" };
 
 function quoteKey(conversation: string | null, said: string): string {
@@ -122,7 +125,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   warn: (why: string) => void;
   say: (message: Record<string, unknown>) => void;
   /** `left`, the chat they were said in, when another is shown by now. */
-  send: (text: string, selection?: Quote, heard?: HeardHow, left?: string) => void;
+  send: (text: string, selection?: Going, heard?: HeardHow, left?: string) => void;
   /** One of the chat's messages said again: with these words, or as it was; `copy`, in a copy of the chat. Its place among all that went. */
   sayAgain: (of: Named, words: Words | undefined, copy: boolean) => number;
   /** Takes a message that waits back out of KOS's queue: it comes to its box as an edit, or is let go. */
@@ -152,8 +155,6 @@ function useChat(windowId: number | undefined, online: boolean): {
   const [models, setModels] = useState<Models>();
   const [reads, setReads] = useState<ReadAsk[]>([]);
   const [selection, setSelection] = useState<Quote>(NO_QUOTE);
-  const selected = useRef(selection);
-  selected.current = selection;
   const [mentions, setMentions] = useState<{ q: string; list: Mention[] }>({ q: "", list: [] });
   const [worker, setWorker] = useState<PopupState>();
   const [ended, setEnded] = useState<{ conversation: string; words: string }>();
@@ -208,7 +209,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     clearTimeout(taking.current);
     const open = new Set([...wents.values()].flatMap((w) => w.open()));
     for (const id of inFlight.current) {
-      if (open.has(id)) continue;
+      if (open.has(id) || askedBefore.current.has(id) || asking.current.get(id) === "edit") continue;
       inFlight.current.delete(id);
       panelKept.message(id, undefined);
     }
@@ -447,6 +448,16 @@ function useChat(windowId: number | undefined, online: boolean): {
           }
           return waitOn();
         }
+        // The page held the selection no more, or is not to be told of: the message went without it, and is about nothing.
+        case "unquoted": {
+          const { mid, said } = message;
+          setQuotes((q) => new Map([...q].filter(([key]) => !key.endsWith(`\n${String(mid ?? said)}`))));
+          for (const [of, went] of wents) {
+            const mine = went.unquoted(said, mid);
+            if (mine?.id !== undefined && inFlight.current.has(mine.id)) panelKept.message(mine.id, { ...mine.words, chat: boxOf(of, mine.chat), at: mine.at });
+          }
+          return;
+        }
         case "chat.unqueued": {
           const { chat: about, mid, taken, text } = message;
           if (typeof mid !== "string") return;
@@ -457,10 +468,11 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (taken !== true) return why ? setError(MESSAGE_WORDS.started) : undefined;
           const was = went.current.byId(mid);
           const words = was?.words ?? now.current.own.find((o) => o.id === mid);
-          const quote = quoted.current.get(quoteKey(now.current.conversation, mid));
+          const quote = quoted.current.get(quoteKey(typeof about === "string" ? about : null, mid));
           if (was) went.current.forget(was.n);
           setChat((c) => notSent(c, mid));
-          if ((why === "edit" || before) && words) takenBack(typeof about === "string" ? about : null, { ...words, ...(quote ? { quote } : {}), ...(typeof text === "string" ? { words: text } : {}) });
+          // Known here, it is this panel's to give back, though it has asked how it stands since.
+          if (why !== "drop" && words) takenBack(typeof about === "string" ? about : null, { ...words, ...(quote ? { quote } : {}), ...(typeof text === "string" ? { words: text } : {}) });
           return waitOn();
         }
         case "chat.chats":
@@ -577,9 +589,10 @@ function useChat(windowId: number | undefined, online: boolean): {
     post(message);
   }, []);
   const send = useCallback(
-    (text: string, about?: Quote, heard?: HeardHow, left?: string) => {
+    (text: string, going?: Going, heard?: HeardHow, left?: string) => {
       const said = text.trim();
       if (!said) return;
+      const about = going && { text: going.text, from: going.from };
       const named = left === undefined ? forChat() : { chat: left };
       const mark = heard && { duringSession: heard.duringSession, at: heard.at ?? [Date.now()] };
       // Before this KOS has shown a chat it is not known whether it reads ids: one that does not leaves it be.
@@ -597,7 +610,7 @@ function useChat(windowId: number | undefined, online: boolean): {
       // Typed in the box, or heard by the microphone: said which, since only typed words lift a Stop and KOS reads no command in heard ones.
       // Heard while KOS worked this Chrome says that too: KOS taints the turn that takes it, as with a page's text.
       const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), ...(heard.byHand ? { hand: true } : {}), ...(heard.at ? { heardAt: heard.at } : {}) } : { typed: true };
-      say({ type: "send", ...(chosen.current ? { kos: chosen.current } : {}), ...how, ...named, text: said, ...(id !== undefined ? { mid: id } : {}), ...(about ? { quote: about.text === selected.current.text ? { text: about.text } : { ...about, kept: true } } : {}) });
+      say({ type: "send", ...(chosen.current ? { kos: chosen.current } : {}), ...how, ...named, text: said, ...(id !== undefined ? { mid: id } : {}), ...(going ? { quote: going } : {}) });
       if (!heard && startsChat(said)) setMaking(true);
     },
     [say],
@@ -735,12 +748,17 @@ function useChat(windowId: number | undefined, online: boolean): {
   /** How one of this panel's stands with KOS: had, and nothing is said of it but why it failed; or not, and it is the owner's again. */
   function stood(id: string, had: HadMessage | undefined): void {
     const mine = went.current.byId(id);
-    if (!mine) return;
     const before = askedBefore.current.delete(id);
-    if (before) panelKept.message(id, undefined);
-    if (before && (!had || had.standing === "dropped")) {
+    const asks = asking.current.get(id);
+    // A Drop still waited on lets the words go whenever KOS answers it.
+    if (asks !== "drop" || had?.standing !== "waiting") asking.current.delete(id);
+    if (asks === "edit" || before) panelKept.message(id, undefined);
+    if (!mine) return;
+    // Out of its queue, the answer that said so lost with the line or the panel.
+    if ((asks || before) && (had ? had.standing === "dropped" : !mine.there)) {
       went.current.forget(mine.n);
-      return takenBack(mine.chat, mine.words);
+      setChat((c) => notSent(c, id));
+      return asks === "drop" ? undefined : takenBack(mine.chat, mine.words);
     }
     // In its chat, KOS has it, whatever its list has let go of since.
     if (!had && mine.there) return went.current.forget(mine.n);
@@ -922,7 +940,7 @@ function Panel(): ReactElement {
     const was = endEdit(of)?.of;
     if (was && "queued" in was) {
       const left = of === box.chat ? undefined : chatLeft(of);
-      if (of === box.chat || left !== undefined) send(was.queued.words, was.queued.quote, howOf(was.queued), left);
+      if (of === box.chat || left !== undefined) send(was.queued.words, keptOf(was.queued), howOf(was.queued), left);
       // To a KOS not talked to now nothing can go: they wait in their box.
       else edits.under.put(backIn(edits.under.now(of), [was.queued]), of);
     }
@@ -1338,11 +1356,13 @@ function Thread({
   };
   /** Where what an edit in the box replaces begins. */
   const from = replaces ? placeOf(chat.lines, replaces) : -1;
+  /** KOS is not answering: what needs it is off in a menu. */
+  const down = link !== "on";
   const menus = useMessageMenu({
     of: (id) => {
-      if (chat.sending.includes(id)) return menuOf({ role: "you", text: wordsOf(chat, id) }, waitsAs(id));
+      if (chat.sending.includes(id)) return { ...menuOf({ role: "you", text: wordsOf(chat, id) }, waitsAs(id)), down };
       const at = find(id);
-      return at && menuOf(at.line, { ...standsAs(at.line, at.i), replaced: from >= 0 && at.i >= from });
+      return at && { ...menuOf(at.line, { ...standsAs(at.line, at.i), replaced: from >= 0 && at.i >= from }), down };
     },
     act: (id, entry) => {
       if (entry === "undo") return;
@@ -1807,7 +1827,7 @@ function Composer({
 }: {
   online: boolean;
   /** `heard` marks words the microphone heard, which KOS reads no command in, and whether KOS worked this Chrome meanwhile. */
-  send: (t: string, selection?: Quote, heard?: HeardHow, left?: string) => void;
+  send: (t: string, selection?: Going, heard?: HeardHow, left?: string) => void;
   sayAgain: (of: Named, words: Words | undefined, copy: boolean) => number;
   /** The box of the chat its words are for, and the message edited in it. */
   words: HeardBox;
@@ -1878,7 +1898,11 @@ function Composer({
     if (!held || held === document.body || held.closest(".chat-head")) box.current?.focus({ preventScroll: true });
   }, [seat]);
   // An edited message keeps what it was said about.
-  const quoting = editing ? ("queued" in editing ? editing.queued.quote : undefined) : draft.quote ? draft.quote : selection.text && selection.text !== setAside ? selection : undefined;
+  const quoting: Going | undefined = editing ? ("queued" in editing ? keptOf(editing.queued) : undefined) : (keptOf(draft) ?? (selection.text && selection.text !== setAside ? selection : undefined));
+  /** The selection went with the words: it is over the box no more. */
+  const chipWent = (about: Going | undefined): void => {
+    if (about && !about.kept) setSetAside(about.text);
+  };
   // The cursor goes after the words of a message as its edit opens.
   useEffect(() => {
     const el = box.current;
@@ -1939,7 +1963,7 @@ function Composer({
     const about = quoting && (mark || !isCommand(text)) ? quoting : undefined;
     send(text, about, howOf({ ...(mark ? { mark } : {}), ...(edited ? { byHand: edited } : {}) }, byHand));
     setReturned("");
-    if (about && !editing && !draft.quote) setSetAside(about.text);
+    chipWent(about);
     if (editing) endEdit();
     else setText("");
     setCaret(words.now().text.length);
@@ -1959,7 +1983,7 @@ function Composer({
       // Heard into an edit whose words were cleared, they are what it says.
       if (editing) return words.put(dictated(words.now(), heard, how.duringSession));
       send(heard, quoting, how);
-      if (quoting) setSetAside(quoting.text);
+      chipWent(quoting);
     },
     go,
     // Another chat is shown already: they go to theirs by its name, or wait in its box where KOS reads none.
@@ -1967,7 +1991,7 @@ function Composer({
       const left = chatNow.current === chat ? undefined : chatLeft(chat);
       if (!online || editing || (chatNow.current !== chat && left === undefined)) return false;
       send(said, quoting, how, left);
-      if (quoting) setSetAside(quoting.text);
+      chipWent(quoting);
       return true;
     },
     speaking,
@@ -2072,7 +2096,7 @@ function Composer({
             {rewording && rewording.files.length > 0 && <FileNames names={rewording.files} />}
             {quoting && (
               <div className="composer-quote">
-                <QuoteLine text={quoting.text} from={quoting.from} label="Selected text" lines={2} {...(editing ? {} : { onRemove: () => (draft.quote ? words.put(unquoted(words.now())) : setSetAside(quoting.text)) })} />
+                <QuoteLine text={quoting.text} from={quoting.from} label="Selected text" lines={2} {...(editing ? {} : { onRemove: () => (quoting.kept ? words.put(unquoted(words.now())) : setSetAside(quoting.text)) })} />
               </div>
             )}
             <VoiceNote view={mic.view} onAllow={mic.allow ?? allowMicrophone} />

@@ -226,8 +226,8 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     const worker = await workerSession();
     await devtools.evaluate(worker, "void ((chrome.permissions.contains = async () => true), chrome.permissions.onAdded.dispatch({}))");
     const tab = await tabId("/beside");
-    const select = async (): Promise<void> => {
-      await devtools.evaluate(worker, `void chrome.runtime.onMessage.dispatch({ type: "selection", text: "Trail closed" }, { id: chrome.runtime.id, frameId: 0, url: ${JSON.stringify(`${site}/beside`)}, tab: { id: ${tab}, url: ${JSON.stringify(`${site}/beside`)}, active: true, windowId: (${JSON.stringify(await devtools.evaluate(popup, "chrome.windows.getCurrent().then((w) => w.id)"))}) } }, () => undefined)`);
+    const select = async (at = "/beside", text = "Trail closed"): Promise<void> => {
+      await devtools.evaluate(worker, `void chrome.runtime.onMessage.dispatch({ type: "selection", text: ${JSON.stringify(text)} }, { id: chrome.runtime.id, frameId: 0, url: ${JSON.stringify(`${site}${at}`)}, tab: { id: ${tab}, url: ${JSON.stringify(`${site}${at}`)}, active: true, windowId: (${JSON.stringify(await devtools.evaluate(popup, "chrome.windows.getCurrent().then((w) => w.id)"))}) } }, () => undefined)`);
     };
     const typed = async (words: string): Promise<Record<string, unknown>> => {
       await devtools.evaluate(panel, `(() => { const box = document.querySelector('.composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, ${JSON.stringify(words)}); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -246,8 +246,36 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     expect(quiet["quote"]).toBeUndefined();
     await paused(false);
     await sees(panel, "!!document.querySelector('.composer-quote')");
-    expect(await typed("and now?")).toMatchObject({ beside: { kind: "page", url: `${site}/beside` }, quote: { text: "Trail closed" } });
-  }, 40_000);
+    const now = await typed("and now?");
+    expect(now).toMatchObject({ beside: { kind: "page", url: `${site}/beside` }, quote: { text: "Trail closed", from: `${site}/beside` } });
+
+    // Given back, its quote is its own, and goes as it was: with the same words selected, on another page, or paused here.
+    const back = async (sent: Record<string, unknown>, id: string): Promise<void> => {
+      await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: sent["text"], mid: sent["mid"], unread: sent["text"], error: "Not sent: Stop was pressed before KOS read this.", back: id });
+      await sees(panel, `document.querySelector('.composer textarea').value === ${JSON.stringify(sent["text"])}`);
+    };
+    await back(now, "b1");
+    await select("/other");
+    const again = await typed("and now, then?");
+    expect(again["quote"]).toEqual({ text: "Trail closed", from: "127.0.0.1" });
+    await back(again, "b2");
+    await paused(true);
+    await sees(panel, "!!document.querySelector('.composer-quote')");
+    const still = await typed("and still?");
+    expect(still).toMatchObject({ beside: { kind: "paused" }, quote: { text: "Trail closed", from: "127.0.0.1" } });
+    await paused(false);
+
+    // The page went from under the selection as it was sent: the message is about nothing, now and when it is given back.
+    await select("/beside", "Hut full");
+    await sees(panel, "document.querySelector('.composer-quote')?.innerText.includes('Hut full') === true");
+    await devtools.evaluate(worker, "void ((self.__query = chrome.tabs.query), (chrome.tabs.query = async () => [{ id: 1, url: 'about:blank', title: '' }]))");
+    const alone = await typed("which hut?");
+    await devtools.evaluate(worker, "void (chrome.tabs.query = self.__query)");
+    expect(alone["quote"]).toBeUndefined();
+    await back(alone, "b3");
+    expect(await devtools.evaluate(panel, "document.querySelector('.composer-quote')?.innerText ?? ''")).toBe("");
+    expect((await typed("which hut, then?"))["quote"]).toBeUndefined();
+  }, 60_000);
 
   it("never opens the microphone at a press, and says why", async () => {
     await says({ type: "settings", patch: { chromeSpeech: true } });

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { QUEUED_STORY } from "@kos/shared";
-import { READY, call, devtools, events, startExtension, stopExtension, until } from "../test/extensionrig.js";
+import { READY, call, devtools, events, outOfReach, startExtension, stopExtension, until } from "../test/extensionrig.js";
 import { chatting, toFront } from "../test/panelrig.js";
 
 /** A message's menu in the side panel, and what it does with it, against a KOS played here (docs/browser-extension.md, Said again). */
@@ -252,11 +252,43 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await becomes(drawnOf("Wrap one"), 0);
     expect(await page(`${BOX}.value`)).toBe("");
 
-    // Taken back in another window's panel: gone from here, and nothing for this box.
-    const other = await queue("Wrap it");
-    await call("chat.unqueued", { chat: "chrome:owner", mid: other, taken: true, text: "Wrap it" });
-    await becomes(drawnOf("Wrap it"), 0);
-    expect(await page(`${BOX}.value`)).toBe("");
+    // The line drops with KOS's answer, the panel open: how the message stands once it is back brings the words, or lets them go.
+    for (const [entry, there] of [["Edit", "Wrap it"], ["Drop", ""]] as const) {
+      const lost = await ask("Wrap it", entry);
+      outOfReach(true);
+      await becomes("document.querySelector('.chat-head').innerText.includes(\"Can't reach\")", true);
+      // KOS away, nothing of it can be taken back.
+      await press(mark("Wrap it"));
+      await becomes("[...document.querySelectorAll('.kos-menu [role=menuitem]')].map((el) => el.disabled)", [false, true, true]);
+      await press(mark("Wrap it"));
+      const opened = events.filter((e) => e.name === "chat.open").length;
+      const stood = events.filter((e) => e.name === "chat.standing").length;
+      outOfReach(false);
+      await until(() => events.filter((e) => e.name === "chat.open").length > opened, 30_000);
+      await show({ running: true });
+      await went("chat.standing", stood + 1);
+      expect(last("chat.standing")).toEqual({ mids: [lost] });
+      await call("chat.standing", { asked: [lost], standings: { [lost as string]: { standing: "dropped", chat: "chrome:owner" } } });
+      await becomes(drawnOf("Wrap it"), 0);
+      await becomes(`${BOX}.value`, there);
+      expect(await page("localStorage.getItem('kos.unsent') ?? ''")).not.toContain(lost);
+      if (there) {
+        expect(await page(LINE)).toBe("Editing");
+        await press(".composer-editing-x");
+        await went("chat.send", ++sends);
+        const { mid } = last("chat.send")!;
+        await call("chat.unqueued", { chat: "chrome:owner", mid, taken: true, text: "Wrap it" });
+        // Its answer after it was told to wait still: the words are its panel's yet.
+        await becomes(`${BOX}.value`, "Wrap it");
+        await type("");
+        await press(".composer-editing-x");
+        await went("chat.send", ++sends);
+        await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: "Wrap it", mid: last("chat.send")!["mid"], unread: "Wrap it", error: "Not sent: Stop was pressed before KOS read this.", back: "w1" });
+        await becomes(`${BOX}.value`, "Wrap it");
+        await clear();
+      }
+    }
+    await show();
 
     // Let go from an emptied box: as it was.
     await edit("Wrap two");
@@ -272,8 +304,9 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await edit("Wrap three");
     await type("Wrap three, in red");
     await until(() => false, 900);
+    const stood = events.filter((e) => e.name === "chat.standing").length;
     await reopen(`void localStorage.setItem("kos.unsent", localStorage.getItem("kos.unsent").replace('"words":"Wrap three, in red"', '"words":"Wrap three, in red","quote":{"text":"red paper","from":"shop.example"}'))`);
-    await until(() => events.some((e) => e.name === "chat.standing"));
+    await went("chat.standing", stood + 1);
     const asked = (last("chat.standing")!["mids"] as string[]);
     await call("chat.standing", { asked, standings: {} });
     await becomes(`${BOX}.value`, "Wrap three, in red");

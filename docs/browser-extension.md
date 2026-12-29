@@ -155,7 +155,10 @@ chip you can open, and an approval the chat asks for is decided on its card.
   it here and on the dashboard, but it is not your words. It is read only on
   pages KOS may read, never on a hidden site, only by a panel open in that
   window, fresh each time a panel opens, and forgotten when the window's
-  last panel closes.
+  last panel closes. What a message was about stays with it, though: words
+  given back to the box, or taken out of the queue, keep their quote on this
+  device and go with it again, whatever is selected by then. × there takes it
+  off. A quote the page no longer held as you sent goes nowhere.
 - **/ and @.** Typing / lists the commands, @ the things KOS can name
   (projects, pages, files, chats, schedules), from the index the dashboard's
   @ menu asks; what you name shows as a chip in your message.
