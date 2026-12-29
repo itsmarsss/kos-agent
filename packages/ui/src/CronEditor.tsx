@@ -242,13 +242,14 @@ export function CronEditor({
   const blocked = nameCheck !== null || whenError !== null || refused !== null;
   // The scripts a job may run without asking: promoted and on. Read once;
   // a job that runs one is a pick here rather than JSON to type.
-  const [scripts, setScripts] = useState<SkillInfo[]>([]);
+  const [found, setFound] = useState<SkillInfo[]>();
+  const scripts = found ?? [];
   useEffect(() => {
     let cancelled = false;
     api
       .skills()
       .then((r) => {
-        if (!cancelled) setScripts(r.skills.filter((s) => s.kind === "script" && s.promoted === true && s.enabled));
+        if (!cancelled) setFound(r.skills.filter((s) => s.kind === "script" && s.promoted === true && s.enabled));
       })
       .catch(() => undefined);
     return () => {
@@ -523,7 +524,7 @@ export function CronEditor({
               options={[
                 { value: "", label: "None" },
                 ...scripts.map((s) => ({ value: s.name, label: s.name, hint: s.description })),
-                ...(check && !scripts.some((s) => s.name === check) ? [{ value: check, label: check, hint: "not usable" }] : []),
+                ...(check && !scripts.some((s) => s.name === check) ? [{ value: check, label: check, ...(found ? { hint: "not usable" } : {}) }] : []),
               ]}
               onChange={setCheck}
             />

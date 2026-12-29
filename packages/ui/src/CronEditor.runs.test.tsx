@@ -100,6 +100,17 @@ describe("a schedule's check", () => {
     await vi.waitFor(() => expect(set).toHaveBeenLastCalledWith(4, null));
   });
 
+  it("is called not usable only once the scripts are known", async () => {
+    let known = (_: unknown): void => undefined;
+    vi.spyOn(api, "skills").mockReturnValue(new Promise((done) => (known = done as typeof known)) as ReturnType<typeof api.skills>);
+    render(<CronEditor job={{ ...job, check: "gone" }} onDone={vi.fn()} onCancel={() => {}} onNotice={vi.fn()} />);
+    const options = (): (string | null)[] => screen.getAllByRole("option").map((o) => o.textContent);
+    fireEvent.click(screen.getByRole("button", { name: /Script that checks first/ }));
+    expect(options()).toEqual(["None", "gone"]);
+    await act(async () => known({ skills: [skill("shelf")] }));
+    expect(options()).toEqual(["None", "shelfReads shelf", "gonenot usable"]);
+  });
+
   it("is not sent again when it did not change, and a schedule just made without it is not made twice", async () => {
     vi.spyOn(api, "updateCron").mockResolvedValue(job);
     const create = vi.spyOn(api, "createCron").mockResolvedValue(job);
