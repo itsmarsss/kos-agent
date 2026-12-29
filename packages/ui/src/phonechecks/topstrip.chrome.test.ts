@@ -160,7 +160,8 @@ describe.skipIf(!CHROME)("the strip at the window's top, in a real Chrome", () =
       mkdirSync(SHOTS, { recursive: true });
       writeFileSync(join(SHOTS, `${shot.replace(/\W+/g, "-")}.png`), Buffer.from(data, "base64"));
     }
-    for (const drawn of await value<number[][]>(`pixels(${JSON.stringify(data)}, [1, 6, ${SAFE_TOP - 20}])`)) expect(apart(drawn, rgb(said)), `drawn ${drawn.join()}, said ${rgb(said).join()}`).toBeLessThanOrEqual(2);
+    // Down the strip, past the line of a focus ring round the whole surface.
+    for (const drawn of await value<number[][]>(`pixels(${JSON.stringify(data)}, [4, 10, ${SAFE_TOP - 20}])`)) expect(apart(drawn, rgb(said)), `drawn ${drawn.join()}, said ${rgb(said).join()}`).toBeLessThanOrEqual(2);
     return rgb(said);
   };
 

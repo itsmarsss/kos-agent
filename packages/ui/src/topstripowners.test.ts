@@ -15,7 +15,6 @@ const kit = join(src, "../../kit/src");
 /** Which class carries the ground of a box fixed to the whole window. */
 const GROUND: Record<string, string> = {
   "chats-backdrop": "chats-backdrop",
-  "chats-panel-backdrop": "chats-panel-backdrop",
   "modal-backdrop": "modal-backdrop",
   "term-wrap": "term-backdrop",
   "drawer-backdrop": "drawer-dim",
@@ -50,7 +49,8 @@ it("asks each box fixed to the whole window for its ground at the top", () => {
   expect([...covering].sort()).toEqual([...Object.keys(GROUND), ...Object.keys(NONE)].sort());
 });
 
-it.each(Object.values(GROUND))("has .%s handed in as the strip's ground", (name) => {
+// A project's panel is fixed on a phone alone, its inset said for every width.
+it.each([...Object.values(GROUND), "chats-panel-backdrop"])("has .%s handed in as the strip's ground", (name) => {
   const tag = [...code.matchAll(/<(?:m\.)?div\b[^>]*?className=(?:"|\{`)([\w-]+)[^>]*?>/gs)].filter((m) => m[1] === name);
   expect(tag.length).toBeGreaterThan(0);
   for (const [text] of tag) expect(text).toMatch(/ref=\{(topGround|\w+Top)\}/);
