@@ -358,14 +358,15 @@ What it does, each time it runs:
   finished `success`: a failed, cancelled, pending or missing check, an
   unreachable GitHub or its rate limit, and it does not touch the checkout.
   A job that was skipped is taken only when GitHub Actions' own `check` (by
-  the App's id, not the name alone) passed on that exact commit, each time
-  it ran, and the newest finished full run on the branch (the nightly one,
+  the App's id, not the name alone) passed on that exact commit, in the
+  latest attempt of each run that has one (all GitHub lists), and the newest finished full run on the branch (the nightly one,
   or one started by hand) succeeded. So for a skipped job the box trusts
   `check`, which is KOS's own workflow saying the job had nothing to test;
   it trusted that workflow for the jobs that ran already. After a full run
   that failed, a commit that ran every job is taken; one that skipped any
   waits for the next full run that passes (start one: GitHub, Actions, CI,
-  Run workflow).
+  Run workflow). A run that skipped every job (Some tests, started on
+  `main`, which it refuses) is taken by the same rule, never on its own word.
   GitHub is asked again right before the commit is taken and before it is
   built, so a run that failed on it since is seen.
   The full run is at 06:17 UTC, a few hours before 04:00 in North America.
@@ -511,11 +512,23 @@ kosc up -d
 symlink. Run without `--yes`, it asks first; if origin moved since you
 read the diff, it fast-forwards there too, so read again if a day passed.
 
-**Check now, in Settings, is the same request as Update now**: the updater
-knows one. While an update is held it looks again and stops there. When
-nothing is held any more it updates and restarts KOS: also when the held
-commit is in the checkout but not running (merged by hand and not built,
-or back on `main` after Going back).
+**Check now, in Settings, only looks**: it fetches the branch and reads the
+new head's checks (GitHub's last answer about a commit stands for five
+minutes), whatever is held. The check itself changes nothing; the tick it
+starts goes on with an Update now, or the night's update, already waiting,
+as any tick does. The updater looks by itself every hour, and at its next
+tick, within five minutes, when a look saw nothing, when the checks it saw
+had not ended, and when KOS or the checkout is on another commit than when
+it last looked: after an update by hand, "Needs a hand update" goes on its
+own. "Up to date" is said only of a look that saw the branch lately, by an
+updater that still ticks; else it says "Not known". Settings says why when a
+look saw nothing: GitHub not reached, or a checkout the updater does not
+take. An update held for the Compose project alone can be tried again with
+Update now, once what it named is mended.
+
+**Update now is taken six times an hour, Check now twelve**: each asks
+GitHub up to four times (a check less, by its last answer), and GitHub
+answers 60 an hour without a token. Settings says when the next one is; `sudo kos-update now` on the VM has no such limit.
 
 **The boot check.** Before KOS is moved to an image, the updater and
 `setup.sh` start that image in a container of its own, `kos-boot-check`:
@@ -622,12 +635,13 @@ brings it back); the timer still runs every five minutes.
 Why the dashboard can ask for this: it cannot run anything on the VM, and
 the container has no Docker socket (the docker group is root). It writes a
 request into a folder of KOS's own home (`~/.kos/update/requests/request.json`:
-a version, the action `update`, a time and a name, nothing else), which the
+a version, the action `update` or `check`, a time and a name, nothing else), which the
 updater reads as KOS's uid (no capabilities, no groups, a clean
 environment), parses as that uid, and removes; one it cannot remove is
 ignored, and none is taken twice. The only thing a request can ask is what
-the timer would do anyway, sooner: the same branch, the same CI, idle and
-hand-update rules. The nightly setting (`config.json`: on or off and an
+the timer would do anyway, sooner: the nightly update of the same branch,
+under the same CI, idle and hand-update rules, or the hourly look, which
+changes nothing. The nightly setting (`config.json`: on or off and an
 hour) is taken the same way, field by field. What the updater says back
 (`status.json`) is shown, never obeyed. [security.md](security.md), The
 container on a VM, has the rest.

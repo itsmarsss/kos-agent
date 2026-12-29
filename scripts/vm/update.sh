@@ -6,8 +6,9 @@
 #   kos-update tick    what the timer and the path unit run
 #   kos-update now     update the checkout's branch now, by hand
 #
-# Each tick: reads the nightly setting and an "Update now" request the
-# dashboard left in KOS's home, and updates when one is due. An update
+# Each tick: reads the nightly setting and an "Update now" or "Check now"
+# request the dashboard left in KOS's home, and updates when one is due; else
+# it looks at origin when that is due, and changes nothing. An update
 # fast-forwards the checkout's branch to its head on origin only once every
 # GitHub check run and suite on that commit passed, builds it (`kosc
 # build`), and restarts KOS onto it (`kosc up -d`) only while no chat is
@@ -74,6 +75,10 @@ WINDOW=3600
 CHECK_EVERY=3600
 # A pending, unreachable or rate-limited check is asked again after this long.
 CI_RECHECK=300
+# The most Update now requests taken in an hour: each asks GitHub up to four times, and it answers 60 an hour without a token.
+ASKS_AN_HOUR=6
+# And of Check now: GitHub's last answer about a commit is used again, so each asks less.
+LOOKS_AN_HOUR=12
 REQUEST_MAX=1024
 CONFIG_MAX=1024
 # The most of KOS's /api/status this reads.
@@ -221,11 +226,30 @@ zone() {
 }
 TZ_NAME="$(zone)"
 
-# An "Update now" from the dashboard: a fixed shape, one action, no
-# argument that names a repository, a branch, a commit or a command. It can
-# only ask for what the nightly update does, sooner. Read once and removed;
-# one that cannot be removed is ignored, and remembered (by its checksum) so
-# it is never taken twice.
+# taken kind: when each request of the kind (update, check) was taken in the last hour, oldest first, on one line.
+taken() {
+  local at recent=()
+  for at in $(state_get "taken_$1"); do
+    [[ $((NOW - at)) -ge 3600 ]] || recent+=("$at")
+  done
+  echo "${recent[*]:-}"
+}
+
+# next_of kind: when another request of the kind is taken, or nothing when one is taken now.
+next_of() {
+  local recent most=$ASKS_AN_HOUR
+  [[ "$1" != check ]] || most=$LOOKS_AN_HOUR
+  read -ra recent <<<"$(taken "$1")"
+  [[ ${#recent[@]} -lt $most ]] || echo $((recent[0] + 3600))
+}
+
+# An "Update now" or a "Check now" from the dashboard: a fixed shape, one of
+# two actions, no argument that names a repository, a branch, a commit or a
+# command. An update can only ask for what the nightly update does, sooner; a
+# check only for the hourly look. Read once and removed; one that cannot be
+# removed is ignored, and remembered (by its checksum) so it is never taken
+# twice.
+LOOK=0
 read_request() {
   local file="$REQUESTS/request.json" body id
   body="$(read_kos "$file" "$REQUEST_MAX")"
@@ -244,18 +268,29 @@ read_request() {
     log "refused an update request: too long"
     return 0
   fi
-  local by
+  local asked action by
   # shellcheck disable=SC2016 # jq's own variables
-  if ! by="$(kos_jq -er --argjson now "$NOW" '
-      select(type == "object" and (keys - ["v", "action", "at", "by"] | length == 0) and .v == 1 and .action == "update"
+  if ! asked="$(kos_jq -er --argjson now "$NOW" '
+      select(type == "object" and (keys - ["v", "action", "at", "by"] | length == 0) and .v == 1 and (.action == "update" or .action == "check")
         and (.at | type == "number") and .at <= ($now + 300) * 1000 and .at >= ($now - 86400) * 1000
         and ((.by // "") | type == "string" and test("^[A-Za-z0-9 ._@-]{0,60}$")))
-      | (.by // "") | if . == "" then "the dashboard" else . end' <<<"$body" 2>/dev/null)"; then
+      | "\(.action) \(if (.by // "") == "" then "the dashboard" else .by end)"' <<<"$body" 2>/dev/null)"; then
     log "refused an update request: not the shape KOS writes, or older than a day"
     return 0
   fi
-  log "update asked for by $by"
-  state_set now_since "$NOW"
+  action="${asked%% *}"
+  by="${asked#* }"
+  if [[ -n "$(next_of "$action")" ]]; then
+    log "refused a request to $action by $by: too many were taken in the last hour"
+    return 0
+  fi
+  state_set "taken_$action" "$(taken "$action") $NOW"
+  log "$action asked for by $by"
+  if [[ "$action" == check ]]; then
+    LOOK=1
+  else
+    state_set now_since "$NOW"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -354,7 +389,8 @@ github_get() {
 }
 
 # github_all sha kind out: every page of a commit's check runs or check
-# suites, as {total, items}; fails on any answer but 200 or a short count.
+# suites, as {total, items}; fails on any answer but 200, and on a list
+# shorter than GitHub's own count of it: one left out may have failed.
 GITHUB_PAGES=10
 github_all() {
   local sha="$1" kind="$2" out="$3" page=1 dir total=-1
@@ -366,7 +402,7 @@ github_all() {
     [[ $((page * 100)) -lt "$total" ]] || break
     page=$((page + 1))
   done
-  jq -s --arg key "${kind//-/_}" '{total: .[0].total_count, items: [.[][$key][]?]}' "$dir"/*.json >"$out" 2>/dev/null || { rm -rf "$dir"; return 1; }
+  jq -es --arg key "${kind//-/_}" '{total: .[0].total_count, items: [.[][$key][]?]} | select((.items | length) == .total)' "$dir"/*.json >"$out" 2>/dev/null || { rm -rf "$dir"; return 1; }
   rm -rf "$dir"
 }
 
@@ -385,14 +421,16 @@ full_run() {
   printf '%s' "$answer"
 }
 
-# ci_state sha [now]: success, pending, failure, none (no checks), or unreachable
+# ci_state sha [now]: success, pending, failure, full-failure (a job was skipped
+# and the full run it rests on failed), none (no checks), or unreachable
 # (GitHub not answering, or its rate limit). Every check run and every check
-# suite on the commit must have finished in success. A skipped job of GitHub
-# Actions counts as passed only when Actions' own `check` succeeded on this
-# commit, every time it ran, and the newest full run passed: what a run leaves
-# out rests on those. Every answer is asked again after CI_RECHECK, as a later
-# run can fail on the same commit; with `now`, a success is always asked again,
-# unless this same tick asked.
+# suite on the commit must have finished in success. A skipped job or suite (a
+# run whose every job was skipped) of GitHub Actions counts as passed only when
+# Actions' own `check` succeeded on this commit, in the latest attempt of each
+# run that has one, and the newest full run passed: what a run leaves out rests
+# on those. Every answer is asked again after CI_RECHECK, as a later run can
+# fail on the same commit; with `now`, a success is always asked again, unless
+# this same tick asked.
 ci_state() {
   local sha="$1" now="${2:-}" kept at age runs suites state
   if [[ "$(state_get ci_sha)" == "$sha" ]]; then
@@ -414,7 +452,6 @@ ci_state() {
     state="$(jq -rn --slurpfile r "$runs" --slurpfile s "$suites" '
       def judge:
         if .total == 0 then "none"
-        elif (.items | length) != .total then "unreachable"
         elif any(.items[]; .status != "completed") then "pending"
         elif all(.items[]; .conclusion == "success") then "success"
         else "failure" end;
@@ -422,21 +459,22 @@ ci_state() {
       def actions: .app.id == 15368;
       def ran: .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length);
       # Jobs are skipped before `check` begins: until the suites end, one skipped without it is unfinished.
-      def skips($open):
-        [.items[] | select(actions and .name == "check")] as $check
-        | .items |= map(if (actions and .conclusion == "skipped") | not then .
+      def skips($check; $open):
+        .items |= map(if (actions and .conclusion == "skipped") | not then .
             elif ($check | length) == 0 then (if $open then .status = "queued" else . end)
             elif all($check[]; .conclusion == "success") then .conclusion = "success"
             else . end);
       ($s[0] | ran) as $suites
-      | [($r[0] | skips(any($suites.items[]; .status != "completed")) | judge), ($suites | judge)] as $both
+      | [$r[0].items[] | select(actions and .name == "check")] as $check
+      | any($suites.items[]; .status != "completed") as $open
+      | [$r[0], $suites | skips($check; $open) | judge] as $both
       | if ($both | index("failure")) then "failure"
-        elif ($both | index("unreachable")) then "unreachable"
         elif ($both | index("pending")) then "pending"
         elif ($both | index("none")) then "none"
         else "success" end' 2>/dev/null || echo unreachable)"
-    if [[ "$state" == success ]] && jq -e 'any(.items[]; .conclusion == "skipped")' "$runs" >/dev/null 2>&1; then
+    if [[ "$state" == success ]] && jq -es 'any(.[].items[]; .conclusion == "skipped")' "$runs" "$suites" >/dev/null 2>&1; then
       state="$(full_run)"
+      [[ "$state" != failure ]] || state=full-failure
     fi
   fi
   rm -f "$runs" "$suites"
@@ -806,13 +844,14 @@ write_status() {
     --arg tz "$TZ_NAME" --arg branch "$BRANCH" --arg problem "$CONFIG_PROBLEM" \
     --arg state "$STATE_NOW" --arg detail "$DETAIL" \
     --arg avail_sha "$(state_get avail_sha)" --arg avail_count "$(state_get avail_count)" --arg avail_ci "$(state_get avail_ci)" --argjson avail_held "$(state_get avail_held | grep . || echo '[]')" \
-    --arg checked "$(state_get checked_at)" --arg requested "$(state_get now_since)" \
+    --arg checked "$(state_get checked_at)" --arg requested "$(state_get now_since)" --arg next_ask "$(next_of update)" --arg next_check "$(next_of check)" --arg check_problem "$(state_get check_problem)" \
     --arg result "$(state_get last_result)" --arg from "$(state_get last_from)" --arg to "$(state_get last_to)" \
     --arg started "$(state_get last_started)" --arg finished "$(state_get last_finished)" --arg error "$(state_get last_error)" \
     'def num: if . == "" then null else tonumber end;
      def str: if . == "" then null else . end;
      {v: 1, tick: $tick, enabled: $enabled, hour: $hour, tz: $tz, branch: ($branch | str), problem: ($problem | str),
-      state: $state, detail: ($detail | str), checkedAt: ($checked | num), requested: ($requested | num),
+      state: $state, detail: ($detail | str), checkedAt: ($checked | num), requested: ($requested | num), nextAsk: ($next_ask | num), nextCheck: ($next_check | num),
+      checkProblem: ($check_problem | str),
       available: (if $avail_sha == "" then null else
         {sha: $avail_sha, count: ($avail_count | num), ci: $avail_ci, held: $avail_held} end),
       last: (if $result == "" then null else
@@ -916,14 +955,34 @@ set_available() {
   state_set avail_held "$(held_json "$(git_src rev-parse HEAD)" "$target")"
 }
 
+# here: the commit KOS runs and the one the checkout is on, which a look at origin is measured from.
+here() {
+  local head=""
+  [[ -n "$(git_problem)" ]] || head="$(git_src rev-parse HEAD 2>/dev/null || true)"
+  printf '%s %s' "$(running_revision)" "$head"
+}
+
+# looked target from: origin was seen: when, from where, and what it offers.
+looked() {
+  state_set checked_at "$NOW"
+  state_set checked_from "$(here)"
+  state_set check_problem ""
+  set_available "$1" "$2"
+}
+
 # ci_passed sha: GitHub says now that the commit passed; else the update waits or stops there.
+# What it says now is what Settings shows of the commit, too.
 ci_passed() {
-  case "$(ci_state "$1" now)" in
+  local state
+  state="$(ci_state "$1" now)"
+  [[ "$(state_get avail_sha)" != "$1" ]] || state_set avail_ci "$state"
+  case "$state" in
     success) return 0 ;;
     pending) wait_for "the checks on $(short "$1") are still running" ;;
     none) wait_for "no checks have run on $(short "$1") yet" ;;
     unreachable) wait_for "GitHub did not say how the checks on $(short "$1") went (unreachable or rate limited)" ;;
-    *) finish refused "$1" "the checks on $(short "$1"), or the last full run they rest on, did not all pass" ;;
+    full-failure) finish refused "$1" "the last full run of CI on $BRANCH did not pass, and $(short "$1") rests on it for the jobs it skipped" ;;
+    *) finish refused "$1" "the checks on $(short "$1") did not all pass" ;;
   esac
   return 1
 }
@@ -1095,6 +1154,7 @@ update() {
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
+    state_set check_problem "$PROBLEM"
     finish refused "" "$PROBLEM"
     return
   fi
@@ -1110,11 +1170,11 @@ update() {
     return
   fi
   if ! target="$(fetch_head)"; then
+    state_set check_problem "GitHub could not be reached"
     wait_for "GitHub could not be reached"
     return
   fi
-  state_set checked_at "$NOW"
-  set_available "$target" "$FROM"
+  looked "$target" "$FROM"
 
   if [[ "$target" != "$head" ]]; then
     if ! git_src merge-base --is-ancestor "$head" "$target" 2>/dev/null; then
@@ -1295,19 +1355,45 @@ prune_images() {
   state_set prune_image ""
 }
 
-# Hourly, when no update is due: whether a newer commit waits, for Settings.
-check() {
-  local last target head running built
+# unsettled: the commit that waits has no answer yet from GitHub's checks, and it is time to ask again.
+unsettled() {
+  local at
+  at="$(state_get ci_at)"
+  case "$(state_get avail_ci)" in
+    pending | none | unreachable) [[ ! "$at" =~ ^[0-9]+$ || $((NOW - at)) -ge $CI_RECHECK ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# look_due: Check now asked, the last look is an hour old or saw nothing, the
+# checks it saw had not ended, or KOS or the checkout has moved since (an
+# update by hand).
+look_due() {
+  local last
   last="$(state_get checked_at)"
-  [[ "$last" =~ ^[0-9]+$ && $((NOW - last)) -lt $CHECK_EVERY ]] && return 0
+  ! unsettled || return 0
+  [[ "$LOOK" -eq 1 || ! "$last" =~ ^[0-9]+$ || $((NOW - last)) -ge $CHECK_EVERY ||
+    -n "$(state_get check_problem)" || "$(state_get checked_from)" != "$(here)" ]]
+}
+
+# When no update is due: whether a newer commit waits, for Settings. It only
+# looks: the checkout, the images and KOS stay as they are.
+check() {
+  local target head running built
+  look_due || return 0
   inspect_checkout
-  [[ -z "$PROBLEM" ]] || return 0
-  target="$(fetch_head)" || return 0
+  if [[ -n "$PROBLEM" ]]; then
+    state_set check_problem "$PROBLEM"
+    return 0
+  fi
+  if ! target="$(fetch_head)"; then
+    state_set check_problem "GitHub could not be reached"
+    return 0
+  fi
   head="$(git_src rev-parse HEAD)"
   running="$(running_revision)"
   built="$(cat "$BUILT_MARK" 2>/dev/null || true)"
-  state_set checked_at "$NOW"
-  set_available "$target" "${running:-${built:-$head}}"
+  looked "$target" "${running:-${built:-$head}}"
 }
 
 main() {
