@@ -88,6 +88,12 @@ function frame(root: HTMLElement | null, over: HTMLElement | null): void {
   over.style.setProperty("--over-width", `${box.width - left - right}px`);
 }
 
+/** Lets go of the field with the focus in a page on its way off: what saves as it is left does so now, for nothing hears a field that is taken away. */
+function letGo(over: HTMLElement | null): void {
+  const field = document.activeElement;
+  if (field instanceof HTMLElement && over?.contains(field)) field.blur();
+}
+
 export interface PagePush {
   stage: PushStage;
   /** The page shown: the one open, or the one going out. */
@@ -196,6 +202,7 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
       if (on && before !== stage && window.scrollY !== y) window.scrollTo(0, y);
       return;
     }
+    if (stage !== "in") letGo(over.current);
     frame(root.current, over.current);
     if (before === "page" && over.current) {
       // Off the window and over the list again: each where it was.
@@ -216,6 +223,14 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
   }, [stage, go, on]);
 
   useEffect(() => () => moving.current.forEach((a) => a.cancel()), []);
+
+  // A step through the history may take the page at once (reduced motion, the browser's own swipe): heard before anything answers it.
+  useEffect(() => {
+    if (!on) return;
+    const step = (): void => letGo(over.current);
+    window.addEventListener("popstate", step, { capture: true });
+    return () => window.removeEventListener("popstate", step, { capture: true });
+  }, [on]);
 
   // A finger from the left edge pulls the page.
   useEffect(() => {

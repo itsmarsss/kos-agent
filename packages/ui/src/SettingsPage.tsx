@@ -4,7 +4,7 @@ import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, Pag
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
-import { goBack } from "./navhistory.js";
+import { goUp } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { innerOf, placeLabel, searchSettings, TABS, type InnerTab, type SettingHit, type SettingsTab } from "./settingsindex.js";
 import { SettingsProvider, useSettingsData, type SettingsData } from "./settings/data.js";
@@ -194,7 +194,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
   );
   const View = TAB_VIEWS[active];
   const label = TABS.find((t) => t.id === active)!.label;
-  const back = (): void => goBack(hrefFor({ name: "settings" }));
+  const back = (): void => goUp(hrefFor({ name: "settings" }));
 
   /* The phone's list of tabs, the page itself until one is opened. */
   const index = (
@@ -297,7 +297,11 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
   const push = usePagePush(phone, tab !== undefined, pane);
   const { stage } = push;
   push.close.current = back;
-  useEffect(() => setArriving(phone && stage === "in"), [phone, stage]);
+  useEffect(() => {
+    setArriving(phone && stage === "in");
+    // Back on the list, what a search found is done with: the next tab opened is not searched for it.
+    if (phone && stage === "list") setFound(null);
+  }, [phone, stage]);
   const moving = phone && stage !== "list" && stage !== "page";
   const cls = phone ? ["list-layout list-layout--page", stage === "page" && "has-pane", moving && "is-pushing"].filter(Boolean).join(" ") : "set-layout";
   return (

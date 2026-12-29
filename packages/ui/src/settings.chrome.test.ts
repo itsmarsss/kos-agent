@@ -24,15 +24,17 @@ const ENTRY = `
 import { createElement as h, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
-import { ToastHost } from "@kos/kit";
+import { startHistory, ToastHost } from "@kos/kit";
 import kitCss from "@kos/kit/kit.css";
 import appCss from "./styles.css";
-import { parseRoute } from "./routes.js";
+import { hrefFor, parseRoute } from "./routes.js";
 import { SettingsPage } from "./SettingsPage.js";
 
 const how = { engine: "api", autoFix: false, jobsPostUnasked: false, maxSteps: 10, screenSteps: 40, fixSteps: 24, selfPromptsPerHour: 10, catchUpHours: 3, agentMinutes: 15, agentTurns: 60, stallMinutes: 3, approvalMinutes: 30, approvalExpiryHours: 24, heartbeatMinutes: 0, memoryExtraction: false, smartContext: true, extractEveryChars: 6000, memoryDecideAbove: 80, undoDays: 14 };
 const retention = { maxChars: 120000, maxToolResultChars: 20000, maxExchanges: 40, autoTrim: true };
 window.posted = [];
+// As main.tsx does: Back steps through what the dashboard stamps.
+startHistory();
 const answers = {
   "/api/settings": () => ({ workspace: "/home/ada/workspace", profile: { name: "Ada", timezone: "UTC", ownerId: "owner_1a2b" }, retention, retentionDefaults: retention, buildModel: null, halted: false, envPath: "/home/ada/.kos/env", envWritable: true, secrets: {}, settings: {}, sitesUrl: null, host: { contained: true, platform: "linux", finder: false, imessage: false } }),
   "/api/settings/behaviour": () => ({ behaviour: how, defaults: how, limits: { maxSteps: [1, 100] } }),
@@ -69,7 +71,7 @@ function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const props = route.name === "settings" ? { ...(route.section ? { tab: route.section } : {}), ...(route.sub ? { sub: route.sub } : {}) } : {};
-  return h("main", { className: "ops-page ops-page--list ops-page--split" }, h(SettingsPage, props), h(ToastHost));
+  return h("main", { className: "ops-page ops-page--list ops-page--split" }, h(SettingsPage, { ...props, onPlace: (section, sub) => (location.hash = hrefFor({ name: "settings", ...(section ? { section } : {}), ...(sub ? { sub } : {}) })) }), h(ToastHost));
 }
 createRoot(document.getElementById("root")).render(h(StrictMode, null, h(LazyMotion, { features: domMax, strict: true }, h(App))));
 `;
@@ -213,6 +215,74 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     expect(await value(`${ACROSS} > 150 && !!document.querySelector(".list-under .set-index-list")`)).toBe(true);
     await touch("touchEnd", 234);
     await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
+  }, 30_000);
+
+  /** The steps a turn may take, typed over and not yet left. */
+  const TYPED = `(() => { const e = document.querySelector('input[aria-label="Steps in a turn"]'); e.focus(); e.select(); })()`;
+  const SAVED = `window.posted.some((p) => p.body.behaviour?.maxSteps === 37) && [...document.querySelectorAll(".kos-toast")].some((t) => t.querySelector(".kos-toast-act"))`;
+  const typeSteps = async (): Promise<void> => {
+    await film(`document.querySelector('.set-index-list a[href="#/settings/behaviour"]').click()`);
+    await until(`document.querySelector('input[aria-label="Steps in a turn"]')?.value === "10"`);
+    await value(TYPED);
+    await raw("Input.insertText", { text: "37" });
+    expect(await value("window.posted.length")).toBe(0);
+  };
+  const finger = (type: string, x: number): Promise<unknown> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 700 }] });
+
+  it("saves what is typed in a tab as it is pulled off, and keeps it in a tab let go back", async () => {
+    await typeSteps();
+    // Not far enough: the tab goes back in, its words with it.
+    await finger("touchStart", 4);
+    for (const x of [20, 34, 48, 62, 70]) await finger("touchMove", x);
+    await pause(200);
+    await finger("touchMove", 70);
+    await finger("touchEnd", 70);
+    await until(`${AT_REST} && ${shown(".set-pane")}`);
+    await until(SAVED);
+    expect(await value(`[location.hash, document.querySelector('input[aria-label="Steps in a turn"]').value]`)).toEqual(["#/settings/behaviour", "37"]);
+    await value(`window.posted.length = 0`);
+    await value(TYPED);
+    await raw("Input.insertText", { text: "38" });
+    await finger("touchStart", 4);
+    for (let i = 1; i <= 10; i += 1) await finger("touchMove", 4 + 23 * i);
+    await finger("touchEnd", 234);
+    await until(`location.hash === "#/settings" && !document.querySelector(".set-pane")`);
+    expect(await value(`window.posted.map((p) => p.body.behaviour.maxSteps)`)).toEqual([38]);
+  }, 30_000);
+
+  it.each(["no-preference", "reduce"])("saves what is typed in a tab as the browser's Back leaves it (motion: %s)", async (motion) => {
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: motion }] });
+    try {
+      await typeSteps();
+      await value("history.back()");
+      await until(`location.hash === "#/settings" && !document.querySelector(".set-pane")`);
+      await until(SAVED);
+      expect(await value("window.posted.length")).toBe(1);
+    } finally {
+      await raw("Emulation.setEmulatedMedia", { features: [] });
+    }
+  }, 30_000);
+
+  it("goes back to the list it uncovered, whatever was before it", async () => {
+    await value(`(location.hash = "#/settings/models", 1)`);
+    await until(`${AT_REST} && document.querySelector(".set-bar .page-bar-title")?.textContent === "Models"`);
+    await value(`(location.hash = "#/settings/security", 1)`);
+    await until(`document.querySelector(".set-bar .page-bar-title")?.textContent === "Security"`);
+    await tap(".set-bar .page-bar-back");
+    await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
+  }, 30_000);
+
+  it("acts on what a search found once, not in the next tab opened", async () => {
+    await tap(".set-index .search-field-input");
+    await raw("Input.insertText", { text: "steps in a turn" });
+    await until(`!!document.querySelector(".set-index-found .set-result")`);
+    await tap(".set-index-found .set-result");
+    await until(`document.activeElement?.getAttribute("aria-label") === "Steps in a turn"`);
+    await film("history.back()");
+    // The tab with the same setting in it, by its own row.
+    await film(`document.querySelector('.set-index-list a[href="#/settings/behaviour"]').click()`);
+    await pause(400);
+    expect(await value(`!!document.querySelector(".set-pane") && !document.querySelector(".set-pane").contains(document.activeElement)`)).toBe(true);
   }, 30_000);
 
   it("keeps what is typed in a tab as the phone is turned on its side and back", async () => {
