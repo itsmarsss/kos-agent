@@ -7412,6 +7412,8 @@ img.ov-shape { object-fit: fill; }
 .secret-offer-text { flex: 1 1 14rem; min-width: 0; }
 .secret-offer-acts { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
 .chats-welcome-form > .secret-offer { margin-bottom: 0.5rem; }
+/* In the box it is as wide as the field: what is said over the line starts with the field's words, a strip with its edge. */
+.composer-over > .secret-offer { margin-left: calc(-0.1rem - 1px); }
 
 @media (max-width: 640px) {
   .secret-billing { grid-template-columns: 1fr; }
