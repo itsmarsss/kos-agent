@@ -47,13 +47,20 @@ export const counted = (keys: string[]): Counts => {
 };
 
 /**
- * How this run treats the list, from PHONE_BASELINE: unset, it is checked;
- * "shrink" writes it with what has gone taken out and still fails on what is
- * new; "reset" writes whatever is found (a new page, a redesign merged).
+ * How this run treats a check's list, from PHONE_BASELINE: unset, it is
+ * checked; "shrink" writes it with what has gone taken out and still fails on
+ * what is new; "reset:alignment" (or a few, by commas) writes whatever is
+ * found for the checks it names and for no other. There is no word for all of
+ * them: what is accepted is named.
  */
 export type Mode = "check" | "shrink" | "reset";
 
-export const mode = (): Mode => (process.env.PHONE_BASELINE === "shrink" || process.env.PHONE_BASELINE === "reset" ? process.env.PHONE_BASELINE : "check");
+export function modeOf(check: string, known: readonly string[], asked = process.env.PHONE_BASELINE ?? ""): Mode {
+  if (asked === "" || asked === "shrink") return asked || "check";
+  const named = asked.startsWith("reset:") ? asked.slice("reset:".length).split(",") : [];
+  if (!named.length || named.some((n) => !known.includes(n))) throw new Error(`PHONE_BASELINE is "shrink" or "reset:" and checks by name: ${known.join(", ")}`);
+  return named.includes(check) ? "reset" : "check";
+}
 
 export function readJson<T>(file: string, otherwise: T): T {
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : otherwise;
@@ -63,18 +70,18 @@ export function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-const listed = (what: string, keys: string[]): string => `${keys.length} ${what}:\n${keys.slice(0, 40).map((k) => `  ${k}`).join("\n")}${keys.length > 40 ? `\n  and ${keys.length - 40} more` : ""}`;
+const listed = (what: string, keys: string[]): string => `${keys.length} ${what}:\n${keys.map((k) => `  ${k}`).join("\n")}`;
 
 /**
  * The one judgement every phone check ends in. Returns what to write (when
  * this run writes) and the reason it fails, if it does.
  */
-export function judge(name: string, recorded: Counts, found: Counts, how: Mode = mode()): { write?: Counts; failure?: string } {
+export function judge(name: string, recorded: Counts, found: Counts, how: Mode): { write?: Counts; failure?: string } {
   if (how === "reset") return { write: found };
   const { added, gone } = compare(recorded, found);
   const fresh = added.length ? `${name}: ${listed("new, not in the baseline (fix them; the list only shrinks)", added)}` : undefined;
   if (how === "shrink") return { write: shrunk(recorded, found), ...(fresh ? { failure: fresh } : {}) };
-  const stale = gone.length ? `${name}: ${listed("recorded and no longer found. Regenerate the baseline so it stays honest: pnpm --filter @kos/ui phone:baseline", gone)}` : undefined;
+  const stale = gone.length ? `${name}: ${listed("recorded and no longer found. Take these lines out of the baseline (docs/phone-checks.md), so it stays honest", gone)}` : undefined;
   const failure = [fresh, stale].filter(Boolean).join("\n\n");
   return failure ? { failure } : {};
 }

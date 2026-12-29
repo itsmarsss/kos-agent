@@ -31,6 +31,13 @@ const ROUTES: Route[] = [...NAV.map((item) => item.route), ...DETAIL, ...TABS.ma
 /** Each page's address, which is also its name in the baseline. */
 export const PAGES: string[] = [...new Set(ROUTES.map((route) => hrefFor(route).slice(1)))];
 
+/** The page whose shell stands for every page's. */
+export const HOME = PAGES[0]!;
+
+/** The scan is a few files (phonescan1.chrome.test.ts and on), so CI's shards share it: every PARTS-th page is a part's. */
+export const PARTS = 3;
+export const pagesOf = (part: number): string[] => PAGES.filter((_, i) => i % PARTS === part - 1);
+
 /** What the harness can press on any page with no knowledge of it: probe.ts finds the first of each that is seen. */
 export const PRESSES = ["tab", "menu", "row", "dialog"] as const;
 

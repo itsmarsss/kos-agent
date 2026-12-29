@@ -131,6 +131,12 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
       }
       // A row folded away (Advanced) is opened first, so what was found can be seen.
       for (let fold = target.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null) fold.open = true;
+      // Not drawn at this width (a tile of the strip): a link opens what it is a link to, rather than the tab scrolling to nothing.
+      const leads = target.checkVisibility?.() === false ? target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (leads) {
+        leads.click();
+        return;
+      }
       target.scrollIntoView({ block: "center", behavior: "smooth" });
       target.classList.remove("is-found");
       void target.offsetWidth;

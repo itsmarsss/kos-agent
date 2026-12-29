@@ -8,9 +8,9 @@
     "build": "vite build && node scripts/pagelib.mjs && node scripts/pwa.mjs",
     "typecheck": "tsc --noEmit",
     "phone:check": "vitest run --root ../.. --no-file-parallelism packages/ui/src/phonechecks/",
-    "phone:baseline": "PHONE_BASELINE=shrink vitest run --root ../.. --no-file-parallelism packages/ui/src/phonechecks/",
-    "phone:baseline:reset": "PHONE_BASELINE=reset vitest run --root ../.. --no-file-parallelism packages/ui/src/phonechecks/",
-    "phone:webkit": "PHONE_WEBKIT=1 vitest run --root ../.. packages/ui/src/phonechecks/phonewebkit.test.ts"
+    "phone:baseline": "PHONE_BASELINE=${PHONE_BASELINE:-shrink} vitest run --root ../.. --no-file-parallelism packages/ui/src/phonechecks/",
+    "phone:look": "PHONE_LOOK=1 vitest run --root ../.. --no-file-parallelism packages/ui/src/phonechecks/phonescan",
+    "phone:webkit": "PHONE_WEBKIT=1 vitest run --root ../.. packages/ui/src/phonechecks/phonewebkit.chrome.test.ts"
   },
   "dependencies": {
     "@kos/kit": "workspace:*",

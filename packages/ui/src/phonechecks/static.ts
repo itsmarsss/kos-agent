@@ -117,7 +117,15 @@ export function parseCss(text: string): Sheet {
 }
 
 const asksWidth = (prelude: string): boolean => /^@container\b/.test(prelude) || (/^@media\b/.test(prelude) && /\b(width|inline-size)\b/.test(prelude));
-const narrow = (prelude: string): boolean => /^@(media|container)\b/.test(prelude) && (/max-(width|inline-size)/.test(prelude) || /\b(width|inline-size)\s*<=?/.test(prelude));
+/** Whether an at-rule holds only under some width: a maximum, `width <= n` or `n >= width`, or a minimum turned round by `not`. */
+export function narrow(prelude: string): boolean {
+  if (!/^@(media|container)\b/.test(prelude)) return false;
+  return prelude.replace(/^@\w+/, "").split(",").some((query) => {
+    const under = /max-(width|inline-size)/.test(query) || /\b(width|inline-size)\s*<=?/.test(query) || />=?\s*(width|inline-size)\b/.test(query);
+    const over = /min-(width|inline-size)/.test(query) || /\b(width|inline-size)\s*>=?/.test(query) || /<=?\s*(width|inline-size)\b/.test(query);
+    return /\bnot\b/.test(query) ? over : under;
+  });
+}
 const touch = (prelude: string): boolean => /^@media\b/.test(prelude) && /(pointer:\s*coarse|hover:\s*none)/.test(prelude);
 
 /** What a source line asks of a width, if anything. */

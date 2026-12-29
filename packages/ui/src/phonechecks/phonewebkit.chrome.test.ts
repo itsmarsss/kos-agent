@@ -13,7 +13,8 @@ import { measure } from "./scan.js";
  * (docs/phone-checks.md): `pnpm --filter @kos/ui phone:webkit`. Each page is
  * measured in Chrome, then in Playwright's WebKit as an iPhone, one browser
  * at a time, and where the two disagree is written to
- * phonewebkit.report.json. It reports; it does not fail on a disagreement.
+ * phonewebkit.report.json (looked at, not committed: it says nothing once the
+ * page changes). It reports; it does not fail on a disagreement.
  * Not part of CI: it runs only when asked (PHONE_WEBKIT=1), since CI has no
  * WebKit to run it in.
  */

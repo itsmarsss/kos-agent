@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { PageFacts, SeenText } from "./probe.js";
-import { compare, counted, judge, shrunk } from "./ratchet.js";
-import { extraScrollers, keeping, lostText, misaligned, motionViolations, violationKeys, type ScanReport } from "./scan.js";
+import { compare, counted, judge, modeOf, shrunk } from "./ratchet.js";
+import { emptied, extraScrollers, lostText, misaligned, motionViolations } from "./scan.js";
 
 describe("a ratchet", () => {
   const recorded = { a: 1, b: 2, c: 1 };
@@ -16,9 +16,9 @@ describe("a ratchet", () => {
     expect(judge("x", recorded, { a: 1, b: 2, c: 1, d: 1 }, "check").failure).toContain("new, not in the baseline");
   });
 
-  it("fails on a recorded violation that has gone, and says to regenerate", () => {
+  it("fails on a recorded violation that has gone, and says to take it out", () => {
     const failure = judge("x", recorded, { a: 1, b: 1 }, "check").failure ?? "";
-    expect(failure).toContain("phone:baseline");
+    expect(failure).toContain("Take these lines out");
     expect(failure).toContain("b (2 recorded, 1 found)");
     expect(failure).toContain("  c");
   });
@@ -33,6 +33,13 @@ describe("a ratchet", () => {
 
   it("writes whatever is found on a reset", () => {
     expect(judge("x", recorded, { z: 2 }, "reset")).toEqual({ write: { z: 2 } });
+  });
+
+  it("resets only the checks named, and takes no word for all of them", () => {
+    const known = ["alignment", "lostText"];
+    expect([modeOf("alignment", known, ""), modeOf("alignment", known, "shrink")]).toEqual(["check", "shrink"]);
+    expect([modeOf("alignment", known, "reset:alignment"), modeOf("lostText", known, "reset:alignment"), modeOf("lostText", known, "reset:alignment,lostText")]).toEqual(["reset", "check", "reset"]);
+    for (const asked of ["reset", "reset:", "reset:all", "yes"]) expect(() => modeOf("alignment", known, asked)).toThrow("checks by name");
   });
 
   it("counts a violation found twice as two", () => {
@@ -64,15 +71,17 @@ describe("what the scan makes of a page", () => {
   it("tells a change of screen with no transition, and one that still moves under reduced motion", () => {
     const motion = (over: Partial<{ kind: "sheet" | "nothing" | "content"; moved: boolean; faded: boolean; ran: string[] }>) => ({ entered: ["div"], kind: "sheet" as const, ran: [], moved: false, faded: false, ...over });
     expect(motionViolations("row", motion({}), null)).toEqual(["row: sheet arrives with no transition"]);
-    expect(motionViolations("row", motion({ kind: "nothing" }), null)).toEqual([]);
+    expect(motionViolations("row", motion({ kind: "nothing" }), null)).toEqual(["row: the press changes nothing"]);
+    expect(motionViolations("route", motion({ kind: "nothing" }), null)).toEqual([]);
     expect(motionViolations("row", motion({ moved: true }), motion({ faded: true }))).toEqual([]);
     expect(motionViolations("row", motion({ moved: true }), motion({ moved: true }))).toEqual(["row: sheet still moves under reduced motion"]);
   });
 
-  it("keeps a report's lines and can drop all but a set of them", () => {
-    const page = (lost: string[]): ScanReport["pages"][string] => ({ violations: { lostText: lost, scrollers: [], hiddenFocusable: [], alignment: ["left x=54"], smallTaps: [], overflow: [], desktopOverflow: [], transitions: [] }, seen: { absentOnPhone: 0, rows: 0, gutter: 10, lefts: {}, rights: {}, scrollsNow: [], scrollsWhenLong: [], interactions: {} } });
-    const report: ScanReport = { pages: { "/runs": page(['"A" (display-none)', '"B" (display-none)']) } };
-    expect(violationKeys(report)).toEqual(['/runs | lostText | "A" (display-none)', '/runs | lostText | "B" (display-none)', "/runs | alignment | left x=54"]);
-    expect(violationKeys(keeping(report, new Set(['/runs | lostText | "B" (display-none)'])))).toEqual(['/runs | lostText | "B" (display-none)']);
+  it("tells a page that shows less than half of what it did, and one with no record", () => {
+    const recorded = { "/runs": { rows: 12, words: 40 }, "/files": { rows: 6, words: 20 } };
+    expect(emptied(recorded, { "/runs": { rows: 6, words: 20 }, "/files": { rows: 60, words: 200 } })).toEqual([]);
+    expect(emptied(recorded, { "/runs": { rows: 12, words: 19 } })).toEqual(["/runs: 12 rows and 40 words recorded, 12 and 19 found"]);
+    expect(emptied(recorded, { "/files": { rows: 0, words: 20 } })).toHaveLength(1);
+    expect(emptied(recorded, { "/new": { rows: 3, words: 9 } })).toEqual(["/new: how much it shows is not recorded (3 rows, 9 words)"]);
   });
 });

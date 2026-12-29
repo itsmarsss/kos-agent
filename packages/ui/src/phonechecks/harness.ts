@@ -45,14 +45,16 @@ document.head.append(style);
 document.documentElement.dataset.theme = "dark";
 const answers = window.ANSWERS;
 Object.assign(answers["/api/status"], { theme: "dark", drawn: "dark" });
-// Reads the made-up host has no answer for: told when a page does not draw, since that is usually why.
+// Reads the made-up host has no answer for: each fails the scan (probe.ts, broken), since what is drawn from {} is not the page.
 window.UNANSWERED = [];
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
-window.fetch = async (input) => {
+// A secret nobody used has a list of uses all the same: every one is answered, not only the one the fixture opens.
+for (const { handle } of answers["/api/secrets"].secrets) byPath["/api/secrets/" + encodeURIComponent(handle) + "/uses"] ??= { uses: [] };
+window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   const key = url.pathname + url.search;
-  const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : (window.UNANSWERED.push(key), {});
+  const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : ((init?.method ?? "GET") === "GET" && window.UNANSWERED.push(key), {});
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
 window.EventSource = class { close() {} addEventListener() {} };

@@ -1,5 +1,5 @@
 import type { Driver } from "./harness.js";
-import { DESKTOP, PAGES, PHONE, PRESSES } from "./pages.js";
+import { DESKTOP, HOME, PHONE, PRESSES } from "./pages.js";
 import type { Motion, PageFacts, SeenText } from "./probe.js";
 
 /**
@@ -12,9 +12,16 @@ import type { Motion, PageFacts, SeenText } from "./probe.js";
 export const CHECKS = ["lostText", "scrollers", "hiddenFocusable", "alignment", "smallTaps", "overflow", "desktopOverflow", "transitions"] as const;
 export type Check = (typeof CHECKS)[number];
 
+/** How much of a page there was on the phone: a page that shows far less than it did has lost its content, not its faults. */
+export interface Shown {
+  rows: number;
+  words: number;
+}
+
 export interface PageReport {
   violations: Record<Check, string[]>;
-  /** What was measured and is not judged: read beside the violations, never ratcheted. */
+  shown: Shown;
+  /** What was measured and is not judged: for looking, never committed. */
   seen: {
     /** Texts seen at a desk that a phone's document does not hold at all (a page's own code left them out). */
     absentOnPhone: number;
@@ -30,6 +37,8 @@ export interface PageReport {
 
 export interface ScanReport {
   pages: Record<string, PageReport>;
+  /** What no baseline can hold: a page that crashed, a widget that failed, a read with no made-up answer, a page with nothing on it. */
+  broken: string[];
 }
 
 /** The shell's own lost text and unseen controls, found on every page and told once. */
@@ -79,6 +88,8 @@ export function lostText(desktop: SeenText[], phone: SeenText[]): { page: string
   return { page: page.sort(), shell: shell.sort(), absent };
 }
 
+const wordsSeen = (f: PageFacts): number => f.texts.filter((t) => t.region === "page" && !t.hidden).length;
+
 /** The x values rows start and end at that are more than 1 px off the gutter. */
 export function misaligned(a: PageFacts["alignment"]): string[] {
   const off = (xs: Record<string, number>, at: number, side: string): string[] => Object.keys(xs).filter((x) => Math.abs(Number(x) - at) > 1).map((x) => `${side} x=${x}`);
@@ -96,13 +107,14 @@ const told = (m: Motion, calm: Motion | null): string =>
   `${m.kind} ${m.entered[0] ?? ""}: ${animated(m) ? [m.moved ? "moves" : "", m.faded ? "fades" : "", ...m.ran].filter(Boolean).join("; ") : "no transition"}${calm ? `; reduced motion: ${calm.moved ? "moves" : calm.faded ? "fades" : "still"}` : ""}`;
 
 /**
- * What an interaction did, as violations: it changed the screen with no
- * transition, or what arrived still moved when asked not to. A fade that
+ * What an interaction did, as violations: a press changed nothing, it
+ * changed the screen with no transition, or what arrived still moved when asked not to. A fade that
  * stays under reduced motion is not one: nothing moves (it is told in
  * `seen`).
  */
 export function motionViolations(how: string, plain: Motion | null, reduced: Motion | null): string[] {
   const out: string[] = [];
+  if (plain?.kind === "nothing" && how !== "route") out.push(`${how}: the press changes nothing`);
   if (plain && plain.kind !== "nothing" && !animated(plain)) out.push(`${how}: ${plain.kind} arrives with no transition`);
   if (reduced && reduced.kind !== "nothing" && reduced.moved) out.push(`${how}: ${reduced.kind} still moves under reduced motion`);
   return out;
@@ -110,6 +122,7 @@ export function motionViolations(how: string, plain: Motion | null, reduced: Mot
 
 const empty = (): PageReport => ({
   violations: { lostText: [], scrollers: [], hiddenFocusable: [], alignment: [], smallTaps: [], overflow: [], desktopOverflow: [], transitions: [] },
+  shown: { rows: 0, words: 0 },
   seen: { absentOnPhone: 0, rows: 0, gutter: 0, lefts: {}, rights: {}, scrollsNow: [], scrollsWhenLong: [], interactions: {} },
 });
 
@@ -119,53 +132,72 @@ export interface Scanned {
   phone: Record<string, PageFacts>;
 }
 
+/** Notes what is broken on the screen as it stands, once each. */
+type Wrong = (where: string) => Promise<void>;
+const noting = (driver: Driver, into: Set<string>): Wrong => async (where) => {
+  for (const line of await driver.evaluate<string[]>("window.phoneProbe.broken()")) into.add(`${where}: ${line}`);
+};
+
 /** Each page's facts at one size. */
-export async function measure(driver: Driver, base: string, pages: string[], view: typeof PHONE | typeof DESKTOP): Promise<Record<string, PageFacts>> {
+export async function measure(driver: Driver, base: string, pages: string[], view: typeof PHONE | typeof DESKTOP, wrong?: Wrong): Promise<Record<string, PageFacts>> {
   await driver.viewport(view);
   const out: Record<string, PageFacts> = {};
   for (const page of pages) {
     await open(driver, base, page);
     out[page] = await facts(driver);
+    await wrong?.(`${page} at ${view.width}`);
   }
   return out;
 }
 
 /** Each page reached from the one before it in the list, the change of route watched. */
-async function routeChanges(driver: Driver, base: string, pages: string[]): Promise<Record<string, Motion | null>> {
+async function routeChanges(driver: Driver, base: string, pages: string[], wrong: Wrong): Promise<Record<string, Motion | null>> {
   const out: Record<string, Motion | null> = {};
-  await open(driver, base, pages.at(-1)!);
+  await open(driver, base, pages.length > 1 ? pages.at(-1)! : HOME);
   for (const page of pages) {
     out[page] = await act(driver, `#${page}`);
     await settle(driver, page);
+    await wrong(`${page}, come to from another`);
   }
   return out;
 }
 
-export async function scan(driver: Driver, base: string, pages: string[] = PAGES): Promise<Scanned> {
-  const report: ScanReport = { pages: { [SHELL]: empty() } };
-  const desktop = await measure(driver, base, pages, DESKTOP);
-  const phone = await measure(driver, base, pages, PHONE);
-  const shell = new Set<string>(), shellControls = new Set<string>();
+/**
+ * Scans these pages. The shell (what is outside `<main>`) is Home's, told
+ * once by the part that has Home; a page that hides something of the shell's
+ * that Home does not has it under its own name.
+ */
+export async function scan(driver: Driver, base: string, pages: string[]): Promise<Scanned> {
+  const report: ScanReport = { pages: {}, broken: [] };
+  const broken = new Set<string>();
+  const wrong = noting(driver, broken);
+  const measured = [...new Set([HOME, ...pages])];
+  const desktop = await measure(driver, base, measured, DESKTOP, wrong);
+  const phone = await measure(driver, base, measured, PHONE, wrong);
+  const shell = new Set(lostText(desktop[HOME]!.texts, phone[HOME]!.texts).shell), shellControls = new Set(phone[HOME]!.shellHiddenFocusable);
+  if (pages.includes(HOME)) {
+    const r = (report.pages[SHELL] = empty());
+    r.violations.lostText = [...shell].sort();
+    r.violations.hiddenFocusable = [...shellControls].sort();
+  }
   for (const page of pages) {
     const d = desktop[page]!, p = phone[page]!;
     const lost = lostText(d.texts, p.texts);
-    for (const t of lost.shell) shell.add(t);
     const r = (report.pages[page] = empty());
-    r.violations.lostText = lost.page;
+    r.violations.lostText = [...lost.page, ...lost.shell.filter((t) => !shell.has(t)).map((t) => `shell: ${t}`)].sort();
     r.violations.scrollers = extraScrollers(p);
-    r.violations.hiddenFocusable = [...new Set(p.hiddenFocusable)].sort();
-    for (const c of p.shellHiddenFocusable) shellControls.add(c);
+    r.violations.hiddenFocusable = [...p.hiddenFocusable, ...p.shellHiddenFocusable.filter((c) => !shellControls.has(c)).map((c) => `shell: ${c}`)].sort();
     r.violations.alignment = misaligned(p.alignment);
-    r.violations.smallTaps = [...new Set(p.smallTaps)].sort();
+    r.violations.smallTaps = [...p.smallTaps].sort();
     r.violations.overflow = [...new Set(p.overflow)].sort();
     r.violations.desktopOverflow = [...new Set(d.overflow)].sort();
+    r.shown = { rows: p.alignment.rows, words: wordsSeen(p) };
+    for (const [view, f] of [[DESKTOP, d], [PHONE, p]] as const) if (!wordsSeen(f) || !f.alignment.rows) broken.add(`${page} at ${view.width}: nothing on the page (${f.alignment.rows} rows, ${wordsSeen(f)} words)`);
     r.seen = { absentOnPhone: lost.absent, rows: p.alignment.rows, gutter: p.alignment.gutter, lefts: p.alignment.lefts, rights: p.alignment.rights, scrollsNow: p.scrollers.now, scrollsWhenLong: p.scrollers.all, interactions: {} };
   }
-  report.pages[SHELL]!.violations.lostText = [...shell].sort();
-  report.pages[SHELL]!.violations.hiddenFocusable = [...shellControls].sort();
 
   // Interactions, on the phone: the route changing, then each kind of press a page has, each from a page newly opened.
-  const routes = await routeChanges(driver, base, pages);
+  const routes = await routeChanges(driver, base, pages, wrong);
   const presses: Record<string, Record<string, Motion>> = {};
   for (const page of pages) {
     presses[page] = {};
@@ -174,11 +206,13 @@ export async function scan(driver: Driver, base: string, pages: string[] = PAGES
       if (!fresh) await open(driver, base, page);
       const m = await act(driver, how);
       fresh = m === null;
-      if (m) presses[page]![how] = m;
+      if (!m) continue;
+      presses[page]![how] = m;
+      await wrong(`${page}, its ${how} pressed`);
     }
   }
   await driver.reducedMotion(true);
-  const calmRoutes = await routeChanges(driver, base, pages);
+  const calmRoutes = await routeChanges(driver, base, pages, wrong);
   for (const page of pages) {
     const r = report.pages[page]!;
     r.violations.transitions.push(...motionViolations("route", routes[page] ?? null, calmRoutes[page] ?? null));
@@ -195,23 +229,15 @@ export async function scan(driver: Driver, base: string, pages: string[] = PAGES
     r.violations.transitions.sort();
   }
   await driver.reducedMotion(false);
+  report.broken = [...broken].sort();
   return { report, phone };
 }
 
-/** Every violation of a report as one line, the page and the check before it: what a ratchet counts. */
-export function violationKeys(report: ScanReport): string[] {
-  const out: string[] = [];
-  for (const [page, r] of Object.entries(report.pages)) for (const check of CHECKS) for (const v of r.violations[check]) out.push(`${page} | ${check} | ${v}`);
-  return out;
-}
-
-/** A report with only the violations a set of lines still names: what a shrink-only write keeps. */
-export function keeping(report: ScanReport, keys: Set<string>): ScanReport {
-  const pages: ScanReport["pages"] = {};
-  for (const [page, r] of Object.entries(report.pages)) {
-    const violations = { ...r.violations };
-    for (const check of CHECKS) violations[check] = r.violations[check].filter((v) => keys.has(`${page} | ${check} | ${v}`));
-    pages[page] = { violations, seen: r.seen };
-  }
-  return { pages };
+/** Pages that show less than half the rows or words they are recorded with, and those with no record. */
+export function emptied(recorded: Record<string, Shown>, found: Record<string, Shown>): string[] {
+  return Object.entries(found).flatMap(([page, now]) => {
+    const was = recorded[page];
+    if (!was) return [`${page}: how much it shows is not recorded (${now.rows} rows, ${now.words} words)`];
+    return now.rows * 2 < was.rows || now.words * 2 < was.words ? [`${page}: ${was.rows} rows and ${was.words} words recorded, ${now.rows} and ${now.words} found`] : [];
+  });
 }

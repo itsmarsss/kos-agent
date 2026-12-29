@@ -1,8 +1,9 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { counted, judge, readJson, writeJson, type Counts } from "./ratchet.js";
-import { hides, parseCss, scrollsDown, STATIC_CHECKS } from "./static.js";
+import { KNOWN } from "./part.js";
+import { counted, judge, modeOf, readJson, writeJson, type Counts } from "./ratchet.js";
+import { hides, narrow, parseCss, scrollsDown, STATIC_CHECKS } from "./static.js";
 
 /**
  * The static ratchets (docs/phone-checks.md): width checks, phone hides and
@@ -23,7 +24,7 @@ describe("the static phone ratchets", () => {
       const found = STATIC_CHECKS[name]();
       const base = recorded[name] ?? {};
       const tally = counted(found.map((f) => f.key));
-      const verdict = judge(name, base, tally);
+      const verdict = judge(name, base, tally, modeOf(name, KNOWN));
       if (verdict.write) {
         next[name] = verdict.write;
         writeJson(BASELINE, next);
@@ -53,6 +54,12 @@ describe("reading a stylesheet", () => {
       [".e .f", 0, ["overflow: hidden auto"]],
     ]);
     expect(sheet.rules[1]!.declarations[0]!.line).toBe(4);
+  });
+
+  it("knows a query that holds only when narrow, however it is written", () => {
+    const yes = ["@media (max-width: 640px)", "@media (width <= 640px)", "@media (640px >= width)", "@media not all and (min-width: 641px)", "@container card (inline-size < 30rem)", "@media print, (max-width: 640px)"];
+    const no = ["@media (min-width: 641px)", "@media (width > 640px)", "@media (640px <= width)", "@media not all and (max-width: 640px)", "@media (pointer: coarse)", "@supports (width: 1px)"];
+    expect([yes.map(narrow), no.map(narrow)]).toEqual([yes.map(() => true), no.map(() => false)]);
   });
 
   it("knows a declaration that hides, and one that scrolls down", () => {

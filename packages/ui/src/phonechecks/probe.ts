@@ -31,9 +31,9 @@ export interface Scrollers {
 export interface Alignment {
   gutter: number;
   rows: number;
-  /** Each row's first text's left x, to how many rows start there. */
+  /** The left x of each row's first text, to how many rows start there; text set to the centre or the right starts where its type's width says, and is not counted. */
   lefts: Record<string, number>;
-  /** The right x of what each row ends in (whatever starts in its far half), to how many rows end there. */
+  /** The right x of the control or picture a row ends in (in its far half), to how many rows end there. One that ends in words ends where the type does, and is not counted. */
   rights: Record<string, number>;
   /** The x a row starts and ends at when it keeps the gutter. */
   left: number;
@@ -55,6 +55,15 @@ export interface PageFacts {
   overflow: string[];
   /** Rows' and controls' boxes by a name that is the same in both engines. */
   boxes: Record<string, Box>;
+}
+
+/** What says a page did not draw as it would for its owner: never a violation to record, always a failure. */
+export function broken(): string[] {
+  const out: string[] = [];
+  for (const e of document.querySelectorAll(".page-crash")) out.push(`the page crashed: ${squash(e.textContent ?? "").slice(0, 160)}`);
+  for (const e of document.querySelectorAll(".kos-widget-error")) out.push(`a widget failed: ${squash(e.textContent ?? "").slice(0, 160)}`);
+  for (const read of (window as { UNANSWERED?: string[] }).UNANSWERED ?? []) out.push(`the made-up host has no answer for ${read}`);
+  return [...new Set(out)];
 }
 
 export interface Motion {
@@ -202,8 +211,8 @@ function scrollers(list: Element[], seen: Array<SeenText & { node: Text }>): Scr
   const mayScroll = (e: Element): boolean => scrolls(getComputedStyle(e).overflowY) && e.tagName !== "TEXTAREA";
   const all = new Set<string>(), now = new Set<string>();
   let deepest = 0;
-  // Where content could grow: each row's parent, and every scroller that holds words of the page that are seen (a grid, a block of code, a pane).
-  const grown = new Set<Element>(list.map((e) => e.parentElement).filter((e): e is HTMLElement => !!e));
+  // Where content could grow: each row's parent (a page's head is not a list, and stays put), and every scroller that holds words of the page that are seen (a grid, a block of code, a pane).
+  const grown = new Set<Element>(list.filter((e) => !e.closest("header")).map((e) => e.parentElement).filter((e): e is HTMLElement => !!e));
   for (const t of seen) {
     if (t.hidden || t.region !== "page") continue;
     for (let e = t.node.parentElement; e && e !== document.body; e = e.parentElement) if (mayScroll(e)) grown.add(e);
@@ -231,6 +240,17 @@ function scrollers(list: Element[], seen: Array<SeenText & { node: Text }>): Scr
   return { all: [...all].sort(), now: [...now].sort(), deepest };
 }
 
+/** Whether words are set from the centre or the right, so that where they start follows how wide the type is. */
+function startFollowsType(node: Text, box: DOMRect, row: Element): boolean {
+  for (let e = node.parentElement; e; e = e === row ? null : e.parentElement) {
+    const cs = getComputedStyle(e);
+    if (/flex/.test(cs.display) && cs.flexDirection.startsWith("row") && /center|end|right|space-around|space-evenly/.test(cs.justifyContent)) return true;
+    if (cs.display.startsWith("inline") || !/center|right|end/.test(cs.textAlign)) continue;
+    if (box.left - e.getBoundingClientRect().left - e.clientLeft - parseFloat(cs.paddingLeft) > 1) return true;
+  }
+  return false;
+}
+
 function alignment(list: Element[], seen: Array<SeenText & { node: Text; box?: DOMRect }>, of: (e: Element) => State): Alignment {
   const main = document.querySelector("main");
   const frame = main?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);
@@ -241,17 +261,20 @@ function alignment(list: Element[], seen: Array<SeenText & { node: Text; box?: D
     const inside = seen.filter((t) => !t.hidden && t.box && row.contains(t.node));
     const first = inside[0]?.box;
     if (!first) continue;
-    const l = String(Math.round(first.left));
-    lefts[l] = (lefts[l] ?? 0) + 1;
+    if (!startFollowsType(inside[0]!.node, first, row)) {
+      const l = String(Math.round(first.left));
+      lefts[l] = (lefts[l] ?? 0) + 1;
+    }
     // What a row ends in: whatever starts in its far half (a value, a control, a chevron). Words that only run out there end nowhere in particular.
     const box = row.getBoundingClientRect();
     const mid = box.left + box.width / 2;
-    const ends = inside.filter((t) => t.box !== first && t.box!.left >= mid).map((t) => shownRight(of(t.node.parentElement!), t.box!));
+    const words = inside.filter((t) => t.box !== first && t.box!.left >= mid && !t.node.parentElement!.closest("button, select, [role='switch']")).map((t) => shownRight(of(t.node.parentElement!), t.box!));
+    const ends: number[] = [];
     for (const leaf of row.querySelectorAll("svg, img, button, input, select, [role='switch']")) {
       const r = leaf.getBoundingClientRect();
       if (r.left >= mid && !unseen(of(leaf), r)) ends.push(shownRight(of(leaf), r));
     }
-    if (!ends.length) continue;
+    if (!ends.length || Math.max(...words) > Math.max(...ends) + 1) continue;
     const r = String(Math.round(Math.max(...ends)));
     rights[r] = (rights[r] ?? 0) + 1;
   }
@@ -280,9 +303,35 @@ function inProse(e: Element): boolean {
   return [...(e.parentElement?.childNodes ?? [])].some((n) => n.nodeType === 3 && squash(n.textContent ?? "") !== "");
 }
 
-function controls(of: (e: Element) => State): { small: string[]; hidden: string[]; shellHidden: string[]; shown: Element[] } {
+/** The ring or shadow drawn round an element, as one word to compare. */
+const ring = (e: Element): string => {
+  const cs = getComputedStyle(e);
+  return `${cs.outlineStyle === "none" ? "" : `${cs.outlineStyle} ${cs.outlineWidth}`} ${cs.boxShadow}`;
+};
+
+/**
+ * Whether a key landing on an unseen control still shows where it is: the
+ * control comes into view, or what it belongs to is ringed for it (a row
+ * whose More button is a screen reader's). Moves the focus, so it is asked
+ * when all else is measured.
+ */
+function showsOnFocus(e: HTMLElement): boolean {
+  const held: Element[] = [];
+  for (let p = e.parentElement; p && p.tagName !== "MAIN" && p !== document.body; p = p.parentElement) held.push(p);
+  const before = held.map(ring);
+  e.focus({ preventScroll: true });
+  // A fade in on focus is where it ends, not where it starts.
+  for (const p of [e, ...held]) for (const a of p.getAnimations()) if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish();
+  const shows = !unseen(reader()(e), e.getBoundingClientRect()) || held.some((p, i) => ring(p) !== before[i]);
+  e.blur();
+  return shows;
+}
+
+const toldHidden = (list: Array<[HTMLElement, Hidden]>): string[] => list.filter(([e]) => !showsOnFocus(e)).map(([e, why]) => `${describe(e)} "${named(e)}" (${why})`);
+
+function controls(of: (e: Element) => State): { small: string[]; hidden: Array<[HTMLElement, Hidden]>; shellHidden: Array<[HTMLElement, Hidden]>; shown: Element[] } {
   const main = document.querySelector("main");
-  const small: string[] = [], hidden: string[] = [], shellHidden: string[] = [], shown: Element[] = [];
+  const small: string[] = [], hidden: Array<[HTMLElement, Hidden]> = [], shellHidden: Array<[HTMLElement, Hidden]> = [], shown: Element[] = [];
   for (const e of document.querySelectorAll<HTMLElement>(FOCUSABLE)) {
     if (e.closest("[inert], [data-phone-probe]") || (e as HTMLButtonElement).disabled) continue;
     const state = of(e);
@@ -290,14 +339,15 @@ function controls(of: (e: Element) => State): { small: string[]; hidden: string[
     if (state.hidden === "display-none" || state.hidden === "visibility-hidden") continue;
     const why = unseen(state, e.getBoundingClientRect());
     if (why) {
-      if (e.tabIndex >= 0) (main?.contains(e) ? hidden : shellHidden).push(`${describe(e)} "${named(e)}" (${why})`);
+      if (e.tabIndex >= 0) (main?.contains(e) ? hidden : shellHidden).push([e, why]);
       continue;
     }
     if (!e.matches(CONTROLS) || getComputedStyle(e).pointerEvents === "none") continue;
     shown.push(e);
     if (e.matches("input, textarea, select") || inProse(e) || (e.matches('input[type="checkbox"]') && e.closest("label"))) continue;
     const box = tapBox(e);
-    if (box.w < TAP - SLACK || box.h < TAP - SLACK) small.push(`${describe(e)} "${named(e)}" ${Math.round(box.w)}x${Math.round(box.h)}`);
+    const short = [box.w < TAP - SLACK ? "wide" : "", box.h < TAP - SLACK ? "tall" : ""].filter(Boolean).join(" and ");
+    if (short) small.push(`${describe(e)} "${named(e)}" under ${TAP} ${short}`);
   }
   return { small, hidden, shellHidden, shown };
 }
@@ -305,7 +355,7 @@ function controls(of: (e: Element) => State): { small: string[]; hidden: string[
 function overflow(seen: Array<SeenText & { node: Text; box?: DOMRect }>, of: (e: Element) => State): string[] {
   const out: string[] = [];
   const root = document.scrollingElement ?? document.documentElement;
-  if (root.scrollWidth > innerWidth + 1) out.push(`the page is ${root.scrollWidth - innerWidth} px wider than the window`);
+  if (root.scrollWidth > innerWidth + 1) out.push("the page is wider than the window");
   const wide = new Set<Element>();
   for (const e of document.body.querySelectorAll("*")) {
     if (e.parentElement && wide.has(e.parentElement)) { wide.add(e); continue; }
@@ -318,7 +368,7 @@ function overflow(seen: Array<SeenText & { node: Text; box?: DOMRect }>, of: (e:
     for (let p = e.parentElement; p && !strip; p = p.parentElement) strip = scrolls(getComputedStyle(p).overflowX);
     if (strip) continue;
     wide.add(e);
-    out.push(`${describe(e)} runs ${Math.round(Math.max(shownRight(state, r) - innerWidth, -Math.max(r.left, state.clip.l)))} px past the window`);
+    out.push(`${describe(e)} runs past the window`);
   }
   // Words cut off: they run past the nearest thing round them that cuts, and it does not say so with an ellipsis, a line clamp or a fade.
   const cut = new Set<Element>();
@@ -364,18 +414,17 @@ export function facts(): PageFacts {
   const seen = texts(of);
   const list = rows(seen);
   const found = controls(of);
-  return {
+  const measured = {
     width: innerWidth,
     height: innerHeight,
     texts: seen.map(({ text, region, hidden }) => ({ text, region, ...(hidden ? { hidden } : {}) })),
     scrollers: scrollers(list, seen),
-    hiddenFocusable: found.hidden,
-    shellHiddenFocusable: found.shellHidden,
     alignment: alignment(list, seen, of),
     smallTaps: found.small,
     overflow: overflow(seen, of),
     boxes: boxes(list, found.shown),
   };
+  return { ...measured, hiddenFocusable: toldHidden(found.hidden), shellHiddenFocusable: toldHidden(found.shellHidden) };
 }
 
 /**
@@ -409,6 +458,14 @@ const TARGETS: Record<string, string> = {
   dialog: 'main [aria-haspopup="dialog"]',
 };
 
+/** Whether a finger put on the middle of a control reaches it: a row under a sheet, or under a bar, is not one that can be pressed. */
+function reached(e: Element): boolean {
+  e.scrollIntoView({ block: "center", behavior: "instant" });
+  const r = e.getBoundingClientRect();
+  const hit = document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1), r.top + r.height / 2);
+  return !!hit && (e.contains(hit) || !!e.parentElement?.contains(hit));
+}
+
 const SAMPLE_MS = 16;
 const WATCH_MS = 700;
 const BIG = 0.02;
@@ -426,11 +483,12 @@ function arrives(a: Animation): boolean {
  * control is tapped) or `#/address` (the route changes). Told: what came
  * onto the screen (added to the document, or there and hidden until now),
  * the transitions and animations that ran on it, and whether it was drawn
- * in between on its way in. `undefined` when the page has no such control.
+ * in between on its way in. `undefined` when the page has no such control
+ * that a finger could reach.
  */
 export async function act(how: string): Promise<Motion | undefined> {
   const of = reader();
-  const target = how.startsWith("#") ? undefined : [...document.querySelectorAll(TARGETS[how] ?? how)].find((e) => !unseen(of(e), e.getBoundingClientRect()));
+  const target = how.startsWith("#") ? undefined : [...document.querySelectorAll(TARGETS[how] ?? how)].find((e) => !unseen(of(e), e.getBoundingClientRect()) && reached(e));
   if (!how.startsWith("#") && !target) return undefined;
   const area = innerWidth * innerHeight;
   const wasUnseen = new WeakSet<Element>();
