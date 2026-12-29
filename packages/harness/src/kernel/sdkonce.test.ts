@@ -154,6 +154,18 @@ describe("what a turn on the SDK engine sends", () => {
     expect(times("The violet jar holds saffron.", engine === "sdk" ? last() : asked)).toBe(1);
   });
 
+  it.each(["sdk", "api"])("recalls nothing its words take the place of, and what came before once (%s)", async (engine) => {
+    kernel.settings.set(BEHAVIOUR_KEY, { engine });
+    const sent = (): string => (engine === "sdk" ? last() : asked);
+    await turn("The violet shelf holds cumin.");
+    await turn("The violet jar holds saffron.");
+    await turn("The violet tin holds sumac.");
+    await kernel.rewind(chat, 1, { owner: true, text: "The violet jar holds paprika." });
+    expect(["cumin", "paprika", "saffron", "sumac"].map((w) => times(w, sent()))).toEqual([1, 1, 0, 0]);
+    await kernel.rewind(chat, 1, { owner: true, retry: true });
+    expect(["cumin", "paprika"].map((w) => times(w, sent()))).toEqual([1, 1]);
+  });
+
   it("recalls an exchange that is gone though its words are in a later answer", async () => {
     await turn("Violet.");
     kernel.sessions.set(chat, [{ role: "user", content: [{ type: "text", text: "And now?" }] }, { role: "assistant", content: [{ type: "text", text: "Still Violet." }] }]);

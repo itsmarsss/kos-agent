@@ -1947,9 +1947,9 @@ export class Kernel {
         ];
         // An answer given in a chat that read outside text is that chat's to recall, not every chat's: left out here.
         recall.events = recall.events.filter((e) => e.trust !== "external" || e.conversationId === sessionId);
-        // An exchange the history sent with this turn still holds is not recalled beside it; one folded or trimmed out of it is.
+        // An exchange the history sent with this turn still holds is not recalled beside it, nor one its words take the place of; one folded or trimmed out of it is.
         const chat = opts.contextFrom ?? sessionId;
-        const held = new Set(this.sentWith(sessionId, userContent, opts).filter((m) => m.role === "user").map((m) => m.at));
+        const held = new Set([...this.sentWith(sessionId, userContent, opts), ...(opts.replacing?.gone ?? [])].filter((m) => m.role === "user").map((m) => m.at));
         recall.events = recall.events.filter((e) => e.conversationId !== chat || e.opened === undefined || !held.has(e.opened));
         // A claim kept from outside text steers this turn as that text would: recalled into it, it taints it.
         if (recall.facts.some((f) => f.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
