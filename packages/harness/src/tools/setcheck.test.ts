@@ -267,7 +267,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
   }, 60_000);
 
   it("says on the card when nothing here holds what a script reads", () => {
-    expect(checkGives({ tables: [], fetches: true }, false)).toBe("Can read your workspace's files, KOS's own too, and send them out\nRuns without asking again");
+    expect(checkGives({ tables: [], fetches: true }, false)).toBe("Can read and change your workspace's files, KOS's own too, and send them out\nRuns without asking again");
   });
 
   it("sets nothing for a script changed after the ask, one whose answer is none, KOS's own jobs, fixed steps, or a chat with no scripts", async () => {

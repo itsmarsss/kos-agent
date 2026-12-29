@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { UNHELD } from "@kos/shared";
+
 import { CheckSaid, FINDING_MAX, type CheckAnswer, type CheckState } from "../cron/check.js";
 import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import type { Db } from "../store/db.js";
@@ -50,7 +52,7 @@ export function checkReach(ws: Workspace, db: Db, skill: SkillRecord): { tables:
 /** What a yes to a check gives, a short line each: what could leave first and the tables' names last, as a chat's card cuts the end. Where nothing holds its files (a container with neither bubblewrap nor Landlock), it says so. */
 export function checkGives({ tables, fetches }: ReturnType<typeof checkReach>, held: boolean): string {
   return [
-    !held ? "Can read your workspace's files, KOS's own too, and send them out" : tables.length && fetches ? "Uses the network, could send out what it reads" : "Uses the network",
+    !held ? UNHELD : tables.length && fetches ? "Uses the network, could send out what it reads" : "Uses the network",
     "Runs without asking again",
     ...(tables.length && fetches ? [`Reads ${tables.join(", ")}`] : []),
   ].join("\n");

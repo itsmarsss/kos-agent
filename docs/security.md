@@ -2161,7 +2161,8 @@ unattended, with the network, and decides whether the model is woken.
   its own, or the container's Landlock holds it, it writes nothing but its
   scratch folder and reads nothing of the workspace but its own folder's copy.
   A container with neither bubblewrap nor Landlock does not hold its files:
-  there the card says it can read the workspace's, KOS's own too.
+  there the card warns that it can read and change the workspace's, KOS's own
+  too, and send them out.
   It has only the project tables on the card: one made later of a name its
   code has is not given until the owner sets it again. The network and KOS's
   ports are as for that run, and no secret is in its environment.
