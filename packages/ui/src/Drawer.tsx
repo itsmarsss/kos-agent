@@ -37,6 +37,8 @@ export function Drawer({
   open,
   title,
   subtitle,
+  lead,
+  actions,
   onClose,
   children,
   footer,
@@ -48,6 +50,10 @@ export function Drawer({
   title: string;
   /** A line under the title: what this is, or which one of them. */
   subtitle?: ReactNode;
+  /** The thing's own mark before its title: a blob's face. */
+  lead?: ReactNode;
+  /** Beside the ×: its ⋯. */
+  actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   /** Its `SheetFoot`, pinned to the bottom so the actions do not scroll away. */
@@ -90,7 +96,7 @@ export function Drawer({
               transition={spring}
               onClick={(e) => e.stopPropagation()}
             >
-              <SheetHead title={title} subtitle={subtitle} onClose={onClose} />
+              <SheetHead title={title} subtitle={subtitle} lead={lead} actions={actions} onClose={onClose} />
               <div className="drawer-body" ref={body}>
                 <Fragment key={round.n}>{children}</Fragment>
               </div>

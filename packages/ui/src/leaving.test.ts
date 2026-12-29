@@ -25,10 +25,12 @@ const MAY: Record<string, string> = {
   'ChatsPage.tsx: ChatsPage > Modal, drawn only if not !active, not !active && (project || agent), not !active && stray === "gone", not !active && loading && (activeId || project || agent)': "an open chat's, gone with the chat",
   "ChatsPage.tsx: ChatsPage > NewProjectDialog, drawn only if onCreateProject": "a place with no way to make one",
   'ChatsPage.tsx: ChatsPage > UndoSheet, drawn only if not !active, not !active && (project || agent), not !active && stray === "gone", not !active && loading && (activeId || project || agent)': "an open chat's, gone with the chat",
+  "DraftDrawer.tsx: DraftDrawer > Collapse, drawn only if verbs === null, not isNew || verbs === undefined": "a sheet's foot, not over the page, and one kind of it for as long as the sheet is there",
   "Inspector.tsx: Inspector > Drawer, always open": "it draws the same drawer shut when it has nothing to show",
   "PageBar.tsx: PageBar > DetailsCard, drawn only if props.titleStill && details": "a page with no details",
   "PageBar.tsx: Title > DetailsCard, drawn only if details": "a page with no details",
   "ProjectsPage.tsx: ProjectsPage > NewProjectDialog, drawn only if onCreate": "a place with no way to make one",
+  "ValueRows.tsx: ValueRow > Editor, drawn only if opens": "a part of its row, not over the page",
 };
 /** Backdrops whose `Leaves` is their caller's. */
 const LEFT_BY_CALLER = ["AgentTerminal"];
