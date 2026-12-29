@@ -190,8 +190,27 @@ describe("the approval card", () => {
       // The browser turns a key held down on a button into presses of it, unless told not to.
       expect(fireEvent.keyDown(approve, { key: "Enter", repeat: true })).toBe(false);
       expect(fireEvent.keyDown(approve, { key: "Enter" })).toBe(true);
+      // A second Enter right behind the first, as the browser sends it to the button, is let go. After a moment it is the button's press.
+      fireEvent.click(approve);
+      expect(onDecide).not.toHaveBeenCalled();
+      settle();
+      fireEvent.click(approve);
+      expect(onDecide).toHaveBeenLastCalledWith(true);
       cleanup();
     }
+  });
+
+  it("lets go of an Always pressed right after Enter went to the buttons", () => {
+    const { section, onDecide } = card(vi.fn(), { view: { ...laid, always: "Always allow", barred: { reason: "acts on a page", category: "other" as const } } });
+    settle();
+    section.focus();
+    vi.spyOn(section, "matches").mockImplementation((q: string) => q === ":focus-visible");
+    fireEvent.keyDown(section, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+    expect(onDecide).not.toHaveBeenCalled();
+    settle();
+    fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+    expect(onDecide).toHaveBeenLastCalledWith(true, true);
   });
 
   it("says a key as this keyboard has it, where the host sent both", () => {
@@ -540,7 +559,8 @@ describe("an ask for a one-time code", () => {
     settle();
     fireEvent.input(box(container), { target: { value: "481926" } });
     fireEvent.submit(box(container).form!);
-    expect(onDecide).toHaveBeenCalledWith(true, false, "481926");
+    // A code typed out is no stray key, and its Enter is still said to be one.
+    expect(onDecide).toHaveBeenCalledWith(true, false, "481926", true);
     cleanup();
     const again = asked();
     settle();

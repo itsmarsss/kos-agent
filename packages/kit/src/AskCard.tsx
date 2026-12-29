@@ -151,7 +151,9 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
     [],
   );
   // A card just arrived, just moved or just changed is not decided by a press meant for what was there.
-  const steady = useSteadyPress(box, ASK_SETTLE_MS, `${tool}\n${JSON.stringify(view)}`);
+  // Nor is one Enter took to its Approve: a second Enter meant for the first is let go, and any button's press with it.
+  const [toButton, setToButton] = useState(0);
+  const steady = useSteadyPress(box, ASK_SETTLE_MS, `${toButton}\n${tool}\n${JSON.stringify(view)}`);
   // A press let go because the card had just moved, said so for a moment beside the buttons.
   const [held, setHeld] = useState<string | null>(null);
   useEffect(() => {
@@ -173,7 +175,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       return;
     }
     if (!steady()) {
-      setHeld("This card just moved. Press again.");
+      setHeld(toButton ? "Read it, then press again." : "This card just moved. Press again.");
       return;
     }
     const code = asksCode && which === "yes" && codeForm.current ? (readSecretValues(codeForm.current)["code"] ?? "") : undefined;
@@ -192,7 +194,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
     nextCard.current = at >= 0 ? (cards[at + 1] ?? cards[at - 1] ?? null) : null;
     if (which === "no") onDecide(false);
     else if (which === "always") onDecide(true, true);
-    else if (code !== undefined) onDecide(true, false, code);
+    else if (code !== undefined) onDecide(true, false, code, ...(byKey ? [true] : []));
     else if (byKey) onDecide(true, false, undefined, true);
     else onDecide(true);
   };
@@ -229,6 +231,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       // What a yes must weigh is approved by its button: the key goes to it, and says why.
       if (!keyed) {
         yesButton.current?.focus();
+        setToButton((n) => n + 1);
         setHeld(view.buttonNote ?? "Only its button approves it.");
         return;
       }
@@ -326,7 +329,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           onInput={onCodeInput}
           onSubmit={(e) => {
             e.preventDefault();
-            decide("yes");
+            decide("yes", true);
           }}
         >
           <SecretField
