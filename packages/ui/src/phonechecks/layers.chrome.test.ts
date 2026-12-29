@@ -30,7 +30,7 @@ const PALETTE: Step = { opens: `({ click: () => document.dispatchEvent(new Keybo
 const CASES: Case[] = [
   { name: "a blob's editor over its panel, and search over that", route: "/blobs/recap", deskFrom: 1, steps: [{ opens: PANEL, box: ".project-panel" }, { opens: IN_PANEL("Edit"), box: ".drawer" }, PALETTE] },
   { name: "a schedule's editor over a project's panel", route: "/project/bakery/project%3Abakery", deskFrom: 1, steps: [{ opens: PANEL, box: ".project-panel" }, { opens: IN_PANEL("New"), box: ".drawer" }] },
-  { name: "a menu over a project's panel", route: "/project/bakery/project%3Abakery", deskFrom: 1, steps: [{ opens: PANEL, box: ".project-panel" }, { opens: `document.querySelector('.project-panel [aria-haspopup="menu"]:not(.sr-only)')`, box: ".kos-menu" }] },
+  { name: "a menu over a project's panel", route: "/project/bakery/project%3Abakery", deskFrom: 1, steps: [{ opens: PANEL, box: ".project-panel" }, { opens: `document.querySelector('.project-panel button[aria-label="More"]')`, box: ".kos-menu" }] },
   { name: "a dialog over a drawer from a menu", route: "/project/bakery", steps: [{ opens: `document.querySelector(".page-bar-more")`, box: ".kos-menu" }, { opens: `[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((i) => i.textContent.trim() === "Edit")`, box: ".drawer" }, { opens: `(() => { const f = document.querySelector(".drawer input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(f, "Another"); f.dispatchEvent(new Event("input", { bubbles: true })); return document.querySelector('.drawer button[aria-label^="Close"]'); })()`, box: ".modal" }] },
 ];
 

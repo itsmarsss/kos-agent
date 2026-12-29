@@ -75,6 +75,12 @@ function layerOf(el: HTMLElement): number {
   return layer;
 }
 
+/** Whether anything handed in is still on its way: an animation the browser runs may stand still for a while before it sets off. */
+function animated(): boolean {
+  for (const el of grounds) for (let at: HTMLElement | null = el; at && at !== document.body; at = at.parentElement) if (at.getAnimations?.().some((a) => a.playState === "running")) return true;
+  return false;
+}
+
 /** What the strip comes to now, as a colour with nothing behind it. */
 function colourNow(): string {
   const width = document.documentElement.getBoundingClientRect().width;
@@ -107,7 +113,7 @@ export function followTop(moving?: Node): void {
   if (frame) return;
   const step = (): void => {
     still += 1;
-    if (say()) {
+    if (say() || animated()) {
       still = 0;
       followUntil = performance.now() + SETTLE_MS;
     }

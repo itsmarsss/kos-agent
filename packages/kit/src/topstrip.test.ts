@@ -65,6 +65,18 @@ describe("the strip at the window's top", () => {
     dim.off();
   });
 
+  it("waits for a fade that is slow to set off", async () => {
+    const dim = cover("background-color: rgb(0, 0, 0); opacity: 0");
+    let running = true;
+    dim.el.getAnimations = () => (running ? [{ playState: "running" } as Animation] : []);
+    await frames(2000);
+    dim.el.style.opacity = "1";
+    running = false;
+    await frames();
+    expect(strip()).toBe("#000000");
+    dim.off();
+  });
+
   it("is left alone by a row's hover and a finger's scroll, with a menu standing ready off the side", async () => {
     const menu = cover("background-color: rgb(0, 0, 0)", { left: -900, width: 800 });
     const row = document.createElement("div");

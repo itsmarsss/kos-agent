@@ -7237,7 +7237,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-fileview-body .preview-frame { height: 100%; }
 
 /* The menu, in the chat list's menu look. */
-.finder-menu { z-index: 80; min-width: 13.5rem; }
+.finder-menu { min-width: 13.5rem; }
 
 /* The trash: the kit's rows, flush as the files are; its verbs take the time's place under the pointer. */
 .finder-trash { display: flex; flex-direction: column; min-height: 0; }
