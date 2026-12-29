@@ -93,3 +93,4 @@ export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS,
 export { DetailPane, Facts, ListLayout, PANE_BESIDE_MIN, PANE_SHEET_MIN, PaneSection, paneModeOf, usePaneMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
 export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";
+export { PANE_ROOM, PaneRoom } from "./paneroom.js";

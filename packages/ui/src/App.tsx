@@ -22,6 +22,7 @@ import { Inspector, type InspectTarget } from "./Inspector.js";
 import { m } from "motion/react";
 
 import { chatShown, frameOf, hrefFor, pageKeyOf, pageName, pageTitle, parseRoute, placeWords, type Route } from "./routes.js";
+import { SideFrame } from "./sideframe.js";
 import { landOnHeading } from "./landing.js";
 import { Drawer } from "./Drawer.js";
 import { useFound } from "./found.js";
@@ -848,6 +849,7 @@ export function App(): React.ReactElement {
       <KosLook.Provider value={kosLook}>
       <AgentFaces.Provider value={agentFaces}>
       <MentionNames resolve={mentionName}>
+      <SideFrame>
       <div className="app" data-phone="">
       <Sidebar
         route={route}
@@ -1009,6 +1011,7 @@ export function App(): React.ReactElement {
           : {})}
       />
       </div>
+      </SideFrame>
       </MentionNames>
       </AgentFaces.Provider>
       </KosLook.Provider>

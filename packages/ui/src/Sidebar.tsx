@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { KosVersion, Status } from "./api.js";
@@ -6,7 +6,7 @@ import { useBackCloses } from "./backcloses.js";
 import { Gutter } from "./Gutter.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
-import { useSideWidth } from "./sidewidth.js";
+import { useSide } from "./sideframe.js";
 import { holdAcross, PHONE, swipedShut, watchEdgeSwipe } from "./touch.js";
 import { commitDay, commitUrl } from "./version.js";
 
@@ -97,24 +97,7 @@ export function Sidebar({
   /** KOS's face, in the brand: bouncing when something waits on you, asleep when halted. */
   const kos = useKosLook();
   const kosMood: Mood = inboxCount > 0 ? "needs-you" : status?.halted ? "asleep" : "idle";
-  const [railed, setRailed] = useState(() => {
-    try {
-      return localStorage.getItem("kos.sidebar") === "rail";
-    } catch {
-      return false;
-    }
-  });
-  const wide = useSideWidth();
-  useLayoutEffect(() => {
-    // On the document, so the .app grid can widen the page beside a thin rail.
-    if (railed) document.documentElement.dataset["sidebar"] = "rail";
-    else delete document.documentElement.dataset["sidebar"];
-    try {
-      localStorage.setItem("kos.sidebar", railed ? "rail" : "wide");
-    } catch {
-      // Remembered for this visit only.
-    }
-  }, [railed]);
+  const { spec, column, railed, setRailed } = useSide();
   const drawer = useRef<HTMLElement>(null);
   /** Where a finger came down on the drawer, and whether it has it: a swipe back toward the edge takes it along and shuts it, as a phone's drawers do. */
   const swipe = useRef<{ x: number; y: number; across?: boolean } | null>(null);
@@ -269,7 +252,7 @@ export function Sidebar({
           </a>
           {/* Collapse to a rail. Desktop only; on a phone the sidebar is a
               drawer and this button is hidden. */}
-          <IconButton className="side-collapse" label={railed ? "Expand sidebar" : "Collapse sidebar"} aria-pressed={railed} title={railed ? "Expand" : "Collapse"} onClick={() => setRailed((v) => !v)}>
+          <IconButton className="side-collapse" label={railed ? "Expand sidebar" : "Collapse sidebar"} aria-pressed={railed} title={railed ? "Expand" : "Collapse"} onClick={() => setRailed(!railed)}>
             {railed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </IconButton>
         </div>
@@ -387,16 +370,15 @@ export function Sidebar({
         <Gutter
           className="side-handle"
           label="the sidebar"
-          value={wide.width}
-          min={wide.spec.min}
-          max={wide.spec.max}
-          fallback={wide.spec.fallback}
+          value={column.width}
+          min={spec.min}
+          max={spec.max}
+          fallback={spec.fallback}
           grows="right"
-          onChange={wide.drag}
-          onDone={wide.settle}
+          {...column.handle}
           collapsed={railed}
           onCollapse={() => {
-            wide.ease();
+            column.fold();
             setRailed(true);
           }}
           onExpand={() => setRailed(false)}

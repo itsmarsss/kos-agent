@@ -45,7 +45,8 @@ const doubleClick = async (): Promise<void> => {
   await still();
 };
 const key = (name: string): Promise<boolean> => value(`(${HANDLE}.focus(), ${HANDLE}.dispatchEvent(new KeyboardEvent("keydown", { key: "${name}", bubbles: true, cancelable: true })), true)`);
-const railed = (): Promise<boolean> => value(`document.documentElement.dataset.sidebar === "rail"`);
+const railedNow = `document.documentElement.dataset.sidebar === "rail"`;
+const railed = (): Promise<boolean> => value(railedNow);
 const fresh = async (width: number, route: string, query = ""): Promise<void> => {
   await open(width, route, query);
   await value(`(localStorage.removeItem("kos.sidebar"), localStorage.removeItem("kos.sidebar.w"), localStorage.removeItem("kos.chats.rail"), true)`);
@@ -96,7 +97,10 @@ describe.skipIf(!CHROME)("The sidebar's edge, in a real Chrome", () => {
     near(await value(`document.querySelector(".list-layout .page-bar").getBoundingClientRect().left`), 352 + (2000 - 352 - 1400) / 2, "the page's bar in its middle");
     // A smaller window holds it back and does not forget it.
     await raw("Emulation.setDeviceMetricsOverride", { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
-    await until(`${SIDE} === 223`, "held to what the page needs");
+    await until(`${SIDE} === 272`, "held to what the page needs");
+    // A press that does not move, there, keeps the width it had.
+    await down(HANDLE);
+    await mouse("mouseReleased", await lineOf(HANDLE), 0);
     await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await until(`${SIDE} === 352`, "as wide as it was");
   }, 60_000);
@@ -172,6 +176,78 @@ describe.skipIf(!CHROME)("The sidebar's edge, in a real Chrome", () => {
     await mouse("mouseReleased", from + 200, 0);
     await still();
     expect([await side(), await value(RAIL)]).toEqual([now, 200]);
+  }, 60_000);
+
+  it("follows the text's size until it is dragged", async () => {
+    await fresh(1280, "/overview");
+    const rems = `${SIDE} / parseFloat(getComputedStyle(document.documentElement).fontSize)`;
+    for (const density of ["comfortable", "compact"]) {
+      await value(`(document.documentElement.dataset.density = "${density}", true)`);
+      await still();
+      await still();
+      expect(await value(rems), density).toBeCloseTo(11.5, 1);
+    }
+    // And its reset is to the default at this size.
+    await drag(300);
+    await doubleClick();
+    expect(await value(rems)).toBeCloseTo(11.5, 1);
+    expect(await value(`[localStorage.getItem("kos.sidebar.w"), document.documentElement.style.getPropertyValue("--side-wide")]`)).toEqual([null, ""]);
+  }, 60_000);
+
+  it("reaches 272 px in every window it is a column in, the page never spilling", async () => {
+    for (const width of [861, 900, 1100, 1140])
+      for (const route of ["/chats", "/inbox", "/overview"]) {
+        await fresh(width, route);
+        await drag(272.5);
+        expect(await side(), `${route} at ${width}`).toBeGreaterThanOrEqual(272);
+        expect(await spill(), `${route} at ${width}`).toBeLessThanOrEqual(0);
+      }
+  }, 90_000);
+
+  it("puts a list's pane over the list once the page has no room for both, as the drag ends", async () => {
+    const MODE = `document.querySelector(".list-pane--beside") ? "beside" : document.querySelector(".list-pane--sheet") ? "over" : "shut"`;
+    const openRow = async (): Promise<void> => {
+      await value(`(document.querySelectorAll(".list-col [data-row-main]")[2].click(), true)`);
+      await still();
+    };
+    await fresh(1140, "/inbox", "&theme=light");
+    await openRow();
+    expect(await value(MODE)).toBe("beside");
+    await shoot("pane-1140-light-default");
+    const x = await down(HANDLE);
+    await mouse("mouseMoved", x + 20);
+    await mouse("mouseMoved", x + 80);
+    // Under the pointer it stands; let go, it goes over.
+    expect(await value(MODE)).toBe("beside");
+    await mouse("mouseReleased", x + 80, 0);
+    await until(`(${MODE}) === "over"`, "the pane over the list");
+    await still();
+    await still();
+    await shoot("pane-1140-light-widened");
+    // 224 px is the most that leaves the page 916.
+    await value(`(localStorage.setItem("kos.sidebar.w", "224"), true)`);
+    await open(1140, "/inbox");
+    await openRow();
+    expect(await value(MODE)).toBe("beside");
+    await value(`(localStorage.setItem("kos.sidebar.w", "225"), true)`);
+    await open(1140, "/inbox");
+    await openRow();
+    expect(await value(MODE)).toBe("over");
+  }, 60_000);
+
+  it("undoes a drag taken away, a fold with it", async () => {
+    await fresh(1280, "/overview");
+    await drag(300);
+    const wide = await side();
+    const x = await down(HANDLE);
+    await mouse("mouseMoved", x - 100);
+    await mouse("mouseMoved", 40);
+    await until(railedNow, "folded under the pointer");
+    await value(`(${HANDLE}.releasePointerCapture([...Array(20).keys()].find((id) => ${HANDLE}.hasPointerCapture(id))), true)`);
+    await mouse("mouseMoved", 41);
+    await until(`${SIDE} === ${wide}`, "as it was");
+    await mouse("mouseReleased", 41, 0);
+    expect([await railed(), await side(), await value(`localStorage.getItem("kos.sidebar.w")`)]).toEqual([false, wide, String(wide)]);
   }, 60_000);
 
   it("is not there where the sidebar is a drawer", async () => {

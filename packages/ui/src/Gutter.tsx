@@ -22,13 +22,14 @@ export interface GutterProps {
   grows: "right" | "left";
   /** Every move, while dragging. */
   onChange: (width: number) => void;
-  /** Once, when the drag ends or a key or double-click settles it. */
+  /** Once, when a drag that moved it ends, or a key or double-click settles it. */
   onDone: (width: number) => void;
+  /** Once, where nothing was settled: a press that did not move, a drag let go folded or taken away, a key that folded or opened it. The column is as wide as it was before. */
+  onLeave: () => void;
   /**
    * Dragged a little past the narrowest the column goes: the owner is
    * pushing it away, so it folds shut rather than sticking at its minimum.
-   * The drag goes on, so dragging back out unfolds it again; released
-   * folded, the width it had is kept for when it comes back.
+   * The drag goes on, so dragging back out unfolds it again.
    */
   onCollapse?: () => void;
   onExpand?: () => void;
@@ -51,10 +52,10 @@ const SNAP = 60;
 /** And how far back before it unfolds, so a hand resting on the line does not flap it. */
 const UNSNAP = 12;
 
-export function Gutter({ label, value, min, max, fallback, grows, onChange, onDone, onCollapse, onExpand, collapsed = false, className }: GutterProps): ReactElement {
+export function Gutter({ label, value, min, max, fallback, grows, onChange, onDone, onLeave, onCollapse, onExpand, collapsed = false, className }: GutterProps): ReactElement {
   const [active, setActive] = useState(false);
-  /** Where the drag began: the pointer, the width it moves from, and the width to keep if it ends folded. */
-  const start = useRef<{ x: number; width: number; keep: number } | null>(null);
+  /** Where the drag began: the pointer, the width it moves from, and whether the column was shut. */
+  const start = useRef<{ x: number; width: number; shut: boolean; moved: boolean } | null>(null);
   /** Folded right now, by this drag or from before it. */
   const folded = useRef(false);
   const clamp = (w: number): number => Math.min(max, Math.max(min, Math.round(w)));
@@ -76,14 +77,14 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
         if (e.button !== 0) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        // Shut, the column grows from nothing; the remembered width is what
-        // it keeps if the drag lets go before it is open.
-        start.current = { x: e.clientX, width: collapsed ? 0 : value, keep: value };
+        // Shut, the column grows from nothing.
+        start.current = { x: e.clientX, width: collapsed ? 0 : value, shut: collapsed, moved: false };
         folded.current = collapsed;
         setActive(true);
       }}
       onPointerMove={(e) => {
-        if (!start.current) return;
+        if (!start.current || (!start.current.moved && e.clientX === start.current.x)) return;
+        start.current.moved = true;
         const raw = start.current.width + sign * (e.clientX - start.current.x);
         if (onCollapse && onExpand) {
           if (!folded.current && raw < min - SNAP) {
@@ -101,27 +102,23 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
       }}
       onPointerUp={(e) => {
         if (!start.current) return;
-        // Released folded, the column keeps the width it had for when it opens.
-        const width = folded.current ? start.current.keep : clamp(start.current.width + sign * (e.clientX - start.current.x));
+        const { x, width, moved } = start.current;
         start.current = null;
-        folded.current = false;
         setActive(false);
-        onChange(width);
-        onDone(width);
+        if (moved && !folded.current) onDone(clamp(width + sign * (e.clientX - x)));
+        else onLeave();
       }}
-      // Cancelled, or the pointer taken from it with no release: the drag is over all the same, as it was before it.
+      // Cancelled, or the pointer taken from it with no release: the drag is over, and what it did undone, a fold too.
       onLostPointerCapture={() => {
         if (!start.current) return;
-        const width = start.current.keep;
+        const { shut } = start.current;
         start.current = null;
-        folded.current = false;
         setActive(false);
-        onChange(width);
-        onDone(width);
+        if (folded.current !== shut) (shut ? onCollapse : onExpand)?.();
+        onLeave();
       }}
       onDoubleClick={() => {
         if (collapsed) onExpand?.();
-        onChange(fallback);
         onDone(fallback);
       }}
       onKeyDown={(e) => {
@@ -130,11 +127,11 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
         e.preventDefault();
         const grown = sign * dir * STEP;
         // Shut, it opens at the width it had; at its narrowest, one more folds it.
-        if (collapsed) return grown > 0 ? onExpand?.() : undefined;
-        if (onCollapse && grown < 0 && value <= min) return onCollapse();
-        const width = clamp(value + grown);
-        onChange(width);
-        onDone(width);
+        const turn = collapsed ? (grown > 0 ? onExpand : undefined) : grown < 0 && value <= min ? onCollapse : undefined;
+        if (turn) {
+          turn();
+          onLeave();
+        } else if (!collapsed) onDone(clamp(value + grown));
       }}
     />
   );

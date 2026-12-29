@@ -8,7 +8,7 @@ function handle(grows: "right" | "left", value = 160): { el: HTMLElement; sizes:
   const sizes: number[] = [];
   const done: number[] = [];
   const { container } = render(
-    <Gutter label="the thing" value={value} min={64} max={480} fallback={160} grows={grows} onChange={(n) => sizes.push(n)} onDone={(n) => done.push(n)} />,
+    <Gutter label="the thing" value={value} min={64} max={480} fallback={160} grows={grows} onChange={(n) => sizes.push(n)} onDone={(n) => done.push(n)} onLeave={() => done.push(-1)} />,
   );
   const el = container.querySelector("button")!;
   // jsdom has no pointer capture; the handle asks for it on every press.
@@ -29,38 +29,67 @@ describe("Gutter", () => {
     fireEvent.pointerDown(right.el, { button: 0, clientX: 400, clientY: 100 });
     fireEvent.pointerMove(right.el, { clientX: 370, clientY: 500 });
     fireEvent.pointerUp(right.el, { clientX: 370, clientY: 500 });
-    expect(right.sizes).toEqual([190, 190]);
+    expect(right.sizes).toEqual([190]);
     expect(right.done).toEqual([190]);
   });
 
   it("takes the arrow keys, and stays within bounds", () => {
     const right = handle("left", 72);
     fireEvent.keyDown(right.el, { key: "ArrowLeft" });
-    expect(right.sizes).toEqual([88]);
     fireEvent.keyDown(right.el, { key: "ArrowUp" });
-    expect(right.sizes).toEqual([88]);
+    expect(right.done).toEqual([88]);
     const low = handle("left", 70);
     fireEvent.keyDown(low.el, { key: "ArrowRight" });
-    expect(low.sizes).toEqual([64]);
     fireEvent.dblClick(low.el);
     expect(low.done).toEqual([64, 160]);
   });
 
-  it("folds by a key at its narrowest, and opens by a key or a reset at the width it had", () => {
+  /** A column that folds, and what it was told, in order. */
+  function folding(value: number, collapsed: boolean): { el: HTMLElement; heard: string[] } {
+    cleanup();
     const heard: string[] = [];
-    const show = (value: number, collapsed: boolean): HTMLElement => {
-      cleanup();
-      const say = (name: string) => (n?: number) => void heard.push(n === undefined ? name : `${name} ${n}`);
-      const { container } = render(<Gutter label="the thing" value={value} min={64} max={480} fallback={160} grows="right" collapsed={collapsed} onChange={say("to")} onDone={say("done")} onCollapse={say("fold")} onExpand={say("open")} />);
-      return container.querySelector("button")!;
+    const say = (name: string) => (n?: number) => void heard.push(n === undefined ? name : `${name} ${n}`);
+    const { container } = render(<Gutter label="the thing" value={value} min={64} max={480} fallback={160} grows="right" collapsed={collapsed} onChange={say("to")} onDone={say("done")} onLeave={say("leave")} onCollapse={say("fold")} onExpand={say("open")} />);
+    const el = container.querySelector("button")!;
+    (el as unknown as { setPointerCapture: () => void }).setPointerCapture = () => undefined;
+    return { el, heard };
+  }
+
+  it("folds by a key at its narrowest, and opens by a key or a reset", () => {
+    const step = (value: number, collapsed: boolean, key: string): string[] => {
+      const { el, heard } = folding(value, collapsed);
+      fireEvent.keyDown(el, { key });
+      return heard;
     };
-    fireEvent.keyDown(show(70, false), { key: "ArrowLeft" });
-    fireEvent.keyDown(show(64, false), { key: "ArrowLeft" });
-    expect(heard.splice(0)).toEqual(["to 64", "done 64", "fold"]);
-    fireEvent.keyDown(show(200, true), { key: "ArrowLeft" });
-    fireEvent.keyDown(show(200, true), { key: "ArrowRight" });
-    expect(heard.splice(0)).toEqual(["open"]);
-    fireEvent.dblClick(show(200, true));
-    expect(heard).toEqual(["open", "to 160", "done 160"]);
+    expect(step(70, false, "ArrowLeft")).toEqual(["done 64"]);
+    expect(step(64, false, "ArrowLeft")).toEqual(["fold", "leave"]);
+    expect(step(200, true, "ArrowLeft")).toEqual([]);
+    expect(step(200, true, "ArrowRight")).toEqual(["open", "leave"]);
+    const { el, heard } = folding(200, true);
+    fireEvent.dblClick(el);
+    expect(heard).toEqual(["open", "done 160"]);
+  });
+
+  it("settles nothing by a press that does not move, nor a drag let go folded", () => {
+    const { el, heard } = folding(200, false);
+    fireEvent.pointerDown(el, { button: 0, clientX: 200 });
+    fireEvent.pointerMove(el, { clientX: 200 });
+    fireEvent.pointerUp(el, { clientX: 200 });
+    expect(heard.splice(0)).toEqual(["leave"]);
+    fireEvent.pointerDown(el, { button: 0, clientX: 200 });
+    fireEvent.pointerMove(el, { clientX: 150 });
+    fireEvent.pointerMove(el, { clientX: 0 });
+    fireEvent.pointerUp(el, { clientX: 0 });
+    expect(heard).toEqual(["to 150", "fold", "leave"]);
+  });
+
+  it("undoes a fold, or an opening, when the drag is taken away", () => {
+    for (const [collapsed, to, did] of [[false, 0, ["fold", "open", "leave"]], [true, 300, ["open", "to 100", "fold", "leave"]]] as const) {
+      const { el, heard } = folding(200, collapsed);
+      fireEvent.pointerDown(el, { button: 0, clientX: 200 });
+      fireEvent.pointerMove(el, { clientX: to });
+      fireEvent.lostPointerCapture(el);
+      expect(heard).toEqual(did);
+    }
   });
 });

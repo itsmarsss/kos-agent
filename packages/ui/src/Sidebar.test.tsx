@@ -8,6 +8,7 @@ import { openLayer } from "@kos/kit";
 import type { Status } from "./api.js";
 import { position, startHistory } from "./navhistory.js";
 import { Sidebar } from "./Sidebar.js";
+import { SideFrame } from "./sideframe.js";
 
 beforeEach(() => vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} }));
 afterEach(() => {
@@ -24,7 +25,11 @@ type Props = Parameters<typeof Sidebar>[0];
 /** The sidebar with the drawer's state the shell keeps for it. */
 function Shell(props: Omit<Props, "open" | "setOpen">) {
   const [open, setOpen] = useState(false);
-  return <Sidebar {...props} open={open} setOpen={setOpen} />;
+  return (
+    <SideFrame>
+      <Sidebar {...props} open={open} setOpen={setOpen} />
+    </SideFrame>
+  );
 }
 
 function show(route: Props["route"], inboxCount = 0, halted = false, down = false, engine?: string, browsing = false, version?: Status["version"]) {
