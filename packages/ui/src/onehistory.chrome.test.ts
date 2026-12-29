@@ -102,6 +102,8 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
     ["a link to where it is", "", `goTo("#/chats"); say("after")`],
     ["Back", DEEP, `history.back(); say("after the call")`],
     ["two Backs at once", DEEP, `history.back(); history.back()`],
+    ["Back, then Forward, from the middle", `${DEEP}; history.back()`, `history.back(); history.forward()`],
+    ["two Backs at once with one entry before", `goTo("#/a")`, `history.back(); history.back()`],
     ["Back, then Forward", DEEP, `history.back(); history.forward()`],
     ["Back asked for as a Back is heard", DEEP, `window.onceOnPop = () => { history.back(); say("asked") }; history.back()`],
     ["several steps", DEEP, `history.go(-3)`],
@@ -177,7 +179,8 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
   }, 60_000);
 
   it("keeps a hundred entries, the oldest let go first", async () => {
-    await open("app");
+    // Without navhistory's stamp on each, or Chrome stops hearing so many replaces at once.
+    await open("app&bare");
     await hear(`for (let i = 0; i < 130; i++) goTo("#/p" + i)`);
     expect(await value("[location.hash, history.length, held()]")).toEqual(["#/p129", 100, 1]);
     await hear("history.go(-99)");
@@ -201,11 +204,11 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
     expect(await value("[location.hash, history.length]")).toEqual(["#/put", 4]);
   });
 
-  it("holds one entry though a frame is drawn again with another document, as a frame of its own", async () => {
+  it("holds one entry though a frame shows one file after another, as a frame of its own each", async () => {
     await open("app");
-    const drawn = (fresh: boolean): Promise<number> => value(`(async () => { let f; for (const p of ["one", "two", "three"]) { if (!f || ${fresh}) { f?.remove(); f = document.createElement("iframe"); f.srcdoc = p; document.body.append(f); } else f.srcdoc = p; await new Promise((r) => (f.onload = r)); } return held(); })()`);
+    const drawn = (fresh: boolean): Promise<number> => value(`(async () => { let f; for (const p of ["/?one", "/?two", "/?three"]) { if (!f || ${fresh}) { f?.remove(); f = document.createElement("iframe"); f.src = p; document.body.append(f); } else f.src = p; await new Promise((r) => (f.onload = r)); } return held(); })()`);
     expect(await drawn(true)).toBe(1);
-    // What the key on each of the dashboard's frames is for.
+    // What the key on a PDF's frame is for (FilePreview, FilePane).
     expect(await drawn(false)).toBeGreaterThan(1);
   });
 });

@@ -127,11 +127,17 @@ export function keepOneEntry(w: Window = window): { more: () => boolean; stop: (
         next();
       };
       const entry = entries[to];
-      // Past either end a browser stays where it is, and says nothing.
+      // Past either end by now, a step before it having landed: it stays where it is, and says nothing.
       if (!entry) return done();
       const from = w.location.href;
+      try {
+        replace(entry.state, "", entry.url);
+      } catch (err) {
+        // Asked too often (a browser allows some hundred in half a minute): it stays where it is, and the next step is heard.
+        done();
+        throw err;
+      }
       at = to;
-      replace(entry.state, "", entry.url);
       save();
       // Set going first: a step asked for as the popstate is heard comes after it.
       hashed(from, done);
@@ -140,6 +146,8 @@ export function keepOneEntry(w: Window = window): { more: () => boolean; stop: (
   };
   const go = (by = 0): void => {
     if (by === 0) return theirs.go.call(h, 0);
+    // Judged as it is asked, as a browser does: a Forward with nothing ahead is dropped, though a Back asked before it has yet to land.
+    if (!entries[at + by]) return;
     asked.push(by);
     next();
   };

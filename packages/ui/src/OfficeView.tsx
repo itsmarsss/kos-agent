@@ -96,8 +96,7 @@ function DocFrame({ view }: { view: DocView }): ReactElement {
   const theme = useDashboardTheme();
   const doc = useMemo(() => docDocument(view.html, getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(), frameScrollbars()), [view.html, theme]);
   // No allow-* at all: no script, no forms, no popups, no same origin.
-  // Drawn again as a frame of its own: one sent another document is an entry in the history.
-  return <iframe key={doc} className="office-doc" sandbox="" srcDoc={doc} title="Document" />;
+  return <iframe className="office-doc" sandbox="" srcDoc={doc} title="Document" />;
 }
 
 /** A column's letters, as a spreadsheet heads it: A, B, … Z, AA. */

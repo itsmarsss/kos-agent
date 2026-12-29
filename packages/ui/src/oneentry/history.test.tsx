@@ -9,12 +9,20 @@ import { keepOneEntry } from "../navhistory.js";
  * Back, Forward, overlays, a phone's stack and scroll holds there too.
  */
 
+/** A method spied on and given back is left on the history itself, as the entry kept then had it: off, so the next test asks its own. */
+const unspied = (): void => {
+  for (const name of ["back", "forward", "go"] as const) delete (history as Partial<History>)[name];
+};
+
 let stop: () => void;
 beforeEach(() => {
   sessionStorage.clear();
   stop = keepOneEntry().stop;
 });
-afterEach(() => stop());
+afterEach(() => {
+  stop();
+  unspied();
+});
 
 describe("one entry: the tab's history", () => import("../navhistory.test.js").then(() => undefined));
 describe("one entry: overlays Back closes", () => import("../backcloses.test.js").then(() => undefined));

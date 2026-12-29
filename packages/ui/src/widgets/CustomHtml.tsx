@@ -111,8 +111,6 @@ export function CustomHtml({ widget }: WidgetProps): ReactElement {
     <div className="kos-widget kos-custom-html">
       {w.title ? <div className="kos-widget-title">{w.title}</div> : null}
       <iframe
-        // Drawn again as a frame of its own: one sent another document is an entry in the history.
-        key={doc}
         className="kos-custom-frame"
         title={w.title ?? "custom html"}
         sandbox="allow-scripts"
