@@ -349,6 +349,53 @@ describe("a memory job's run", () => {
     expect((await write({ markdown: whole.replace("I like it quiet before nine.\n", "") })).content).toContain("quiet before nine");
   });
 
+  /** The page as a build that noted nothing on its claims kept it. */
+  const fromBefore = (text: string): void => {
+    writePage(kernel.workspace, "profile", text);
+    kernel.workspace.db.prepare("INSERT OR REPLACE INTO memory_pages (name, hash, written_at, text) VALUES ('profile', ?, 1, ?)").run(createHash("sha256").update(text).digest("hex"), text);
+  };
+
+  it("owes nothing of a page from before that already has its claims, and asks no model", async () => {
+    claim("city", "Montreal");
+    claim("tea", "oolong");
+    const old = "# Me\nI like it quiet before nine.\n- Weekly plan: soup on Sunday\n- city: Montreal\n- tea: oolong\n";
+    fromBefore(old);
+    expect(await ran(DREAM_JOB)).toBe(false);
+    expect(said(DREAM_JOB)).toBe("nothing to do");
+    expect([asked, page()]).toEqual([0, old]);
+    // Its words are still not KOS's to take off.
+    expect((await write({ markdown: "- city: Montreal\n- tea: oolong" })).content).toContain("quiet before nine");
+  });
+
+  it.each([
+    ["lacks a claim", "- city: Montreal\n"],
+    ["has a claim's old value", "- city: Montreal\n- tea: sencha\n"],
+    ["has a claim twice, once as it was", "- tea: sencha\n- city: Montreal\n- tea: oolong\n"],
+    ["has a line whose claim is gone", "- city: Montreal\n- tea: oolong\n- flat: Laval\n"],
+  ])("owes a page from before that %s", async (_what, old) => {
+    claim("city", "Montreal");
+    claim("tea", "oolong");
+    fromBefore(old);
+    await tick(DREAM_JOB);
+    expect(review(shown).pagesToWrite).toEqual(["profile"]);
+    expect(page()).toBe(old);
+  });
+
+  it("owes nothing of a page once its claims are again what it says, and a line under an older spelling once its claim is gone", async () => {
+    claim("city", "Montreal");
+    const { id } = claim("favorite_color", "deep blue");
+    kernel.workspace.db.prepare("UPDATE memory_claims SET key = 'Favorite Color' WHERE id = ?").run(id);
+    await write({ markdown: "- city: Montreal\n- Favorite Color: deep blue" });
+    claim("city", "Quebec");
+    await tick(DREAM_JOB);
+    expect(review(shown).pagesToWrite).toEqual(["profile"]);
+    claim("city", "Montreal");
+    expect(await ran(DREAM_JOB)).toBe(false);
+    kernel.workspace.db.prepare("UPDATE memory_claims SET superseded_at = 1 WHERE id = ?").run(id);
+    await tick(DREAM_JOB);
+    expect(review(shown).pagesToWrite).toEqual(["profile"]);
+  });
+
   it("takes a line off a page only when the owner asked, and never writes over an edit not read back", async () => {
     claim("city", "Montreal");
     claim("tea", "oolong");

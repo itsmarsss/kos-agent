@@ -126,6 +126,18 @@ export class PageLog {
     return r?.claims ?? undefined;
   }
 
+  /** Whether a page is up to date with these claims, its scope's. One whose lines already are those claims', though last written from others or before that was recorded, is noted as such. */
+  upToDate(ws: Workspace, name: string, claims: Fact[]): boolean {
+    const text = readPage(ws, name);
+    if (text === undefined) return false;
+    const wanted = this.wanted(name, claims);
+    const now = pageClaims(wanted);
+    if (this.claimsOf(name) === now) return true;
+    if (hashOf(text) !== this.recorded(name) || !agrees(text, wanted, this.notOurs(ws, name))) return false;
+    this.db.prepare(`UPDATE memory_pages SET claims = ? WHERE name = ?`).run(now, name);
+    return true;
+  }
+
   /** The page as last written or read back, when that was recorded. */
   written(name: string): string | undefined {
     const r = this.db.prepare(`SELECT text FROM memory_pages WHERE name = ?`).get(name) as { text: string | null } | undefined;
@@ -187,6 +199,17 @@ export function pageGaps(claims: { key: string; value: string }[], now: string, 
     // A claim kept under an older spelling is no claim line, so it is looked for as the line it would be.
     missing: claims.filter((c) => after.get(c.key) !== oneLine(c.value) && !prose.has(oneLine(`- ${c.key}: ${c.value}`))).map((c) => c.key),
   };
+}
+
+/** Whether a page has every one of these claims and no line of another. A line a claim could have been kept under before counts as one, unless it is known not to be KOS's. */
+function agrees(markdown: string, claims: Fact[], notOurs: string[]): boolean {
+  const stands = new Map(claims.map((c) => [c.key, oneLine(c.value)]));
+  const other = markdown.split("\n").some((line) => {
+    const m = BULLET.exec(line);
+    if (!m || stands.get(m[1]!) === oneLine(m[2]!)) return false;
+    return claimLine(line) !== undefined || !notOurs.includes(oneLine(line));
+  });
+  return !other && pageGaps(claims, "", markdown, []).missing.length === 0;
 }
 
 /** The scope a page's lines belong to: profile is the owner everywhere, any other name is a project. */

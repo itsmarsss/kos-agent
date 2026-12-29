@@ -213,8 +213,8 @@ function toTidy(s: TidyStores): { pairs: Map<string, Pair>; stale: Map<string, F
     if (page) on.set(page, [...(on.get(page) ?? []), f]);
   }
   for (const [page, its] of on) {
-    const claims = pageClaims(s.pages?.wanted(page, its) ?? its);
-    if (!there.has(page) || s.pages?.claimsOf(page) !== claims) owed.set(`claims:${page}:${there.has(page) ? "" : "none:"}${claims}`, page);
+    if (s.pages?.upToDate(s.workspace, page, its)) continue;
+    owed.set(`claims:${page}:${there.has(page) ? "" : "none:"}${pageClaims(s.pages?.wanted(page, its) ?? its)}`, page);
   }
   return {
     pairs: new Map(s.facts.pairs(s.ownerId).map((p) => [`pair:${key.get(p.a.id)}:${key.get(p.b.id)}`, p])),
