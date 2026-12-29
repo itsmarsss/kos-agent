@@ -105,6 +105,46 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     expect(lines).toBeGreaterThan(20);
   }, 120_000);
 
+  it.each([320, 375])("keeps a setting's line with its name where it fits beside the control, and under both where it does not, %i wide", async (width) => {
+    const wrong: string[] = [];
+    let beside = 0;
+    let under = 0;
+    for (const tab of SETTINGS) {
+      await opened(width, tab);
+      const at = await value<{ beside: number; under: number; wrong: string[] }>(`(() => {
+        const wrong = [];
+        let beside = 0, under = 0;
+        for (const row of document.querySelectorAll(".set-pane .setting-row:not(.setting-row--item, .setting-row--wide)")) {
+          const [label, line, control] = [".setting-text > .setting-label", ".setting-text > .setting-desc", ".setting-ctl"].map((s) => row.querySelector(":scope > " + s));
+          if (!line || !control || !control.getBoundingClientRect().height) continue;
+          const name = row.dataset.field;
+          const [l, d, c, r] = [label, line, control, row].map((e) => e.getBoundingClientRect());
+          const words = document.createRange();
+          words.selectNodeContents(line);
+          const w = words.getBoundingClientRect();
+          const overlap = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+          if (overlap(w, c)) wrong.push(name + "'s line is under its control");
+          const fits = w.height < 1.5 * parseFloat(getComputedStyle(line).lineHeight) && w.width + 1 <= c.left - 12 - r.left;
+          if (fits) {
+            beside++;
+            if (d.top - l.bottom > 4) wrong.push(name + "'s line is " + Math.round(d.top - l.bottom) + " under its name");
+            if (Math.abs((c.top + c.bottom) / 2 - (l.top + d.bottom) / 2) > 2) wrong.push(name + "'s control is off the middle of its words");
+          } else {
+            under++;
+            if (d.top < c.bottom - 0.5 || d.right < r.right - 1) wrong.push(name + "'s long line has not the row's width");
+          }
+        }
+        return { beside, under, wrong };
+      })()`);
+      beside += at.beside;
+      under += at.under;
+      wrong.push(...at.wrong.map((w) => `${tab}: ${w}`));
+    }
+    expect(wrong).toEqual([]);
+    expect(beside).toBeGreaterThan(5);
+    expect(under).toBeGreaterThan(5);
+  }, 120_000);
+
   it.runIf(SHOTS)("draws every tab of Settings", async () => {
     for (const width of [1280, 1512, 1920])
       for (const tab of SETTINGS)
