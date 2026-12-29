@@ -7,6 +7,7 @@
 
 import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle, listWords } from "./browsegrant.js";
 import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
+import { alwaysKeeps } from "./askkeeps.js";
 import { placePath } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
 import { usesSecret } from "./secretref.js";
@@ -66,6 +67,8 @@ export interface AskView {
   always?: string;
   /** What that yes keeps, exactly, and where to take it back. */
   alwaysTip?: string;
+  /** What it keeps in one short line, for the card itself (alwaysKeeps). */
+  alwaysKeeps?: string;
   /** Why there is no remembered yes, when the ask could otherwise have one: "Secrets always ask". */
   alwaysNote?: string;
   /** The secret a secrets tool would place, and where: drawn as its own block on the card. */
@@ -571,13 +574,14 @@ export function askView(input: AskInput): AskView {
           alwaysTip: secret!.app
             ? `Approves this, and from now on ${secret!.label} is typed into password fields ${site} without asking; each use is still recorded. Take it back on the Secrets page.`
             : `Approves this, and from now on ${secret!.label} is filled on ${secret!.origin} without asking; each use is still recorded. Take it back on the Secrets page.`,
+          alwaysKeeps: secret!.app ? `${secret!.label} is typed into password fields ${site} without asking.` : `${secret!.label} is filled on ${secret!.origin} without asking.`,
         }
       : !always
         ? { alwaysNote: PRIVATE_TOOLS.includes(tool) ? "Asks every time" : "Secrets always ask" }
         : input.beyondAuto
           ? { alwaysNote: BEYOND_AUTO_NOTE }
           : rule && !input.heldByTaint
-            ? { always: rule.job !== undefined && rule.job !== null ? `${alwaysWords(rule.scope, names)} for this schedule` : alwaysWords(rule.scope, names), alwaysTip: alwaysTip(rule, names) }
+            ? { always: rule.job !== undefined && rule.job !== null ? `${alwaysWords(rule.scope, names)} for this schedule` : alwaysWords(rule.scope, names), alwaysTip: alwaysTip(rule, names), alwaysKeeps: alwaysKeeps(rule, (what) => destination(what, names)) }
             : {}),
   };
 }

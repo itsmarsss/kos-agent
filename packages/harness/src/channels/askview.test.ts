@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+
+import { cardOf, type ToolRequest } from "./askview.js";
+
+const req = (over: Partial<ToolRequest>): ToolRequest => ({ id: "7", text: "", tool: "files.write", args: { path: "menus/new-year.md" }, reason: "writes a file", ...over });
+const lines = (over: Partial<ToolRequest>): string[] => (cardOf(req(over)).must ?? []).map((m) => `${m.id}: ${m.text}`);
+
+describe("the lines a card must show", () => {
+  it("leads with what a yes must weigh, says a reason once, and ends with what lapsing means", () => {
+    expect(lines({ tool: "browser.act", args: { actions: [{ click: "@e1" }] }, reason: "acts on a checkout or payment page", barred: { reason: "acts on a checkout or payment page", category: "money" }, taint: [{ kind: "page", name: "portal.example.com" }], detached: "stopped", expiresAt: 5 })).toEqual([
+      "bar: It may spend money: acts on a checkout or payment page.",
+      expect.stringMatching(/^after: After reading/),
+      "detached: The chat that asked has stopped; approving runs it now and the result goes to its chat.",
+      "lapse: Then it does not run.",
+    ]);
+    expect(lines({ tool: "mcp.mail.send_email", args: { to: "a@b.example" }, reason: "may send or publish something others see", barred: { reason: "may send or publish something others see", category: "sends" } })).toEqual(["bar: It sends or publishes something others see."]);
+  });
+
+  it("keeps every warning, note and tail the view holds, for any ask", () => {
+    const secret = { handle: "mill", label: "Mill portal", kind: "login" as const, fields: ["password" as const], origin: "http://xn--mll-hoa.example", frameOrigins: [], surface: "kos-browser" as const, warnings: ["The page is not encrypted."], remember: [] };
+    const asks: Partial<ToolRequest>[] = [
+      { heldByTaint: true, taint: [{ kind: "page", name: "a.example" }], tool: "http.fetch", args: { url: "https://b.example" } },
+      { tool: "browser.act", args: { actions: [{ click: "@e1" }] }, targets: { e1: { role: "button", name: "Cancel" } }, reason: "clicks on the page", barred: { reason: "clicks on the page", category: "other" } },
+      { tool: "secrets.fill", args: { handle: "mill" }, secret, barred: { reason: "places a secret or shows your private data", category: "secret" } },
+      { againAt: 5, timeZone: "UTC", detached: "unwaited" },
+      { fullAccess: true, reason: "as good as full access" },
+    ];
+    for (const ask of asks) {
+      const card = cardOf(req(ask));
+      const said = (card.must ?? []).map((m) => m.text).join("\n");
+      for (const line of [card.warns ? card.notice : undefined, card.after, card.detached, ...(card.secret?.warnings ?? [])]) if (line) expect(said).toContain(line);
+    }
+    expect(lines({ tool: "secrets.fill", secret })).toEqual(expect.arrayContaining(["bar: It places a secret or shows your private data.", "warn:0: The page is not encrypted.", expect.stringMatching(/^warn:1: .*look-alike letters/)]));
+  });
+
+  it("says what an Always keeps only where one is offered", () => {
+    const rule = { tool: "files.write", scope: "dir:menus", project: null };
+    expect(lines({ rule })).toContain("scope: Writing a file in menus, and in the folders under it, stops asking.");
+    expect(lines({ rule, heldByTaint: true }).some((l) => l.startsWith("scope"))).toBe(false);
+    expect(cardOf(req({ rule }))).not.toHaveProperty("alwaysKeeps");
+  });
+});
+
+describe("how it is answered", () => {
+  it("lets a key approve only where the host judged it, and says why where it may not", () => {
+    expect(cardOf(req({ barred: null }))).toMatchObject({ barred: null });
+    expect(cardOf(req({ barred: null }))).not.toHaveProperty("buttonNote");
+    expect(cardOf(req({}))).not.toHaveProperty("barred");
+    expect(cardOf(req({ barred: { reason: "deletes a file", category: "deletes" } })).buttonNote).toBe("It deletes or cancels something, so only its button approves it.");
+  });
+
+  it("names yes and no by the ask, and remembers none that is its own each time", () => {
+    expect(cardOf(req({ tool: "browser.handoff", args: { reason: "sign in" } })).answer).toEqual({ kind: "done", yes: "Done", no: "Can't", remember: false });
+    expect(cardOf(req({ tool: "secrets.request", args: { kind: "login" } })).answer?.kind).toBe("add-secret");
+    expect(cardOf(req({ rule: { tool: "files.write", scope: "dir:menus", project: null } })).answer).toEqual({ kind: "decide", yes: "Approve", no: "Deny", remember: true });
+  });
+});
+
+it("sends a browser's keys as both keyboards have them, and a Mac's as the Mac's", () => {
+  const keys = (tool: string, args: Record<string, unknown>): unknown[] => (cardOf(req({ tool, args })).steps ?? []).flat().filter((p) => "key" in p);
+  expect(keys("browser.act", { actions: [{ press: "Meta+Shift+t" }] })).toEqual([{ key: expect.any(String), caps: { mac: "⇧⌘T", other: "Shift+Ctrl+T" } }]);
+  expect(keys("computer.act", { actions: [{ action: "key", text: "cmd+q" }] })).toEqual([{ key: "⌘Q" }]);
+});

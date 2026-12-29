@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { actionSteps, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskView, type StepLine } from "@kos/shared";
 
+import { viewOf } from "./askview.js";
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
 import { literal } from "./mentions.js";
@@ -57,28 +58,6 @@ function stepLine(line: StepLine): string {
 
 /** The plain step, for steps.txt. */
 const plainStep = (line: StepLine): string => line.map((p) => ("key" in p ? p.key : p.text)).join("");
-
-function viewOf(req: ApprovalRequest & { tool: string }): AskView {
-  return askView({
-    tool: req.tool,
-    args: req.args ?? {},
-    ...(req.reason !== undefined ? { reason: req.reason } : {}),
-    ...(req.rule ? { rule: req.rule } : {}),
-    ...(req.yours ? { yours: true } : {}),
-    ...(req.asksAlways !== undefined ? { asksAlways: req.asksAlways } : {}),
-    ...(req.secret ? { secret: req.secret } : {}),
-    ...(req.beyondAuto ? { beyondAuto: true } : {}),
-    ...(req.fullAccess ? { fullAccess: true } : {}),
-    ...(req.detached ? { detached: req.detached } : {}),
-    ...(req.againAt !== undefined ? { againAt: req.againAt, ...(req.timeZone ? { timeZone: req.timeZone } : {}) } : {}),
-    ...(req.taint ? { taint: req.taint } : {}),
-    ...(req.heldByTaint ? { heldByTaint: true } : {}),
-    ...(req.targets ? { targets: req.targets } : {}),
-    ...(req.names ? { names: req.names } : {}),
-    ...(req.where ? { where: req.where } : {}),
-    platform: HOST_KEYS,
-  });
-}
 
 /**
  * The ask's reason when it says where, and the place line does not: "on

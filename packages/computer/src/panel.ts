@@ -1,4 +1,5 @@
 import {
+  cardOf,
   HOST_KEYS,
   parseChatCommand,
   printOf,
@@ -19,7 +20,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -1575,17 +1576,13 @@ const ASK_MAX = 200_000;
 
 /**
  * An approval as the panel shows it, laid out as every card lays one out
- * (askView): what KOS wants to do, where, each action it takes, why it
+ * (cardOf): what KOS wants to do, where, each action it takes, why it
  * asks, what a remembered yes keeps; then the arguments whole, for the
  * details, and who asks.
  */
 export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
   const args = req.args === undefined ? "" : typeof req.args === "string" ? req.args : JSON.stringify(req.args);
-  const asksAlways = req.asksAlways ?? usesSecret(req.tool ?? "", req.args ?? {});
-  const view =
-    req.tool && req.args !== undefined
-      ? askView({ tool: req.tool, args: req.args, reason: req.reason ?? null, rule: req.rule ?? null, ...(req.yours ? { yours: true } : {}), asksAlways, ...(req.beyondAuto ? { beyondAuto: true } : {}), ...(req.fullAccess ? { fullAccess: true } : {}), ...(req.detached ? { detached: req.detached } : {}), ...(req.taint ? { taint: req.taint } : {}), ...(req.heldByTaint ? { heldByTaint: true } : {}), ...(req.targets ? { targets: req.targets } : {}), ...(req.secret ? { secret: req.secret } : {}), ...(req.names ? { names: req.names } : {}), platform: HOST_KEYS })
-      : undefined;
+  const view = req.tool && req.args !== undefined ? cardOf({ ...req, tool: req.tool }) : undefined;
   const mechanics = req.tool && req.args !== undefined ? stepMechanics(req.tool, req.args, HOST_KEYS) : undefined;
   const whole = args.length + JSON.stringify(view?.steps ?? []).length + (mechanics?.length ?? 0) > ASK_MAX;
   const { steps, ...rest } = view ?? {};
@@ -1593,7 +1590,7 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
     id: req.id,
     tool: req.tool ?? "",
     // In words, with its ids named: a phone lists the ask by its summary, and a card leads with its title.
-    ...(req.tool && req.args !== undefined ? { summary: summarizeAction(req.tool, req.args, req.names, undefined, HOST_KEYS, req.targets) } : {}),
+    ...(req.tool && req.args !== undefined ? { summary: summarizeAction(req.tool, req.args, req.names, req.where, HOST_KEYS, req.targets) } : {}),
     ...rest,
     ...(whole
       ? { tooLong: true, title: middle(view?.title ?? req.tool ?? "An ask", 200), ...(view?.said ? { said: middle(view.said, 400) } : {}) }

@@ -1,0 +1,107 @@
+import { existsSync } from "node:fs";
+
+import { placePath, usesSecret, type AskBar } from "@kos/shared";
+
+import type { ToolRequest } from "../channels/askview.js";
+import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
+import { barOf } from "../risk/beyondauto.js";
+import { detachedAs } from "./decisions.js";
+import type { Kernel } from "./kernel.js";
+
+/**
+ * A held action as every surface asks about it: who asks, where its paths
+ * land, what its ids are called, what bars a key, whether a turn still waits
+ * on it and when it lapses. Read from the kernel once, here, so no surface
+ * is told less of an ask than another.
+ */
+
+/** Stored arguments as their object, or nothing to read when they are not JSON. */
+function parsedArgs(args: string): unknown {
+  try {
+    return JSON.parse(args) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why an ask is decided only by its button, or null for one a key may
+ * decide (risk/beyondauto.ts, `barOf`, an allow-list): the asking turn's
+ * own judgment kept on the ask, joined with the tool's rules read again now
+ * (outside the turn, so a second look and never the only one). A tool KOS
+ * does not know, or one whose rules cannot be read here, is barred.
+ */
+export function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
+  const parsed = parsedArgs(a.args);
+  const input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  const place = landingOf(kernel, a, input);
+  const facts = {
+    judged: a.assessed,
+    ...(a.beyondAuto ? { asked: a.reason ?? "" } : {}),
+    secret: a.secret !== null,
+    tainted: a.heldByTaint || (a.taint?.length ?? 0) > 0,
+    ...(place ? { place } : {}),
+    ...(a.againOf !== null ? { again: true } : {}),
+  };
+  if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, facts) ?? { reason: "a tool KOS does not know now", category: "unknown" };
+  let beyond: string | undefined;
+  try {
+    beyond = kernel.registry.classify(a.tool, input).beyondAuto;
+  } catch {
+    return { reason: "its rules could not be read for this ask", category: "unknown" };
+  }
+  return barOf(a.tool, input, { ...facts, beyond });
+}
+
+/**
+ * Where a file call lands, read now from the asking chat's own folder: in
+ * it or not (the workspace root's chat has none of its own), and whether
+ * something is there already. A path that cannot be read is taken as there.
+ */
+function landingOf(kernel: Kernel, a: PendingAction, input: Record<string, unknown>): { inHome: boolean; exists: boolean } | undefined {
+  if (!a.tool.startsWith("files.") || typeof input["path"] !== "string") return undefined;
+  const home = kernel.fileHome(a.conversationId ?? undefined);
+  const placed = placePath(home, input["path"], kernel.workspace.root);
+  const inHome = home.folder !== "" && !placed.outside && !placed.path.split("/").includes("..");
+  let exists = true;
+  try {
+    exists = existsSync(kernel.workspace.resolve(placed.path));
+  } catch {
+    exists = true;
+  }
+  return { inHome, exists };
+}
+
+/** `pictured` false leaves its picture unread, for a list that shows none. */
+export function approvalRequest(kernel: Kernel, action: PendingAction, pictured = true): ToolRequest & { barred: AskBar | null; expiresAt: number } {
+  const picture = pictured && action.picture ? kernel.approvals.pictureOf(action.id) : undefined;
+  const asker = kernel.askerOf(action.conversationId);
+  const detached = detachedAs(action, kernel.registry.detached(action.tool));
+  const againAt = action.againOf !== null ? kernel.approvals.firstAskedAt(action.id) : undefined;
+  return {
+    ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}),
+    id: String(action.id),
+    text: `Approve ${action.tool}?`,
+    tool: action.tool,
+    args: action.args,
+    reason: action.reason,
+    expiresAt: approvalExpiry(action, kernel.behaviour(), kernel.approvals.isAwaited(action.id)),
+    // The card names what the ids are: #leetcode, not 1234567890123456789.
+    names: (kind: string, id: string) => kernel.labelFor(kind, id),
+    where: kernel.actionHome(action.conversationId),
+    barred: barredFor(kernel, action),
+    ...(picture ? { picture } : {}),
+    ...(action.why ? { why: action.why } : {}),
+    ...(asker ? { asker } : {}),
+    ...(action.rule ? { rule: action.rule } : {}),
+    ...(action.yours ? { yours: true } : {}),
+    ...(usesSecret(action.tool, parsedArgs(action.args)) ? { asksAlways: true } : {}),
+    ...(action.secret ? { secret: action.secret } : {}),
+    ...(action.beyondAuto ? { beyondAuto: true } : {}),
+    ...(action.fullAccess ? { fullAccess: true } : {}),
+    ...(detached ? { detached } : {}),
+    ...(action.taint ? { taint: action.taint } : {}),
+    ...(action.heldByTaint ? { heldByTaint: true } : {}),
+    ...(action.targets ? { targets: action.targets } : {}),
+  };
+}

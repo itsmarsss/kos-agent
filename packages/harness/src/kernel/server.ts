@@ -16,9 +16,10 @@ import { parseHomeLayout,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
-import { KOS_HEADER, anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
-import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
-import { detachedAs } from "./decisions.js";
+import { KOS_HEADER, anchorOf, askLabel, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, type AskCardWire, type AskView, type Must, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
+import type { PendingAction } from "../ops/approvals.js";
+import { approvalRequest, barredFor } from "./askrequest.js";
+import type { Suggestion } from "../improve/store.js";
 import type { ClaudeCodeStatus, MutationTarget, PageSpec, Widget } from "@kos/shared";
 
 import { backfillWindow, type BackfillWindow } from "../memory/backfill.js";
@@ -39,6 +40,7 @@ import { primarySessionId } from "./session.js";
 import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserSession, type BrowserSessions, type HeldCookie } from "./browsersessions.js";
 import { signUrl, signedUrlValid, signingTtl } from "./signedurl.js";
 import { MAINTENANCE } from "./caretaker.js";
+import { cardOf } from "../channels/askview.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
 import { BindingGoneError, RefusedError, StoppedUnreadError } from "../channels/types.js";
 import {
@@ -70,7 +72,6 @@ import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
 import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
 import { hostFacts } from "./hostfacts.js";
-import { barOf } from "../risk/beyondauto.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
@@ -384,10 +385,8 @@ function conversationLabeller(
  * words with its ids named, and, where those words are the model's account
  * of a step, the actions it would take. A yes is given for those.
  */
-interface PendingCard extends Omit<PendingAction, "secret">, AskView {
+interface PendingCard extends Omit<PendingAction, "secret">, AskView, AskCardWire {
   asksAlways?: true;
-  /** Why only its button decides it, whatever the chat's mode; null when nothing bars it. */
-  barred: AskBar | null;
   /** Its name in a list: a verb and its object, in KOS's words, never the model's (askLabel). */
   label: string;
   /** When it lapses if nobody decides, so every card can count down to it. */
@@ -395,15 +394,6 @@ interface PendingCard extends Omit<PendingAction, "secret">, AskView {
   asker?: string;
   summary: string;
   mechanics?: string;
-}
-
-/** Stored arguments as their object, or nothing to read when they are not JSON. */
-function parsedArgs(args: string): unknown {
-  try {
-    return JSON.parse(args) as unknown;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -415,79 +405,23 @@ function apiSurface(body: Record<string, unknown>): "cli" | "dashboard" {
   return body.via === "cli" ? "cli" : "dashboard";
 }
 
-/**
- * Why an ask is decided only by its button, or null for one a key may
- * decide (risk/beyondauto.ts, `barOf`, an allow-list): the asking turn's
- * own judgment kept on the ask, joined with the tool's rules read again now
- * (outside the turn, so a second look and never the only one). A tool KOS
- * does not know, or one whose rules cannot be read here, is barred.
- */
-function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
-  const parsed = parsedArgs(a.args);
-  const input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-  const place = landingOf(kernel, a, input);
-  const facts = {
-    judged: a.assessed,
-    ...(a.beyondAuto ? { asked: a.reason ?? "" } : {}),
-    secret: a.secret !== null,
-    tainted: a.heldByTaint || (a.taint?.length ?? 0) > 0,
-    ...(place ? { place } : {}),
-    ...(a.againOf !== null ? { again: true } : {}),
-  };
-  if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, facts) ?? { reason: "a tool KOS does not know now", category: "unknown" };
-  let beyond: string | undefined;
-  try {
-    beyond = kernel.registry.classify(a.tool, input).beyondAuto;
-  } catch {
-    return { reason: "its rules could not be read for this ask", category: "unknown" };
-  }
-  return barOf(a.tool, input, { ...facts, beyond });
-}
-
-/**
- * Where a file call lands, read now from the asking chat's own folder: in
- * it or not (the workspace root's chat has none of its own), and whether
- * something is there already. A path that cannot be read is taken as there.
- */
-function landingOf(kernel: Kernel, a: PendingAction, input: Record<string, unknown>): { inHome: boolean; exists: boolean } | undefined {
-  if (!a.tool.startsWith("files.") || typeof input["path"] !== "string") return undefined;
-  const home = kernel.fileHome(a.conversationId ?? undefined);
-  const placed = placePath(home, input["path"], kernel.workspace.root);
-  const inHome = home.folder !== "" && !placed.outside && !placed.path.split("/").includes("..");
-  let exists = true;
-  try {
-    exists = existsSync(kernel.workspace.resolve(placed.path));
-  } catch {
-    exists = true;
-  }
-  return { inHome, exists };
-}
-
 function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
-  const names = (kind: string, id: string): string | undefined => kernel.labelFor(kind, id);
-  const where = kernel.actionHome(a.conversationId);
+  const { secret: _, ...action } = a;
+  const req = approvalRequest(kernel, a, false);
   const mechanics = stepMechanics(a.tool, a.args, HOST_KEYS);
-  // The card's own layout, for a surface that cannot read the arguments itself (KOS for iPhone).
-  const asksAlways = usesSecret(a.tool, parsedArgs(a.args));
-  const { secret, ...action } = a;
-  const detached = detachedAs(a, kernel.registry.detached(a.tool));
-  const barred = barredFor(kernel, a);
-  const againAt = a.againOf !== null ? kernel.approvals.firstAskedAt(a.id) : undefined;
-  const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.fullAccess ? { fullAccess: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
+  const card = cardOf(req);
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
-    ...(asksAlways ? { asksAlways: true } : {}),
-    asker: kernel.askerOf(a.conversationId)?.name,
-    barred,
-    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret, barred }),
-    expiresAt: approvalExpiry(a, kernel.behaviour(), kernel.approvals.isAwaited(a.id)),
-    summary: summarizeAction(a.tool, a.args, names, where, HOST_KEYS, a.targets ?? undefined),
+    ...(req.asksAlways ? { asksAlways: true } : {}),
+    ...(req.asker ? { asker: req.asker.name } : {}),
+    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret: a.secret, barred: req.barred }),
+    expiresAt: req.expiresAt,
+    summary: summarizeAction(a.tool, a.args, req.names, req.where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),
-    ...view,
+    ...card,
   };
 }
-
 
 /** A decided ask as the Inbox lists it: in words, who asked, and none of the arguments. */
 function decidedView(kernel: Kernel, a: PendingAction): Omit<PendingAction, "args"> & { asker?: string; summary: string; label: string } {
@@ -497,6 +431,20 @@ function decidedView(kernel: Kernel, a: PendingAction): Omit<PendingAction, "arg
     asker: kernel.askerOf(a.conversationId)?.name,
     label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret }),
     summary: summarizeAction(a.tool, args, (kind, id) => kernel.labelFor(kind, id), kernel.actionHome(a.conversationId)),
+  };
+}
+
+/** A suggestion as the Inbox draws it: what its turn had read first, and what a yes to it opens. */
+function suggestionCard({ taint, ...s }: Suggestion): Omit<Suggestion, "taint"> & { after?: string; must: Must[] } {
+  const after = taintLine(taint);
+  return {
+    ...s,
+    ...(after ? { after } : {}),
+    must: [
+      ...(after ? [{ id: "after", role: "after", tone: "warn", text: after } as const] : []),
+      // News is told, with nothing to say yes to.
+      ...(s.kind === "news" ? [] : [{ id: "does", role: "does", tone: "quiet", text: "Do it opens a chat that carries it out, with the usual approvals." } as const]),
+    ],
   };
 }
 
@@ -3076,7 +3024,7 @@ export async function handleApiRequest(
       // With what each claim says: a key alone is not something to decide on.
       decisions: kernel.review.pending().map((i) => describeReview(kernel.facts, kernel.profile.ownerId, i)),
       failures: withFixes(kernel, kernel.health.report().failing),
-      suggestions: kernel.suggestions.pending().map(({ taint, ...s }) => ({ ...s, ...(taintLine(taint) ? { after: taintLine(taint) } : {}) })),
+      suggestions: kernel.suggestions.pending().map(suggestionCard),
       // So the Inbox reads its decided history again only when this changes, not on every poll.
       decided: kernel.approvals.decidedMark(),
     });

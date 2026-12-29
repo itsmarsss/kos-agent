@@ -63,6 +63,8 @@ export {
 
 export {
   actionSteps,
+  bothKeyboards,
+  onKeyboard,
   detailLines,
   formatApprovalPrompt,
   secretFieldWords,
@@ -138,6 +140,7 @@ export {
   type AskRule,
   type AskView,
 } from "./ask.js";
+export type { AskAnswer, AskCardWire, Must, MustRole } from "./wire/inbox.js";
 export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js";
 
 export {
