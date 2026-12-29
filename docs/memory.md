@@ -76,14 +76,16 @@ the weekly round, and Runs says so.
 
 A page is up to date only when every current claim of it is a line on it;
 until then the job owes it. One that already has them all, and no line of a
-claim that no longer stands, is noted as up to date with no model asked.
-`memory.recall` with `page` gives all of a page's claims, in parts.
-`memory.page` refuses to drop a line whose claim still stands, or words of
-the page that are no claim's and not KOS's own, unless you asked in the chat
-for that line to go; and an edited page is read back before it is written.
-To have a claim's line off a page, ask KOS: it stays off until that claim
-changes. One taken out of the file is put back, since any chat can write the
-file.
+claim that no longer stands, is noted as up to date with no model asked. One
+whose last claim is gone is owed until the line is off. A line under an
+older spelling, on a page from before KOS noted which lines are its own,
+counts as yours and stays. `memory.recall` with `page` gives all of a page's
+claims, in parts. `memory.page` refuses to drop a line whose claim still
+stands, or words of the page that are no claim's and not KOS's own, unless
+you asked in the chat for that line to go; and an edited page is read back
+before it is written. To have a claim's line off a page, ask KOS: it stays
+off until that claim changes. One taken out of the file is put back, since
+any chat can write the file.
 
 A run that is started carries its brief, the job's own memory tools and the
 time: no other tool, recall, projects or skills. It is handed what is due;

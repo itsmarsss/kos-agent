@@ -396,6 +396,35 @@ describe("a memory job's run", () => {
     expect(review(shown).pagesToWrite).toEqual(["profile"]);
   });
 
+  it("owes a page whose last claim is gone until its line is off, and not a page on something else", async () => {
+    const owner = kernel.profile.ownerId;
+    const flat = () => kernel.facts.upsert(owner, { key: "flat", value: "Laval", kind: "fact", scope: "project:site" }, "chat");
+    const put = (markdown: string) => kernel.registry.execute("memory.page", { name: "site", markdown });
+    flat();
+    await put("- flat: Laval");
+    // A page on a subject, as a build before kept it: its lines were never its own scope's claims.
+    writePage(kernel.workspace, "food", "- flat: Laval");
+    kernel.workspace.db.prepare("INSERT INTO memory_pages (name, hash, written_at, text) VALUES ('food', ?, 1, ?)").run(createHash("sha256").update("- flat: Laval\n").digest("hex"), "- flat: Laval");
+    expect(await ran(DREAM_JOB)).toBe(false);
+    const owed = async (): Promise<string[]> => {
+      await tick(DREAM_JOB);
+      return review(shown).pagesToWrite!;
+    };
+    kernel.facts.archive(owner, "flat", "project:site", null, "moved");
+    expect(await owed()).toEqual(["site"]);
+    await put("# Site\n- flat: Laval");
+    expect(await owed()).toEqual(["site"]);
+    expect((await put("")).isError).toBeFalsy();
+    expect(readPage(kernel.workspace, "site")).not.toContain("Laval");
+    expect(await ran(DREAM_JOB)).toBe(false);
+    // The same for a page from before its claims were noted.
+    flat();
+    await put("- flat: Laval");
+    kernel.workspace.db.prepare("UPDATE memory_pages SET claims = NULL, kept = NULL WHERE name = 'site'").run();
+    kernel.facts.archive(owner, "flat", "project:site", null, "moved");
+    expect(await owed()).toEqual(["site"]);
+  });
+
   it("takes a line off a page only when the owner asked, and never writes over an edit not read back", async () => {
     claim("city", "Montreal");
     claim("tea", "oolong");

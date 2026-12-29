@@ -703,7 +703,8 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     (input) => {
       if (heldUpkeep()) throw new Error(PAGES_WAIT);
       const ws = requireServices(ctx).workspace;
-      const markdown = str(input, "markdown");
+      // Empty is a page with nothing left to say.
+      const markdown = input.markdown === "" ? "" : str(input, "markdown");
       const name = str(input, "name");
       const now = readPage(ws, name);
       const claims = claimsOf(name);

@@ -10,7 +10,7 @@ import type { EventLog } from "./events.js";
 import { GLOBAL_SCOPE, type Fact, type FactsStore } from "./facts.js";
 import { DREAM_JOB, DREAM_JOB_PROMPT, MEMORY_JOB, MEMORY_JOB_PROMPT, OBSERVE_JOB, OBSERVE_JOB_PROMPT } from "./job.js";
 import type { ObservationStore } from "./observations.js";
-import { listPages, pageClaims, readPage, type PageLog } from "./pages.js";
+import { claimLine, listPages, pageClaims, pageScope, readPage, type PageLog } from "./pages.js";
 
 /**
  * What there is for each memory job to do, read from the store with no
@@ -200,6 +200,16 @@ export function clipped(text: string, max: number): string {
   return cut;
 }
 
+/** Whether a page was written from claims, as noted then or by a line of it that was one: a page on something else has none to owe. */
+function hadClaims(s: TidyStores, page: string): boolean {
+  if (s.pages?.claimsOf(page) !== undefined) return true;
+  const scope = pageScope(page);
+  return (readPage(s.workspace, page) ?? "").split("\n").some((line) => {
+    const c = claimLine(line);
+    return c !== undefined && s.facts.history(s.ownerId, c.key).some((f) => f.scope === scope);
+  });
+}
+
 /** All there is to tidy, each with its key. */
 function toTidy(s: TidyStores): { pairs: Map<string, Pair>; stale: Map<string, Fact>; edited: Map<string, string>; owed: Map<string, string> } {
   const now = Date.now();
@@ -212,6 +222,8 @@ function toTidy(s: TidyStores): { pairs: Map<string, Pair>; stale: Map<string, F
     const page = pageOf(f);
     if (page) on.set(page, [...(on.get(page) ?? []), f]);
   }
+  // A page whose last claim is gone still says it.
+  for (const page of there) if (!on.has(page) && hadClaims(s, page)) on.set(page, []);
   for (const [page, its] of on) {
     if (s.pages?.upToDate(s.workspace, page, its)) continue;
     owed.set(`claims:${page}:${there.has(page) ? "" : "none:"}${pageClaims(s.pages?.wanted(page, its) ?? its)}`, page);

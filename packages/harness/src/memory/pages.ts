@@ -86,12 +86,12 @@ export class PageLog {
     this.put(name, markdown, claims, taken, kept);
   }
 
-  /** What a page's claims were is kept only when every one wanted on it is there: until then it is not up to date. */
+  /** What a page's claims were is kept only when every one wanted on it is there, and no claim's line where there is none: until then it is not up to date. */
   private put(name: string, markdown: string, claims: Fact[], taken: string[], kept: string[] | undefined): void {
     const missing = new Set(pageGaps(claims, "", markdown, []).missing);
     const were = this.outOf(name);
     const out = claims.filter((c) => missing.has(c.key) && (taken.includes(c.key) || were.includes(claimMark(c))));
-    const whole = missing.size === out.length;
+    const whole = missing.size === out.length && (claims.length > 0 || claimLines(markdown).size === 0);
     this.db.prepare(`INSERT OR REPLACE INTO memory_pages (name, hash, written_at, text, claims, kept, out) VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .run(name, hashOf(markdown), this.now(), markdown, whole ? pageClaims(claims.filter((c) => !out.includes(c))) : null, kept ? JSON.stringify(kept) : null, JSON.stringify(out.map(claimMark)));
   }
