@@ -25,6 +25,7 @@ import { claudeProgram } from "../builds/claudecode.js";
 import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 import { toZodShape } from "./schema.js";
 import { StepClock, type StepTime } from "./steptimes.js";
+import { turnUsed, UsedLedger, type TurnUsed } from "./turnused.js";
 
 /**
  * A chat turn run by the Claude Agent SDK instead of the model API.
@@ -209,6 +210,8 @@ export interface SdkChatOptions {
   screen?: { model: string; effort?: Effort };
   /** Each model call as it ends, with where its time went: for a host that logs them. */
   onStep?: (step: StepTime) => void;
+  /** What the turn has used so far, whole, as each of its model messages starts and ends. */
+  onUsed?: (used: TurnUsed) => void;
 }
 
 /**
@@ -543,28 +546,8 @@ export async function* untilStopped<T>(source: AsyncIterable<T>, signal?: AbortS
  */
 export const STOP_ACCOUNT_MS = 400;
 
-/** A model message's usage as the stream reports it: the start's counts, then the end's output. */
-interface SeenUsage {
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadInputTokens: number;
-  cacheCreationInputTokens: number;
-}
-
-function seenUsage(model: string, raw: Record<string, unknown> | undefined, before?: SeenUsage): SeenUsage {
-  const n = (key: string, was = 0): number => (typeof raw?.[key] === "number" ? (raw[key] as number) : was);
-  return {
-    model,
-    inputTokens: n("input_tokens", before?.inputTokens),
-    outputTokens: n("output_tokens", before?.outputTokens),
-    cacheReadInputTokens: n("cache_read_input_tokens", before?.cacheReadInputTokens),
-    cacheCreationInputTokens: n("cache_creation_input_tokens", before?.cacheCreationInputTokens),
-  };
-}
-
 /** A stream event, told to the turn's clock. */
-function timeStep(clock: StepClock, event: { type?: string; content_block?: { type?: string } }, usage: SeenUsage | undefined): void {
+function timeStep(clock: StepClock, event: { type?: string; content_block?: { type?: string } }, usage: SdkModelUsage | undefined): void {
   const { type } = event;
   const used = usage
     ? { model: usage.model, inputTokens: usage.inputTokens + usage.cacheReadInputTokens + usage.cacheCreationInputTokens, cachedTokens: usage.cacheReadInputTokens, outputTokens: usage.outputTokens }
@@ -622,6 +605,9 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
   let blockStart = true;
   const usage = { inputTokens: 0, outputTokens: 0 };
   const models: SdkModelUsage[] = [];
+  /** What sub-agents used, and what the turn's own newest message was sent, across its queries. */
+  let agents = 0;
+  let context: TurnUsed["context"];
   let costUSD = 0;
   /** A stopped query left before it said what it spent: the turn's cost is then not known. */
   let unpriced = false;
@@ -749,29 +735,34 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
     };
     if (options.signal?.aborted) onStop();
     else options.signal?.addEventListener("abort", onStop, { once: true });
-    /** Each model message's usage as it streams, by message id: what is known if no result comes. */
-    const seen = new Map<string, SeenUsage>();
-    let streaming: string | undefined;
+    /** What this query's model messages say they used: what is known until its result, and if none comes. */
+    const seen = new UsedLedger();
+    const tell = (): void => options.onUsed?.(turnUsed([...models, ...seen.models()], agents + seen.agents(), seen.context() ?? context));
     let accounted = false;
 
     try {
       for await (const message of untilStopped(stream as AsyncIterable<SDKMessage>, leave.signal)) {
         const m = message as unknown as Record<string, unknown>;
 
+        /** Whose message it is: the turn's own, or the call's that started a subagent. */
+        const lane = typeof m["parent_tool_use_id"] === "string" ? m["parent_tool_use_id"] : "";
         // Usage as it streams, a subagent's included: the start's counts, the end's output, then the whole message's.
         if (m["type"] === "stream_event") {
           const event = m["event"] as { type?: string; message?: { id?: string; model?: string; usage?: Record<string, unknown> }; usage?: Record<string, unknown> };
           if (event?.type === "message_start" && event.message?.id) {
-            streaming = event.message.id;
-            seen.set(streaming, seenUsage(event.message.model ?? "", event.message.usage));
-          } else if (event?.type === "message_delta" && streaming && seen.has(streaming)) {
-            seen.set(streaming, seenUsage(seen.get(streaming)!.model, event.usage, seen.get(streaming)));
-          }
+            seen.began(lane, event.message.id, event.message.model ?? "", event.message.usage);
+            tell();
+          } else if (event?.type === "message_delta" && seen.ended(lane, event.usage)) tell();
           // The turn's own calls are timed; a subagent's ride inside the tool call that started it.
-          if (clock && typeof m["parent_tool_use_id"] !== "string") timeStep(clock, event as { type?: string; content_block?: { type?: string } }, streaming ? seen.get(streaming) : undefined);
+          if (clock && !lane) timeStep(clock, event as { type?: string; content_block?: { type?: string } }, seen.now(lane));
         }
         const said = m["type"] === "assistant" ? (m["message"] as { id?: string; model?: string; usage?: Record<string, unknown>; content?: unknown[] } | undefined) : undefined;
-        if (said?.id) seen.set(said.id, seenUsage(said.model ?? "", said.usage, seen.get(said.id)));
+        if (said?.id) {
+          const before = seen.now(lane);
+          seen.whole(lane, said.id, said.model ?? "", said.usage);
+          // Heard of here first: a message that did not stream.
+          if (seen.now(lane) === before) tell();
+        }
 
         // Stopped: only the query's account is still wanted, and nothing more is said or shown.
         if (options.signal?.aborted && m["type"] !== "result") continue;
@@ -842,6 +833,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
           const perModel = m["modelUsage"] as
             | Record<string, Record<string, number | string>>
             | undefined;
+          // An account that names no model accounts for nothing: what its messages said stands.
+          if (Object.keys(perModel ?? {}).length === 0) models.push(...seen.models());
           for (const [name, raw] of Object.entries(perModel ?? {})) {
             const canonical =
               typeof raw["canonicalModel"] === "string" ? raw["canonicalModel"] : name;
@@ -870,6 +863,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
       if (options.signal?.aborted) ac.abort();
     }
 
+    agents += seen.agents();
+    context = seen.context() ?? context;
     if (options.signal?.aborted) {
       stopped = true;
       // The guard answers each call at the stop, saying whether it had run: those answers land first.
@@ -877,7 +872,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
       // No result came in the moment allowed: what the stream showed is what is known, its cost not among it.
       if (!accounted) {
         unpriced = true;
-        for (const u of seen.values()) if (u.model) models.push(u);
+        models.push(...seen.models());
       }
       // What was said, and what was under way: the half a reply the owner
       // watched arrive, and each call still running, as stopped.

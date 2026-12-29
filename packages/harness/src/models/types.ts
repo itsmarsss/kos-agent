@@ -240,6 +240,8 @@ export interface Usage {
 }
 
 export interface GenerateRequest {
+  /** The turn this is a model message of, for what it used to be counted as; no provider is sent it. */
+  turn?: string;
   system?: string;
   messages: ModelMessage[];
   tools?: ToolDef[];

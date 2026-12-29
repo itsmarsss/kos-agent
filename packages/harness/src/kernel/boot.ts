@@ -950,8 +950,9 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   // there was no way to answer "what is this costing me" from inside KOS.
   if (router) {
     router.onUsage = (event) => {
+      const conversationId = kernelRef?.callerConversationId ?? null;
       spend.record({
-        conversationId: kernelRef?.callerConversationId ?? null,
+        conversationId,
         task: event.task,
         provider: event.provider,
         model: event.model,
@@ -966,7 +967,9 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           ? { cacheCreationTokens: event.cacheWriteTokens }
           : {}),
         ...(event.audioSeconds ? { audioSeconds: event.audioSeconds } : {}),
+        ...(event.turn !== undefined ? { turn: Number(event.turn), contextTokens: event.inputTokens } : {}),
       });
+      if (conversationId) kernelRef?.tokens.told(conversationId);
     };
   }
 

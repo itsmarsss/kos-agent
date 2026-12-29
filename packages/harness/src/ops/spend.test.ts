@@ -110,22 +110,21 @@ describe("what KOS has spent", () => {
   });
 
   describe("per conversation", () => {
-    it("reports the last turn's input as the context used", () => {
-      usage({ inputTokens: 1000 });
-      clock += 1000;
-      usage({ inputTokens: 4500 });
-      // Not a sum: context used is what the most recent turn was sent, which
-      // is the number that says how full the window is.
-      expect(spend.lastContext("chat:1")?.inputTokens).toBe(4500);
-      expect(spend.lastContext("chat:1")?.model).toBe("gpt-5.6-terra");
-    });
-
-    it("totals everything spent on one conversation", () => {
-      usage();
-      usage();
+    it("adds up a chat and its newest turn, the cached part apart, a sub-agent's told", () => {
+      usage({ cacheReadTokens: 900, cacheCreationTokens: 60, turn: 1, contextTokens: 1000 });
+      // A cheap call beside the turn: the chat's, not the turn's, and no measure of its window.
+      usage({ task: "cheap", inputTokens: 50, outputTokens: 5 });
+      usage({ cacheReadTokens: 800, turn: 2, agentTokens: 120, contextTokens: 4500 });
+      usage({ turn: 2 });
       usage({ conversationId: "chat:2" });
-      const total = spend.forConversation("chat:1");
-      expect(total).toEqual({ inputTokens: 2000, outputTokens: 400, calls: 2 });
+      expect(spend.ofChat("chat:1")).toEqual({
+        // What was written to the cache is new.
+        chat: { input: 1350, cached: 1700, output: 605, agents: 120 },
+        turn: { id: 2, use: { input: 1200, cached: 800, output: 400, agents: 120 } },
+        context: { provider: "openai", model: "gpt-5.6-terra", tokens: 4500 },
+      });
+      spend.forgetContext("chat:1");
+      expect(spend.ofChat("chat:1").context).toBeUndefined();
     });
 
     it("keeps slices to one conversation within a window, for one run of a job", () => {
@@ -140,8 +139,7 @@ describe("what KOS has spent", () => {
     });
 
     it("says nothing rather than zero for a conversation with no turns", () => {
-      expect(spend.lastContext("chat:none")).toBeUndefined();
-      expect(spend.forConversation("chat:none").calls).toBe(0);
+      expect(spend.ofChat("chat:none")).toEqual({ chat: { input: 0, cached: 0, output: 0, agents: 0 } });
     });
   });
 

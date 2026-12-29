@@ -51,6 +51,8 @@ export interface ToolBox {
 }
 
 export interface AgentOptions {
+  /** The turn it runs, said with each model call (`GenerateRequest.turn`). */
+  turn?: string;
   system?: string;
   task?: Task;
   /** Hard cap on model round-trips, preventing runaway tool loops. */
@@ -164,6 +166,7 @@ export async function runAgent(
             }
           : {}),
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.turn !== undefined ? { turn: options.turn } : {}),
       });
     } catch (err) {
       /*

@@ -128,6 +128,8 @@ export class ModelRouter {
     outputTokens: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+    /** The turn whose own model message it was (`GenerateRequest.turn`). */
+    turn?: string;
     /** Seconds of audio heard, where the provider bills a transcription by them. */
     audioSeconds?: number;
   }) => void;
@@ -361,6 +363,7 @@ export class ModelRouter {
         ...(response.usage?.cacheWriteTokens
           ? { cacheWriteTokens: response.usage.cacheWriteTokens }
           : {}),
+        ...(req.turn !== undefined ? { turn: req.turn } : {}),
       });
     } catch {
       // Accounting must never be able to fail a turn that already succeeded.
