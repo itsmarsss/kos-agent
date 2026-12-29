@@ -69,28 +69,18 @@ function hasDanger(args: string[], d: Danger): boolean {
   return false;
 }
 
-/** The words that are not options, with the values of `takes` letters set aside. */
-function operands(args: string[], takes: string): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (a === "--") return [...out, ...args.slice(i + 1)];
-    if (!a.startsWith("-") || a === "-") {
-      out.push(a);
-      continue;
-    }
-    if (a.startsWith("--")) continue;
-    const at = [...a.slice(1)].findIndex((c) => takes.includes(c));
-    if (at === a.length - 2) i++;
-  }
-  return out;
+/**
+ * Whether the first file named is one file and the last word: these programs
+ * write the second, a glob may find two, and a Mac's take what follows a file
+ * as a file though it looks like an option. Only a letter alone (-f 1) has the
+ * next word as its value: xxd's -ps has none.
+ */
+function oneFile(args: string[], takes: string): boolean {
+  let at = 0;
+  while (at < args.length && args[at] !== "--" && args[at]!.startsWith("-") && args[at] !== "-") at += args[at]!.length === 2 && takes.includes(args[at]![1]!) ? 2 : 1;
+  if (args[at] === "--") at++;
+  return at >= args.length - 1 && !args.some((arg) => /[*?[]/.test(arg));
 }
-
-/** Whether at most one file is named: a glob may find a second, which these programs write. */
-const oneOperand = (args: string[], takes: string): boolean => {
-  const files = operands(args, takes);
-  return files.length < 2 && !files.some((file) => /[*?[]/.test(file));
-};
 
 /** Readers that run nothing and write nothing unless told to, and what tells them. */
 const GUARDED: Record<string, Danger> = {
@@ -361,9 +351,9 @@ function readsOnly(program: string, args: string[]): boolean {
       return args.length === 0;
     // A second operand is the file it writes.
     case "uniq":
-      return !hasDanger(args, { long: ["--output"] }) && oneOperand(args, "fsw");
+      return !hasDanger(args, { long: ["--output"] }) && oneFile(args, "fsw");
     case "xxd":
-      return oneOperand(args, "cglosn");
+      return oneFile(args, "cglosn");
     case "find":
       return !args.some((a) => FIND_ACTS.has(a));
     case "git": {
