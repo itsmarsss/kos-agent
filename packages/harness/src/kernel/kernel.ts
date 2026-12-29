@@ -230,7 +230,7 @@ import { heardMessage, OVERHEARD_BLOCK, OVERHEARD_SHORT, withoutHeard, type Hear
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage, type OwnerLine, ownWords } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, scheduleName, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage, type OwnerLine, ownWords } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, decodedBytes, readAttachments, sumOf, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -4205,7 +4205,7 @@ export class Kernel {
 
   /**
    * What a reference is called, for a surface that shows a link and cannot
-   * look the thing up: a chat's title, a job's name for its number, a blob's
+   * look the thing up: a chat's title, a job's name as its lists have it, a blob's
    * or a project's name. Nothing when it is not known, and the id stands.
    */
   labelFor(kind: string, id: string): string | undefined {
@@ -4215,7 +4215,7 @@ export class Kernel {
           return this.conversations.get(id)?.title;
         case "schedule": {
           const job = this.crons.list().find((j) => String(j.id) === id || j.name === id);
-          return job?.name;
+          return job && scheduleName(job.name);
         }
         case "blob":
         case "agent": {

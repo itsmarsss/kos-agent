@@ -132,8 +132,8 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     const args = JSON.parse(ask!.args) as Record<string, unknown>;
     expect(args).toMatchObject({ id: j.id, skill: "look-page", script: code(), tables: "none", hash: expect.any(String) });
     expect(ask!.reason).toBe("runs without asking again\nUses the network");
-    const card = askView({ tool: ask!.tool, args: ask!.args, reason: ask!.reason, names: (kind, of) => (kind === "schedule" && of === String(j.id) ? "stock" : undefined) });
-    expect(card).toMatchObject({ title: "Check before each run of stock", notice: "Runs without asking again\nUses the network" });
+    const card = askView({ tool: ask!.tool, args: ask!.args, reason: ask!.reason, names: (kind, of) => kernel.labelFor(kind, of) });
+    expect(card).toMatchObject({ title: `Check before each run of ${whose === "a job" ? "stock" : "Stock"}`, notice: "Runs without asking again\nUses the network" });
     // Said once: not again under Details.
     expect(card.detail).toBeUndefined();
     expect(kernel.crons.get(j.id)!.check).toBeNull();
