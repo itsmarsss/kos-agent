@@ -26,8 +26,6 @@ struct ApprovalSheet: View {
         .padding(24)
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(Theme.panel)
   }
 }
 
@@ -53,10 +51,7 @@ struct AskBody: View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
         KOSFace(size: 44, mood: .needsYou)
-        VStack(alignment: .leading, spacing: 2) {
-          Text((from ?? ask.asker).map { "\($0) asks" } ?? "KOS asks").font(.kos(.detail, .semibold)).foregroundStyle(Theme.warn).lineLimit(1)
-          Text(ask.tool).font(.kos(.detail, design: .monospaced)).foregroundStyle(Theme.faint).lineLimit(1)
-        }
+        Text((from ?? ask.asker).map { "\($0) asks" } ?? "KOS asks").font(.kos(.detail, .semibold)).foregroundStyle(Theme.warn).lineLimit(1)
         Spacer(minLength: 0)
         if more > 0 { Pill("\(more) more", tone: .warn) }
       }
@@ -68,8 +63,11 @@ struct AskBody: View {
           if ask.args != nil || ask.detail != nil { AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GeometryReader { box in Color.clear.preference(key: Unseen.self, value: box.size.height) })
       }
       .scrollIndicators(.hidden)
+      .scrollBounceBehavior(.basedOnSize)
+      .background(GeometryReader { box in Color.clear.preference(key: Unseen.self, value: -box.size.height) })
 
       if let secret = ask.secret, secret.asksCode { AskCodeField(secret: secret, code: $code) { approve() } }
       if let expires = ask.expires { Lapse(until: expires) }
@@ -103,6 +101,16 @@ struct AskBody: View {
     .padding(.horizontal, 20)
     .padding(.top, 24)
     .padding(.bottom, 12)
+    // As tall as all of it would stand, whatever height it is given.
+    .backgroundPreferenceValue(Unseen.self) { unseen in
+      GeometryReader { box in Color.clear.preference(key: FitHeight.self, value: (box.size.height + unseen).rounded(.up)) }
+    }
+  }
+
+  /// How much taller what scrolls is than its place: below zero where the place has room to spare.
+  private struct Unseen: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value += nextValue() }
   }
 
   /// A yes, with the code for an ask for one; the box emptied as it goes.
@@ -111,6 +119,33 @@ struct AskBody: View {
     guard !asksCode || sent != nil else { return }
     code = ""
     answer(true, false, sent)
+  }
+}
+
+/// An ask's sheet: as tall as what it holds, up to half the screen, where it scrolls and may be drawn up to the whole.
+struct AskSheet: ViewModifier {
+  @State private var fit: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      .background(Theme.panel)
+      .onPreferenceChange(FitHeight.self) { fit = $0 }
+      .presentationBackground(Theme.panel)
+      .presentationDetents(Self.detents(fit: fit, screen: Self.screen))
+      .presentationDragIndicator(.visible)
+  }
+
+  static func detents(fit: CGFloat, screen: CGFloat) -> Set<PresentationDetent> {
+    fit > 0 && fit < screen / 2 ? [.height(fit), .large] : [.medium, .large]
+  }
+
+  private static var screen: CGFloat {
+    #if os(iOS)
+      UIScreen.main.bounds.height
+    #else
+      0
+    #endif
   }
 }
 
@@ -124,7 +159,7 @@ private struct Lapse: View {
       let total = max(1, until.timeIntervalSince(from))
       let left = max(0, until.timeIntervalSince(now))
       VStack(alignment: .leading, spacing: 6) {
-        Text("Lapses in \(secondsLeft(until: until, now: now))")
+        Text("Expires in \(secondsLeft(until: until, now: now))")
           .font(.kos(.detail).monospacedDigit())
           .foregroundStyle(left <= 15 ? Theme.warn : Theme.faint)
         GeometryReader { box in

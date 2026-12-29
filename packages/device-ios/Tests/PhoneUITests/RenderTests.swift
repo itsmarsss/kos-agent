@@ -256,10 +256,10 @@ struct RenderTests {
     let phone = Phone.preview()
     conversation(phone)
     for (name, ask) in AskCases.all {
+      // As AskSheet stands it: what it holds, up to half the screen.
+      let tall = NSHostingView(rootView: AskBody(ask: ask, more: 0) { _, _, _ in }.frame(width: 390).fixedSize(horizontal: false, vertical: true)).fittingSize.height
       try render("approval-\(name)", only: ["390"]) {
-        SheetOver(height: 0.8) { Tabbed { ChatScreen(phone: phone) } } sheet: {
-          AskBody(ask: ask, more: 0) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
-        }
+        SheetOver(height: tall < 422 ? nil : 0.5) { Tabbed { ChatScreen(phone: phone) } } sheet: { AskBody(ask: ask, more: 0) { _, _, _ in } }
       }
     }
     for (name, ask) in AskCases.all where name == "email" || name == "owner" {
@@ -267,6 +267,24 @@ struct RenderTests {
         AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail, open: true).padding(20).frame(maxHeight: .infinity, alignment: .top).background(Theme.panel)
       }
     }
+  }
+
+  /// The sheet stands as tall as the ask, however tall it is drawn, and at half the screen for a longer one.
+  @Test func anAsksSheetFitsWhatItHolds() throws {
+    let ask = { (name: String) in AskCases.all.first { $0.name == name }!.ask }
+    let fit = { (name: String, height: CGFloat) -> CGFloat in
+      var told: CGFloat = 0
+      let host = NSHostingView(rootView: AskBody(ask: ask(name), more: 0) { _, _, _ in }.frame(width: 390, height: height).onPreferenceChange(FitHeight.self) { told = $0 })
+      host.frame = CGRect(x: 0, y: 0, width: 390, height: height)
+      host.layoutSubtreeIfNeeded()
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      return told
+    }
+    let short = fit("weighed", 700)
+    #expect(short > 200 && short < 422 && abs(short - fit("weighed", 340)) <= 1)
+    #expect(fit("blocks", 422) > 422)
+    #expect(AskSheet.detents(fit: short, screen: 844) == [.height(short), .large])
+    for fit: CGFloat in [0, 422, 900] { #expect(AskSheet.detents(fit: fit, screen: 844) == [.medium, .large]) }
   }
 
   /// One KOS sent the head of has no yes here, on its row or its card, whatever else was said of it.
