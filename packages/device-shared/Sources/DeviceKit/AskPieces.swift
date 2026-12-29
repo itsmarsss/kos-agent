@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 /// An approval as KOS for Mac and KOS for iPhone ask it, the web kit's AskCard in SwiftUI: what KOS wants to do,
-/// where, each action with its keys as keycaps, what its title cannot hold in blocks (`AskBlockView`), why it asks in one sentence on the warn's note, and the arguments
+/// where, each action with its keys as keycaps, what its title cannot hold in blocks (`AskBlockView`), the lines KOS says must be read before a yes, what it must weigh first, and the arguments
 /// folded under Details. The buttons are the surface's own: Deny and Approve at one height, the remembered yes a
 /// quiet `AskAlwaysButton`.
 public struct AskSummary: View {
@@ -15,6 +15,8 @@ public struct AskSummary: View {
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 6) {
+      // What a yes must weigh comes first, as on every surface.
+      ForEach(ask.lines.filter(\.leads), id: \.id) { WarnNote($0.text, leads: true).padding(.bottom, 2) }
       // With steps, they are what is approved: the title says only what they act on, quieter.
       let steps = ask.stepLines
       Text(ask.heading)
@@ -27,21 +29,16 @@ public struct AskSummary: View {
           Text(place).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
       }
-      if let secret = ask.secret { AskSecretBlock(secret) }
+      if let secret = ask.secret { AskSecretBlock(secret, warned: ask.must != nil) }
       AskStepList(steps)
       ForEach(Array(ask.blocks.enumerated()), id: \.offset) { _, block in AskBlockView(block) }
       if let said = ask.said { quoted("KOS says: ", said) }
       if let why = ask.why { quoted("KOS said before asking: ", why) }
-      // Why it asks, in a sentence; the technical reason waits under Details.
-      // Why it asks: on the warn's tint when the turn read outside text or a name may mislead, else quietly.
-      if let warning = ask.warning {
-        if ask.warns { WarnNote(warning) } else { QuietNote(warning) }
+      // Before any yes: why it asks, what the turn read that the owner did not write, that no turn waits on it.
+      ForEach(ask.lines.filter { !$0.leads }, id: \.id) { line in
+        if line.warns { WarnNote(line.text) } else { QuietNote(line.text) }
       }
-      // Before any yes: the turn read what the owner did not write first, which may be what suggested this.
-      if let after = ask.after { WarnNote(after) }
-      // Before any yes: no turn waits on this one, so its result goes to its chat unread.
-      if let detached = ask.detached { WarnNote(detached) }
-      if let refused = ask.refused { WarnNote(refused) }
+      if let refused = ask.refusal { WarnNote(refused) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -104,12 +101,14 @@ public struct AskBlockView: View {
 }
 
 /// The secret an ask places, as the web kit's AskSecretBlock shows it: its label and handle, its fields, and where it
-/// goes (the app on a Mac, or the page's site), with what the owner should weigh. Never a value.
+/// goes (the app on a Mac, or the page's site), with what the owner should weigh unless the card has it (`warned`). Never a value.
 public struct AskSecretBlock: View {
   private let secret: ChatSecret
+  private let warned: Bool
 
-  public init(_ secret: ChatSecret) {
+  public init(_ secret: ChatSecret, warned: Bool = false) {
     self.secret = secret
+    self.warned = warned
   }
 
   public var body: some View {
@@ -127,7 +126,7 @@ public struct AskSecretBlock: View {
       if let place = AskWords.secretPlace(secret) {
         Text(place).font(.kos(.body, .semibold)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
       }
-      ForEach(secret.warnings ?? [], id: \.self) { warning in
+      ForEach(warned ? [] : secret.warnings ?? [], id: \.self) { warning in
         Text(warning).font(.kos(.detail)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
       }
     }

@@ -110,7 +110,7 @@ export function FileBody({ file, raw = false, line }: { file: FileContent; raw?:
   if (VIDEO.test(file.path)) return <Player kind="video" path={file.path} />;
   if (file.omitted === "binary") {
     if (previewable(file.path)) return <ImageView path={file.path} />;
-    if (isPdfPath(file.path)) return <Signed url={pdfViewUrl(file.path)} renew={false}>{(src) => <iframe className="preview-frame" src={src} title={file.path.split("/").pop() ?? file.path} />}</Signed>;
+    if (isPdfPath(file.path)) return <Signed url={pdfViewUrl(file.path)} renew={false}>{(src) => <iframe key={src} className="preview-frame" src={src} title={file.path.split("/").pop() ?? file.path} />}</Signed>;
     return <Unshown path={file.path} why="This kind of file can't be shown here." />;
   }
   if (file.omitted === "too-large") return <Unshown path={file.path} why="Too large to show here." />;

@@ -9,7 +9,7 @@ import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_R
 import { Drawer } from "./Drawer.js";
 import { hashParam } from "./hashparams.js";
 import { ConfirmButton, ConfirmRow } from "./kit.js";
-import { closeTo, replaceHash } from "./navhistory.js";
+import { closeTo, goTo, replaceHash } from "./navhistory.js";
 import { usePaneAddress } from "./paneaddress.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
@@ -297,7 +297,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   };
 
   const openFile = (path: string): void => {
-    window.location.hash = hrefFor({ name: "files", path });
+    goTo(hrefFor({ name: "files", path }));
   };
   const isBlob = (id: string): boolean => blobSet.has(id);
   const byName = (id: string): AgentInfo | undefined => all.find((a) => a.name === id);

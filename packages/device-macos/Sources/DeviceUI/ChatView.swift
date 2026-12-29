@@ -632,7 +632,7 @@ struct AskCard: View {
         Spacer(minLength: 6)
         if let expires = ask.expires {
           LiveTimeline(.periodic(from: .now, by: 1)) { now in
-            Text("lapses in \(secondsLeft(until: expires, now: now))")
+            Text("expires in \(secondsLeft(until: expires, now: now))")
               .monospacedDigit()
               .foregroundStyle(expires.timeIntervalSince(now) <= 15 ? Theme.warn : Theme.faint)
           }

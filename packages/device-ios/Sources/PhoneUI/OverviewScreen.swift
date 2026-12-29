@@ -70,11 +70,7 @@ struct OverviewScreen: View {
         glance.answer(waiting.id, approved: approved, remember: remember, code: code, from: .card)
         deciding = nil
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .background(Theme.panel)
-      .presentationBackground(Theme.panel)
-      .presentationDetents([.medium, .large])
-      .presentationDragIndicator(.visible)
+      .modifier(AskSheet())
     }
   }
 

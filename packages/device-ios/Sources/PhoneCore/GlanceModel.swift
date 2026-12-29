@@ -129,13 +129,13 @@ public enum GlanceWords {
     return hours < 48 ? "for \(hours)h" : "for \(Int((Double(hours) / 24).rounded()))d"
   }
 
-  /// How long an ask has before it answers itself, to the minute as a glance needs it: "lapses in 4m".
-  public static func lapses(_ at: Date, now: Date = Date()) -> String {
+  /// How long an ask has before it answers itself, to the minute as a glance needs it: "expires in 4m".
+  public static func expires(_ at: Date, now: Date = Date()) -> String {
     let seconds = Int(at.timeIntervalSince(now).rounded(.up))
-    if seconds <= 0 { return "lapses now" }
-    if seconds < 60 { return "lapses in \(seconds)s" }
+    if seconds <= 0 { return "expires now" }
+    if seconds < 60 { return "expires in \(seconds)s" }
     let minutes = Int((Double(seconds) / 60).rounded(.up))
-    return minutes < 60 ? "lapses in \(minutes)m" : "lapses in \(Int((Double(minutes) / 60).rounded()))h"
+    return minutes < 60 ? "expires in \(minutes)m" : "expires in \(Int((Double(minutes) / 60).rounded()))h"
   }
 
   /// How many runs failed in a row, said plainly.

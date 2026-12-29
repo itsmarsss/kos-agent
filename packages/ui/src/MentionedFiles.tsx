@@ -8,6 +8,7 @@ import { FileIcon, previewable } from "./FileIcon.js";
 import { FilePreview, PreviewLinks } from "./FilePreview.js";
 import { Thumb } from "./FileThumb.js";
 import { hrefFor } from "./routes.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * The files a message talks about, laid out under it.
@@ -119,7 +120,7 @@ export function MentionedFiles({ text }: { text: string }): ReactElement | null 
         const href = hrefFor({ name: "files", path: m.path });
         const act = (): void => {
           if (m.kind === "file") setOpen(m.path);
-          else if (m.kind === "folder") window.location.hash = href.replace(/^#/, "");
+          else if (m.kind === "folder") goTo(href.replace(/^#/, ""));
         };
         return (
           <div key={m.path} className={`mfile mfile--${m.kind}`} title={m.path}>

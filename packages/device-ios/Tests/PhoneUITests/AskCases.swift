@@ -21,6 +21,15 @@ enum AskCases {
       risk: "Runs a command that may write", always: "Always allow git",
       alwaysTip: "Approves this, and from now on running git on its own stops asking in the project kos. A chain or a pipe still asks. Undo it in Settings, Permissions.",
       asker: "KOS", expires: expires)),
+    ("weighed", .init(
+      id: "113", tool: "shell.run", title: "Run: cp drafts/*.md notes", args: #"{"command":"cp drafts/*.md notes"}"#, place: "In projects/garden", risk: "A command that may write",
+      detail: "A command that may write.", asker: "Garden", expires: expires, must: [.init(id: "bar", role: "weigh", tone: "warn", text: "May write over files in \u{201C}notes\u{201D}.")])),
+    ("forced", .init(
+      id: "114", tool: "shell.run", title: "Run: git push --force-with-lease origin plan", args: #"{"command":"git push --force-with-lease origin plan"}"#, place: "In projects/garden", risk: "A command that may write",
+      detail: "A command that may write.", asker: "Garden", expires: expires, must: [.init(id: "bar", role: "weigh", tone: "warn", text: "It deletes or cancels something: force-pushes.")])),
+    ("plain", .init(
+      id: "115", tool: "shell.run", title: "Run: git status", args: #"{"command":"git status"}"#, place: "In projects/garden", risk: "A command that may write", always: "Always allow git",
+      asker: "Garden", expires: expires, must: [.init(id: "notice", role: "why", tone: "quiet", text: "A command that may write.")])),
     ("refused", .init(
       id: "111", tool: "shell.run", title: "Run: git push --force-with-lease origin plan", args: #"{"command":"git push --force-with-lease origin plan"}"#, place: "In projects/garden",
       risk: "Runs a command that may write", asker: "Garden", expires: expires, refused: "Not approved yet: runs a command on KOS's machine.")),

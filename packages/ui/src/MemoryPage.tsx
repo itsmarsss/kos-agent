@@ -31,6 +31,7 @@ import { MemoryClaims } from "./MemoryClaims.js";
 import { clearFailures } from "./memoryforget.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
+import { goTo } from "./navhistory.js";
 
 export { MemoryDecision } from "./memorydecide.js";
 
@@ -89,7 +90,7 @@ export function MemoryPage({ conversations = [], projectNames, onChanged }: { co
       if (at !== "settings") setSub(at);
     },
   };
-  const menu: OverflowItem[] = [{ label: "Upkeep and other apps", hint: "In Settings", act: () => (window.location.hash = SETTINGS) }];
+  const menu: OverflowItem[] = [{ label: "Upkeep and other apps", hint: "In Settings", act: () => goTo(SETTINGS) }];
   if (sub === "pages") return <MemoryNotes pages={pages} menu={menu} {...(projectNames ? { projectNames } : {})} />;
   if (sub === "log") return <MemoryLog pages={pages} menu={menu} titles={titles} {...(projectNames ? { projectNames } : {})} />;
   return <MemoryClaims pages={pages} menu={menu} titles={titles} {...(projectNames ? { projectNames } : {})} onChanged={onChanged} />;
@@ -376,7 +377,7 @@ function MemoryLog({ pages, menu, titles, projectNames }: SubPageProps & { title
   }, [shown, focusRow]);
   useBackCloses(open !== undefined && mode !== "beside", close);
   const openChat = (id: string): void => {
-    window.location.hash = hrefFor({ name: "chats", id });
+    goTo(hrefFor({ name: "chats", id }));
   };
   useListKeys({
     ids,

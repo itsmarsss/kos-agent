@@ -165,7 +165,7 @@ describe("an approval card drawn from the ask view", () => {
   it("counts down to its lapse with Discord's own relative time, which Discord keeps current", () => {
     const at = Date.UTC(2026, 10, 19, 12, 0, 0);
     const card = approvalCard({ ...browserAsk, expiresAt: at });
-    expect(card.content.split("\n").at(-1)).toBe(`-# ⚠ Clicks, types or fills on the page · browser.act · #40 · lapses <t:${at / 1000}:R>`);
+    expect(card.content.split("\n").at(-1)).toBe(`-# ⚠ Clicks, types or fills on the page · browser.act · #40 · expires <t:${at / 1000}:R>`);
   });
 
   it("offers Approve, Deny and the remembered yes by its site, in that order, only where the rule allows", () => {

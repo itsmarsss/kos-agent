@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { startHistory } from "./navhistory.js";
+import { goTo, startHistory } from "./navhistory.js";
 import { keepScroll, RESTORE_MS } from "./scrollmemory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
@@ -34,7 +34,7 @@ function fakeWindow() {
   /** A link to `hash` (or Back, by `back`), and the page that lands is `height` tall. */
   const go = async (hash: string | "back", height: number): Promise<void> => {
     if (hash === "back") history.back();
-    else window.location.hash = hash;
+    else goTo(hash);
     await settle();
     win.height = height;
     win.scrollTo(0, win.scrollY);

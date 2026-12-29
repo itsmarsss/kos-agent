@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivalCount, arrivedByStep, atRest, closeTo, goBack, goUp, keepPlace, keptPlace, leaveLayer, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys, type Arrival } from "./navhistory.js";
+import { arrivalCount, arrivedByStep, atRest, closeTo, goBack, goTo, goUp, keepPlace, keptPlace, leaveLayer, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys, type Arrival } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
 
 /** A link, as the address bar or an anchor makes one: a new entry. */
 async function link(hash: string): Promise<void> {
-  window.location.hash = hash;
+  goTo(hash);
   await settle();
 }
 

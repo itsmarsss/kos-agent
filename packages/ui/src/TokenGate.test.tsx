@@ -164,7 +164,7 @@ describe("remember this browser", () => {
     expect(screen.getByRole("menuitem", { name: "Sign out this browser…" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "More for Safari on iOS" }));
     expect(screen.getByRole("menuitem", { name: "Revoke…" })).toBeTruthy();
-    expect(rememberedWords({ id: "aaa", label: "x", ...at }, now)).toBe("Signed in 3d ago · last used 2h ago · lapses in 90d unused · aaa");
+    expect(rememberedWords({ id: "aaa", label: "x", ...at }, now)).toBe("Signed in 3d ago · last used 2h ago · expires in 90d unused · aaa");
     expect((screen.getByLabelText("Dashboard token") as HTMLInputElement).placeholder).toBe("Signed in on this browser");
     expect((screen.getByRole("button", { name: "Forget this tab's token" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByRole("button", { name: /^More for / })).toHaveLength(2);

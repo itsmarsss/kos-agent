@@ -104,7 +104,7 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
-import { goUp } from "./navhistory.js";
+import { goTo, goUp } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
@@ -1067,6 +1067,8 @@ export function ChatsPage({
     openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
+    // Nor is the last one counted as read: come back to before this one is, it would stay empty.
+    setLoadedFor(null);
     setUnread(null);
     // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
     // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
@@ -1080,17 +1082,21 @@ export function ChatsPage({
       setLoadedFor({ id, stamp: Number.NaN });
     });
   }, [activeId]);
+  /** Whether the open chat is drawn from a copy kept before it was opened, on screen yet or not. */
+  const wasKept = useMemo(() => Boolean(activeId && peek<KeptChat>(chatKey(activeId))), [activeId]);
+  /** The stamp the open chat was read at: NaN for a kept copy, none before its first read. A value, so opening a chat reads it once. */
+  const readAt = loadedFor && loadedFor.id === activeId ? loadedFor.stamp : wasKept ? Number.NaN : undefined;
   useEffect(() => {
     if (!activeId) return;
-    const mine = loadedFor?.id === activeId;
+    const mine = readAt !== undefined;
     // A copy kept from an earlier visit is on screen (its stamp is no stamp), not a read of this one: it is from
     // before whatever was sent or done since, so neither a send under way nor a running turn holds back the read
     // that replaces it. Coming back to a chat mid-turn shows the message sent and the steps so far.
-    const kept = mine && Number.isNaN(loadedFor.stamp);
+    const kept = mine && Number.isNaN(readAt);
     // Mid-send the optimistic bubble is the only record of what was typed.
     if (mine && !kept && sendingIn === activeId) return;
-    const holdTranscript = Boolean(mine) && !kept && turnRunningHere && !justEnded;
-    if (mine && !holdTranscript && loadedFor.stamp === stamp && !justEnded) {
+    const holdTranscript = mine && !kept && turnRunningHere && !justEnded;
+    if (mine && !holdTranscript && readAt === stamp && !justEnded) {
       return;
     }
     let cancelled = false;
@@ -1159,7 +1165,7 @@ export function ChatsPage({
       cancelled = true;
       clearTimeout(again);
     };
-  }, [activeId, stamp, sendingIn, loadedFor, justEnded, turnRunningHere, retries]);
+  }, [activeId, stamp, sendingIn, readAt, justEnded, turnRunningHere, retries]);
 
   /*
    * The message a search opened this chat at (`?at=` on the address, an
@@ -1269,7 +1275,7 @@ export function ChatsPage({
   const railProps = { items: owned, ...(inline ? { open: inline } : {}), onOpen: openOwned };
   // An artifact a turn made opens on its own page, or here in place of the thread, as the rail opens one.
   const artifactOpeners = useMemo<ArtifactOpeners>(
-    () => ({ projects, open: (id) => void (window.location.hash = hrefFor({ name: "artifacts", id })), beside: setInline }),
+    () => ({ projects, open: (id) => goTo(hrefFor({ name: "artifacts", id })), beside: setInline }),
     [projects],
   );
 
@@ -1465,7 +1471,7 @@ export function ChatsPage({
     } else if (active?.projectSlug) {
       onOpenProject(active.projectSlug);
     } else {
-      window.location.hash = hrefFor({ name: "files" });
+      goTo(hrefFor({ name: "files" }));
     }
     return true;
   };
@@ -2250,7 +2256,7 @@ export function ChatsPage({
                 heldHead.close();
                 void api.deleteConversation(c.id).then(() => {
                   onChanged();
-                  if (c.id === activeId) window.location.hash = "#/";
+                  if (c.id === activeId) goTo("#/");
                 });
               }}
             />
@@ -2286,7 +2292,7 @@ export function ChatsPage({
       void api.archiveConversation(c.id).then(() => {
         onChanged();
         sayArchived({ id: c.id, title: c.title, reopen: true });
-        window.location.hash = "#/";
+        goTo("#/");
       });
     return {
       canRename: !kosOwn && c.renamable !== false,
@@ -2318,7 +2324,7 @@ export function ChatsPage({
   });
   const newChat = (): void => {
     setListOpen(false);
-    window.location.hash = hrefFor({ name: "chats", compose: true });
+    goTo(hrefFor({ name: "chats", compose: true }));
   };
 
   /** What a chat's row on a phone says of it: a phone's list has the kit's rows, a desk's column its own. */

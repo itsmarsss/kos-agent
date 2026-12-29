@@ -16,4 +16,14 @@ describe("a widget's markup frame", () => {
     expect(doc.indexOf(HISTORY_GUARD)).toBeGreaterThan(doc.indexOf(RTC_GUARD));
     expect(doc.indexOf(HISTORY_GUARD)).toBeLessThan(doc.indexOf("history.pushState(1"));
   });
+
+  it("is a frame of its own for other markup, so no browser makes an entry in its history of it", () => {
+    const widget = (html: string) => <CustomHtml widget={{ type: "custom_html", html }} rows={[]} />;
+    const { container, rerender } = render(widget("one"));
+    const first = container.querySelector("iframe");
+    rerender(widget("one"));
+    expect(container.querySelector("iframe")).toBe(first);
+    rerender(widget("two"));
+    expect(container.querySelector("iframe")).not.toBe(first);
+  });
 });
