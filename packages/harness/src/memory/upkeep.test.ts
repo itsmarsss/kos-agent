@@ -349,6 +349,198 @@ describe("a memory job's run", () => {
     expect((await write({ markdown: whole.replace("I like it quiet before nine.\n", "") })).content).toContain("quiet before nine");
   });
 
+  /** The page as a build that noted nothing on its claims kept it. */
+  const fromBefore = (text: string): void => {
+    writePage(kernel.workspace, "profile", text);
+    kernel.workspace.db.prepare("INSERT OR REPLACE INTO memory_pages (name, hash, written_at, text) VALUES ('profile', ?, 1, ?)").run(createHash("sha256").update(text).digest("hex"), text);
+  };
+
+  it("owes nothing of a page from before that already has its claims, and asks no model", async () => {
+    claim("city", "Montreal");
+    claim("tea", "oolong");
+    const old = "# Me\nI like it quiet before nine.\n- Weekly plan: soup on Sunday\n- city: Montreal\n- tea: oolong\n";
+    fromBefore(old);
+    expect(await ran(DREAM_JOB)).toBe(false);
+    expect(said(DREAM_JOB)).toBe("nothing to do");
+    expect([asked, page()]).toEqual([0, old]);
+    // Its words are still not KOS's to take off.
+    expect((await write({ markdown: "- city: Montreal\n- tea: oolong" })).content).toContain("quiet before nine");
+  });
+
+  it.each([
+    ["lacks a claim", "- city: Montreal\n"],
+    ["has a claim's old value", "- city: Montreal\n- tea: sencha\n"],
+    ["has a claim twice, once as it was", "- tea: sencha\n- city: Montreal\n- tea: oolong\n"],
+    ["has a line whose claim is gone", "- city: Montreal\n- tea: oolong\n- flat: Laval\n"],
+  ])("owes a page from before that %s", async (_what, old) => {
+    claim("city", "Montreal");
+    claim("tea", "oolong");
+    fromBefore(old);
+    await tick(DREAM_JOB);
+    expect(review(shown).pagesToWrite).toEqual(["profile"]);
+    expect(page()).toBe(old);
+  });
+
+  it("owes nothing of a page once its claims are again what it says, and a line under an older spelling once its claim is gone", async () => {
+    claim("city", "Montreal");
+    const { id } = claim("favorite_color", "deep blue");
+    kernel.workspace.db.prepare("UPDATE memory_claims SET key = 'Favorite Color' WHERE id = ?").run(id);
+    await write({ markdown: "- city: Montreal\n- Favorite Color: deep blue" });
+    claim("city", "Quebec");
+    await tick(DREAM_JOB);
+    expect(review(shown).pagesToWrite).toEqual(["profile"]);
+    claim("city", "Montreal");
+    expect(await ran(DREAM_JOB)).toBe(false);
+    kernel.workspace.db.prepare("UPDATE memory_claims SET superseded_at = 1 WHERE id = ?").run(id);
+    await tick(DREAM_JOB);
+    expect(review(shown).pagesToWrite).toEqual(["profile"]);
+  });
+
+  it("owes a page whose last claim is gone until its line is off, and not a page on something else", async () => {
+    const owner = kernel.profile.ownerId;
+    const flat = () => kernel.facts.upsert(owner, { key: "flat", value: "Laval", kind: "fact", scope: "project:site" }, "chat");
+    const put = (markdown: string) => kernel.registry.execute("memory.page", { name: "site", markdown });
+    flat();
+    await put("- flat: Laval");
+    // A page on a subject, as a build before kept it: its lines were never its own scope's claims.
+    writePage(kernel.workspace, "food", "- flat: Laval");
+    kernel.workspace.db.prepare("INSERT INTO memory_pages (name, hash, written_at, text) VALUES ('food', ?, 1, ?)").run(createHash("sha256").update("- flat: Laval\n").digest("hex"), "- flat: Laval");
+    expect(await ran(DREAM_JOB)).toBe(false);
+    const owed = async (): Promise<string[]> => {
+      await tick(DREAM_JOB);
+      return review(shown).pagesToWrite!;
+    };
+    kernel.facts.archive(owner, "flat", "project:site", null, "moved");
+    expect(await owed()).toEqual(["site"]);
+    await put("# Site\n- flat: Laval");
+    expect(await owed()).toEqual(["site"]);
+    expect((await put("")).isError).toBeFalsy();
+    expect(readPage(kernel.workspace, "site")).not.toContain("Laval");
+    expect(await ran(DREAM_JOB)).toBe(false);
+    // The same for a page from before its claims were noted.
+    flat();
+    await put("- flat: Laval");
+    kernel.workspace.db.prepare("UPDATE memory_pages SET claims = NULL, kept = NULL, said = NULL WHERE name = 'site'").run();
+    kernel.facts.archive(owner, "flat", "project:site", null, "moved");
+    expect(await owed()).toEqual(["site"]);
+  });
+
+  it.each(["archived", "forgotten"])("owes a page while a line of an %s claim is on it, whatever else stands there", async (how) => {
+    const owner = kernel.profile.ownerId;
+    const end = (key: string): void => {
+      if (how === "archived") kernel.facts.archive(owner, key, "global", null, "moved");
+      else {
+        kernel.facts.delete(owner, key, "global");
+        kernel.workspace.db.prepare("DELETE FROM memory_claims WHERE key = ?").run(key);
+      }
+    };
+    claim("city", "Montreal");
+    claim("flat", "Laval");
+    // A line that never was a claim is no reason to write it again.
+    await write({ markdown: "- city: Montreal\n- flat: Laval\n- dal: 2 cups" });
+    const owed = async (): Promise<string[]> => {
+      await tick(DREAM_JOB);
+      return review(shown).pagesToWrite!;
+    };
+    end("flat");
+    expect(await owed()).toEqual(["profile"]);
+    expect(JSON.parse((await write({ markdown: "- flat: Laval\n- city: Montreal\n- dal: 2 cups" })).content)).toMatchObject({ gone: "flat" });
+    expect(await owed()).toEqual(["profile"]);
+    expect(JSON.parse((await write({ markdown: "- city: Montreal\n- dal: 2 cups" })).content)).not.toHaveProperty("gone");
+    expect(await ran(DREAM_JOB)).toBe(false);
+    // The last of them too.
+    end("city");
+    await write({ markdown: "# Me\n- city: Montreal\n- dal: 2 cups" });
+    expect(await owed()).toEqual(["profile"]);
+    await write({ markdown: "# Me\n- dal: 2 cups" });
+    expect(await ran(DREAM_JOB)).toBe(false);
+  });
+
+  it.each(["archived", "forgotten"])("does not read an %s claim back from a line nobody typed, and does from one typed anew", async (how) => {
+    const owner = kernel.profile.ownerId;
+    const now = (key: string) => kernel.facts.get(owner, key, "global")?.value;
+    claim("city", "Montreal");
+    claim("flat", "Laval");
+    await write({ markdown: "- city: Montreal\n- flat: Laval" });
+    if (how === "archived") kernel.facts.archive(owner, "flat", "global", null, "moved");
+    else {
+      kernel.facts.delete(owner, "flat", "global");
+      kernel.workspace.db.prepare("DELETE FROM memory_claims WHERE key = 'flat'").run();
+    }
+    claim("city", "Quebec");
+    const typed = async (text: string): Promise<void> => {
+      writePage(kernel.workspace, "profile", text);
+      expect((await kernel.registry.execute("memory.import_page", { name: "profile" })).isError).toBeFalsy();
+    };
+    await typed("- city: Montreal\n- flat: Laval\nAsk Sam about the lease.");
+    expect([now("city"), now("flat")]).toEqual(["Quebec", undefined]);
+    await tick(DREAM_JOB);
+    expect(review(shown)).toMatchObject({ editedPages: [], pagesToWrite: ["profile"] });
+    await write({ markdown: "- city: Quebec\nAsk Sam about the lease." });
+    await typed("- city: Quebec\n- flat: Laval\nAsk Sam about the lease.");
+    expect(now("flat")).toBe("Laval");
+  });
+
+  it("knows a line as a gone claim's though the claim ended before it was ever on the page", async () => {
+    claim("city", "Montreal");
+    claim("plan", "Lisbon in May");
+    kernel.facts.archive(kernel.profile.ownerId, "plan", "global", null, "over");
+    expect(JSON.parse((await write({ markdown: "- city: Montreal\n- plan: Lisbon in May" })).content)).toMatchObject({ gone: "plan" });
+    await tick(DREAM_JOB);
+    expect(review(shown).pagesToWrite).toEqual(["profile"]);
+  });
+
+  it("asks no line off that says something else under an ended claim's name", async () => {
+    claim("city", "Montreal");
+    claim("plan", "Lisbon in May");
+    kernel.facts.archive(kernel.profile.ownerId, "plan", "global", null, "over");
+    const put = async (plan: string) => JSON.parse((await write({ markdown: `- city: Montreal\n- plan: ${plan}` })).content) as { gone?: string };
+    expect((await put("Rome, two nights")).gone).toBeUndefined();
+    expect(await ran(DREAM_JOB)).toBe(false);
+    // Nor when the ended claim's own line was there first.
+    claim("plan", "Oslo in June");
+    await put("Oslo in June");
+    kernel.facts.archive(kernel.profile.ownerId, "plan", "global", null, "over");
+    expect((await put("Oslo in June")).gone).toBe("plan");
+    expect((await put("Rome, two nights")).gone).toBeUndefined();
+    expect(await ran(DREAM_JOB)).toBe(false);
+  });
+
+  it("asks for a changed value's line as missing alone", async () => {
+    claim("city", "Montreal");
+    await write({ markdown: "- city: Montreal" });
+    claim("city", "Quebec");
+    const said = JSON.parse((await write({ markdown: "- city: Montreal" })).content) as Record<string, unknown>;
+    expect([said.missing, said.gone]).toEqual(["city", undefined]);
+  });
+
+  it("owes no line of a page written while its scope had no claims, once it has one", async () => {
+    claim("dal", "a word of another scope");
+    await write({ markdown: "- dal: a word of another scope" });
+    await kernel.registry.execute("memory.page", { name: "food", markdown: "- dal: 2 cups" });
+    // As the build before this noted it.
+    kernel.workspace.db.prepare("UPDATE memory_pages SET said = NULL WHERE name = 'food'").run();
+    kernel.facts.upsert(kernel.profile.ownerId, { key: "diet", value: "vegan", kind: "fact", scope: "project:food" }, "chat");
+    expect(JSON.parse((await kernel.registry.execute("memory.page", { name: "food", markdown: "- dal: 2 cups\n- diet: vegan" })).content)).not.toHaveProperty("gone");
+    expect(await ran(DREAM_JOB)).toBe(false);
+  });
+
+  it.each(["", " \n"])("does not empty a page (%j) of a line that never was a claim", async (nothing) => {
+    claim("diet", "vegan");
+    await write({ markdown: "# Food\n- diet: vegan\n- dal: 2 cups" });
+    kernel.facts.archive(kernel.profile.ownerId, "diet", "global", null, "changed");
+    expect((await write({ markdown: nothing })).content).toContain("says more than its claims");
+    expect(page()).toContain("dal");
+  });
+
+  it("does not empty a page that says more than its claims", async () => {
+    claim("flat", "Laval");
+    await write({ markdown: "# Me\nThe lease ends in June.\n- flat: Laval" });
+    kernel.facts.archive(kernel.profile.ownerId, "flat", "global", null, "moved");
+    expect((await write({ markdown: "" })).content).toContain("says more than its claims");
+    expect(page()).toContain("June");
+  });
+
   it("takes a line off a page only when the owner asked, and never writes over an edit not read back", async () => {
     claim("city", "Montreal");
     claim("tea", "oolong");
