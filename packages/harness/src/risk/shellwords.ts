@@ -3,8 +3,9 @@
  *
  * The line is run by /bin/sh, which is bash on a Mac and dash on most
  * Linux, so what is read here is what both read alike: words, quotes,
- * backslashes, `~`, `$NAME`, globs, redirects, and `|`, `||`, `&&`, `;`,
- * `&` and line breaks between calls. All else in the shell's grammar is
+ * backslashes, `~`, `$NAME`, globs, comments, redirects, and `|`, `||`,
+ * `&&`, `;`, `&` and line breaks between calls. A word with `{a,b}` in it is
+ * several to bash and one to dash, so it is marked as one that varies. All else in the shell's grammar is
  * refused by name rather than guessed at: a reader that guesses sees a
  * quoted word where the shell sees a command.
  */
@@ -31,12 +32,15 @@ const TILDE = "\uE000";
 const HOME = "\uE001";
 const VARIABLE = "\uE002";
 const GLOBS: Readonly<Record<string, string>> = { "*": "\uE003", "?": "\uE004", "[": "\uE005" };
-const GLOB = /[\uE003-\uE005]/;
-const SHOWN: Readonly<Record<string, string>> = { [TILDE]: "~", [HOME]: "$HOME", [VARIABLE]: "$", ...Object.fromEntries(Object.entries(GLOBS).map(([as, mark]) => [mark, as])) };
+/** Before the `{` of a group that bash alone spreads into words. */
+const SPREAD = "\uE006";
+/** What may come to other words than are there: a glob's files, or a group's. */
+const MANY = /[\uE003-\uE006]/;
+const SHOWN: Readonly<Record<string, string>> = { [TILDE]: "~", [HOME]: "$HOME", [VARIABLE]: "$", [SPREAD]: "", ...Object.fromEntries(Object.entries(GLOBS).map(([as, mark]) => [mark, as])) };
 
 /** A word as the line had it, for saying. */
 export function shown(word: string): string {
-  return word.replace(/[\uE000-\uE005]/g, (mark) => SHOWN[mark]!);
+  return word.replace(/[\uE000-\uE006]/g, (mark) => SHOWN[mark]!);
 }
 
 /** What a path names under the child's home, which is the workspace root: ~/x and $HOME/x are the root's x. Null for any other path. */
@@ -45,20 +49,34 @@ export function homeRest(path: string): string | null {
   return m ? m[1] || "." : null;
 }
 
-/** Whether what the word comes to is not known from the line: a variable, or files its glob finds. */
+/** Whether what the word comes to is not known from the line: a variable, files its glob finds, or a group's words. */
 export function varies(word: string): boolean {
-  return word.includes(VARIABLE) || GLOB.test(word);
+  return word.includes(VARIABLE) || MANY.test(word);
 }
 
-/** Whether the word may come to an option it does not show: a variable (which also splits into words), a glob at its head, or one in an option. */
+/** $?, $# and $$ come to a number, which is no option and no name. */
+const isNumber = (word: string): boolean => /^\uE002[?#$]$/.test(word);
+
+/** Whether the word may come to an option it does not show: a variable (which also splits into words), a glob or a group at its head, or one in an option. */
 export function mayBeOption(word: string): boolean {
-  return word.includes(VARIABLE) || GLOB.test(word[0] ?? "") || (word.startsWith("-") && GLOB.test(word));
+  return (word.includes(VARIABLE) && !isNumber(word)) || MANY.test(word[0] ?? "") || (word.startsWith("-") && MANY.test(word));
+}
+
+/**
+ * Whether the word may come to one that is only letters, digits and dashes,
+ * as an option is: not when a dot or a slash stands in it whatever the
+ * shell puts beside it. *.ts and src/* never come to -delete.
+ */
+export function mayBeName(word: string): boolean {
+  if (word.includes(VARIABLE)) return !isNumber(word);
+  const fixed = word.replace(/\uE006\{[^}]*\}/g, "").replace(/\uE005.*$/s, "");
+  return varies(word) && !/[./]/.test(fixed);
 }
 
 /** A path that stays in the workspace: relative or under the home, with no way up and out and no variable in it. */
 export function inWorkspace(path: string): boolean {
   const p = homeRest(path) ?? path;
-  return !p.startsWith("/") && !/[\uE000-\uE002]/.test(p) && !p.split("/").includes("..");
+  return !p.startsWith("/") && !/[\uE000-\uE002\uE006]/.test(p) && !p.split("/").includes("..");
 }
 
 /** Characters that are not seen, or not as what they are: a control character, a carriage return, a zero width, a space that is not one. */
@@ -70,15 +88,17 @@ const UNSEEN = /[^\P{C}\t\n]|[^\P{Z} ]/u;
  * and test -v with the same.
  */
 export function namesVariable(program: string, args: readonly string[]): boolean {
-  if (program === "test" || program === "[") return args.some((a) => a === "-v" || a === "-R" || varies(a));
+  if (program === "test" || program === "[") return args.some((a) => a === "-v" || a === "-R" || (varies(a) && !isNumber(a)));
   if (program !== "printf") return false;
   const first = args[0] ?? "";
-  return (first !== "--" && (first.startsWith("-") || mayBeOption(first))) || args.some((a) => /%[-+ #0-9.*hjlLqtz]*n/.test(a));
+  return (first !== "--" && (first.startsWith("-") || mayBeOption(first))) || args.some((a) => a.includes(SPREAD) || /%[-+ #0-9.*hjlLqtz]*n/.test(a));
 }
 
 const EXPANSION = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\}|([?#$!]))/;
 /** Braces the shell leaves as they are: {} on its own, and git's @{1}. */
 const PLAIN_BRACES = /^\{[^\s,{}'"\\$`;&|<>()]*\}/;
+/** A group bash spreads into words and dash leaves as it is: plain words, and no group in it. One a word, as each more is as many times the words. */
+const GROUP = /^\{[\w./,+@%:=*?-]*,[\w./,+@%:=*?-]*\}/;
 /** A line longer than this is not judged: the rules' patterns would hold the host over it. It asks, and runs once approved. */
 const LONGEST = 20_000;
 export const tooLong = (line: string): boolean => line.length > LONGEST;
@@ -193,9 +213,20 @@ export function callsOf(line: string): Call[] | string {
       i = to;
       continue;
     }
-    if (c === "#" && !started) return "a comment";
+    if (c === "#" && !started) {
+      const end = line.indexOf("\n", i);
+      i = (end < 0 ? line.length : end) - 1;
+      continue;
+    }
     if (c === "(" || c === ")") return (line[i - 1] === "<" || line[i - 1] === ">") && c === "(" ? "a process substitution" : "parentheses";
     if (c === "{" || c === "}") {
+      const group = GROUP.exec(line.slice(i))?.[0];
+      if (group && !group.includes("..") && !word.includes(SPREAD)) {
+        word += SPREAD + group;
+        started = true;
+        i += group.length - 1;
+        continue;
+      }
       const braces = PLAIN_BRACES.exec(line.slice(i))?.[0];
       if (!braces || braces.includes("..") || (braces !== "{}" && !word.endsWith("@"))) return "braces";
       word += braces;

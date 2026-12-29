@@ -319,8 +319,8 @@ function arguments_(words: Word[]): Word[] | undefined {
       if (namesProtected(w.text.slice(1))) return undefined;
       continue;
     }
-    // Output may be thrown away or merged into the other stream; nothing else.
-    if (/^\d?>&\d$/.test(w.text)) continue;
+    // Output may be shut, thrown away or merged into the other stream; nothing else.
+    if (/^\d?>&[\d-]$/.test(w.text)) continue;
     const bin = /^(\d?>|&>)(\/dev\/null)?$/.exec(w.text);
     if (!bin) return undefined;
     if (bin[2]) continue;

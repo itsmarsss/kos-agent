@@ -48,6 +48,8 @@ describe("read-only command lines", () => {
     "sort -ru names.txt",
     "sort -- -o",
     "uniq -c sorted.txt",
+    "ls >&-",
+    "ls 2>&-",
     "uniq -f 1 sorted.txt",
     "tree -L 2 projects",
     "xxd -l 64 blob.bin",

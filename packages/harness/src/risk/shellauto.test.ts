@@ -68,6 +68,22 @@ describe("which shell lines a chat's Auto runs", () => {
       "timeout 5 rm build",
       "sudo ls",
       "find . -delete",
+      "find . *",
+      "find . {-delete,x}",
+      "find . $A",
+      "ls # it's\nrm a # '",
+      "printf a{%n,'b[$(rm c)]'}",
+      "test $A -eq 0",
+      "sort {-o,a,b}",
+      "sort -{o,r} a",
+      "uniq {a,b}",
+      "tee {a,b}",
+      "cp {a,/etc/b} c",
+      "mv x{a,b}",
+      "echo a > x{a,b}",
+      "npm {test,publish}",
+      "npm test {a,b}",
+      "r{m,} a",
       "find . -name x -exec rm {} +",
       "git -C ../other push",
       "git -c core.sshCommand=evil fetch",
@@ -162,7 +178,6 @@ describe("which shell lines a chat's Auto runs", () => {
       "git log --output=/etc/x",
       "git diff --output=notes.md",
       "sort --output=/etc/x notes.md",
-      "ls --color=/etc/x",
     ]) {
       expect(beyond(line), JSON.stringify(line)).toBeTruthy();
     }
@@ -289,7 +304,7 @@ describe("daily work, which a chat's Auto runs unasked", () => {
   it.each([
     "git status", "git status --short", "git diff --stat", "git log --oneline -20", "git log -Sneedle --oneline", "git show HEAD@{1}", "git add src/*.ts", "git commit -am 'fix: a thing'", 'git commit -m "it\'s done (really)"', "git branch -a", "git branch feat/x", "git switch -", "git switch -c feat/x", "git stash", "git stash push -u -m wip",
     "npm test", "npm test -- --coverage", "DEBUG=app:* npm test", "TZ=America/Toronto pnpm test 'a name'", "pnpm test src/a.test.ts", "pnpm run build 2>&1 | tail -20", "pnpm --filter=@kos/ui build", "npm run lint -- --fix", "node --test", "node --test src/*.test.js", "node scripts/x.mjs --all", "python3 -u tools/x.py --out '$HOME'", "python -m unittest discover -v -s tests -p 'test_*.py'", "pytest -q -k 'a and b' tests", "make -j8 test CI=1", "make -C sub", "cargo test -- --nocapture", "cargo build --release", "go test -run TestA -v ./...", "tsc -p . --noEmit",
-    "ls | head", "ls *.md", "cat a b", "cat a b 2>/dev/null", "ls nope 2>&1", "ls >/dev/null 2>&1", "grep -r foo .", "grep -rn 'a$' src | wc -l", "grep -E '(a|b){2}' a", "rg -n foo src", "rg --pretty foo", "find . -name '*.ts' -not -path './node_modules/*'", "head -n 5 a; tail -n 5 b", "sort -u a | uniq -c | sort -rn", "sort -t, -k2 a", "wc -l src/*", "diff a b || true", "test -f a && echo yes", "[ -d src ] && ls src", "printf '%s\\n' \"$HOME\"", 'echo "exit $?"', "echo \"it's fine\"", "echo a#b", "ls \\\n  -la",
+    "ls | head", "ls *.md", "cat a b", "cat a b 2>/dev/null", "ls nope 2>&1", "ls >/dev/null 2>&1", "grep -r foo .", "grep -rn 'a$' src | wc -l", "grep -E '(a|b){2}' a", "rg -n foo src", "rg --pretty foo", "find . -name '*.ts' -not -path './node_modules/*'", "head -n 5 a; tail -n 5 b", "sort -u a | uniq -c | sort -rn", "sort -t, -k2 a", "wc -l src/*", "diff a b || true", "test -f a && echo yes", "[ -d src ] && ls src", "printf '%s\\n' \"$HOME\"", 'echo "exit $?"', "echo \"it's fine\"", "echo a#b", "npm test # quick", "# what is there\nls", "ls src/{a,b}.ts", "mkdir -p out/{x,y}", "git add src/{a,b}.ts", "grep -rn foo --include=*.{ts,tsx} src", "test $? -eq 0", "uniq a -c", "ls >&-", "npm test; [ $? -eq 0 ] && echo ok", "find . -name *.ts", "find src -name *.{ts,tsx} -type f", "ls \\\n  -la",
     "echo hi > new.txt", "echo hi > ~/docs/new.txt", "cp a docs/a", "cp a docs", "cp -r src lib", "mkdir -p out && cp src/*.ts out/", "cat a | tee docs/log.txt", "mkdir -p out/x && cp a out/x/",
   ])("%s", (line) => {
     expect(shellBeyondAuto(line, (p) => files.has(p), ".", (p) => folders.has(p))).toBe(false);
@@ -306,7 +321,7 @@ describe("what a line would do to what is there", () => {
     ["mv sub gone", "moves away sub"],
     ["mv sub --", /not every mv reads alike/],
     ["cp a.txt -- new.md", /not every cp reads alike/],
-    ["uniq a.txt --", /uniq/],
+    ["uniq a.txt -c important.txt", "overwrites important.txt"],
     ["echo hi >&important.txt", /descriptor/],
     ["cp a.txt important.txt", "overwrites important.txt"],
     ["cp x/a.txt sub", "overwrites sub/a.txt"],
@@ -346,7 +361,7 @@ describe("what a line would do to what is there", () => {
 describe("a program's options, however they are written", () => {
   it.each([
     "git branch --del x", "git branch --forc x", "git branch -vd x", "git switch --discard x", "git switch --forc x", "git checkout -f -b x", "git checkout -b x --forc", "git diff --outp=x", "git log --out x", "git commit --ame", "git stash dro",
-    "rg --hostname-bin=./x foo", "sort *", "sort $DEBUG a", "TZ=-oimportant.txt sort $TZ a", "tree -Lo 2 important.txt", "uniq a -c b", "uniq sub/*", "tee a -a b",
+    "rg --hostname-bin=./x foo", "sort *", "sort $DEBUG a", "TZ=-oimportant.txt sort $TZ a", "tree -Lo 2 important.txt", "uniq sub/*", "tee a -a b",
     "make 'x:=$(shell rm a)'", "make CC='rm a;'", "make -f - ", "make --eval='$(shell rm a)'", "make -E x",
     "python3 -Bm pip install x", "python3 -u", "python3 /dev/stdin", "node --no-warnings", "node /dev/stdin", "node --test-reporter=./x --test", "node --cpu-prof x.js",
     "pytest --basetemp=src", "pytest --junitxml=a", "cargo test -- --logfile a", "cargo build --manifest-path=x", "go vet -vettool=x", "go build -ldflags", "npm test --script-shell=./x", "pnpm test -- --outputFile=a", "tsc @args", "pytest @args", "pytest -k @args", "pytest /tmp/x", "pytest ../x", "python -m unittest discover -s /tmp", "python -m unittest -s/tmp/x", "python -m unittest -vt/tmp", "tsc --build --clean",

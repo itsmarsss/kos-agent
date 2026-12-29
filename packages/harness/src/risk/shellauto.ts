@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
 import { foldName } from "../kernel/files.js";
-import { callsOf, homeRest, inWorkspace, mayBeOption, namesVariable, shown, varies, type Call } from "./shellwords.js";
+import { callsOf, homeRest, inWorkspace, mayBeName, mayBeOption, namesVariable, shown, varies, type Call } from "./shellwords.js";
 
 /**
  * Which shell lines a chat's Auto may run unasked: an allow-list, not a
@@ -43,16 +43,16 @@ interface Parsed {
   /** Each option's name with its value, in order. */
   options: { name: string; value?: string }[];
   operands: string[];
-  /** An option, or a --, stands after an operand: GNU's programs take it as one, a Mac's as an operand. */
-  late: boolean;
+  /** The words from the first option, or --, that stands after an operand: GNU's programs take it as one, a Mac's all of them as operands. */
+  late: readonly string[];
 }
 
 /** The call's options and operands, or the option that is not one of these. */
 function parse(args: readonly string[], known: Options): Parsed | { unknown: string } {
-  const out: Parsed = { options: [], operands: [], late: false };
+  const out: Parsed = { options: [], operands: [], late: [] };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (out.operands.length && arg.startsWith("-") && arg !== "-") out.late = true;
+    if (!out.late.length && out.operands.length && arg.startsWith("-") && arg !== "-") out.late = args.slice(i);
     if (arg === "--") {
       out.operands.push(...args.slice(i + 1));
       break;
@@ -345,7 +345,7 @@ const copies = (program: "cp" | "mv", there: There, cwd: string) =>
     const target = into.at(-1) ?? parsed.operands.at(-1) ?? "";
     const verdict = moved(sources, target, there, cwd);
     if (typeof verdict === "string") return verdict;
-    if (into.length > 1 || parsed.late || valuesOf(parsed, "-S").length) return asksFor(`${program} with options not every ${program} reads alike`);
+    if (into.length > 1 || parsed.late.length || valuesOf(parsed, "-S").length) return asksFor(`${program} with options not every ${program} reads alike`);
     if (!sources.every(inWorkspace)) return `${program} to or from outside the workspace`;
     if (sharesName(sources)) return `${program} of files that may share a name`;
     const deep = program === "mv" || parsed.options.some((o) => /^(-[rRa]|--recursive|--archive)$/.test(o.name));
@@ -371,7 +371,7 @@ const UNIQ = withOptions(
   "uniq",
   { letters: "cdiuz", valued: "fsw", long: ["count", "repeated", "unique", "ignore-case", "zero-terminated"], longValued: ["skip-fields", "skip-chars", "check-chars"] },
   // One glob may be both the file it reads and the one it writes.
-  (parsed) => (parsed.late || parsed.operands.some(varies) ? asksFor("uniq with files the line does not show") : { writes: parsed.operands.slice(1) }),
+  (parsed) => (parsed.operands.some(varies) ? asksFor("uniq with files the line does not show") : { writes: [...parsed.operands.slice(1), ...parsed.late] }),
 );
 
 /** An older tree reads -Lo 2 f as -L 2 -o f, so an option that takes a value ends its cluster. */
@@ -380,7 +380,7 @@ const TREE = withOptions("tree", { letters: "adfilpsughDtrFCNSqnXJAvcQ", valued:
   return fused ? asksFor("tree with its options run together") : { writes: valuesOf(parsed, "-o") };
 });
 
-const TEE = withOptions("tee", { letters: "ai", long: ["append", "ignore-interrupts"] }, (parsed) => (parsed.late ? asksFor("tee with an option after its file") : { [valuesOf(parsed, "-a", "--append").length ? "adds" : "writes"]: parsed.operands }));
+const TEE = withOptions("tee", { letters: "ai", long: ["append", "ignore-interrupts"] }, (parsed) => (parsed.late.length ? asksFor("tee with an option after its file") : { [valuesOf(parsed, "-a", "--append").length ? "adds" : "writes"]: parsed.operands }));
 
 /** Programs judged by how they are called; each word is one the line itself shows. */
 const JUDGED: Readonly<Record<string, (args: readonly string[], there: There, cwd: string) => Verdict>> = {
@@ -388,7 +388,7 @@ const JUDGED: Readonly<Record<string, (args: readonly string[], there: There, cw
   file: (args) => (names(args, ["--compile", "-C"]) ? "file compiling a magic file, which writes one" : names(args, ["--uncompress", "--uncompress-noreport", "-z", "-Z"]) ? "file running decompression programs" : {}),
   // -5f and -10F follow too: tail's old form, a count and the letter.
   tail: (args) => (names(args, ["--follow", "--retry", "-f", "-F"]) ? "tail following a file, which never ends" : {}),
-  find: (args) => (args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(a)) ? "find that runs or deletes" : {}),
+  find: (args) => (args.some(mayBeName) ? hidden("find") : args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(a)) ? "find that runs or deletes" : {}),
   printf: PLAIN,
   test: PLAIN,
   "[": PLAIN,
@@ -411,7 +411,7 @@ const JUDGED: Readonly<Record<string, (args: readonly string[], there: There, cw
   go,
 };
 /** Programs that say themselves which of their words the shell may fill in: a script takes any, and so does a format. */
-const OWN_WORDS = new Set(["python", "python3", "node", "printf"]);
+const OWN_WORDS = new Set(["python", "python3", "node", "printf", "find"]);
 
 /** Whether a word before the -- may come to an option the line does not show. */
 function hidesOption(args: readonly string[]): boolean {
@@ -433,10 +433,10 @@ function judge(call: Call, there: There, cwd: string): Verdict {
   if (program === undefined) return {};
   // A program named by its path is not the one on the list, whatever it is called.
   if (program.includes("/")) return `runs ${shown(program)}, a program by its path`;
+  if (HARMLESS.has(program)) return {};
   // An option's value that is a path outside the workspace, whatever the option.
   const away = args.map((a) => /^--?[A-Za-z][\w-]*=(.+)$/s.exec(a)?.[1]).find((v) => v !== undefined && !inWorkspace(v));
   if (away !== undefined) return `writes ${shown(away)}, outside the workspace`;
-  if (HARMLESS.has(program)) return {};
   if (program === "git") return git(args);
   if (namesVariable(program, args)) return `${program} naming a variable, which can run what the name holds`;
   if (!Object.hasOwn(JUDGED, program)) return asksFor(shown(program));
