@@ -62,6 +62,42 @@ describe("an overlay Back closes", () => {
     expect(position()).toBe(start);
   });
 
+  it("stays, opened again by Back while the step past its old entry is still on its way", async () => {
+    // Quick Look on a chosen file (its address): shut as the file is opened (?open=1), back as Back leaves that.
+    history.replaceState(null, "", "#/files/a.md");
+    function Look(): ReactElement {
+      const chosen = (): boolean => window.location.hash === "#/files/a.md";
+      const [open, setOpen] = useState(chosen);
+      useEffect(() => {
+        const follow = (): void => setOpen(chosen());
+        window.addEventListener("hashchange", follow);
+        return () => window.removeEventListener("hashchange", follow);
+      }, []);
+      useBackCloses(open, () => setOpen(false));
+      return <p>{open ? "open" : "shut"}</p>;
+    }
+    const start = position();
+    const view = render(<Look />);
+    expect(position()).toBe(start + 1);
+    window.location.hash = "#/files/a.md?open=1";
+    await settle();
+    expect(view.getByText("shut")).toBeTruthy();
+    // A busy browser: the step past lands some time after it is asked for.
+    const go = history.go.bind(history);
+    const slow = vi.spyOn(history, "go").mockImplementation((by) => void setTimeout(() => go(by), 15));
+    history.back();
+    await settle();
+    await settle();
+    slow.mockRestore();
+    expect(view.getByText("open")).toBeTruthy();
+    expect(position()).toBe(start + 1);
+    // Its entry is its own: Back shuts it, on the file still.
+    history.back();
+    await settle();
+    expect(view.getByText("shut")).toBeTruthy();
+    expect(position()).toBe(start);
+  });
+
   it("makes one entry under React's dev mode, which mounts twice", async () => {
     render(
       <StrictMode>

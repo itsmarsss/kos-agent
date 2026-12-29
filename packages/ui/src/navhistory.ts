@@ -60,6 +60,8 @@ let hashes = new Map<string, string>();
 const places = new Map<string, unknown>();
 /** The wait on a Forward past a gone overlay's entry, cleared when history stops being kept. */
 let stepPast: ReturnType<typeof setTimeout> | undefined;
+/** A step past a gone overlay's entry is on its way: the tab does not rest where it is. */
+let passing = false;
 const listeners = new Set<(a: Arrival) => void>();
 const layers = new Set<number>();
 /** The overlays' entries an open overlay holds: one shown and not held (shut by Back, left by a link) is free to be taken up again. */
@@ -123,6 +125,7 @@ function note(w: Window, p: number, fresh = false): void {
 }
 
 function arrive(a: Arrival): void {
+  passing = false;
   arrival += 1;
   traversed = a.traversed;
   for (const fn of [...listeners]) {
@@ -187,6 +190,7 @@ export function startHistory(w: Window = window): () => void {
     if (stamp.kosLayer !== undefined && !layers.has(stamp.kosLayer)) {
       // An overlay's entry whose overlay has gone: step over it. The entry it lands on is the arrival.
       const back = pos < from;
+      passing = true;
       h.go(back ? -1 : 1);
       if (!back) {
         // Forward at the end of history has nowhere past it: the entry stays, as a page view of its own.
@@ -209,6 +213,7 @@ export function startHistory(w: Window = window): () => void {
     w.removeEventListener("hashchange", onStep);
     clearTimeout(stepPast);
     stepPast = undefined;
+    passing = false;
     // Own properties over the prototype's: deleting them puts the browser's back.
     delete (h as Partial<History>).pushState;
     delete (h as Partial<History>).replaceState;
@@ -229,6 +234,23 @@ export function startHistory(w: Window = window): () => void {
 export function onArrive(fn: (a: Arrival) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+/**
+ * Runs `then` where the tab rests: at once, or as the step past a gone
+ * overlay's entry lands. An entry pushed before that would be the one the
+ * step takes the tab off. Returns what calls it off.
+ */
+export function atRest(then: () => void): () => void {
+  if (!passing) {
+    then();
+    return () => undefined;
+  }
+  const off = onArrive(() => {
+    off();
+    then();
+  });
+  return off;
 }
 
 /** How long, in ms, a wait for the step off an overlay's entry lasts before it is given up on. */
