@@ -21,6 +21,8 @@ export function shellPlace(root: string, cwd: string): Place {
     }
   };
   const leads = (path: string): string | undefined => {
+    // foldedPath takes a backslash for a slash, and a link may have one in its name.
+    if (path.includes("\\")) return undefined;
     try {
       const at = join(root, path);
       const lost = lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(at);

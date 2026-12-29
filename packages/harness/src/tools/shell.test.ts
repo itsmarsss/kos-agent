@@ -309,6 +309,9 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
       expect((await atRoot(command)).stdout, command).not.toContain("REACHED");
     }
     expect(readFileSync(join(root, ".npmrc"), "utf8")).toBe("npmrc");
+    // What an approved run installed in HOME is still found.
+    expect((await run({ command: `d=$(python3 -c 'import site; print(site.getusersitepackages())') && mkdir -p "$d" && echo 'print("found")' > "$d/installed_here.py" && echo 'import installed_here' > use.py` })).exitCode).toBe(0);
+    expect((await atRoot("python3 use.py")).stdout).toBe("found\n");
     expect((await atRoot('echo ok > "$TMPDIR/t" && echo ok > new.txt && cat "$TMPDIR/t" new.txt')).stdout).toBe("ok\nok\n");
     expect(readFileSync(join(root, ".env"), "utf8")).toBe("env-secret");
     expect(existsSync(join(root, ".kos/results/x"))).toBe(false);

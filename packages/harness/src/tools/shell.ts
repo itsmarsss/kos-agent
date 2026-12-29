@@ -185,16 +185,22 @@ export function topHint(said: string): string | undefined {
  */
 export function cacheEnv(cache: string): Record<string, string> {
   return {
+    ...writtenCaches(cache),
     XDG_CACHE_HOME: cache,
-    npm_config_cache: join(cache, "npm"),
-    PIP_CACHE_DIR: join(cache, "pip"),
     PYTHONUSERBASE: join(cache, "python"),
     PIP_BREAK_SYSTEM_PACKAGES: "1",
-    GOCACHE: join(cache, "go", "build"),
     GOMODCACHE: join(cache, "go", "mod"),
     CARGO_HOME: join(cache, "cargo"),
   };
 }
+
+/**
+ * The caches a tool must write to work, and loses nothing by finding empty:
+ * all that a line Auto runs at the root is given. An approved run there
+ * installs in HOME, and Auto, with no network, must find it: Python's user
+ * folder, Go's and Cargo's, and XDG's cache, where corepack keeps pnpm.
+ */
+const writtenCaches = (cache: string): Record<string, string> => ({ npm_config_cache: join(cache, "npm"), PIP_CACHE_DIR: join(cache, "pip"), GOCACHE: join(cache, "go", "build") });
 
 /**
  * What a command Landlock holds is given besides, for what worked before it
@@ -262,6 +268,8 @@ export async function runShell(
     hidden?: string[];
     /** A home's own temp and caches, in place of the workspace's shared temp. */
     dirs?: { tmp: string; cache: string };
+    /** With no dirs of its own, where only the caches it must write go. */
+    cache?: string;
     /**
      * True for a line a chat's Auto let run unasked. It writes as an
      * approved run does (Auto must be able to build), but the jail, not the
@@ -295,7 +303,7 @@ export async function runShell(
           ...(opts.hidden ? { hidden: opts.hidden } : {}),
         };
   // A read-only run writes no cache; an approved one keeps its home's own.
-  const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : { ...(opts.dirs ? cacheEnv(opts.dirs.cache) : {}), ...landlockEnv(tmp, opts.dirs?.cache) };
+  const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : { ...(opts.dirs ? cacheEnv(opts.dirs.cache) : opts.cache ? writtenCaches(opts.cache) : {}), ...landlockEnv(tmp, opts.dirs?.cache) };
   try {
     return await runCaptured(jailedCommand(command, { ...jail, landlock: true }), {
       cwd: opts.cwd,
@@ -396,10 +404,10 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const narrowed = writeScope(ws, ctx);
           const writes = wide(input) ? undefined : narrowed;
           // A project's or a blob's own temp and caches, even when it may write the whole workspace.
-          // So has one at the root where Landlock holds it, or that Auto let run, as HOME is the top it may not write.
+          // So has one at the root where Landlock holds it, as HOME is the top it may not write.
           await readyJail({ contained });
           const landlocked = containerWall(contained)?.holds;
-          const dirs = narrowed || underAuto.getStore() || (landlocked && landlocked !== "none") ? homeDirs(ws, ctx) : undefined;
+          const dirs = narrowed || (landlocked && landlocked !== "none") ? homeDirs(ws, ctx) : undefined;
           for (const dir of writes ?? []) mkdirSync(dir, { recursive: true });
           // The database is unreadable to every command but Maintenance's own, whatever spelling or glob names it.
           const repairs = ctx.services?.callerProject?.() === MAINTENANCE.slug && guestOrigin() === undefined;
@@ -411,7 +419,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const beyond = offCard && line === undefined && beyondAuto(input);
           if (beyond) throw new Error(`Not run: ${beyond}. The yes was given off its card and does not cover that. Call it again: the owner is asked, on the card.`);
           const auto = line === undefined && underAuto.getStore() === true;
-          const result = await runShell(line ?? (auto ? keepingIgnored(withoutExtDiff(command)) : command), { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(auto ? { auto } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
+          const result = await runShell(line ?? (auto ? keepingIgnored(withoutExtDiff(command)) : command), { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(auto ? { auto } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : auto ? { cache: homeDirs(ws, ctx).cache } : {}) });
           const said = `${result.stderr}\n${result.stdout}`;
           const failed = result.exitCode !== 0;
           const socket = onMac && !outside(input) && failed && refusedSocket(said) ? (turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT) : undefined;

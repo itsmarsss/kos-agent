@@ -41,6 +41,7 @@ describe.each([
     symlinkSync(".git/hooks", join(root, "notes/hooks"));
     symlinkSync(".git/config", join(root, "notes/later"));
     symlinkSync("important", join(root, "notes/link"));
+    symlinkSync(".git/hooks", join(root, "notes/a\\b"));
   });
 
   afterEach(() => {
@@ -78,7 +79,7 @@ describe.each([
     for (const line of [
       "cat <(rm notes/important)", "cat notes/a > notes/important", "cat notes/a >> notes/important", "sort -o notes/important notes/a", "rm notes/important", "env rm notes/important", "cp notes/a notes/important", "cat notes/a > notes/link",
       // Git's settings name programs, and so do a package manager's: by name, by options run together, or through a link.
-      "cp notes/a ~/.gitconfig", "cp notes/a ~/.npmrc", "sort -mo.gitconfig notes/a", "cp notes/a notes/hooks/post-commit", "cp notes/a notes/later",
+      "cp notes/a ~/.gitconfig", "cp notes/a ~/.npmrc", "sort -mo.gitconfig notes/a", "cp notes/a notes/hooks/post-commit", "cp notes/a notes/later", "cp notes/a 'notes/a\\b/post-commit'",
       "git fetch", "prettier --write notes/a",
     ]) {
       expect(await call(line, mode), line).toBe("asked, important");
