@@ -788,8 +788,8 @@ describe("what a yes does past the title", () => {
   });
 
   it("does not take a script for read while its card is not drawn, behind something else", () => {
-    let resized = (): void => undefined;
-    vi.stubGlobal("ResizeObserver", class { constructor(told: () => void) { resized = told; } observe(): void {} unobserve(): void {} disconnect(): void {} });
+    const watching = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class { constructor(private readonly told: () => void) {} observe(): void { watching.add(this.told); } unobserve(): void {} disconnect(): void { watching.delete(this.told); } });
     const height = { scroll: 0, client: 0 };
     const heights = [vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => height.scroll), vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height.client)];
     ask("cron.set_check", { id: 3, skill: "look", script: "line();\n".repeat(90), tables: "none", hash: "ab" });
@@ -797,7 +797,7 @@ describe("what a yes does past the title", () => {
     const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });
     const show = (scroll: number, client: number): void => {
       Object.assign(height, { scroll, client });
-      act(() => resized());
+      act(() => { for (const told of [...watching]) told(); });
     };
     expect(approve().disabled).toBe(true);
     show(900, 180);
