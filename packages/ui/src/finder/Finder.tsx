@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
 
-import { BulkBar, DownloadIcon, EmptyState, FilterBar, IconButton, ListLayout, MoreIcon, toast, useChoice, useListKeys, useOverlayScroll, usePaneMode, type ChipOption, type OverflowItem } from "@kos/kit";
+import { BulkBar, DownloadIcon, EmptyState, FilterBar, IconButton, ListLayout, type MenuAbout, MoreIcon, toast, useChoice, useListKeys, useOverlayScroll, usePaneMode, type ChipOption, type OverflowItem } from "@kos/kit";
 
 import { api, type Attachment, type DirEntry, type FileSearch, type Project } from "../api.js";
 import { useBackCloses } from "../backcloses.js";
@@ -211,7 +211,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const hostFinder = useHostFinder();
   /** What the pane shows over the list, asked for: Info, or the file a finger tapped. */
   const [info, setInfo] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[]; label: string } | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[]; label: string; about?: MenuAbout } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [dragged, setDragged] = useState<ReadonlySet<string>>(new Set());
   const [moving, setMoving] = useState<string[] | null>(null);
@@ -772,7 +772,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           },
         ];
     const last = items.findIndex((item) => item.danger);
-    setMenu({ at, items: last < 0 ? [...items, ...select] : [...items.slice(0, last), ...select, ...items.slice(last)], label: `Actions for ${entry.name}` });
+    setMenu({ at, items: last < 0 ? [...items, ...select] : [...items.slice(0, last), ...select, ...items.slice(last)], label: `Actions for ${entry.name}`, about: { name: entry.name, mark: <FileIcon name={entry.name} kind={entry.kind} size={20} /> } });
   };
   const h: RowHandlers = {
     hold: holdRow,

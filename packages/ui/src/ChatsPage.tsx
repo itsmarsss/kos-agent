@@ -2258,7 +2258,7 @@ export function ChatsPage({
   const heldChat = useHeldMenu((id) => {
     const c = conversations.find((each) => each.id === id);
     if (!c) return undefined;
-    return { label: c.title, items: heldItems([{ label: "Open", act: () => onOpen(c.id) }, ...chatItems(c)]), rows: chatDelete(c) };
+    return { label: c.title, mark: c.role ? <Face seed={c.role} look={c.face ?? {}} size={28} label="" /> : <ChatIcon size={18} />, items: heldItems([{ label: "Open", act: () => onOpen(c.id) }, ...chatItems(c)]), rows: chatDelete(c) };
   });
 
   const endBrowsing = (c: Conversation): Promise<unknown> => api.endBrowsing(c.id).then(() => onChanged());

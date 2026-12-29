@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactElement, type React
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, useDismiss, useFocusTrap, Leaves } from "@kos/kit";
+import { ease, useDismiss, useFocusTrap, useMenuSheet, Leaves } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 import { offOwnLayer } from "./navhistory.js";
@@ -169,6 +169,8 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
   const button = useRef<HTMLButtonElement>(null);
   const { at, open, toggle, close, wrap, pop } = useAnchoredPop({ width: 280, height: 96 }, button);
   const textId = useId();
+  /** On a phone, a menu's row asks in the menu's own sheet, in place of its rows. */
+  const sheet = useMenuSheet(at !== null);
   // A modal choice while it is up: the keys stay in it, and go back to the button as it shuts.
   useFocusTrap(pop, at !== null, { onEscape: close });
   // Over a drawer, one Back takes the question away and leaves the drawer.
@@ -183,16 +185,13 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
           {at && (
             <Leaves>
               <m.div
-                className="kos-pop confirm-pop"
+                className={sheet ? "confirm-pop" : "kos-pop confirm-pop"}
                 ref={pop}
                 role="alertdialog"
                 aria-modal="true"
                 aria-label={label}
                 aria-describedby={textId}
-                style={{ top: at.top, left: at.left }}
-                initial={{ opacity: 0, scale: 0.96, y: -4 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: -3 }}
+                {...(sheet ? { initial: { opacity: 0 }, animate: { opacity: 1 } } : { style: { top: at.top, left: at.left }, initial: { opacity: 0, scale: 0.96, y: -4 }, animate: { opacity: 1, scale: 1, y: 0 }, exit: { opacity: 0, scale: 0.97, y: -3 } })}
                 transition={ease}
               >
                 <p className="confirm-text" id={textId}>
@@ -219,7 +218,7 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
             </Leaves>
           )}
         </AnimatePresence>,
-        document.body,
+        sheet ?? document.body,
       )}
     </div>
   );

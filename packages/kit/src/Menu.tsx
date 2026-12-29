@@ -1,12 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m, useIsPresent } from "motion/react";
-
 
 import { CheckIcon } from "./icons.js";
 import { MenuMore } from "./MenuMore.js";
 import { Leaves } from "./Leaves.js";
-import { ease, float } from "./motion.js";
+import { useBackCloses } from "./backcloses.js";
+import { openLayer } from "./layers.js";
+import { ease, float, fromFoot, spring } from "./motion.js";
+import { openedByKeys } from "./useFocusTrap.js";
+import { useSheetDrag, useSheetMode } from "./sheetDrag.js";
+import { motionStill } from "./still.js";
 import { useDismiss } from "./useDismiss.js";
 
 /** One thing a menu does. */
@@ -27,6 +31,37 @@ export interface MenuItem {
   checked?: boolean;
   /** With `checked`, on or off on its own (a layer shown) rather than one of a set. */
   toggle?: boolean;
+}
+
+/** What a sheet's menu is about, over its rows: the thing's name, a line under it, and its mark where its row has one. */
+export interface MenuAbout {
+  name: string;
+  note?: string;
+  mark?: ReactNode;
+}
+
+/** A surface no wider than a phone that is a desk's all the same (KOS for Chrome's panel): its menus stay cards. */
+export const DeskMenus = createContext(false);
+
+/** The sheet a menu's rows are in, for one that asks before it acts (`useMenuSheet`). */
+const InSheet = createContext<RefObject<HTMLDivElement | null> | null>(null);
+
+/**
+ * For a row that asks once: the menu's sheet to ask in, in place of the
+ * rows, so no second one comes over it; null on a desk, where it asks beside
+ * its row. The sheet goes from the one's height to the other's.
+ */
+export function useMenuSheet(asking: boolean): HTMLElement | null {
+  const sheet = useContext(InSheet);
+  const tall = useRef(0);
+  useLayoutEffect(() => {
+    const el = sheet?.current;
+    if (!el) return;
+    const now = el.offsetHeight;
+    if (tall.current && tall.current !== now && !motionStill()) el.animate?.([{ height: `${tall.current}px` }, { height: `${now}px` }], { duration: 180, easing: "ease-out" });
+    tall.current = now;
+  }, [sheet, asking]);
+  return sheet?.current ?? null;
 }
 
 /** Which side of what opened it a menu hangs from, and which of its edges lines up with it. */
@@ -50,6 +85,8 @@ export interface MenuProps {
   align?: "start" | "end";
   /** A quiet line over the rows: what they are about. A screen reader has it from `label`. */
   head?: string;
+  /** What it is about, where it is a sheet and hangs from nothing: `head` or `label` without it. */
+  about?: MenuAbout;
   items?: MenuItem[];
   /** Rows of its own (a confirm), after the items; each a `.kos-menu-row` with a menu role. */
   children?: ReactNode;
@@ -135,13 +172,17 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  * it, Tab shuts it and goes on. A press away, a scroll that moves what it
  * hangs by (any, at a point) or a resize shuts it.
  * Taller than the window, it is as tall as the window and scrolls (`MenuMore`).
+ *
+ * On a phone it is a sheet from the foot instead, its rows flush under the
+ * name of what it is about; a press on the dimmed page, a pull down and Back
+ * shut it too.
  */
-export function Menu({ open, onClose, label, anchor, clear, at, over, side = "below", align = "end", head, items = [], children, className }: MenuProps): ReactElement {
+export function Menu({ open, onClose, label, anchor, clear, at, over, side = "below", align = "end", head, about, items = [], children, className }: MenuProps): ReactElement {
   return createPortal(
     <AnimatePresence>
       {open && (
         <Leaves back={false}>
-          <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} over={over} side={side} align={align} head={head} items={items} className={className}>
+          <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} over={over} side={side} align={align} head={head} about={about} items={items} className={className}>
             {children}
           </MenuBox>
         </Leaves>
@@ -151,8 +192,12 @@ export function Menu({ open, onClose, label, anchor, clear, at, over, side = "be
   );
 }
 
-function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "clear" | "at" | "over" | "head" | "children" | "className">): ReactElement {
+function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, about, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "clear" | "at" | "over" | "head" | "about" | "children" | "className">): ReactElement {
   const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const dim = useRef<HTMLDivElement>(null);
+  const desk = useContext(DeskMenus);
+  const sheet = useSheetMode() && !desk;
   const [spot, setSpot] = useState<{ left: number; top: number; origin: string } | null>(null);
   /** The presses down as it opened at a point: the long press that drew it under a finger, and any finger beside it. */
   const openers = useRef<Set<number>>(new Set(at !== undefined ? down.keys() : []));
@@ -181,7 +226,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
       timer = window.setTimeout(() => {
         if (held()) return;
         stop();
-        if (present.current && box.current && !box.current.contains(document.activeElement)) box.current.querySelector<HTMLElement>(ROWS)?.focus({ preventScroll: true });
+        if (present.current && box.current && !box.current.contains(document.activeElement)) (sheet ? box.current : box.current.querySelector<HTMLElement>(ROWS))?.focus({ preventScroll: true });
       }, LIFT_MS);
     }
     window.addEventListener("pointerup", lift, true);
@@ -191,19 +236,24 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
       stop();
     };
   }, []);
-  useDismiss(here, onClose, { inside: [box, ...(anchor ? [anchor] : [])], by: anchor, escape: false });
+  useDismiss(here && !sheet, onClose, { inside: [box, ...(anchor ? [anchor] : [])], by: anchor, escape: false });
+  useSheetDrag(box, here && sheet, onClose, dim);
+  useBackCloses(here && sheet, onClose);
+  // The page behind holds still, and a sheet under this one leaves it the keys.
+  useEffect(() => (here && sheet ? openLayer(() => box.current).close : undefined), [here, sheet]);
   // Measured and placed before the first paint, then the focus goes in.
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || sheet) return;
     const by = anchor?.current?.getBoundingClientRect() ?? null;
     const off = clear?.current?.getBoundingClientRect();
     setSpot(menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, over ?? (by && (off ?? by)), at, side, align));
-  }, [at?.x, at?.y]);
+  }, [at?.x, at?.y, sheet]);
   // Once placed (hidden until then, and a hidden row takes no focus), the focus goes to its first row; again when it is opened anew before it had gone.
-  const placed = spot !== null;
+  const placed = sheet || spot !== null;
   useLayoutEffect(() => {
-    if (placed && here) box.current?.querySelector<HTMLElement>(ROWS)?.focus({ preventScroll: true });
+    // A sheet a finger opened has it itself, no row lit as if it were chosen: the arrows go in from there.
+    if (placed && here) (sheet && !openedByKeys() ? box.current : box.current?.querySelector<HTMLElement>(ROWS))?.focus({ preventScroll: true });
   }, [placed, here]);
   const ticks = items.some((item) => item.checked !== undefined);
 
@@ -213,11 +263,13 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
     if (back && (box.current?.contains(document.activeElement) || document.activeElement === document.body)) anchor?.current?.focus();
   };
   const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
-    const rows = [...(box.current?.querySelectorAll<HTMLElement>(ROWS) ?? [])];
-    const now = rows.indexOf(document.activeElement as HTMLElement);
+    // A question one of its rows asks has its own keys.
+    if (e.target instanceof Element && e.target.closest("[role='alertdialog']")) return;
+    const stops = [...(box.current?.querySelectorAll<HTMLElement>(ROWS) ?? [])];
+    const now = stops.indexOf(document.activeElement as HTMLElement);
     const go = (i: number): void => {
       e.preventDefault();
-      rows[(i + rows.length) % rows.length]?.focus();
+      stops[(i + stops.length) % stops.length]?.focus();
     };
     if (e.key === "ArrowDown") go(now + 1);
     else if (e.key === "ArrowUp") go(now < 0 ? -1 : now - 1);
@@ -231,6 +283,92 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
     } else if (e.key === "Tab") shut(false);
   };
 
+  const presses = {
+    onPointerDownCapture: (e: ReactPointerEvent): void => {
+      // A pointer pressing the menu has ended whatever press of its own opened it (a mouse's right button, then its left). A first
+      // pointer of its kind doing so means no finger is down beside it, and a press of another kind still counted as down is a lift
+      // the window never heard: neither is waited for.
+      if (e.isPrimary) openers.current.clear();
+      else openers.current.delete(e.pointerId);
+      armed.current = !held();
+    },
+    onClickCapture: (e: MouseEvent): void => {
+    // A key's click (no detail) chooses. A pointer's chooses only as the end of a press begun on the menu with no opening press still
+    // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
+    // never through to the row under the menu.
+    if (e.detail === 0) return;
+    // Nor is the second click of two on what opened it, however slow, where the menu came over that.
+    if (e.detail > 1 && unclicked.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    unclicked.current = false;
+    // So does one that no pointer made (assistive tech that clicks with a detail): nothing has been pressed or lifted since it opened,
+    // and the click names no pointer. One that does is a lift that came between the press opening the menu and its being drawn.
+    if (heard === heardAtOpen.current && !(e.nativeEvent as PointerEvent).pointerType) return;
+    const mine = armed.current;
+    armed.current = false;
+    if (mine) return;
+    e.preventDefault();
+    e.stopPropagation();
+    },
+    onContextMenu: (e: MouseEvent): void => e.preventDefault(),
+  };
+  const rows = (
+    <>
+    {items.map((item, i) => (
+      <button
+        key={item.id ?? (items.filter((other) => other.label === item.label).length > 1 ? `${i}:${item.label}` : item.label)}
+        type="button"
+        role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
+        aria-checked={item.checked}
+        tabIndex={-1}
+        className={["kos-menu-row", item.danger && "is-danger", item.divided && "is-divided"].filter(Boolean).join(" ")}
+        disabled={item.disabled}
+        onClick={() => {
+          // A layer ticked on or off keeps the menu open, so the next can be ticked too.
+          if (!item.toggle) onClose();
+          item.act();
+        }}
+      >
+        {ticks && <span className="kos-menu-tick">{item.checked && <CheckIcon size={13} title="" />}</span>}
+        {item.hint ? (
+          <span className="kos-menu-label kos-menu-label--hint">
+            <span>{item.label}</span>
+            <small className="kos-menu-hint">{item.hint}</small>
+          </span>
+        ) : (
+          <span className="kos-menu-label">{item.label}</span>
+        )}
+        {item.keys && <kbd className="kos-menu-keys">{item.keys}</kbd>}
+      </button>
+    ))}
+    {children}
+    </>
+  );
+  if (sheet) {
+    const { name, note, mark } = about ?? { name: head ?? label };
+    return (
+      <div className="kos-menu-over kos-pop" {...presses}>
+        <m.div ref={dim} className="kos-menu-dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => shut(true)} />
+        <m.div ref={box} className="kos-menu kos-menu--sheet kos-sheet" role="menu" aria-label={label} tabIndex={-1} variants={fromFoot} initial="hidden" animate="show" exit="hidden" transition={spring} onKeyDown={keys}>
+          <div className="kos-menu-about" aria-hidden="true">
+            {mark && <span className="kos-menu-mark">{mark}</span>}
+            <div>
+              <p>{name}</p>
+              {note && <small>{note}</small>}
+            </div>
+          </div>
+          <div ref={list} className="kos-menu-list">
+            <MenuMore way="up" box={list} />
+            <InSheet.Provider value={box}>{rows}</InSheet.Provider>
+            <MenuMore way="down" box={list} />
+          </div>
+        </m.div>
+      </div>
+    );
+  }
   return (
     <m.div
       ref={box}
@@ -244,36 +382,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
       exit="hidden"
       transition={ease}
       onKeyDown={keys}
-      onPointerDownCapture={(e) => {
-        // A pointer pressing the menu has ended whatever press of its own opened it (a mouse's right button, then its left). A first
-        // pointer of its kind doing so means no finger is down beside it, and a press of another kind still counted as down is a lift
-        // the window never heard: neither is waited for.
-        if (e.isPrimary) openers.current.clear();
-        else openers.current.delete(e.pointerId);
-        armed.current = !held();
-      }}
-      onClickCapture={(e) => {
-        // A key's click (no detail) chooses. A pointer's chooses only as the end of a press begun on the menu with no opening press still
-        // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
-        // never through to the row under the menu.
-        if (e.detail === 0) return;
-        // Nor is the second click of two on what opened it, however slow, where the menu came over that.
-        if (e.detail > 1 && unclicked.current) {
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-        unclicked.current = false;
-        // So does one that no pointer made (assistive tech that clicks with a detail): nothing has been pressed or lifted since it opened,
-        // and the click names no pointer. One that does is a lift that came between the press opening the menu and its being drawn.
-        if (heard === heardAtOpen.current && !(e.nativeEvent as PointerEvent).pointerType) return;
-        const mine = armed.current;
-        armed.current = false;
-        if (mine) return;
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-      onContextMenu={(e) => e.preventDefault()}
+      {...presses}
     >
       <MenuMore way="up" box={box} />
       {head && (
@@ -281,34 +390,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
           {head}
         </p>
       )}
-      {items.map((item, i) => (
-        <button
-          key={item.id ?? (items.filter((other) => other.label === item.label).length > 1 ? `${i}:${item.label}` : item.label)}
-          type="button"
-          role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
-          aria-checked={item.checked}
-          tabIndex={-1}
-          className={["kos-menu-row", item.danger && "is-danger", item.divided && "is-divided"].filter(Boolean).join(" ")}
-          disabled={item.disabled}
-          onClick={() => {
-            // A layer ticked on or off keeps the menu open, so the next can be ticked too.
-            if (!item.toggle) onClose();
-            item.act();
-          }}
-        >
-          {ticks && <span className="kos-menu-tick">{item.checked && <CheckIcon size={13} title="" />}</span>}
-          {item.hint ? (
-            <span className="kos-menu-label kos-menu-label--hint">
-              <span>{item.label}</span>
-              <small className="kos-menu-hint">{item.hint}</small>
-            </span>
-          ) : (
-            <span className="kos-menu-label">{item.label}</span>
-          )}
-          {item.keys && <kbd className="kos-menu-keys">{item.keys}</kbd>}
-        </button>
-      ))}
-      {children}
+      {rows}
       <MenuMore way="down" box={box} />
     </m.div>
   );

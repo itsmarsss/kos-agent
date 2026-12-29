@@ -4,7 +4,7 @@ import { AnimatePresence, m } from "motion/react";
 
 import { ChevronDown, ChevronLeft, MoreIcon, PlusIcon, SearchIcon } from "./icons.js";
 import { Count, IconButton, type DotState } from "./kit.js";
-import { Menu, menuPlace, type MenuItem } from "./Menu.js";
+import { Menu, menuPlace, type MenuAbout, type MenuItem } from "./Menu.js";
 import { ease, float } from "./motion.js";
 import { SearchField } from "./PageParts.js";
 import { Leaves } from "./Leaves.js";
@@ -229,7 +229,7 @@ export function PageBar(props: PageBarProps): ReactElement {
             <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} autoFocus={searchOpen} onBlur={() => setSearchOpen(false)} {...(props.search.onEscape ? { onKeyDown: searchEscape(props.search) } : {})} />
           ))}
         {props.actions}
-        {(items.length > 0 || props.menuRows) && <OverflowMenu items={items}>{props.menuRows}</OverflowMenu>}
+        {(items.length > 0 || props.menuRows) && <OverflowMenu items={items} about={{ name: props.title, mark: props.mark }}>{props.menuRows}</OverflowMenu>}
         <InNarrowBar.Provider value={narrow}>{props.primary}</InNarrowBar.Provider>
       </div>
     </header>
@@ -308,7 +308,7 @@ export function StatusChip({ tone, word, exact, onOpen, inPage = false, quiet = 
 }
 
 /** The ⋯ and the menu it opens: the page's verbs that are not on the row. */
-export function OverflowMenu({ items, label = "More", children }: { items: MenuItem[]; label?: string; children?: ReactNode }): ReactElement {
+export function OverflowMenu({ items, label = "More", about, children }: { items: MenuItem[]; label?: string; about?: MenuAbout; children?: ReactNode }): ReactElement {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -316,7 +316,7 @@ export function OverflowMenu({ items, label = "More", children }: { items: MenuI
       <IconButton ref={button} className="page-bar-more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <MoreIcon title="" />
       </IconButton>
-      <Menu open={open} onClose={() => setOpen(false)} label={label} anchor={button} items={items}>
+      <Menu open={open} onClose={() => setOpen(false)} label={label} anchor={button} items={items} {...(about ? { about } : {})}>
         {children}
       </Menu>
     </>
