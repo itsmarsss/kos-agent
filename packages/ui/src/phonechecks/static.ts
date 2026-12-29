@@ -47,7 +47,7 @@ function files(dir: string, keep: (name: string) => boolean): string[] {
 }
 
 const sheets = (roots = ROOTS): string[] => roots.flatMap((root) => files(join(REPO, root), (n) => n.endsWith(".css")));
-const sources = (roots = ROOTS): string[] => roots.flatMap((root) => files(join(REPO, root), (n) => /\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) && n !== "chrometest.ts"));
+const sources = (roots = ROOTS): string[] => roots.flatMap((root) => files(join(REPO, root), (n) => /\.tsx?$/.test(n) && !/\.(test|fixture)\.tsx?$/.test(n) && n !== "chrometest.ts"));
 const named = (path: string): string => relative(REPO, path);
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
 
