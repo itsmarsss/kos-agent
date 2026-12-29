@@ -2873,14 +2873,14 @@ export async function handleApiRequest(
     if (body.create === true && kernel.roles.exists(parsed.name)) {
       return { status: 409, body: nameRefusal({ problem: "taken", message: `There is already a blob called “${parsed.name}”. Pick another name, or edit that one.` }) };
     }
-    const was = kernel.roles.get(parsed.name);
-    // A page from before None was kept says nothing of the tools for None and for Everything alike: it may not give a limited blob them all.
-    if (was?.tools && body.tools === undefined) {
-      return { status: 409, body: { error: "This page is older than KOS, so its tools can't be saved from here. Reload the page and save again." } };
+    // A page from before None was kept says nothing of the tools, for None and for Everything alike: neither is guessed.
+    if (body.tools === undefined) {
+      return { status: 409, body: { error: "This page is older than KOS, so it can't save a blob. Reload the page and save again." } };
     }
     try {
       // Whose it is stays as it was: an edit hands no blob over, whatever the page sent.
       const { project, ...edited } = parsed;
+      const was = kernel.roles.get(parsed.name);
       const owner = was ? was.project : project;
       const record = kernel.roles.write({ ...edited, ...(owner ? { project: owner } : {}) });
       kernel.ensureAgentConversation(parsed.name);
@@ -4651,7 +4651,7 @@ function parseRoleInput(body: Record<string, unknown>): Role | FieldRefusal | st
   if (!description) return "say what it is for";
   const brief = typeof body.brief === "string" ? body.brief.trim() : "";
   if (!brief) return "a brief is required";
-  // None is an empty list; null, or nothing said of it, is every tool.
+  // None is an empty list; null is every tool.
   let tools: string[] | undefined;
   try {
     tools = givenScope(typeof body.tools === "string" ? body.tools.split(",").map((t) => t.trim()).filter(Boolean) : (body.tools ?? undefined));

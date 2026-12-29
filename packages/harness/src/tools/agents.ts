@@ -83,9 +83,9 @@ function optional(input: Record<string, unknown>, key: string): string | undefin
 
 /** The families given; an empty list is none, and undefined is every tool. Not given, it is what the blob had. */
 function toolsOf(raw: unknown, was: RoleRecord | undefined): string[] | undefined {
-  const items = givenScope(raw);
-  if (!items) return was?.tools;
-  return items.length === 1 && items[0] === "all" ? undefined : items;
+  if (Array.isArray(raw) && raw.length === 1 && raw[0] === "all") return undefined;
+  if (raw === undefined) return was?.tools;
+  return givenScope(raw);
 }
 
 /**

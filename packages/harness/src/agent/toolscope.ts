@@ -10,7 +10,7 @@ const isScope = (raw: unknown): raw is string[] => Array.isArray(raw) && raw.eve
 /** A list as a caller gives it. `undefined` is no list; each caller says what that is to it. */
 export function givenScope(raw: unknown, name = "tools"): string[] | undefined {
   if (raw === undefined) return undefined;
-  if (!isScope(raw)) throw new Error(`${name} is a list of tool families; an empty list is no tools at all`);
+  if (!isScope(raw) || raw.includes("all")) throw new Error(`${name} is a list of tool families: leave it out for every tool; an empty list is no tools at all`);
   return raw.map((f) => f.trim());
 }
 
