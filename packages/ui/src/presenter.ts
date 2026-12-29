@@ -117,3 +117,7 @@ export function followDeck(f: Follow, want: number, seen: number, went: number |
   if (went === null || went === f.seq) return { follow: { ...f, told: seen }, moved: seen };
   return { follow: f };
 }
+
+/** On the page's root while a deck is presented from it: the page holds still, and its own keys (search, the key list) do nothing. */
+export const PRESENTING = "has-presenter";
+export const presenting = (): boolean => document.documentElement.classList.contains(PRESENTING);

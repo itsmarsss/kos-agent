@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactEl
 import { createPortal } from "react-dom";
 
 import type { PageSummary } from "./api.js";
-import { clampSlide, clockElapsed, clockRunning, clockWords, followDeck, moveSlide, pauseClock, presenterKey, resetClock, resumeClock, slideAfter, startClock, unfollowed, type Follow } from "./presenter.js";
+import { clampSlide, clockElapsed, clockRunning, clockWords, followDeck, moveSlide, pauseClock, PRESENTING, presenterKey, resetClock, resumeClock, slideAfter, startClock, unfollowed, type Follow } from "./presenter.js";
 import { openAudience, presentLink, type PresentLink } from "./presentlink.js";
 import { ArtifactPage, type ArtifactHandle, type DeckView } from "./widgets/ArtifactPage.js";
 
@@ -215,9 +215,9 @@ export function DeckPresenter({ record, page, start, count: told, session, audie
     const app = document.getElementById("root");
     app?.setAttribute("inert", "");
     root.current?.focus();
-    document.documentElement.classList.add("has-presenter");
+    document.documentElement.classList.add(PRESENTING);
     return () => {
-      document.documentElement.classList.remove("has-presenter");
+      document.documentElement.classList.remove(PRESENTING);
       app?.removeAttribute("inert");
       if (before?.isConnected && before !== document.body) before.focus();
     };
