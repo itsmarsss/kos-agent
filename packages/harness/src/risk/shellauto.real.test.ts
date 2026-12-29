@@ -189,6 +189,34 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
     });
   });
 
+  /** Each option of these programs with each value before a file, as the next word and stuck to it: an entry with the wrong arity takes the file for another word than the program does. The lines that lost one. */
+  const swept = (programs: readonly (readonly [string, Program])[], again: () => void): string[] => {
+    const values = LINES > 1_500 ? ["a", "1", "--", "-", "-oimportant.txt", "--output=important.txt"] : ["a"];
+    const files = (): Map<string, string> => new Map([...held()].filter(([path]) => !path.startsWith(".git/")));
+    const before = files();
+    const harmed: string[] = [];
+    for (const [name, program] of programs) {
+      for (const option of program.grammar?.options.keys() ?? []) {
+        for (const value of values) {
+          for (const line of [`${name} ${option} ${value} important.txt`, `${name} ${option}${option.startsWith("--") ? "=" : ""}${value} important.txt`]) {
+            if (!plain(line) && !isReadOnlyCommand(line, { gitHeld: true })) continue;
+            run(["/bin/sh"], line);
+            const gone = lost(before, files());
+            if (gone.length === 0) continue;
+            harmed.push(`${line} lost ${gone.join(", ")}`);
+            again();
+          }
+        }
+      }
+    }
+    return harmed;
+  };
+
+  it("loses nothing by any option of the table, a value after it", { timeout: 1_800_000 }, () => {
+    lay();
+    expect(swept(TABLED, lay)).toEqual([]);
+  });
+
   it("removes and changes nothing that was there", { timeout: 1_800_000 }, () => {
     lay();
     const before = held();
@@ -243,6 +271,13 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       const blobs = ["important.txt", "new"].map((path) => [path, git("hash-object", path)] as const);
       expect(branches).toHaveLength(3);
 
+      const again = (): void => {
+        rmSync(real, { recursive: true, force: true });
+        cpSync(kept, real, { recursive: true });
+      };
+      expect(swept(Object.entries(GIT).flatMap(([name, program]) => (program.acts ? [] : [[`git ${name}`, program] as const])), again)).toEqual([]);
+      again();
+
       const seen = new Set<string>();
       const harmed: string[] = [];
       for (let n = 0; n < GIT_LINES_MADE; n++) {
@@ -257,8 +292,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
           ...blobs.filter(([path, was]) => git("hash-object", path) !== was && git("cat-file", "-t", was) !== "blob").map(([path]) => path),
         ];
         if (bad.length) harmed.push(`${JSON.stringify(line)} lost ${bad.join(", ")}`);
-        rmSync(real, { recursive: true, force: true });
-        cpSync(kept, real, { recursive: true });
+        again();
       }
       console.log(`${seen.size} git lines judged plain and run`);
       expect(harmed).toEqual([]);
