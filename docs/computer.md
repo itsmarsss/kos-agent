@@ -721,6 +721,13 @@ of every ask, which it opens. Deny is offered everywhere. The opened card
 draws what the title cannot hold as `blocks`, a long one with how much more
 there is and a press that opens it in place.
 
+**A key's yes.** On the Mac, Return on a card reached by Tab, and Return or
+Space on the menu's Approve, approve only where KOS says a key may (the ask's
+`barred` is null), and `chat.decide` then carries `"keyed": true` for KOS to
+judge again. Where `barred` says why not, or nothing is said, Return on the
+card goes to its Approve button and approves nothing, and the menu's opens the
+card. A key's yes KOS refuses brings the ask back.
+
 **Settled.** However an ask settles (decided anywhere, or lapsed), each phone
 it was pushed to gets a background push, `apns-push-type: background`,
 `apns-priority: 5`, `{ "aps": { "content-available": 1 }, "kos": {
