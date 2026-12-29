@@ -99,9 +99,9 @@ function say(): boolean {
   return true;
 }
 
-/** Something at the top comes, goes or moves: the strip follows it each frame until it has held still a while. */
-export function followTop(): void {
-  if (!following) return;
+/** Something at the top comes, goes or is pulled: the strip follows it each frame until it has held still a while. Given what moves, only where that is or holds something handed in. */
+export function followTop(moving?: Node): void {
+  if (!following || (moving && ![...grounds].some((el) => moving.contains(el)))) return;
   followUntil = performance.now() + SETTLE_MS;
   still = 0;
   if (frame) return;
@@ -154,16 +154,14 @@ export function setPageGround(hex: string): void {
 export function startTopStrip(): () => void {
   following = true;
   say();
-  // A finger pulling a sheet lightens its dim; a drawer that opens by a transition says so itself.
-  const moved = (): void => void (grounds.size > 0 && followTop());
-  const passive = { passive: true, capture: true } as const;
-  window.addEventListener("resize", moved);
-  document.addEventListener("transitionrun", moved, passive);
-  document.addEventListener("touchmove", moved, passive);
+  const resized = (): void => followTop();
+  // A drawer that comes and goes by a transition of its own; not a row's hover, which moves nothing at the top.
+  const run = (e: Event): void => followTop(e.target as Node);
+  window.addEventListener("resize", resized);
+  document.addEventListener("transitionrun", run, true);
   return () => {
-    window.removeEventListener("resize", moved);
-    document.removeEventListener("transitionrun", moved, passive);
-    document.removeEventListener("touchmove", moved, passive);
+    window.removeEventListener("resize", resized);
+    document.removeEventListener("transitionrun", run, true);
     cancelAnimationFrame(frame);
     frame = 0;
     following = false;

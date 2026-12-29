@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readColour, setPageGround, startTopStrip, topGround } from "./topstrip.js";
+import { followTop, readColour, setPageGround, startTopStrip, topGround } from "./topstrip.js";
 
 /** The strip at the window's top (topstrip.ts): what each thing handed in comes to there. In a real Chrome: phonechecks/topstrip.chrome.test.ts. */
 
@@ -65,12 +65,27 @@ describe("the strip at the window's top", () => {
     dim.off();
   });
 
+  it("is left alone by a row's hover and a finger's scroll, with a menu standing ready off the side", async () => {
+    const menu = cover("background-color: rgb(0, 0, 0)", { left: -900, width: 800 });
+    const row = document.createElement("div");
+    document.body.append(row);
+    await frames();
+    const asked = vi.spyOn(globalThis, "requestAnimationFrame");
+    row.dispatchEvent(new Event("transitionrun", { bubbles: true }));
+    row.dispatchEvent(new Event("touchmove", { bubbles: true }));
+    expect(asked).not.toHaveBeenCalled();
+    menu.el.dispatchEvent(new Event("transitionrun", { bubbles: true }));
+    expect(asked).toHaveBeenCalled();
+    asked.mockRestore();
+    menu.off();
+  });
+
   it("lightens with a dim under a finger's pull", async () => {
     const dim = cover("background-color: rgb(0, 0, 0)");
     await frames();
     expect(strip()).toBe("#000000");
     dim.el.style.filter = "opacity(0.5)";
-    document.dispatchEvent(new Event("touchmove"));
+    followTop(dim.el);
     await frames();
     expect(strip()).toBe("#808080");
     dim.off();
