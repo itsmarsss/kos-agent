@@ -145,6 +145,33 @@ describe.skipIf(!CHROME)("what is over the page, coming and going, in a real Chr
     expect(left).toEqual({ drawn: true, under: true, focus: false });
   }, 60_000);
 
+  it("gives a menu opened again before it had gone the focus, so its keys work", async () => {
+    await driver.viewport({ name: "desktop", width: 1280, height: 844 });
+    await driver.open(`${host.base}/?n=${Math.random()}#/files`);
+    const rows = await driver.evaluate<{ leaving: boolean; first: boolean; second: boolean; shut: boolean }>(`(async () => {
+      const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); };
+      const opener = () => document.querySelector("main button[aria-label^='More']");
+      for (let i = 0; i < 300 && !opener(); i++) await new Promise((r) => setTimeout(r, 40));
+      const key = (key) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      const rows = () => [...document.querySelectorAll(".kos-menu [role^=menuitem]:not(:disabled)")];
+      opener().focus();
+      opener().click();
+      await frames(20);
+      key("Escape");
+      await frames(2);
+      const leaving = !!document.querySelector("[data-leaving] > .kos-menu");
+      opener().click();
+      await frames(3);
+      const first = document.activeElement === rows()[0];
+      key("ArrowDown");
+      const second = document.activeElement === rows()[1];
+      key("Escape");
+      await frames(1);
+      return { leaving, first, second, shut: !document.querySelector(".kos-leaves:not([data-leaving]) > .kos-menu") };
+    })()`);
+    expect(rows).toEqual({ leaving: true, first: true, second: true, shut: true });
+  }, 60_000);
+
   it("is there and gone at once when asked to move less", async () => {
     await driver.reducedMotion(true);
     try {

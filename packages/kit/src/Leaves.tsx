@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactElement, type ReactNode, type SyntheticEvent } from "react";
+import { useInsertionEffect, useLayoutEffect, useRef, type ReactElement, type ReactNode, type SyntheticEvent } from "react";
 import { useIsPresent } from "motion/react";
 
 import { openerOf, restoreFocus } from "./useFocusTrap.js";
@@ -18,11 +18,18 @@ export function Leaves({ children, back = true }: { children: ReactNode; back?: 
   const here = useIsPresent();
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  // Opened again before it had gone: let go before what is in it asks for the focus, which its own layout effects do ahead of this one's.
+  useInsertionEffect(() => {
+    if (here) box.current?.removeAttribute("inert");
+  }, [here]);
   useLayoutEffect(() => {
     const el = box.current!;
-    if (here) opener.current = openerOf(el);
-    else if (back && el.contains(document.activeElement)) restoreFocus(opener.current);
-    el.toggleAttribute("inert", !here);
+    if (here) {
+      opener.current = openerOf(el);
+      return;
+    }
+    if (back && el.contains(document.activeElement)) restoreFocus(opener.current);
+    el.setAttribute("inert", "");
   }, [here]);
   // A script's click and an event already under way are not stopped by `inert`.
   const stop = here

@@ -21,7 +21,7 @@ const MAY: Record<string, string> = {
   "ArtifactsPage.tsx: ArtifactViewer > Drawer, drawn only if record": "the versions of an artifact, once there is one",
   "ArtifactsPage.tsx: ArtifactsPage > NewArtifactDialog, drawn only if onAsked": "a place with no way to make one",
   "ChatHead.tsx: ChatHead > AnimatePresence, drawn only if not who": "a line of the head, not over the page",
-  "ChatsPage.tsx: ChatsPage > AnimatePresence, drawn only if narrow && !agent && !project": "the chats as a sheet, where the list has no room",
+  "ChatsPage.tsx: ChatsPage > AnimatePresence, drawn only if narrow && !agent && !project": "the chats as a sheet, where the list has no room; not mended yet: a project chosen in it swaps the whole page, and the sheet goes with it at once",
   'ChatsPage.tsx: ChatsPage > Modal, drawn only if not !active, not !active && (project || agent), not !active && stray === "gone", not !active && loading && (activeId || project || agent)': "an open chat's, gone with the chat",
   "ChatsPage.tsx: ChatsPage > NewProjectDialog, drawn only if onCreateProject": "a place with no way to make one",
   'ChatsPage.tsx: ChatsPage > UndoSheet, drawn only if not !active, not !active && (project || agent), not !active && stray === "gone", not !active && loading && (activeId || project || agent)': "an open chat's, gone with the chat",
