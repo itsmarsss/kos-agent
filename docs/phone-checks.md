@@ -17,50 +17,72 @@ those.
 
 - A violation the baseline does not record fails. Fix it; the baseline is
   not where a new one goes.
-- A violation the baseline records that is no longer found fails too, with
-  a message to regenerate. So the list never says more than is true.
-- Regenerating may only shorten the list. `phone:baseline` writes what is
-  found less anything new, and still fails on what is new.
+- A violation the baseline records that is no longer found fails too, and
+  names the lines to take out. So the list never says more than is true.
+- Taking lines out is all an ordinary change does to a baseline: by hand,
+  from what the failed check printed, or with `phone:baseline`, which writes
+  what is found less anything new and still fails on what is new.
 
 ```
-pnpm --filter @kos/ui phone:check            # run every phone check
-pnpm --filter @kos/ui phone:baseline         # write the shorter baselines
-pnpm --filter @kos/ui phone:baseline:reset   # write whatever is found
-pnpm --filter @kos/ui phone:webkit           # Safari's engine against Chrome
+pnpm --filter @kos/ui phone:check       # every phone check; the scan is judged on Linux only
+pnpm --filter @kos/ui phone:look        # the scan on this machine, written beside it, judged by nothing
+pnpm --filter @kos/ui phone:baseline    # write the shorter baselines (the scan's: on Linux)
+PHONE_BASELINE=reset:alignment pnpm --filter @kos/ui phone:baseline
+pnpm --filter @kos/ui phone:webkit      # Safari's engine against Chrome
 ```
 
-The whole run takes about four minutes, nearly all of it the scan.
+`reset:` and the checks by name (a few, by commas) writes whatever is found
+for those and for no other. It is for the day the ground moves under one
+list: a page added, the made-up host's data changed, a redesign merged.
+There is no word for all of them. Every added line in its diff is a
+violation someone is accepting, and is read as one.
 
-`phone:baseline:reset` is for the day the ground moves under the list: a
-page added, the made-up host's data changed, a redesign merged. It records
-new violations as readily as old ones, so its diff is read line by line in
-review: every added line is a violation someone is accepting.
+A violation is a line of words with no line number and no measure that
+follows the type, so an unrelated edit does not change it.
 
-A violation is a line of words with no line number and no pixel that is not
-its point, so an unrelated edit does not change it.
+A run in CI says how many each check still accepts, against `main`'s, in the
+`static` job's summary (`scripts/ci/phonecounts.mjs`).
+
+### What no baseline accepts
+
+- **Broken**: a page that crashed, a widget that failed, or a read the
+  made-up host has no answer for (`{}` is not a page). Add the answer to
+  `answers.json`, made up in the shape the host sends.
+- **Empty**: a page with no row or no words, at a desk or on a phone.
+- **Emptied**: a page showing less than half the rows or words that
+  `baseline/shown.json` has for it. A page that lost its content loses its
+  violations with it, and would pass. More than was recorded is no failure.
+  Only `PHONE_BASELINE=reset:shown` writes that file.
+
+While a page is any of these, no list is judged and none is written.
 
 ## The scan (`phonescan.chrome.test.ts`)
 
 A real Chrome opens every page at 1280 x 800 and at 390 x 844 with a coarse
 pointer, dark theme, against the made-up host `phonetaps.chrome.test.ts`
 uses (`phonetaps.fixture.json`, the clock pinned to its day; `answers.json`
-holds the few reads that host has no answer for). `probe.ts` is
-bundled beside the dashboard and measures from inside the page. One entry
-per page goes into `phonescan.baseline.<platform>.json`: `violations` (what
-the ratchet holds) and `seen` (what was measured and is not judged).
+holds the reads that host has no answer for). `probe.ts` is bundled beside
+the dashboard and measures from inside the page. The pages are split over
+`phonescan1` to `phonescan3.chrome.test.ts` (`PARTS` in `pages.ts`), so CI's
+Chrome shards share them; they run when those shards do.
+
+Each check has a file, `baseline/<check>.json`: page, to its violations.
+There is one baseline, made by the Chrome and the fonts of CI's Linux runner,
+and it is judged there alone. A scan on a Mac is for looking.
 
 | Check | What it guards | A violation |
 |---|---|---|
 | `lostText` | Words a desk shows that a phone still holds and hides: `display: none`, `visibility: hidden`, no size, clipped to nothing, transparent, off the page, or `aria-hidden` with no seen copy. Marks with no letter or digit are passed over. | `"Halted" (display-none)` |
-| `scrollers` | One scroller to a phone screen. Each row's parent is made long for an instant and whatever then scrolls on the way to the root is counted, with the document; so a scroller that only shows with a long list is still found. | `scrolls: div.cal-grid-scroll` for each, when there is more than one |
-| `hiddenFocusable` | A control a key still lands on that is not seen. | `button.list-row-more "More" (clipped)` |
-| `alignment` | Every row starts and ends on the page's gutter (`--page-gutter`). A row is the widest thing round a text that is most of the page across and no taller than 100 px. Its left x is its first text's; its right x is the end of whatever starts in its far half. | `left x=54`, one line for each distinct x more than 1 px off |
-| `smallTaps` | Nothing to press is under 44 px, counting the `::after` box round it. Fields and links in a line of words are passed over, as in `phonetaps.chrome.test.ts`. | `button.chip "Auto" 38x44` |
+| `scrollers` | One scroller to a phone screen. Each row's parent is made long for an instant and whatever then scrolls on the way to the root is counted, with the document (a page's head is not a row); so a scroller that only shows with a long list is still found. | `scrolls: div.cal-grid-scroll` for each, when there is more than one |
+| `hiddenFocusable` | A control a key still lands on that is not seen. One that shows itself when the key lands is none: it comes into view, or what it belongs to is ringed (a row whose More button is a screen reader's). | `a.side-link "Chats" (off-screen)` |
+| `alignment` | Every row starts and ends on the page's gutter (`--page-gutter`). A row is the widest thing round a text that is most of the page across and no taller than 100 px. Its left x is its first text's, unless that is set from the centre or the right; its right x is the end of the control or picture it ends in. Where words end follows the type and is not judged. | `left x=54`, one line for each distinct x more than 1 px off |
+| `smallTaps` | Nothing to press is under 44 px, counting the `::after` box round it. Fields and links in a line of words are passed over, as in `phonetaps.chrome.test.ts`. | `button.chip "Auto" under 44 wide`, one line for each such button |
 | `overflow`, `desktopOverflow` | Nothing is wider than the window, and no words run past the nearest thing that cuts them unless it says so with an ellipsis, a line clamp or a fade. | `section.settings-card cuts "OAuth client JSON" with no ellipsis` |
-| `transitions` | A change of screen arrives with a transition, and `prefers-reduced-motion: reduce` stops it moving. Driven on every page with no knowledge of it: the route changing, then the first tab not chosen, the first menu button, the first row, the first control that opens a dialog. | `row: sheet arrives with no transition`, `menu: menu still moves under reduced motion` |
+| `transitions` | A change of screen arrives with a transition, and `prefers-reduced-motion: reduce` stops it moving. Driven on every page with no knowledge of it: the route changing, then the first tab not chosen, the first menu button, the first row, the first control that opens a dialog, each the first a finger could reach; a press that changes nothing is told. | `row: sheet arrives with no transition`, `menu: menu still moves under reduced motion` |
 
-The shell's own lost text and unseen controls (everything outside `<main>`)
-are told once, under `(shell)`, not on every page.
+The shell (everything outside `<main>`) is Home's, told once under
+`(shell)`. What another page hides of it that Home does not is told under
+that page, as `shell: ...`.
 
 How a transition is seen: what entered the screen is watched for 700 ms.
 `transitionrun` and `animationstart` on it, `document.getAnimations()`
@@ -68,14 +90,12 @@ How a transition is seen: what entered the screen is watched for 700 ms.
 opacity sampled every 16 ms; three or more boxes on the way in is a move,
 three or more opacities a fade. Only place, size and opacity count: a
 colour answering a press is not an arrival. Under reduced motion a fade
-that stays is not a violation (nothing moves); it is noted in `seen`.
+that stays is not a violation (nothing moves); it is noted in what `phone:look` writes.
 
-The baseline is one file per platform because type is: a control's width
-and where a line of words ends follow the fonts the machine has. The scan
-is enforced where a baseline for the platform exists and skipped elsewhere.
-Today that is macOS; CI runs on Linux, so there the scan is skipped until
-a Linux baseline is written on the runner (`phone:baseline:reset` there,
-and the file committed).
+## The settings search (`settingsfound.chrome.test.ts`)
+
+Every entry of the settings search that a desk shows is searched for and
+pressed at 375 px, and must land on something seen, or open where it lives.
 
 ## The static ratchets (`phonestatic.test.ts`)
 
@@ -85,15 +105,15 @@ No browser; they run in CI with every other test. Baseline:
 | Check | What it guards | Counted by |
 |---|---|---|
 | `widthChecks` | One module asks how wide the window is (`WIDTH_MODULES` in `static.ts`, empty until it exists). Everywhere else: `@media` with a width, every `@container`, `matchMedia(`, a width query in a string, `innerWidth`, in `packages/ui/src` and `packages/kit/src`. | file and query |
-| `phoneHides` | `display: none`, `visibility: hidden`, a height, width or font size of 0, or opacity 0, under a phone selector (`[data-phone]`, `[data-narrow]`, `.is-narrow`, `--phone`), a `max-width` query or a coarse pointer. | file, query, selector, declaration |
+| `phoneHides` | `display: none`, `visibility: hidden`, a height, width or font size of 0, or opacity 0, under a phone selector (`[data-phone]`, `[data-narrow]`, `.is-narrow`, `--phone`), a query that holds only when narrow (`max-width`, `width <= n`, `n >= width`, `not all and (min-width: n)`) or a coarse pointer. | file, query, selector, declaration |
 | `pageScrollers` | `overflow-y: auto` or `scroll` (and the `overflow` shorthand that means it) in the dashboard's own sheets, or in an inline style. The kit owns scrolling; a page that writes its own makes the second scroller. | file, selector, declaration |
 
 ## Safari's engine (`phone:webkit`)
 
-`phonewebkit.test.ts` measures every page on the phone in Chrome, then in
+`phonewebkit.chrome.test.ts` measures every page on the phone in Chrome, then in
 Playwright's WebKit with an iPhone's user agent, touch and pixel ratio in
 the same 390 x 844 window, one browser at a time, and writes where they
-disagree to `phonewebkit.report.json`: a text one engine shows and the
+disagree to `phonewebkit.report.json` (not committed): a text one engine shows and the
 other does not, a different set of scrollers, and a row or control whose
 left, width or height differs by more than 2 px (a box's top is not
 compared: a line of type a fraction taller moves everything under it). It
@@ -120,8 +140,6 @@ on the step, and a decision on what a disagreement fails.
 
 ## What the scan cannot see
 
-- A page the made-up host cannot draw fails the scan by name, with the
-  reads that had no answer: add them to `answers.json`.
 - Only what the made-up host has data for. A page with one row says
   nothing of its twentieth; a state the fixture does not hold (the vault
   locked, KOS halted, an error) is not opened.
