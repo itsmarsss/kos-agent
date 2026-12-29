@@ -268,7 +268,7 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
           await open(width, `/${name}`, `&theme=${theme}`, 700);
           const cut = await value<number>(`(() => { const t = document.querySelector(".page-bar-title-text"); return t.scrollWidth - t.clientWidth; })()`);
           expect(cut, `${name}'s title at ${width}`).toBeLessThanOrEqual(0);
-          expect(await value(`!!document.querySelector(".page-bar button[aria-label='${make}']")`), `${name}'s + at ${width}`).toBe(true);
+          expect(await value(`[...document.querySelectorAll(".page-bar .icon-btn")].some((b) => b.textContent === ${JSON.stringify(make)})`), `${name}'s + at ${width}`).toBe(true);
           await shoot(`${name}-${width}-${theme}`);
         }
   }, 120_000);
