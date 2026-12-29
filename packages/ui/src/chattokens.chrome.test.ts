@@ -35,6 +35,8 @@ describe.skipIf(!CHROME)("what a chat has used, in a real Chrome", () => {
       expect(figure.width, at).toBeGreaterThanOrEqual(44);
       expect(words.right, at).toBeLessThanOrEqual(figure.left);
       expect(words.width, at).toBeGreaterThan(90);
+      // The name's press is its own up to the figure.
+      expect(await value(`[${words.left + 60}, ${figure.left + 4}].map((x) => document.elementFromPoint(x, 28)?.closest(".chat-head-who, button")?.className)`), at).toEqual(["chat-head-who", "chat-tokens"]);
       expect(await value(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".chat-tokens-words > *")].every((e) => e.scrollWidth <= e.clientWidth + 1)`), at).toBe(true);
     }
   }, 90_000);
@@ -52,7 +54,7 @@ describe.skipIf(!CHROME)("what a chat has used, in a real Chrome", () => {
     expect(await value(`[document.querySelector(".live-tokens").textContent, document.querySelector(".chat-tokens").textContent]`)).toEqual(["3.1k new · 88.0k cached", "41.3k new700k cached"]);
     expect((await box(".live-head")).height).toBe(line.height);
     /** Whether a part of the figure is within the line. */
-    const seen = (part: string): Promise<boolean> => value(`(() => { const l = document.querySelector(".live-tokens").getBoundingClientRect(), p = document.querySelector(".live-tokens ${part}").getBoundingClientRect(); return p.top < l.bottom - 2 && p.right <= innerWidth; })()`);
+    const seen = (part: string): Promise<boolean> => value(`(() => { const l = document.querySelector(".live-tokens").getBoundingClientRect(), p = document.querySelector(".live-tokens ${part}").getBoundingClientRect(); return p.width > 0 && p.right <= l.right + 1 && p.right <= innerWidth; })()`);
     expect([await seen("b"), await seen("span")]).toEqual([true, true]);
     await value(`(document.documentElement.style.fontSize = "200%", true)`);
     await pause(50);

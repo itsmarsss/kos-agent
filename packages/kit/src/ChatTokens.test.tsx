@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TOKENS_LOOK as LOOK, type ChatTokens as Tokens } from "@kos/shared";
 
@@ -11,6 +12,8 @@ const tokens: Tokens = { chat: use(29_400, 612_000, 8_800, 6_400), turn: use(2_2
 const full: Tokens = { ...tokens, window: { used: 183_000, of: 200_000 } };
 
 describe("what a chat has used, in its head", () => {
+  afterEach(cleanup);
+
   it("is nothing before the chat has used anything", () => {
     const { container } = render(<><ChatTokens tokens={undefined} /><ChatTokens tokens={{ chat: use(0, 0, 0) }} /><TurnTokens use={undefined} /><TurnTokens use={use(0, 0, 0)} /></>);
     expect(container.innerHTML).toBe("");
