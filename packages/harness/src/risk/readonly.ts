@@ -28,7 +28,7 @@ import { callsOf, shown } from "./shellwords.js";
 const PROGRAMS: Readonly<Record<string, Program>> = { ...READERS, cd: {} };
 
 /** Nothing there to be written over: what writes at all is no read. */
-const NOWHERE = { file: () => false, folder: () => false, cwd: "." };
+const NOWHERE = { file: () => false, folder: () => false, cwd: ".", leads: (path: string) => path };
 
 /** Whether the call does nothing but read. */
 function readsOnly([name, ...args]: readonly string[]): boolean {
@@ -44,7 +44,7 @@ function readsOnly([name, ...args]: readonly string[]): boolean {
  */
 const PROTECTED = /(^|\/)(\.[^/]+|kos\.sqlite(-shm|-wal)?|profile\.json|mcp\.json|daemon\.json|locks)(\/|$)/i;
 
-export function namesProtected(arg: string): boolean {
+function namesProtected(arg: string): boolean {
   return PROTECTED.test(arg.replace(/^\.\//, ""));
 }
 
@@ -54,7 +54,7 @@ export function namesProtected(arg: string): boolean {
  * is not a hidden file; with -f the filter is a file, and every word is a
  * path. Git names a file in a revision as `<rev>:<path>`.
  */
-export function pathArgs(program: string, args: string[]): string[] {
+function pathArgs(program: string, args: string[]): string[] {
   const after = (a: string, sep: string): string => a.slice(a.indexOf(sep) + 1);
   // An option's value given as --opt=value is a path as much as a word on its own.
   const values = args.filter((a) => a.startsWith("-") && a.includes("=")).map((a) => after(a, "="));

@@ -1,10 +1,10 @@
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
-import { regexOf, secretsBesides } from "../connections/jail.js";
+import { secretsBesides } from "../connections/jail.js";
 import { RESERVED } from "../kernel/files.js";
 import { MODULES_DIR } from "../modules/workspace.js";
-import { jailedProgram, kosSecretFiles, shutHomes, type JailedCommand, type JailOptions } from "../sandbox/jail.js";
+import { jailedProgram, kosSecretFiles, regexOf, shutHomes, type JailedCommand, type JailOptions } from "../sandbox/jail.js";
 import { REPO_ROOT } from "../secrets/envpath.js";
 import { realOf } from "../secrets/vault.js";
 import { SKILLS_DIR } from "../skills/manifest.js";

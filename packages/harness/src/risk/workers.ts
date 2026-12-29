@@ -131,7 +131,7 @@ const TSC: Program = {
   grammar: grammar(
     `-b -build -v -version -h -help -d -declaration -declarationmap -emitdeclarationonly -noemit -noemitonerror -nocheck -strict -skiplibcheck -pretty -incremental -composite -force -f -verbose -dry -listfiles
      -listfilesonly -listemittedfiles -showconfig -explainfiles -diagnostics -extendeddiagnostics -traceresolution -sourcemap -inlinesourcemap -esmoduleinterop -allowjs -checkjs -resolvejsonmodule -isolatedmodules
-     -p:within -project:within -rootdir:within -baseurl:within -outdir:within -declarationdir:within -generatetrace:within -outfile:write -tsbuildinfofile:write -generatecpuprofile:write
+     -p:within -project:within -rootdir:within -baseurl:within -outdir:into -declarationdir:into -generatetrace:into -outfile:write -tsbuildinfofile:write -generatecpuprofile:write
      -t:text -target:text -m:text -module:text -moduleresolution:text -jsx:text -lib:text -types:text`,
     { whole: true, anyCase: true },
   ),
@@ -155,7 +155,7 @@ const CARGO: Program = {
   operands: "read",
   grammar: grammar(`-vqr -p=text -F=text -j=text --release --all --workspace --all-targets --all-features --no-default-features --locked --offline --frozen --verbose --quiet --lib --bins --tests --examples --benches
     --no-run --no-fail-fast --keep-going --doc --check --package=text --features=text --bin=text --test=text --example=text --profile=text --target=text --jobs=text --color=text --message-format=text --exclude=text
-    --target-dir=within`),
+    --target-dir=into`),
 };
 
 function cargo(args: readonly string[], place: Place): Verdict {
@@ -184,8 +184,8 @@ const go = (args: readonly string[], place: Place): Verdict => (["build", "test"
 
 export const WORKERS: Readonly<Record<string, Program>> = {
   // Whatever their options, they only make what is not there.
-  mkdir: { acts: true },
-  touch: { acts: true },
+  mkdir: { acts: true, own: (args) => ({ makes: args }) },
+  touch: { acts: true, own: (args) => ({ makes: args }) },
   tee: {
     acts: true,
     grammar: grammar("-ai --append --ignore-interrupts"),

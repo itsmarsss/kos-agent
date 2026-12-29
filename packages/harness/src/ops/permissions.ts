@@ -1,15 +1,13 @@
-import { lstatSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-
 import { foldName, placePath, type FileHome } from "@kos/shared";
 
 import type { AuditEntry } from "./audit.js";
 import type { Db } from "../store/db.js";
-import { hostOf, isSqlWrite, programOf, rememberable, writtenTables, type KeptPlace } from "../risk/rules.js";
+import type { Place } from "../risk/argv.js";
+import { hostOf, isSqlWrite, programOf, rememberable, writtenTables } from "../risk/rules.js";
 import { parseMentions } from "../kernel/mentions.js";
-import { outsideScratch } from "../tools/files.js";
 import { placeOnDisk } from "../tools/home.js";
 import { parseTarget } from "../tools/notify.js";
+import { shellPlace } from "../tools/shellplace.js";
 
 /**
  * Decisions the owner has made before, kept.
@@ -158,37 +156,10 @@ function reaches(tool: string, input: Record<string, unknown>, context?: Permiss
   return home !== undefined && tool.startsWith("files.") && filePaths(input).some((p) => (context?.root ? placeOnDisk(context.root, home, p) : placePath(home, p)).outside);
 }
 
-/** Where a path leads once its links are followed: from the root where it is inside, else as it is on the disk. Undefined where that cannot be told, as through a link to nothing yet. */
-function leadsTo(root: string, path: string): string | undefined {
-  const at = isAbsolute(path) ? path : join(root, path);
-  try {
-    const real = realpathSync(at);
-    const inside = relative(realpathSync(root), real);
-    return inside.split(sep)[0] === ".." ? real : inside;
-  } catch (err) {
-    const { code } = err as NodeJS.ErrnoException;
-    // Longer than any name can be: a commit's message, not a path.
-    if (code === "ENAMETOOLONG") return path;
-    if ((code !== "ENOENT" && code !== "ENOTDIR") || lstatSync(at, { throwIfNoEntry: false })) return undefined;
-    const folder = leadsTo(root, dirname(at));
-    return folder === undefined ? undefined : join(folder, basename(at));
-  }
-}
-
-/** Where a shell call runs, and what is there outside scratch, from the workspace root: nothing said where no workspace is known. */
-function shellPlace(input: Record<string, unknown>, context?: PermissionContext): KeptPlace | undefined {
-  const { home, root } = context ?? {};
-  if (!home || !root) return undefined;
-  const there = (path: string, is: "isFile" | "isDirectory"): boolean => {
-    try {
-      const real = realpathSync(join(root, path));
-      return (outsideScratch(path) || outsideScratch(relative(realpathSync(root), real))) && statSync(real)[is]();
-    } catch {
-      return false;
-    }
-  };
+/** Where a shell call runs, for its judge: nothing where no workspace is known. */
+function placeOf(input: Record<string, unknown>, { home, root }: PermissionContext): Place | undefined {
   const asked = typeof input["cwd"] === "string" ? input["cwd"].trim() : "";
-  return { leads: (path) => leadsTo(root, path), cwd: placePath(home, asked || ".", root).path || ".", file: (path) => there(path, "isFile"), folder: (path) => there(path, "isDirectory") };
+  return home && root ? shellPlace(root, placePath(home, asked || ".", root).path || ".") : undefined;
 }
 
 function browserTool(tool: string, context?: PermissionContext): boolean {
@@ -237,13 +208,13 @@ export function scopeOf(tool: string, input: Record<string, unknown>, context?: 
     return table ? `table:${table}` : undefined;
   }
   if (tool === "shell.run") {
-    // One plain command that loses and sends nothing is named by its program
+    // One command Auto's judge finds harmless is named by its program
     // (programOf): a remembered "git" must not let "git status && rm -rf ."
     // through on the strength of its first word, nor "git push --force".
     // A command allowed to write the whole workspace is asked about every time: no rule names it, so none is made from it.
     // So is one allowed to reach programs outside the sandbox.
     if (input["writes"] === "workspace" || input["sockets"] === "outside") return undefined;
-    const program = typeof input["command"] === "string" ? programOf(input["command"], shellPlace(input, context)) : undefined;
+    const program = typeof input["command"] === "string" ? programOf(input["command"], placeOf(input, context ?? {})) : undefined;
     return program ? `cmd:${program}` : undefined;
   }
   if (tool === "chats.handoff") {

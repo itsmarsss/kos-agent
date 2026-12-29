@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { withoutExtDiff } from "./readers.js";
+import { keepingIgnored, withoutExtDiff } from "./readers.js";
 import { isReadOnlyCommand, readOnlyLine } from "./readonly.js";
 
 /**
@@ -279,6 +279,11 @@ describe("read-only command lines", () => {
   it("tells each git diff of any line --no-ext-diff, and leaves the rest of the line", () => {
     expect(withoutExtDiff("CI=1 git diff 'a b' >out && git -C sub 'diff';npm test # git diff")).toBe("CI=1 git diff --no-ext-diff 'a b' >out && git -C sub 'diff' --no-ext-diff;npm test # git diff");
     for (const line of ["git log -p", "echo git diff", "git stash", "git stash list -- --output=a", "git stash list HEAD -- --output=a", "rg -n TODO -- --pre", "sort -- -o", "git grep -e pattern -- -O", "git diff $(rm a)"]) expect(withoutExtDiff(line)).toBe(line);
+  });
+
+  it("tells a git switch that goes to another commit to keep what is ignored", () => {
+    expect(keepingIgnored("git add a && git switch main; git -C x checkout -b y main")).toBe("git add a && git switch --no-overwrite-ignore main; git -C x checkout --no-overwrite-ignore -b y main");
+    for (const line of ["git switch -c x", "git checkout -b x", "git switch --no-overwrite-ignore main", "git log main", "echo git switch main"]) expect(keepingIgnored(line)).toBe(line);
   });
 
   it("asks for every git line where git cannot be held", () => {

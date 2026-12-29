@@ -111,8 +111,8 @@ const LISTS = "--sort=text --format=text --contains~text --no-contains~text --me
 
 /** Without it git writes the branch's file over an ignored one of that name, and says nothing. */
 const KEEPS_IGNORED = "--no-overwrite-ignore";
-/** A new branch where HEAD is changes no file; on any other, git keeps what is not committed, and an ignored file only when told to. */
-const staysHere = (parsed: Parsed, ...made: string[]): boolean => (has(parsed, ...made) && parsed.operands.length === 0) || has(parsed, KEEPS_IGNORED);
+/** A new branch where HEAD is changes no file; on any other, git keeps what is not committed, and an ignored file only when told to (keepingIgnored). */
+const staysHere = (parsed: Parsed): boolean => (has(parsed, "-c", "--create", "-b") && parsed.operands.length === 0) || has(parsed, KEEPS_IGNORED);
 
 /** What of git reads. `acts` in a verdict is a branch made, which is work Auto may do and a read is not. */
 export const GIT: Readonly<Record<string, Program>> = {
@@ -164,12 +164,11 @@ export const GIT: Readonly<Record<string, Program>> = {
   commit: { grammar: grammar("-aqsvn -m=text -F=read --all --quiet --signoff --verbose --no-verify --allow-empty --only --include --message=text --file=read --author=text --date=text"), acts: true },
   switch: {
     grammar: grammar(`-qdt -c=text --quiet --detach --track? --no-track --guess --no-guess --progress --no-progress --create=text ${KEEPS_IGNORED}`),
-    judge: (parsed) => (staysHere(parsed, "-c", "--create") ? {} : asksFor("git switch, which can write over an ignored file")),
     acts: true,
   },
   checkout: {
     grammar: grammar(`-qt -b=text --quiet --track? --no-track ${KEEPS_IGNORED}`),
-    judge: (parsed) => (has(parsed, "-b") && staysHere(parsed, "-b") ? {} : "git checkout, which can throw work away"),
+    judge: (parsed) => (has(parsed, "-b") ? {} : "git checkout, which can throw work away"),
     acts: true,
   },
 };
@@ -199,25 +198,40 @@ function git(args: readonly string[], place: Parameters<typeof done>[3]): Verdic
   return elsewhere && typeof does !== "string" && does.acts ? "git pointed elsewhere" : does;
 }
 
-/**
- * The line with each `git diff` and `git stash show` told --no-ext-diff:
- * else they run diff.external, a program the repository's config names,
- * and no setting takes it away (sandbox/githold.ts).
- */
-export function withoutExtDiff(line: string): string {
+/** The line with an option put after each of its git commands that wants one: which, and after how many of the words that follow it. */
+function told(line: string, wants: (name: string, args: readonly string[]) => { option: string; after?: number } | undefined): string {
   const calls = callsOf(line);
   if (typeof calls === "string") return line;
-  const after: number[] = [];
+  const puts: { at: number; option: string }[] = [];
   for (const { words, ends } of calls) {
     const git = words.findIndex((word) => !/^[A-Za-z_]\w*=/.test(word));
     const command = words[git] === "git" ? gitCommand(words.slice(git + 1)) : "";
     if (typeof command === "string") continue;
     const at = git + 1 + command.at;
-    if (command.name === "diff") after.push(ends[at]!);
-    else if (command.name === "stash" && words[at + 1] === "show") after.push(ends[at + 1]!);
+    const want = wants(command.name, words.slice(at + 1));
+    if (want) puts.push({ at: ends[at + (want.after ?? 0)]!, option: want.option });
   }
-  return after.reverse().reduce((told, at) => `${told.slice(0, at)} --no-ext-diff${told.slice(at)}`, line);
+  return puts.reverse().reduce((said, { at, option }) => `${said.slice(0, at)} ${option}${said.slice(at)}`, line);
 }
+
+/**
+ * The line with each `git diff` and `git stash show` told --no-ext-diff:
+ * else they run diff.external, a program the repository's config names,
+ * and no setting takes it away (sandbox/githold.ts).
+ */
+export const withoutExtDiff = (line: string): string =>
+  told(line, (name, args) => {
+    const shows = name === "stash" && args[0] === "show";
+    return name === "diff" || shows ? { option: "--no-ext-diff", after: shows ? 1 : 0 } : undefined;
+  });
+
+/** The line with each `git switch` and `git checkout -b` that goes to another commit told to keep an ignored file it would write over: how Auto runs one. */
+export const keepingIgnored = (line: string): string =>
+  told(line, (name, args) => {
+    if (name !== "switch" && name !== "checkout") return undefined;
+    const parsed = parse(args, GIT[name]!.grammar!);
+    return typeof parsed === "string" || staysHere(parsed) ? undefined : { option: KEEPS_IGNORED };
+  });
 
 export const READERS: Readonly<Record<string, Program>> = {
   ...Object.fromEntries(Object.keys(ANY).map((name) => [name, {}])),

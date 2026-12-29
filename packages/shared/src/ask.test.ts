@@ -209,7 +209,7 @@ describe("a remembered yes", () => {
 
   it("says on its tooltip exactly what stops asking and where to undo it", () => {
     expect(alwaysTip({ tool: "shell.run", scope: "cmd:git", project: "site" })).toBe(
-      "Approves this, and from now on running git on its own stops asking in the project site. A chain, a pipe, and a line KOS can see deletes, writes over a file, uses the network or names a hidden file still ask. What a script or a program does by itself is not seen. Undo it in Settings, Permissions.",
+      "Approves this, and from now on running git on its own stops asking in the project site. A chain, a pipe, and a line KOS can see deletes, writes over a file or into your settings, or uses the network still ask. What a script or a program does by itself is not seen. Undo it in Settings, Permissions.",
     );
     expect(alwaysTip({ tool: "files.rm", scope: "dir:notes" })).toBe("Approves this, and from now on files.rm in notes and the folders under it stops asking. Undo it in Settings, Permissions.");
     expect(alwaysTip({ tool: "files.rm", scope: "file:notes.txt" })).toBe("Approves this, and from now on files.rm on notes.txt, that file alone, stops asking. Undo it in Settings, Permissions.");

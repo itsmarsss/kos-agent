@@ -40,6 +40,7 @@ describe.each([
     mkdirSync(join(root, "notes/.git/hooks"), { recursive: true });
     symlinkSync(".git/hooks", join(root, "notes/hooks"));
     symlinkSync(".git/config", join(root, "notes/later"));
+    symlinkSync("important", join(root, "notes/link"));
   });
 
   afterEach(() => {
@@ -70,26 +71,54 @@ describe.each([
     return `${ask ? "asked" : "ran"}, ${after}`;
   }
 
-  it.runIf(contained || jailed).each(["ask", "auto"] as const)("covers one plain command and nothing it hides, in %s", { timeout: 120_000 }, async (mode) => {
-    for (const program of ["cat", "sort", "rm", "env", "cp", "git", "prettier"]) kernel.permissions.add({ tool: "shell.run", scope: `cmd:${program}`, project: null });
-    const lines = ["cat notes/a", "cp notes/a notes/new", "cat <(rm notes/important)", "cat notes/a > notes/important", "cat notes/a >> notes/important", "sort -o notes/important notes/a", "rm notes/important", "env rm notes/important", "cp notes/a notes/important"];
-    const did: Record<string, string> = {};
-    for (const line of lines) did[line] = await call(line, mode);
-    expect(did).toEqual(Object.fromEntries(lines.map((line, i) => [line, i < 2 ? "ran, important" : "asked, important"])));
-    // Git's settings name programs, and so do a package manager's: no kept yes writes one, by its name or through a link.
-    for (const [line, path] of [
-      ["cp notes/a ~/.gitconfig", ".gitconfig"],
-      ["sort -o ~/.gitconfig notes/a", ".gitconfig"],
-      ["cp notes/a notes/hooks/post-commit", "notes/.git/hooks/post-commit"],
-      ["cp notes/a notes/later", "notes/.git/config"],
-    ] as const) {
-      const said = await call(line, mode);
-      if (mode === "ask") expect(said, line).toBe("asked, important");
-      expect(existsSync(join(root, path)), line).toBe(false);
+  it.runIf(contained || jailed).each(["ask", "auto"] as const)("covers one harmless command and nothing it hides, in %s", { timeout: 120_000 }, async (mode) => {
+    const programs = ["cat", "sort", "rm", "env", "cp", "git", "prettier"];
+    for (const program of programs) kernel.permissions.add({ tool: "shell.run", scope: `cmd:${program}`, project: null });
+    for (const line of ["cat notes/a", "cp notes/a notes/new", "git commit -m '.gitignore: a, ./b/.c'"]) expect(await call(line, mode), line).toBe("ran, important");
+    for (const line of [
+      "cat <(rm notes/important)", "cat notes/a > notes/important", "cat notes/a >> notes/important", "sort -o notes/important notes/a", "rm notes/important", "env rm notes/important", "cp notes/a notes/important", "cat notes/a > notes/link",
+      // Git's settings name programs, and so do a package manager's: by name, by options run together, or through a link.
+      "cp notes/a ~/.gitconfig", "cp notes/a ~/.npmrc", "sort -mo.gitconfig notes/a", "cp notes/a notes/hooks/post-commit", "cp notes/a notes/later",
+      "git fetch", "prettier --write notes/a",
+    ]) {
+      expect(await call(line, mode), line).toBe("asked, important");
     }
-    if (mode === "ask") expect(await call("cp notes/a ~/.npmrc", mode)).toBe("asked, important");
-    for (const line of ["git commit -m 'one: a, .b'", "prettier --write notes/a"]) expect(await call(line, mode), line).toBe("ran, important");
-    for (const line of ["prettier --write notes/hooks/x", "prettier --write notes/.git/config", "git fetch"]) expect(await call(line, mode), line).toBe("asked, important");
-    expect(kernel.permissions.list()).toHaveLength(7);
+    expect([".gitconfig", ".npmrc", "notes/.git/hooks/post-commit", "notes/.git/config"].filter((path) => existsSync(join(root, path)))).toEqual([]);
+    expect(kernel.permissions.list().map(({ scope, matches }) => [scope, matches])).toEqual(expect.arrayContaining([["cmd:git", true], ["cmd:prettier", false], ["cmd:rm", false]]));
+    expect(kernel.permissions.list()).toHaveLength(programs.length);
+  });
+
+  it.runIf(contained || jailed)("reads a long message with a slash in it, with a yes kept or none", { timeout: 60_000 }, async () => {
+    const lines = [1_200, 5_000].map((length) => `git commit --allow-empty -m '${"fix a/b, ".repeat(length / 9)}'`);
+    for (const line of lines) expect(await call(line, "ask")).toBe("asked, important");
+    kernel.permissions.add({ tool: "shell.run", scope: "cmd:git", project: null });
+    for (const line of lines) expect(await call(line, "ask")).toBe("ran, important");
+  });
+
+  it.runIf(jailed && !contained)("runs in Auto, with nothing remembered, no line that writes a name kept at the workspace's top", { timeout: 120_000 }, async () => {
+    mkdirSync(join(root, "node_modules"));
+    symlinkSync("..", join(root, "notes/up"));
+    writeFileSync(join(root, "notes/.yarnrc"), "a\n");
+    const writes: [line: string, path: string][] = [
+      ["cp notes/a ~/.npmrc", ".npmrc"],
+      ["cat notes/a > .npmrc", ".npmrc"],
+      ["cat notes/a | tee $HOME/.bashrc", ".bashrc"],
+      ["sort -o .npmrc notes/a", ".npmrc"],
+      ["sed -i s/a/b/ .npmrc", ".npmrc"],
+      ["cp notes/.yarnrc .", ".yarnrc"],
+      ["cp notes/a notes/up/.npmrc", ".npmrc"],
+      ["cp notes/a node_modules/x.js", "node_modules/x.js"],
+      ["touch .profile", ".profile"],
+      ["mkdir -p .config/x", ".config/x"],
+    ];
+    const did: Record<string, string> = {};
+    for (const [line, path] of writes) {
+      const said = await call(line, "auto");
+      did[line] = `${said.split(",")[0]!}, ${existsSync(join(root, path)) ? "written" : "not"}`;
+      rmSync(join(root, path), { recursive: true, force: true });
+    }
+    expect(did).toEqual(Object.fromEntries(writes.map(([line]) => [line, "asked, not"])));
+    writeFileSync(join(root, ".npmrc"), "a\n");
+    for (const line of ["cat .npmrc", "cp .npmrc notes/new"]) expect(await call(line, "auto"), line).toBe("ran, important");
   });
 });

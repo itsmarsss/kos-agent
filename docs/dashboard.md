@@ -661,9 +661,9 @@ since is refused rather than written back over it.
   and tells you which lines changed, with no model turn), **Run a script**
   (a promoted script skill, picked from a list under the job; no model
   turn, no ask) or **Run a command** (a shell line in the workspace; it
-  asks the first time, and Always on that ask remembers an everyday
-  program, but for a line KOS can see deletes, writes over a file, uses
-  the network or names a hidden file, which asks each run; what a script or a program does by itself
+  asks the first time, and Always on that ask remembers a program
+  Auto knows, but for a line KOS can see deletes, writes over a file or
+  into your settings, or uses the network, which asks each run; what a script or a program does by itself
   is not seen). A
   fixed-calls job of any kind has the script pick: chosen, it is the first
   call, and the calls after it stay. The brief

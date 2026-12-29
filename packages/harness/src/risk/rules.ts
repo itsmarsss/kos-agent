@@ -1,13 +1,9 @@
-import { foldName } from "../kernel/files.js";
-import { keptAtTop } from "../sandbox/topkept.js";
 import type { Place } from "./argv.js";
-import { destructiveCommand } from "./beyondauto.js";
-import { READERS } from "./readers.js";
-import { namesProtected, pathArgs } from "./readonly.js";
+import { keepingIgnored, READERS } from "./readers.js";
 import { shellBeyondAuto } from "./shellauto.js";
-import { callsOf, hasVariable, shown, varies } from "./shellwords.js";
+import { callsOf } from "./shellwords.js";
 import type { Escalation } from "./tiers.js";
-import { rootPath, WORKERS } from "./workers.js";
+import { WORKERS } from "./workers.js";
 
 /**
  * Reusable argument-escalation rules. Tools attach these so a safe-floor tool
@@ -136,71 +132,23 @@ export function writtenTables(sql: string): string[] {
   return out;
 }
 
-/**
- * Programs Auto does not know that a yes may still be kept for: everyday
- * checkers, formatters, test runners and PDF readers. A list of what may be
- * kept, never of what may not: one that runs another (env, sh, npx, fd),
- * deletes or sends by its nature, runs what its line names (pylint, mypy,
- * sips) or opens an address (ffmpeg, tesseract) asks by not being here.
- */
-const EVERYDAY = new Set("eslint prettier biome vitest jest ruff black isort gofmt rustfmt shellcheck pdftotext pdftoppm pdfinfo".split(" "));
-
-/** Whether Auto knows the program, by that name and no other spelling of it. */
-const known = (program: string): boolean => Object.hasOwn(READERS, program) || Object.hasOwn(WORKERS, program);
-
-/** Whether a yes to a program may be kept by its name at all. */
-export const rememberable = (program: string): boolean => known(program) || EVERYDAY.has(program);
-
-/** Whether an everyday program's word is not surely the plain name it looks: a glob, which may find a link, a file of more words (@list), or an address, at its start or in it. */
-const notPlain = (word: string): boolean => varies(word) || /^@|^[a-z][\w+.-]*:|:\/\//i.test(word);
-
-/**
- * Where a kept line would run: what is there, and where a path leads once its
- * links are followed, from the workspace root where it is inside. Undefined
- * where that cannot be told.
- */
-export interface KeptPlace extends Place {
-  leads: (path: string) => string | undefined;
-}
+/** Whether a yes to a program may be kept by its name: only one Auto knows, by that name and no other spelling of it. */
+export const rememberable = (program: string): boolean => Object.hasOwn(READERS, program) || Object.hasOwn(WORKERS, program);
 
 /** With no workspace to look in, every name a line writes is taken to be there. */
-const ALL_THERE: KeptPlace = { file: () => true, folder: () => true, cwd: ".", leads: (path) => path };
-
-/** A name no kept line may touch: a hidden one or one of KOS's own, anywhere, or one kept at the workspace's top. */
-const outOfReach = (path: string): boolean => namesProtected(path) || (path !== "." && keptAtTop(foldName(path.split("/")[0]!)));
-
-/**
- * Whether a word is, holds or leads to a name out of reach. Git's config, the
- * shells' and the package managers' are such, and name programs to run:
- * written under one kept yes, they would run under another, or with the next
- * line the owner approves.
- */
-function reachesHidden(program: string, args: string[], { cwd, leads }: KeptPlace): boolean {
-  const parts = pathArgs(program, args).flatMap((word) => [word, ...word.split(/[=|,:{}]/), word.replace(/^-\w/, "")]);
-  return parts.some((part) => {
-    const path = part.startsWith("/") ? part : rootPath(part, cwd);
-    const to = leads(path);
-    return to === undefined || outOfReach(shown(path)) || outOfReach(to);
-  });
-}
+const ALL_THERE: Place = { file: () => true, folder: () => true, cwd: ".", leads: (path) => path };
 
 /**
  * The program a remembered yes would name for this line, or undefined where
- * none covers it: more than one command, one that cannot be surely read
- * (shellwords.ts), a redirect to anything but /dev/null, an assignment, a
- * program that may not be kept, a hidden file named (reachesHidden), or a line
- * that deletes, writes over what is there or uses the network. A program Auto
- * knows is covered as far as Auto can tell it harmless; an everyday one it does
- * not know, with whatever plain words follow it but an address.
- * What a script or a program does by itself is not seen.
+ * none covers it: it covers one command, which Auto's judge finds harmless
+ * (shellauto.ts) as it stands. What a script or a program does by itself is
+ * not seen.
  */
-export function programOf(command: string, place: KeptPlace = ALL_THERE): string | undefined {
+export function programOf(command: string, place: Place = ALL_THERE): string | undefined {
   const calls = callsOf(command);
   if (typeof calls === "string" || calls.length !== 1) return undefined;
-  const { words, redirects } = calls[0]!;
-  const [program = "", ...args] = words;
-  if (!rememberable(program) || args.some(hasVariable) || redirects.some(({ target }) => target !== "/dev/null")) return undefined;
-  if (reachesHidden(program, args, place) || destructiveCommand(command, place.file, () => false)) return undefined;
-  const beyond = known(program) ? shellBeyondAuto(command, place.file, place.cwd, place.folder) : args.some(notPlain);
-  return beyond ? undefined : program;
+  const program = calls[0]!.words[0] ?? "";
+  // Auto runs a git switch told to keep what is ignored; a kept line runs as written.
+  const harmless = keepingIgnored(command) === command && !shellBeyondAuto(command, place.file, place.cwd, place.folder, place.leads);
+  return harmless && rememberable(program) ? program : undefined;
 }

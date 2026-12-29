@@ -296,6 +296,20 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
       expect(r.stdout, command).not.toMatch(/secret/);
     }
     expect(existsSync(join(root, ".gitconfig")) || existsSync(join(root, ".config/git"))).toBe(false);
+    // Every other name kept at the top, whoever writes it: under bubblewrap one that is there when the run starts.
+    writeFileSync(join(root, ".npmrc"), "npmrc");
+    mkdirSync(join(root, "node_modules"));
+    for (const command of [
+      "echo x > .npmrc && echo REACHED",
+      "rm -f .npmrc && echo REACHED",
+      "mv node_modules gone && echo REACHED",
+      "echo x > node_modules/x.js && echo REACHED",
+      ...(onMac ? ["echo x > .bashrc && echo REACHED", "mkdir .Config && echo REACHED"] : []),
+    ]) {
+      expect((await atRoot(command)).stdout, command).not.toContain("REACHED");
+    }
+    expect(readFileSync(join(root, ".npmrc"), "utf8")).toBe("npmrc");
+    expect((await atRoot('echo ok > "$TMPDIR/t" && echo ok > new.txt && cat "$TMPDIR/t" new.txt')).stdout).toBe("ok\nok\n");
     expect(readFileSync(join(root, ".env"), "utf8")).toBe("env-secret");
     expect(existsSync(join(root, ".kos/results/x"))).toBe(false);
     // What a build needs still works: its temp, and git add and commit.

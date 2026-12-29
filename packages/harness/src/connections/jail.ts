@@ -2,7 +2,7 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
 import { serverDirs, type ServerPlaces } from "../google/account.js";
-import { isContained, jailedProgram, kosPorts, kosSecretFiles, shutFolders, WallUnsure } from "../sandbox/jail.js";
+import { isContained, jailedProgram, kosPorts, kosSecretFiles, regexOf, shutFolders, WallUnsure } from "../sandbox/jail.js";
 import { realOf } from "../secrets/vault.js";
 
 /**
@@ -44,11 +44,6 @@ export interface ServerJailOptions {
   what: string;
   platform?: NodeJS.Platform;
   contained?: boolean;
-}
-
-/** A path as a regex matching it exactly, for the jail's rules. */
-export function regexOf(path: string): string {
-  return path.replace(/[.^$*+?()[\]{}|\\]/g, "\\$&");
 }
 
 /**

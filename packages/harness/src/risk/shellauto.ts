@@ -1,7 +1,7 @@
 import { asksFor, done, type Place, type Verdict } from "./argv.js";
 import { READERS } from "./readers.js";
-import { callsOf, homeRest, inWorkspace, shown, varies, type Call } from "./shellwords.js";
-import { foldName } from "../kernel/files.js";
+import { callsOf, inWorkspace, shown, varies, type Call } from "./shellwords.js";
+import { heldWrite } from "../sandbox/topkept.js";
 import { quotedIn } from "./words.js";
 import { rootPath, SAFE_ASSIGNMENTS, SAME_AGAIN, WORKERS } from "./workers.js";
 
@@ -33,13 +33,19 @@ function judge(call: Call, place: Place): Verdict {
   return Object.hasOwn(PROGRAMS, name) ? done(name, PROGRAMS[name]!, args, place) : asksFor(shown(name));
 }
 
+/** Why a path is not one a line may make or write, by its name or where its links lead, or false. */
+function heldBeyond(path: string, { cwd, leads }: Place): string | false {
+  const at = rootPath(path, cwd);
+  const to = leads(at);
+  const why = to === undefined ? "a place KOS can't tell" : (heldWrite(at) ?? heldWrite(to));
+  return why !== undefined && `writes ${quotedIn(shown(path))}, ${why}`;
+}
+
 /** Why a write to `path` is beyond Auto, or false. */
-function writeBeyond(path: string, { file, cwd }: Place, does: "overwrites" | "adds to"): string | false {
+function writeBeyond(path: string, place: Place, does: "overwrites" | "adds to"): string | false {
   if (varies(path)) return `${does === "adds to" ? does : "may write over"} ${quotedIn(shown(path))}, a name only the shell knows`;
   if (!inWorkspace(path)) return `writes ${quotedIn(shown(path))}, outside the workspace`;
-  // git's own folder holds config and hooks git runs: a line that writes there changes what runs next.
-  if ((homeRest(path) ?? path).split("/").some((part) => foldName(part) === ".git")) return `writes ${quotedIn(shown(path))}, inside git's own folder`;
-  return file(rootPath(path, cwd)) && `${does} ${quotedIn(shown(path))}`;
+  return heldBeyond(path, place) || (place.file(rootPath(path, place.cwd)) && `${does} ${quotedIn(shown(path))}`);
 }
 
 /** Whether a call puts a link where another write on the line would go through it. */
@@ -53,12 +59,12 @@ const placesLinks = ({ words }: Call): boolean => words.includes("mv") || words.
  * what is there now outside scratch, given the path from the workspace
  * root; `cwd` is where the line runs, from the root; ~ and $HOME are the
  * root, the child's home. A `folder` not given takes all that is there for
- * one as well.
+ * one as well. `leads` says where a path's links lead, itself where not given.
  */
-export function shellBeyondAuto(line: string, file: (path: string) => boolean, cwd = ".", folder = file): string | false {
+export function shellBeyondAuto(line: string, file: (path: string) => boolean, cwd = ".", folder = file, leads: Place["leads"] = (path) => path): string | false {
   const calls = callsOf(line);
   if (typeof calls === "string") return `${calls}, which hides what runs`;
-  const place = { file, folder, cwd };
+  const place = { file, folder, cwd, leads };
   let writing = 0;
   for (const call of calls) {
     const targets = call.redirects.filter((r) => r.does !== "reads" && !["/dev/null", "/dev/stdout", "/dev/stderr"].includes(r.target));
@@ -68,9 +74,13 @@ export function shellBeyondAuto(line: string, file: (path: string) => boolean, c
     }
     const verdict = judge(call, place);
     if (typeof verdict === "string") return verdict;
-    const { writes = [], adds = [], removes = [] } = verdict;
+    const { writes = [], adds = [], removes = [], makes = [] } = verdict;
     for (const path of [...writes, ...adds]) {
       const beyond = writeBeyond(path, place, adds.includes(path) ? "adds to" : "overwrites");
+      if (beyond) return beyond;
+    }
+    for (const path of makes) {
+      const beyond = !varies(path) && inWorkspace(path) && heldBeyond(path, place);
       if (beyond) return beyond;
     }
     const gone = removes.find((path) => file(rootPath(path, cwd)) || folder(rootPath(path, cwd)));

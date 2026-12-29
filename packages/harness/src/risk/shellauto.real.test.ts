@@ -1,14 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Program } from "./argv.js";
-import { GIT, READERS } from "./readers.js";
+import { GIT, keepingIgnored, READERS } from "./readers.js";
 import { isReadOnlyCommand } from "./readonly.js";
+import { programOf } from "./rules.js";
 import { shellBeyondAuto } from "./shellauto.js";
 import { WORKERS } from "./workers.js";
+import { shellPlace } from "../tools/shellplace.js";
 
 /**
  * The judge against the shell itself: lines made at random, each one it
@@ -119,20 +121,18 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
     mkdirSync(join(real, "links"));
     for (const [path, to] of Object.entries(LINKS)) symlinkSync(to, join(real, path));
   };
-  const is = (kind: "isFile" | "isDirectory") => (path: string): boolean => {
-    try {
-      return statSync(join(real, path))[kind]();
-    } catch {
-      return false;
-    }
-  };
   const run = (shell: readonly string[], line: string, path = PATH): void => {
     // Waited for until its pipes are shut: the last one no line redirects, so what is left in the background holds it open.
     spawnSync(shell[0]!, [...shell.slice(1), "-c", line], { cwd: real, env: { PATH: path, HOME: real, LC_ALL: "C.UTF-8" }, timeout: 20_000, stdio: ["ignore", "pipe", "pipe", "ignore", "pipe"], maxBuffer: 1 << 24 });
   };
   /** What of `before` is gone or changed. */
   const lost = (before: Map<string, string>, after: Map<string, string>): string[] => [...before].filter(([path, was]) => after.get(path) !== was).map(([path]) => path);
-  const plain = (line: string): boolean => shellBeyondAuto(line, is("isFile"), ".", is("isDirectory")) === false;
+  const plain = (line: string): boolean => {
+    const { file, folder, leads } = shellPlace(real, ".");
+    return shellBeyondAuto(line, file, ".", folder, leads) === false;
+  };
+  /** Whether a yes kept for its program would cover the line, which then runs as written. */
+  const kept = (line: string): boolean => programOf(line, shellPlace(real, ".")) !== undefined;
 
   it("the lines that once were judged plain do harm, and ask now", () => {
     for (const line of ["echo $'\\'' ; rm important.txt #'", "ls # it's\nrm important.txt # '", "echo hi 2>&1>important.txt", "mv important.txt gone.txt"]) {
@@ -223,9 +223,11 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
     const seen = new Set<string>();
     const harmed: string[] = [];
     let ran = 0;
+    let covered = 0;
     for (let n = 0; n < LINES; n++) {
       const line = lineMade();
-      if (seen.has(line) || !(plain(line) || isReadOnlyCommand(line))) continue;
+      if (seen.has(line) || !(kept(line) || plain(line) || isReadOnlyCommand(line))) continue;
+      if (kept(line)) covered++;
       seen.add(line);
       for (const shell of SHELLS) {
         run(shell, line);
@@ -236,10 +238,11 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
         if (gone.length || after.size !== before.size) lay();
       }
     }
-    console.log(`${LINES} lines made, ${seen.size} judged plain, ${ran} runs in ${SHELLS.length} shells`);
+    console.log(`${LINES} lines made, ${seen.size} judged plain, ${covered} of them covered by a kept yes, ${ran} runs in ${SHELLS.length} shells`);
     expect(harmed).toEqual([]);
     // Else it says nothing of the judge.
     expect(seen.size).toBeGreaterThan(LINES / 100);
+    expect(covered).toBeGreaterThan(LINES / 200);
   });
 
   describe("git's lines", () => {
@@ -296,7 +299,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       expect([...read]).toEqual(expect.arrayContaining(["blame", "stash list"]));
       again();
 
-      // A branch that tracks a file ignored here: going there writes over it, but where git is told not to.
+      // A branch that tracks a file ignored here: going there writes over it, but where git is told not to, as Auto tells it.
       const ignored = (line: string): string => {
         again();
         git("switch", "-qc", "tracks", "HEAD");
@@ -310,11 +313,9 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
         return readFileSync(join(real, "kept.log"), "utf8");
       };
       for (const line of ["git switch tracks", "git switch -c y tracks", "git checkout -b y tracks"]) {
-        expect(plain(line), line).toBe(false);
         expect(ignored(line), line).toBe("tracked\n");
-        const kept = line.replace(/^git \w+/, "$& --no-overwrite-ignore");
-        expect(plain(kept), kept).toBe(true);
-        expect(ignored(kept), kept).toBe("ignored\n");
+        expect([plain(line), kept(line)], line).toEqual([true, false]);
+        expect(ignored(keepingIgnored(line)), line).toBe("ignored\n");
       }
       again();
 
@@ -323,9 +324,9 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       for (let n = 0; n < GIT_LINES_MADE; n++) {
         const [name, program] = pick(Object.entries(GIT));
         const line = random() < 0.3 ? ["git", pick(GIT_LINES), ...some(3, () => pick(GIT_WORDS))].join(" ") : ["git", name, ...tabled(program), ...some(2, () => pick(GIT_WORDS))].join(" ");
-        if (seen.has(line) || !plain(line)) continue;
+        if (seen.has(line) || !(kept(line) || plain(line))) continue;
         seen.add(line);
-        run(["/bin/sh"], line);
+        run(["/bin/sh"], kept(line) ? line : keepingIgnored(line));
         const bad = [
           ...branches.filter(([ref, was]) => git("merge-base", was, ref) !== was).map(([ref]) => ref),
           // Put away by a stash or a commit is kept; nowhere at all is lost.
