@@ -78,7 +78,9 @@ export interface ListLayoutProps {
  * beside it, over it, or in its place, by the window's width. On a phone the
  * pane is pushed over the list as a page and taken back off it (`usePagePush`).
  * The bar, the list and the pane are the same elements at every width, so a
- * window crossing one keeps what is typed in them, its caret and the focus.
+ * window crossing one keeps what is typed in them, its caret and the focus;
+ * but for the list under a phone's page, which is not drawn: a window crossing
+ * 640 px with a pane open keeps the pane's, and makes the bar and list anew.
  */
 export function ListLayout({ bar, filter, pane, mode: given, className, children }: ListLayoutProps): ReactElement {
   const fromWindow = usePaneMode();

@@ -98,8 +98,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   error: string;
   /** It has shown a chat. */
   shownOnce: boolean;
-  /** This KOS never showed the chat: it has no side panel to talk to. */
-  /** KOS is on and has not shown the chat in its time. */
+  /** KOS is on and has not shown the chat in its time: one from before the side panel, or one still starting. */
   unshown: boolean;
   /** The chats KOS said it has here; none until it has answered. */
   chats: ChatItem[] | undefined;
