@@ -358,8 +358,8 @@ What it does, each time it runs:
   finished `success`: a failed, cancelled, pending or missing check, an
   unreachable GitHub or its rate limit, and it does not touch the checkout.
   A job that was skipped is taken only when GitHub Actions' own `check` (by
-  the App's id, not the name alone) passed on that exact commit, each time
-  it ran, and the newest finished full run on the branch (the nightly one,
+  the App's id, not the name alone) passed on that exact commit, in the
+  latest attempt of each run that has one (all GitHub lists), and the newest finished full run on the branch (the nightly one,
   or one started by hand) succeeded. So for a skipped job the box trusts
   `check`, which is KOS's own workflow saying the job had nothing to test;
   it trusted that workflow for the jobs that ran already. After a full run
@@ -514,17 +514,21 @@ read the diff, it fast-forwards there too, so read again if a day passed.
 
 **Check now, in Settings, only looks**: it fetches the branch and reads the
 new head's checks (GitHub's last answer about a commit stands for five
-minutes), whatever is held, and changes nothing. The updater looks by
-itself every hour, and at its next tick, within five minutes, when KOS or
-the checkout is on another commit than when it last looked: after an update
-by hand, "Needs a hand update" goes on its own. Settings says why when a
+minutes), whatever is held. The check itself changes nothing; the tick it
+starts goes on with an Update now, or the night's update, already waiting,
+as any tick does. The updater looks by itself every hour, and at its next
+tick, within five minutes, when a look saw nothing, when the checks it saw
+had not ended, and when KOS or the checkout is on another commit than when
+it last looked: after an update by hand, "Needs a hand update" goes on its
+own. "Up to date" is said only of a look that saw the branch lately, by an
+updater that still ticks; else it says "Not known". Settings says why when a
 look saw nothing: GitHub not reached, or a checkout the updater does not
 take. An update held for the Compose project alone can be tried again with
 Update now, once what it named is mended.
 
-**Update now is taken six times an hour**: each asks GitHub up to four
-times, and GitHub answers 60 an hour without a token. Settings says when
-the next one is; `sudo kos-update now` on the VM has no such limit.
+**Update now is taken six times an hour, Check now twelve**: each asks
+GitHub up to four times (a check less, by its last answer), and GitHub
+answers 60 an hour without a token. Settings says when the next one is; `sudo kos-update now` on the VM has no such limit.
 
 **The boot check.** Before KOS is moved to an image, the updater and
 `setup.sh` start that image in a container of its own, `kos-boot-check`:
