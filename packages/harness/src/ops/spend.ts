@@ -1,4 +1,4 @@
-import { RATE_PRICE_MAX, RATE_WINDOW_MAX } from "@kos/shared";
+import { RATE_PRICE_MAX, RATE_WINDOW_MAX, type TokenUse } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
 
@@ -53,6 +53,12 @@ export interface UsageRecord {
    * report no cost of their own.
    */
   costUSD?: number;
+  /** The run of the turn whose own model messages these are; none for a call KOS made beside one. */
+  turn?: number;
+  /** Of the input no cache held and the output, what the turn's sub-agents used. */
+  agentTokens?: number;
+  /** What the turn's own newest message was sent, whole. */
+  contextTokens?: number;
 }
 
 /** What a slice of usage is kept to: one conversation, and within it a job's runs. */
@@ -95,7 +101,10 @@ CREATE TABLE IF NOT EXISTS token_usage (
   cache_read_tokens INTEGER NOT NULL DEFAULT 0,
   cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
   cost_usd REAL,
-  audio_seconds REAL NOT NULL DEFAULT 0
+  audio_seconds REAL NOT NULL DEFAULT 0,
+  turn INTEGER,
+  agent_tokens INTEGER,
+  context_tokens INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_token_usage_at ON token_usage (at);
 CREATE INDEX IF NOT EXISTS idx_token_usage_conversation
@@ -190,6 +199,9 @@ export class SpendStore {
       ["cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0"],
       ["cost_usd", "REAL"],
       ["audio_seconds", "REAL NOT NULL DEFAULT 0"],
+      ["turn", "INTEGER"],
+      ["agent_tokens", "INTEGER"],
+      ["context_tokens", "INTEGER"],
     ] as const) {
       if (!columns.has(name)) {
         this.db.exec(`ALTER TABLE token_usage ADD COLUMN ${name} ${decl}`);
@@ -207,8 +219,8 @@ export class SpendStore {
       .prepare(
         `INSERT INTO token_usage
            (at, conversation_id, task, provider, model, input_tokens,
-            output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, audio_seconds)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, audio_seconds, turn, agent_tokens, context_tokens)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.at ?? this.now(),
@@ -222,6 +234,9 @@ export class SpendStore {
         input.cacheCreationTokens ?? 0,
         input.costUSD ?? null,
         input.audioSeconds ?? 0,
+        input.turn ?? null,
+        input.agentTokens ?? null,
+        input.contextTokens ?? null,
       );
   }
 
@@ -245,56 +260,32 @@ export class SpendStore {
     return new Map(rows.map((r) => [`${r.provider}:${r.model}`, r.at]));
   }
 
-  /**
-   * What the last turn in a conversation put in front of the model.
-   *
-   * This is the honest measure of context used: the provider's own count of
-   * the tokens it was sent, rather than an estimate from character counts.
-   */
-  lastContext(
-    conversationId: string,
-  ): { inputTokens: number; provider: string; model: string; at: number } | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT input_tokens, provider, model, at FROM token_usage
-         WHERE conversation_id = ? ORDER BY at DESC, id DESC LIMIT 1`,
-      )
-      .get(conversationId) as
-      | { input_tokens: number; provider: string; model: string; at: number }
-      | undefined;
-    return row
-      ? {
-          inputTokens: row.input_tokens,
-          provider: row.provider,
-          model: row.model,
-          at: row.at,
-        }
-      : undefined;
+  /** Rows of one call or turn, all or none. */
+  recordAll(rows: readonly (Omit<UsageRecord, "at"> & { at?: number })[]): void {
+    this.db.transaction(() => rows.forEach((row) => this.record(row)))();
   }
 
-  /** Everything spent on one conversation. */
-  forConversation(conversationId: string): {
-    inputTokens: number;
-    outputTokens: number;
-    calls: number;
-  } {
-    const row = this.db
-      .prepare(
-        `SELECT COALESCE(SUM(input_tokens), 0) AS input_tokens,
-                COALESCE(SUM(output_tokens), 0) AS output_tokens,
-                COUNT(*) AS calls
-         FROM token_usage WHERE conversation_id = ?`,
-      )
-      .get(conversationId) as {
-      input_tokens: number;
-      output_tokens: number;
-      calls: number;
-    };
-    return {
-      inputTokens: row.input_tokens,
-      outputTokens: row.output_tokens,
-      calls: row.calls,
-    };
+  /**
+   * What a chat has used, every row filed under it: its turns, and the cheap
+   * calls KOS makes for it (its name, what it is remembered by, a summary).
+   * Its newest turn's rows alone, and what that chat's newest model message
+   * was sent, where rows say so: those from before these columns do not.
+   * `since`, when the chat was made: rows from before are an older one's.
+   */
+  ofChat(conversationId: string, since = 0): { chat: TokenUse; turn?: { id: number; use: TokenUse }; context?: { provider: string; model: string; tokens: number } } {
+    const sums = `COALESCE(SUM(input_tokens - cache_read_tokens), 0) AS input, COALESCE(SUM(cache_read_tokens), 0) AS cached,
+                  COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(agent_tokens), 0) AS agents`;
+    const { last, ...chat } = this.db.prepare(`SELECT ${sums}, MAX(turn) AS last FROM token_usage WHERE conversation_id = ? AND at >= ?`).get(conversationId, since) as TokenUse & { last: number | null };
+    const turn = last === null ? undefined : { id: last, use: this.db.prepare(`SELECT ${sums} FROM token_usage WHERE conversation_id = ? AND turn = ?`).get(conversationId, last) as TokenUse };
+    const context = this.db
+      .prepare(`SELECT provider, model, context_tokens AS tokens FROM token_usage WHERE conversation_id = ? AND context_tokens IS NOT NULL AND at >= ? ORDER BY at DESC, id DESC LIMIT 1`)
+      .get(conversationId, since) as { provider: string; model: string; tokens: number } | undefined;
+    return { chat, ...(turn ? { turn } : {}), ...(context ? { context } : {}) };
+  }
+
+  /** The chat's history was cut (compacted, cleared, gone back): how full a window it takes is unknown until its next message. */
+  forgetContext(conversationId: string): void {
+    this.db.prepare(`UPDATE token_usage SET context_tokens = NULL WHERE conversation_id = ? AND context_tokens IS NOT NULL`).run(conversationId);
   }
 }
 

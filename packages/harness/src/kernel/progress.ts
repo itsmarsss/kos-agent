@@ -1,4 +1,4 @@
-import type { CallOutcome } from "@kos/shared";
+import type { CallOutcome, ChatTokens } from "@kos/shared";
 
 import type { MessageOrigin } from "../models/types.js";
 import { scrubDeep } from "../secrets/scrub.js";
@@ -173,6 +173,12 @@ export type ProgressEvent =
       kind: "archived";
       conversationId: string;
     }
+  | {
+      /** What the chat has used, whole: as each model message starts and ends, and when what KOS did beside a turn is counted. Not a step of any turn. */
+      kind: "tokens";
+      conversationId: string;
+      tokens: ChatTokens;
+    }
   | { kind: "turn-end"; conversationId: string };
 
 export type ProgressListener = (event: ProgressEvent) => void;
@@ -288,6 +294,11 @@ export class ProgressBus {
     }
     const kept = this.inFlight.get(id);
     if (!kept) return;
+    // Whole each time: the last one alone is told again.
+    if (event.kind === "tokens") {
+      const before = kept.findIndex((e) => e.kind === "tokens");
+      if (before >= 0) kept.splice(before, 1);
+    }
     if (event.kind === "tool-start" && event.input) {
       const { input, ...step } = event;
       const short = replayedInput(input);

@@ -170,6 +170,11 @@ html, body { overscroll-behavior-y: none; }
   .live-dots i { animation: none; opacity: 0.7; }
 }
 .live-elapsed { color: var(--faint); font-variant-numeric: tabular-nums; }
+/* The working line's end: how long, then the turn's tokens, new and cached. The cached wraps out of sight where the line has no room for all three. */
+.live-end { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; height: 1.5em; line-height: 1.5em; overflow: hidden; font-variant-numeric: tabular-nums; white-space: pre; }
+.live-end > :is(b, i) { color: var(--muted); font-size: var(--text-sm); font-style: normal; font-weight: 400; }
+.live-end > b { font-weight: 500; color: var(--text); }
+.live-end > .live-elapsed + b { margin-left: 14px; }
 .countdown { color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .countdown[data-soon] { color: var(--warn); }
 
@@ -1648,7 +1653,44 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .chat-head .chat-head-btn { width: 44px; height: 44px; border: 0; }
 .chat-head .chat-head-btn svg { width: 20px; height: 20px; }
 .chat-head .chat-head-btn:nth-child(n + 2) { margin-left: -6px; }
+.chat-head .chat-tokens + .chat-head-btn { margin-left: 0; }
 @media (hover: hover) { .chat-head .chat-head-btn:hover:not(:disabled) { background: none; } }
+
+/* —— what a chat has used (ChatTokens): sizes held to TOKENS_LOOK (shared chattokens.ts) by ChatTokens.test.tsx; as in a phone's own bars, its words grow no further than a head has room for —— */
+.chat-tokens { all: unset; position: relative; display: flex; align-items: center; gap: 6px; flex: none; box-sizing: border-box; height: 44px; min-width: 44px; padding: 0 4px; border-radius: var(--r-sm); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; transition: background var(--hover); }
+.chat-tokens:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.chat-tokens[aria-expanded="true"] { background: var(--panel-2); }
+@media (hover: hover) { .chat-tokens:hover { background: var(--panel-2); } }
+.chat-tokens-words { display: grid; flex: 1; justify-items: end; }
+.chat-tokens-words b { font-size: min(var(--text-base), 16px); line-height: 20px; font-weight: 500; color: var(--text); }
+.chat-tokens-words span { font-size: min(var(--text-sm), 15px); line-height: 18px; }
+.chat-tokens-ring { flex: none; width: 16px; height: 16px; border-radius: 50%; mask: radial-gradient(circle, transparent 5px, #000 5.5px); }
+/* A desk's bar is 48 with a hairline. */
+.page-bar .chat-tokens { height: 40px; padding: 0 6px; }
+.page-bar .chat-tokens-words b { line-height: 18px; }
+.page-bar .chat-tokens-words span { line-height: 16px; }
+/* Read, not chosen from: the focus is its own, unmarked, as in a details card. */
+.kos-menu[role="dialog"]:focus-visible { outline: none; }
+.token-table { min-width: 17rem; margin: 2px 9px 6px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.token-table :is(th, td) { height: 26px; padding: 0; font-weight: 400; text-align: right; white-space: nowrap; }
+.token-table :is(th, td) + :is(th, td) { padding-left: 22px; }
+.token-table thead th { height: 22px; color: var(--muted); font-size: var(--text-sm); }
+.token-table tbody th { text-align: left; }
+.token-table tbody tr:not([data-as="lead"]) > *, .token-table .token-none { color: var(--muted); }
+.token-table [data-as="part"] th { padding-left: 12px; }
+.token-table [data-as="lead"] > :not(.token-none) { font-weight: 600; }
+.token-window { margin: 0 6px; padding: 8px 3px 7px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.token-window p { display: flex; justify-content: space-between; gap: 2px 16px; flex-wrap: wrap; margin: 0; }
+.token-window p span + span { color: var(--muted); }
+.token-bar { display: block; height: 4px; margin-top: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.token-bar i { display: block; height: 100%; border-radius: 999px; background: var(--muted); }
+.token-window[data-full] p span + span { color: var(--warn); }
+.token-window[data-full] .token-bar i { background: var(--warn); }
+.kos-menu--sheet .token-table { width: calc(100% - 2 * var(--menu-x)); min-width: 0; margin: 8px var(--menu-x) 10px; font-size: var(--text-lg); }
+.kos-menu--sheet .token-table :is(th, td) { height: 34px; }
+.kos-menu--sheet .token-table tbody th { white-space: normal; }
+.kos-menu--sheet .token-table thead th { height: 24px; }
+.kos-menu--sheet .token-window { margin: 0; padding: 12px var(--menu-x) 14px; font-size: var(--text-lg); }
 
 /* What a page is (DetailsCard), opened from its title. */
 .details-card { position: fixed; z-index: 130; width: min(22rem, calc(100vw - 16px)); max-height: min(28rem, calc(100vh - 80px)); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); outline: none; }

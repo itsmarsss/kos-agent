@@ -2,33 +2,23 @@ import { useEffect, useState, type ReactElement, type RefObject } from "react";
 import { AnimatePresence } from "motion/react";
 
 import type { MenuItem, MessageBoxProps } from "@kos/kit";
+import type { ChatTokens } from "@kos/shared";
 
 import { api, type ContextUse } from "./api.js";
+import { useChatUsed } from "./progress.js";
 import { isCoarse } from "./touch.js";
 import { RecallPanel, recallCounts } from "./TurnRecall.js";
 
 /**
- * How full this conversation is, and what KOS remembered for its last
- * message: two rows in the message box's plus, and a dot on it when the
+ * How much of this conversation KOS keeps, and what it remembered for its
+ * last message: two rows in the message box's plus, and a dot on it when the
  * first is nearly full.
  *
- * Two different limits apply and only one of them is always knowable, so the
- * figure is the one that binds:
- *
- * - **KOS's own retention.** History is trimmed to a character budget and a
- *   number of exchanges, after which the oldest turns fall off the front. This
- *   is a KOS setting, so it is known for every model, and on a large modern
- *   context window it is what runs out first.
- * - **The model's window**, when it is known. Reported as a second figure
- *   rather than the headline, because for most models here it is not known and
- *   a bare "2%" said nothing about the trimming that was about to happen.
+ * The figure is KOS's own retention: history is trimmed to a character
+ * budget and a number of exchanges, after which the oldest turns fall off
+ * the front. The model's window is another limit, and the chat's tokens say
+ * it (the kit's ChatTokens, in its head).
  */
-
-function short(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}k`;
-  return `${(n / 1_000_000).toFixed(2)}M`;
-}
 
 const FULL = { high: "Chat memory nearly full", full: "Chat memory full" } as const;
 
@@ -45,7 +35,6 @@ export function memoryWords(use: ContextUse | null): { kept: string; level?: key
     used > 1 ? "Chat memory full" : `Chat memory ${Math.round(used * 100)}% used`,
     `${Math.min(exchanges, maxExchanges)} of ${maxExchanges} messages`,
     pictures > 0 ? `${pictures} ${pictures === 1 ? "picture" : "pictures"}` : "",
-    use.last ? `last message ${short(use.last.inputTokens)}${use.window ? ` of ${short(use.window)}` : ""} tokens` : "",
   ];
   return { kept: parts.filter(Boolean).join(" · "), ...(used > 1 ? { level: "full" as const } : used > 0.85 ? { level: "high" as const } : {}) };
 }
@@ -53,18 +42,25 @@ export function memoryWords(use: ContextUse | null): { kept: string; level?: key
 export interface ChatMemory {
   items: MenuItem[];
   note?: MessageBoxProps["plusNote"];
+  /** What the chat has used: as the stream last told it, else as it was read. */
+  tokens: ChatTokens | undefined;
   /** What was remembered, while it is open. */
   panel: ReactElement;
 }
 
 /** `refreshKey` is bumped when a turn finishes, so the figures keep up; `compact` puts /compact in the box, or is absent while the box holds something. */
 export function useChatMemory({ conversationId, refreshKey, anchor, back, compact }: { conversationId: string | undefined; refreshKey: number; anchor: RefObject<HTMLElement | null>; /** Where the focus goes once it is shut; under a finger, where it would bring the keyboard up, what it hangs from. */ back: RefObject<HTMLElement | null>; compact?: (() => void) | undefined }): ChatMemory {
-  const [use, setUse] = useState<ContextUse | null>(null);
+  /** The last read, whose it is and when: one that fails takes nothing away. */
+  const [read, setRead] = useState<{ use: ContextUse; id: string; since: number } | null>(null);
+  const { told, since } = useChatUsed(conversationId);
   // Open for the recall it was opened on: the next turn's, or none, shuts it.
   const [openAt, setOpenAt] = useState<number | null>(null);
 
+  const use = read && read.id === conversationId ? read.use : null;
+  // A read made since the line came back is newer than what was told before it did.
+  const tokens = told && !(use && read && read.since > told.at) ? told.tokens : use?.tokens;
+
   useEffect(() => {
-    setUse(null);
     setOpenAt(null);
   }, [conversationId]);
   useEffect(() => {
@@ -73,15 +69,13 @@ export function useChatMemory({ conversationId, refreshKey, anchor, back, compac
     void api
       .context(conversationId)
       .then((r) => {
-        if (!cancelled) setUse(r);
+        if (!cancelled) setRead({ use: r, id: conversationId, since });
       })
-      .catch(() => {
-        if (!cancelled) setUse(null);
-      });
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [conversationId, refreshKey]);
+  }, [conversationId, refreshKey, since]);
 
   const memory = memoryWords(use);
   const recalled = use?.recalled;
@@ -93,6 +87,7 @@ export function useChatMemory({ conversationId, refreshKey, anchor, back, compac
   if (items[0]) items[0].divided = true;
   return {
     items,
+    tokens,
     ...(memory?.level ? { note: { words: FULL[memory.level], tone: memory.level === "full" ? "warn" : "muted" } } : {}),
     panel: (
       <AnimatePresence>
