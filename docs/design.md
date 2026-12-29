@@ -532,7 +532,7 @@ fingertip does not scale with the density setting.
   with its fill and does not shrink.
 - A page arrives there from its first frame: the one it replaces goes at
   once, the new one settles from a fade most of the way in and an 8 px rise
-  (`pageArrive`), so a switch never shows an empty frame. An approval arrives
+  (`usePageArrive`; with reduced motion it only fades), so a switch never shows an empty frame. An approval arrives
   and leaves with a fade and an 8 px rise (`rise`), the ones under it moving
   up at once.
 - A row's page on a phone is pushed in from the right over its list on the

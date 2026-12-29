@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { tick } from "./resource.js";
-import { AgentFaces, Announcer, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost } from "@kos/kit";
+import { AgentFaces, Announcer, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost, usePageArrive } from "@kos/kit";
 import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -87,6 +87,7 @@ export function App(): React.ReactElement {
   // The route on screen, for a move the owner called off to put its address back.
   const shown = useRef(route);
   shown.current = route;
+  const arrives = usePageArrive();
   const [status, setStatus] = useState<Status | null>(null);
   /** The chat's microphone is open. */
   const [listening, setListening] = useState(false);
@@ -905,8 +906,7 @@ export function App(): React.ReactElement {
         <m.div
           key={pageKeyOf(route)}
           className={`ops-page ops-page--${frameOf(route)}${route.name === "files" ? " ops-page--files" : route.name === "settings" ? " ops-page--split" : route.name === "calendar" || route.name === "page" ? " ops-page--wide" : ""}`}
-          initial={pageArrive.initial}
-          animate={pageArrive.animate}
+          {...arrives}
           transition={ease}
         >
           <PageCrash title={pageName(route, named)} onBack={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = hrefFor({ name: "home" })))}>

@@ -36,6 +36,8 @@ logs/
 
 # Test / coverage
 coverage/
+packages/ui/src/phonechecks/phonescan.seen.*.json
+packages/ui/src/phonechecks/phonewebkit.report.json
 .nyc_output/
 
 # Project docs and state - local only, not tracked
