@@ -576,7 +576,9 @@ public final class ChatModel: ObservableObject {
       if about != oldValue { save() }
     }
   }
-  private var selection: Quote?
+  private var selection: Quote? { didSet { offerQuote() } }
+  /// What is selected now, unless it was put aside or sent.
+  private var offered: Quote? { selection.flatMap { $0.text == quoteSetAside ? nil : $0 } }
   /// The selection put aside or sent: not offered again until the owner selects something else.
   private var quoteSetAside: String?
   /// Said once over the box when a selection cannot be read, as when Accessibility is not allowed.
@@ -691,6 +693,7 @@ public final class ChatModel: ObservableObject {
     // Heard while a message is edited, they are what it says next.
     if editing != nil, !stop { return join(words, duringSession: duringSession) }
     guard !byHand, !stop, carries, let left = heardInBox.mark else {
+      // The box keeps what its own words are about.
       return say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
     }
     let whole = HeardBox.append.draft(draft, adding: words), quote = quote
@@ -741,7 +744,7 @@ public final class ChatModel: ObservableObject {
   /// The owner's words and the names of the files that go with them, which may be all there is. `quoting` false
   /// sends them without the selection, which waits for the next words: what the owner sent from their clipboard.
   public func say(_ text: String, files: [String], quoting: Bool = true, said how: Said = .typed, edited: Bool = false) {
-    say(text, files: files, about: quoting ? quote : nil, said: how, edited: edited)
+    say(text, files: files, about: quoting ? offered : nil, said: how, edited: edited)
   }
 
   /// `again`: one that waited goes back to wait. Nothing was said by that, so it hands no session back.
@@ -765,9 +768,9 @@ public final class ChatModel: ObservableObject {
       onWay.append(OnWay(words: said, id: id, files: files, mine: true, mark: mark, edited: edited, ahead: begun.count, quote: quoted, n: nextPlace()))
       unshown = true
     }
-    if let quoted, quoted == quote {
+    if let quoted, quoted == offered {
       quoteSetAside = quoted.text
-      (self.about, selection) = (nil, nil)
+      selection = nil
     }
     working = true
     send(said, quoted, how, id)
@@ -788,25 +791,29 @@ public final class ChatModel: ObservableObject {
   /// What the owner has selected now, read afresh: nothing, or what they put aside or sent, offers nothing.
   public func selected(_ fresh: Quote?) {
     selection = fresh
-    offerQuote()
   }
 
   /// The chip's ×: the selection stays out until the owner selects something else.
   public func putQuoteAside() {
     quoteSetAside = quote?.text
-    (about, selection) = (nil, nil)
+    selection = nil
+    about = nil
   }
 
   private func offerQuote() {
-    let now = about ?? selection.flatMap { $0.text == quoteSetAside ? nil : $0 }
+    let now = about ?? offered
     if now != quote { quote = now }
   }
 
   /// Words for a box that is about something already: it has one such, so what these were said about, being another, is
   /// quoted in them.
   private func words(_ words: String, about quote: Quote?, beside: Quote?) -> String {
-    guard let quote, let beside, quote.text != beside.text else { return words }
-    return "> \(quote.text.replacingOccurrences(of: "\n", with: "\n> "))\n\n\(words)"
+    "\(quoted(quote, beside: beside))\(words)"
+  }
+
+  private func quoted(_ quote: Quote?, beside: Quote?) -> String {
+    guard let quote, let beside, quote.text != beside.text else { return "" }
+    return "> \(quote.text.replacingOccurrences(of: "\n", with: "\n> "))\n\n"
   }
 
   /// An approval answered: its card goes at once, and a yes goes on working. A yes to an ask for a one-time code
@@ -936,8 +943,8 @@ public final class ChatModel: ObservableObject {
     self.times = lines.indices.map { times.indices.contains($0) ? times[$0] : nil }
     self.mids = lines.indices.map { mids.indices.contains($0) ? mids[$0] : nil }
     self.named = lines.indices.map { named.indices.contains($0) ? named[$0] : nil }
-    // Its message is folded away: there is nothing left to say again, and the words are the box's own.
-    if let line = editing?.line, spot(of: line) == nil { endEditing(keeping: true, unchanged: true) }
+    // Its message is gone: there is nothing left to say again, and the words are the box's own.
+    if let line = editing?.line, gone(line) { endEditing(keeping: true, unchanged: true) }
     if elsewhere { parted = [] }
     if fresh { lineIds = [] }
     number(after: fresh ? [] : was)
@@ -1013,7 +1020,8 @@ public final class ChatModel: ObservableObject {
     var given = box.given
     putting = !box.typed
     let mine = about
-    draft = given.join(words(box.draft, about: box.about, beside: mine), givenBack, draft)
+    let whole = given.lead(quoted(box.about, beside: mine), box.draft)
+    draft = given.join(whole, givenBack, draft)
     putting = false
     givenBack = given
     about = mine ?? box.about
@@ -1035,7 +1043,9 @@ public final class ChatModel: ObservableObject {
 
   private func joined(_ box: Box?, _ next: Box) -> Box {
     guard var box else { return next }
-    box.draft = box.given.join(box.draft, next.given, words(next.draft, about: next.about, beside: box.about))
+    var given = next.given
+    let draft = given.lead(quoted(next.about, beside: box.about), next.draft)
+    box.draft = box.given.join(box.draft, given, draft)
     box.about = box.about ?? next.about
     box.mark = next.mark?.joined(box.mark) ?? box.mark
     box.typed = box.typed || next.typed
@@ -2292,6 +2302,12 @@ public final class ChatModel: ObservableObject {
   /// Where in the thread the message KOS names so stands.
   private func spot(of line: ChatRewind.Line) -> Int? { named.firstIndex(of: line) }
 
+  /// It is in the chat no more, as when folded away. One above the first line shown is there still: a device has the
+  /// end of a long chat only.
+  private func gone(_ line: ChatRewind.Line) -> Bool {
+    spot(of: line) == nil && line.number >= named.lazy.compactMap { $0?.number }.first ?? 0
+  }
+
   /// Edit pressed, or Edit in new chat: the message's words are in the box and the draft waits aside. One that waits
   /// behind a turn is asked back from KOS first.
   func edit(_ item: Item) {
@@ -2377,7 +2393,7 @@ public final class ChatModel: ObservableObject {
   /// saying it again in its place would drop.
   public var editsInNewChat: Bool {
     guard let editing, let line = editing.line else { return false }
-    return editing.new || !onWay.isEmpty || spot(of: line).map { $0 != lines.lastIndex(where: \.isOwner) } == true
+    return editing.new || !onWay.isEmpty || spot(of: line).map { $0 != lines.lastIndex(where: \.isOwner) } ?? true
   }
 
   /// Sending the edit drops this: the message, and all that follows it.
@@ -2403,7 +2419,7 @@ public final class ChatModel: ObservableObject {
 
   /// An edit KOS refused is in the box as it was, unless the owner has touched that since or its message is gone.
   private func editAgain(_ sent: OnWay, as was: (Editing, left: String)) -> Bool {
-    guard editing == nil, sent.boxed, draft == was.left, was.0.line.flatMap(spot) != nil else { return false }
+    guard editing == nil, sent.boxed, draft == was.left, let line = was.0.line, !gone(line) else { return false }
     var again = was.0
     again.back = sent.n
     putBack(sent, as: again)
@@ -2451,7 +2467,10 @@ public final class ChatModel: ObservableObject {
       sent.edited = sent.edited || (words != nil && words != sent.words)
       sent = sent.reading(words)
       // A New chat was asked for since: the box in sight is that one's.
-      if !begun.isEmpty, sent.ahead == 0 { return keep(sent, in: place(of: conversation)) }
+      if !begun.isEmpty, sent.ahead == 0 {
+        error = VoiceWords.moved(conversation.flatMap { title(of: $0) }, why: error)
+        return keep(sent, in: place(of: conversation))
+      }
       // Another is in the box by now: these are with the draft.
       if editing == nil {
         putBack(sent, as: Editing(line: nil, words: sent.words, mark: sent.mark, edited: sent.edited, quote: sent.quote))

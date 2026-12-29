@@ -388,13 +388,71 @@ struct SaidAgainTests {
     #expect(rig.model.editing == nil && rig.model.draft.contains("mint") && rig.model.draft.contains("buy pots"))
   }
 
+  /// A device has the end of a long chat only: one off its top is there still.
+  @Test func anEditStandsWhenItsMessageIsAboveWhatIsShown() {
+    let rig = Rig()
+    rig.show()
+    rig.model.edit(rig.item("mint"))
+    #expect(!rig.model.editsInNewChat)
+    rig.model.draft = "mint, two pots"
+    rig.model.show(
+      conversation: "a", title: "T", lines: [.kos("Done."), .you("sage", files: []), .kos("Done.")], named: [nil, Rig.line(2), nil], takesChat: true, ids: true, rewinds: true)
+    #expect(rig.model.editing?.line == Rig.line(1) && rig.model.draft == "mint, two pots" && rig.model.editsInNewChat)
+    #expect(rig.model.items.allSatisfy { !rig.model.replaces($0) })
+    rig.model.sendDraft()
+    #expect(rig.sent.isEmpty && rig.again.last?.line == Rig.line(1) && rig.again.last?.text == "mint, two pots" && rig.again.last?.new == true)
+  }
+
+  /// Hands-free words go about what is selected now, and the box keeps its own words and what they are about.
+  @Test func heardWordsLeaveTheBoxItsQuote() {
+    let rig = Rig()
+    var about: [ChatModel.Quote?] = []
+    rig.show()
+    rig.model.selected(.init(text: "Room 4", from: "Notes"))
+    rig.model.say("sage")
+    rig.model.stand([rig.sent[0].id!], [:])
+    rig.model.send = { _, quote, _, _ in about.append(quote) }
+    rig.model.sayHeard("what is the time")
+    rig.model.selected(.init(text: "another", from: "Mail"))
+    rig.model.sayHeard("and what is this")
+    #expect(about.map { $0?.text } == [nil, "another"])
+    #expect(rig.model.draft == "sage" && rig.model.quote?.text == "Room 4")
+    rig.model.sendDraft()
+    #expect(about.last??.text == "Room 4" && rig.model.quote == nil)
+  }
+
+  @Test func aQuotePutAsideLeavesNone() {
+    let rig = Rig()
+    rig.show()
+    rig.model.selected(.init(text: "Room 4", from: "Notes"))
+    rig.model.say("sage")
+    rig.model.stand([rig.sent[0].id!], [:])
+    rig.model.selected(.init(text: "another", from: "Mail"))
+    rig.model.putQuoteAside()
+    #expect(rig.model.quote == nil && rig.model.draft == "sage")
+    rig.model.sendDraft()
+    #expect(rig.model.quote == nil)
+  }
+
+  /// Two boxes in one, each about its own: words KOS had after all are still found in it, with the quote before them.
+  @Test func wordsAreKnownWithTheQuoteAheadOfThem() {
+    var mine = GivenBack(), theirs = GivenBack()
+    let first = mine.put("sage", 1, in: "")
+    var second = theirs.put("dill", 2, in: "")
+    second = theirs.lead("> Room 5\n\n", "\(second)\ntyped")
+    #expect(second == "> Room 5\n\ndill\ntyped")
+    let both = mine.join(first, theirs, second)
+    #expect(both == "sage\n> Room 5\n\ndill\ntyped")
+    #expect(mine.take(2, from: both) == .out("sage\ntyped"))
+  }
+
   @Test func oneTakenBackAsANewChatIsAskedForStaysWithItsOwn() throws {
     let rig = Rig()
     let id = try takingBack(rig)
     rig.model.say("/new")
     rig.model.draft = "for the new one"
     rig.model.unqueued(id, in: "a", taken: true, words: nil)
-    #expect(rig.model.draft == "for the new one" && rig.model.editing == nil)
+    #expect(rig.model.draft == "for the new one" && rig.model.editing == nil && rig.model.error == "Not sent: kept in T.")
     rig.show("b", [], id: nil)
     rig.show()
     #expect(rig.model.draft.contains("and sage"))
