@@ -316,6 +316,7 @@ export class DevicePanel implements ChannelAdapter {
           ask: deps.dashboard,
           scope: PAGES[place.kind],
           drawsBlocks: (device) => this.hub?.drawsBlocks(device) === true,
+          namesPlaces: (device) => this.hub?.namesPlaces(device) === true,
           // As chat.decide decides, the phone as its decider.
           decide: (decision) => (this.decisions ? Promise.resolve(this.decisions(decision)) : undefined),
           ...(deps.audit ? { audit: deps.audit } : {}),
@@ -1110,7 +1111,7 @@ export class DevicePanel implements ChannelAdapter {
           const keyed = data["approved"] && data["keyed"] === true;
           // A phone's card has no key; an app that has one and does not mark it may be sending a key's yes.
           const unmarked = data["approved"] && this.place.kind !== "phone" && this.hub?.marksKeys(device) !== true;
-          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}), ...(unmarked ? { unmarked } : {}), ...(data["approved"] ? offCardOf(data["from"]) : {}) });
+          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}), ...(unmarked ? { unmarked } : {}), ...(data["approved"] ? offCardOf(data["from"], this.hub?.namesPlaces(device)) : {}) });
         }
         return;
       case "chat.mode": {

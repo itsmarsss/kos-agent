@@ -117,14 +117,14 @@ describe("a yes given off the card: a row, a menu, a notification", () => {
 
   it("is taken only for an ask nothing bars, or a plain command, whatever place it names", async () => {
     for (const from of ["row", "menu", "push", "a place no KOS knows"]) {
-      const barred = [ask("files.rm", { path: "invoices/2026-11" }), ask("shell.run", { command: "ls" }, { taint: [{ kind: "page", where: "example.com" }] }), ask("shell.run", { command: "curl https://example.com/x" }), ask("mcp.mail.send", { to: "a@example.com" })];
+      const barred = [ask("files.rm", { path: "invoices/2026-11" }), ask("shell.run", { command: "ls" }, { taint: [{ kind: "page", where: "example.com" }] }), ask("shell.run", { command: "curl https://example.com/x" }), ask("mcp.mail.send", { to: "a@example.com" }), ask("files.write", { path: `menus/told-${from.length}.md`, content: "Rye" })];
       for (const { id } of barred) {
         const res = (await post(id, from)).body as { ok: boolean; refused?: string };
         expect(res.ok, `${from} #${id}`).toBe(false);
         expect(res.refused).toMatch(/^Not approved yet: .+[^.]\.$/);
         expect(kernel.approvals.get(id)?.status).toBe("pending");
       }
-      for (const { id } of [ask("shell.run", { command: "ls" }), ask("files.mkdir", { path: `menus/${from.length}` })]) {
+      for (const { id } of [ask("shell.run", { command: "git status" }), ask("files.mkdir", { path: `menus/${from.length}` })]) {
         const waiting = kernel.approvals.waitFor(id, 60_000);
         expect((await post(id, from)).body).toMatchObject({ ok: true });
         expect(await waiting).toBe("approved");
@@ -134,13 +134,52 @@ describe("a yes given off the card: a row, a menu, a notification", () => {
     }
   });
 
+  it("is taken for no more than a few lines hold, though nothing bars it from a key", async () => {
+    const written = ask("files.write", { path: "menus/lines.md", content: "Rye" });
+    const long = ask("files.write", { path: "menus/long.md", content: "x".repeat(150_000) });
+    for (const from of ["row", "menu", "push"]) {
+      for (const a of [written, long]) {
+        expect(barredFor(kernel, a)).toBeNull();
+        expect(cardOf(approvalRequest(kernel, a, false)).whole).toBeUndefined();
+        expect((await post(a.id, from)).body).toMatchObject({ ok: false, refused: "Not approved yet: only the card shows the whole ask." });
+        expect(kernel.approvals.get(a.id)?.status).toBe("pending");
+      }
+    }
+    // A server's tool with nothing in it names no act: nothing KOS knows says what it does.
+    const bare = ask("mcp.shop.sync", {});
+    expect(cardOf(approvalRequest(kernel, bare, false)).whole).toBeUndefined();
+    expect((await post(bare.id, "row")).body).toMatchObject({ ok: false, refused: expect.stringMatching(/^Not approved yet: /) });
+  });
+
+  it("is drawn with the folder the call runs in: a project's, the workspace, or none said for a job's", () => {
+    const lines = (conversationId: string | null) => {
+      const a = kernel.approvals.enqueue({ tool: "shell.run", args: { command: "git status" }, riskTier: "risky", waits: true, assessed: judged, ...(conversationId ? { conversationId } : {}) });
+      return { folder: kernel.fileHome(conversationId ?? undefined).folder, whole: cardOf(approvalRequest(kernel, a, false)).whole };
+    };
+    const project = lines(chat);
+    expect(project.folder).toMatch(/^projects\/bakery/);
+    expect(project.whole).toEqual(["Run: git status", `In ${project.folder}`]);
+    for (const other of [lines(kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Loose" }).id), lines("cron:1")]) {
+      expect(other.folder).toBe("");
+      expect(other.whole).toEqual(["Run: git status", "In the workspace"]);
+    }
+  });
+
   it("is judged as it is given: a file that appeared since is the card's, and the card's own yes is not held", async () => {
     const { id } = ask("files.write", { path: "menus/since.md", content: "Rye" });
     expect(barredFor(kernel, kernel.approvals.get(id)!)).toBeNull();
+    // A row that drew all of it, which was a key's to approve then.
+    const folder = ask("files.mkdir", { path: "since-made" });
+    expect(cardOf(approvalRequest(kernel, folder, false)).whole).toBeDefined();
+    mkdirSync(join(kernel.workspace.root, kernel.fileHome(chat).folder, "since-made"), { recursive: true });
+    for (const from of ["row", "menu", "push"]) {
+      expect((await post(folder.id, from)).body, from).toMatchObject({ ok: false, refused: expect.stringMatching(/^Not approved yet: /) });
+      expect(kernel.approvals.get(folder.id)?.status).toBe("pending");
+    }
     const home = join(kernel.workspace.root, kernel.fileHome(chat).folder, "menus");
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, "since.md"), "Spelt");
-    expect(((await post(id, "row")).body as { refused?: string }).refused).toMatch(/replaces a file/);
+    for (const from of ["row", "menu", "push"]) expect(((await post(id, from)).body as { refused?: string }).refused, from).toMatch(/replaces a file/);
     const waiting = kernel.approvals.waitFor(id, 60_000);
     await kernel.approve(id, undefined, { surface: "dashboard" });
     await waiting;
@@ -148,7 +187,7 @@ describe("a yes given off the card: a row, a menu, a notification", () => {
   });
 
   it("is never kept as an Always", async () => {
-    const { id } = ask("shell.run", { command: "ls" }, { rule: { tool: "shell.run", scope: "ls", project: null } });
+    const { id } = ask("shell.run", { command: "git status" }, { rule: { tool: "shell.run", scope: "git status", project: null } });
     void kernel.approvals.waitFor(id, 60_000);
     expect((await kernel.approve(id, undefined, { surface: "dashboard", from: "row", remember: true })).remembered).not.toBe(true);
   });

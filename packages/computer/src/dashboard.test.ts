@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ApiRequest, ApiResponse, ApprovalDecision, AuditEntry } from "@kos/harness";
@@ -319,6 +320,38 @@ function relay(answer: (req: ApiRequest) => ApiResponse | Promise<ApiResponse> =
 }
 
 describe("a phone's yes given off its card", () => {
+  it("takes every decision KOS for iPhone sends, as its own tests hold it to sending them, and a no from any app", async () => {
+    const { relay: sent } = JSON.parse(readFileSync(new URL("../../shared/fixtures/decisions.json", import.meta.url), "utf8")) as { relay: { name: string; approved: boolean; path: string; body: Record<string, unknown>; kept: Record<string, unknown> }[] };
+    expect(sent).toHaveLength(6);
+    for (const { name, approved, path, body, kept } of sent) {
+      const { ask, decided, replies } = relay();
+      await ask({ call: 1, method: "POST", path, body });
+      expect(decided, name).toEqual([{ id: "41", approved, deciderId: "dev_phone", ...kept }]);
+      expect(replies, name).toEqual([{ call: 1, status: 200, body: { id: 41, approved, outcome: approved ? "approved" : "denied" } }]);
+    }
+    // An app from before places, and one that names a no's.
+    for (const body of [{ id: 41 }, { id: 41, from: "row" }]) {
+      const { ask, decided } = relay();
+      await ask({ call: 1, method: "POST", path: "/api/deny", body });
+      expect(decided).toEqual([{ id: "41", approved: false, deciderId: "dev_phone" }]);
+    }
+  });
+
+  it("holds a yes with no word of its place as a row's only from an app that says it names every one, and a place it does not know always", async () => {
+    for (const [names, body, kept] of [
+      [false, { id: 41 }, {}],
+      [true, { id: 41 }, { from: "row" }],
+      [true, { id: 41, from: "card" }, {}],
+      [false, { id: 41, from: "somewhere" }, { from: "row" }],
+      [true, { id: 41, from: "" }, { from: "row" }],
+    ] as const) {
+      const decided: ApprovalDecision[] = [];
+      const door = new DashboardRelay({ ask: async () => ({ status: 200, body: {} }), namesPlaces: () => names, decide: (d) => Promise.resolve(void decided.push(d)).then(() => ({ outcome: "approved" as const })) });
+      await door.answer("dev_phone", { call: 1, method: "POST", path: "/api/approve", body }, async () => undefined);
+      expect(decided, JSON.stringify([names, body])).toEqual([{ id: "41", approved: true, deciderId: "dev_phone", ...kept }]);
+    }
+  });
+
   it("goes on with where it was given, and is answered with why where only the card may give it", async () => {
     const decided: ApprovalDecision[] = [];
     const replies: Record<string, unknown>[] = [];

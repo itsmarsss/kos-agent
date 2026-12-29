@@ -291,6 +291,8 @@ export interface DashboardDeps {
   scope?: RelayScope;
   /** Whether a device draws an ask's blocks; one that does not is answered with them as steps. */
   drawsBlocks?(device: string): boolean;
+  /** Whether that device says where each yes was given: a yes of its own that says nothing is held as a row's. */
+  namesPlaces?(device: string): boolean;
   /** The panel's approval handler, as chat.decide reaches it; undefined while there is none to decide with. */
   decide(decision: ApprovalDecision): Promise<Awaited<ReturnType<ApprovalHandler>>> | undefined;
   audit?(entry: AuditEntry): void;
@@ -386,7 +388,7 @@ export class DashboardRelay {
     const id = body["id"] as number;
     const remember = approved && body["remember"] === true;
     const code = approved && typeof body["code"] === "string" ? { code: body["code"] } : {};
-    const deciding = this.deps.decide({ id: String(id), approved, deciderId: device, ...(remember ? { remember } : {}), ...code, ...(approved && body["keyed"] === true ? { keyed: true } : {}), ...(approved ? offCardOf(body["from"]) : {}) });
+    const deciding = this.deps.decide({ id: String(id), approved, deciderId: device, ...(remember ? { remember } : {}), ...code, ...(approved && body["keyed"] === true ? { keyed: true } : {}), ...(approved ? offCardOf(body["from"], this.deps.namesPlaces?.(device)) : {}) });
     if (!deciding) {
       audit(this.refused.undecided, true);
       return { error: this.refused.undecided };

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 
 import { placePath, summarizeAction, usesSecret, type AskBar } from "@kos/shared";
 
-import { viewOf, type ToolRequest } from "../channels/askview.js";
+import { cardOf, viewOf, type ToolRequest } from "../channels/askview.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { barOf, NAMES_A_PAYMENT, paysInWords } from "../risk/beyondauto.js";
@@ -44,11 +44,13 @@ export function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
 /**
  * Why a yes given off the card (a row, a menu, a notification) is not taken,
  * judged as it is given, or null where one is: nothing bars the ask, or it is
- * a plain command the asking chat's Auto would have run.
+ * a plain command the asking chat's Auto would have run, and a few lines hold
+ * all of it (`whole`), so the surface could draw what it was given for.
  */
 export function cardOnly(kernel: Kernel, a: PendingAction): string | null {
   const bar = barredFor(kernel, a);
-  return bar === null || bar.plain === true ? null : bar.reason;
+  if (bar !== null && bar.plain !== true) return bar.reason;
+  return cardOf({ ...requestOf(kernel, a, false), barred: bar }).whole ? null : "only the card shows the whole ask";
 }
 
 /** Whether what the card says, and not only what the call holds, names a payment: its title, its reason, a place's own name. */

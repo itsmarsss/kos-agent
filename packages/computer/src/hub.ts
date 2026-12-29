@@ -337,6 +337,12 @@ export class DeviceHub {
     return link?.ready === true && link.blocks >= 1;
   }
 
+  /** Whether a device says where each of its yeses was given, as its hello said. */
+  namesPlaces(deviceId: string): boolean {
+    const link = this.links.get(deviceId);
+    return link?.ready === true && link.places >= 1;
+  }
+
   /** Whether a device says which of its yeses a key gave, as its hello said. */
   marksKeys(deviceId: string): boolean {
     const link = this.links.get(deviceId);

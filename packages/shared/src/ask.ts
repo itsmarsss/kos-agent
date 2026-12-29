@@ -746,8 +746,13 @@ function laidOut(given: AskInput): AskView {
 export const OFF_CARD = ["row", "menu", "push"] as const;
 export type OffCard = (typeof OFF_CARD)[number];
 
-/** The place a decision names, or none for the card's own. A place KOS does not know is held as a row's is. */
-export function offCardOf(from: unknown): { from?: OffCard } {
-  if (from === undefined || from === null) return {};
+/**
+ * The place a yes names, or none for the card's own ("card"). A place KOS
+ * does not know is held as a row's is, and so is none named by an app that
+ * says it names every one (`names`, its hello's `places`): only from an app
+ * of before that is a yes with no word of it the card's.
+ */
+export function offCardOf(from: unknown, names = false): { from?: OffCard } {
+  if (from === "card" || (!names && (from === undefined || from === null))) return {};
   return { from: OFF_CARD.find((place) => place === from) ?? "row" };
 }

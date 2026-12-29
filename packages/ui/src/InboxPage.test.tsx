@@ -176,6 +176,21 @@ describe("an ask, open", () => {
     expect(sent(onDecide)).toEqual([[31, true]]);
   });
 
+  it("is approved by a, when too long to lay out, only once its Details are open, as by its button", () => {
+    const onDecide = vi.fn();
+    const long = ask({ id: 51, tool: "files.write", args: JSON.stringify({ path: "menus/all.md", content: "x".repeat(120_000) }), title: "Write menus/all.md" });
+    expect(long.cut).toBe(true);
+    render(page(props({ data: inbox({ approvals: [long] }), onDecide })));
+    openRow("ask:51");
+    settle();
+    press("a");
+    expect(onDecide).not.toHaveBeenCalled();
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Details" }));
+    settle();
+    press("a");
+    expect(sent(onDecide)).toEqual([[51, true]]);
+  });
+
   it("is denied by d", () => {
     const onDecide = vi.fn();
     render(page(props({ onDecide })));

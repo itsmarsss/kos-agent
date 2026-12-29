@@ -1,14 +1,14 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
-import { openDatabase, type ApprovalRequest } from "@kos/harness";
+import { cardOf, openDatabase, type ApprovalRequest } from "@kos/harness";
 import { DETACHED_WORDS, FULL_ACCESS } from "@kos/shared";
 
 import { readP8, type ApnsAnswer, type ApnsCredentials, type ApnsPush, type ApnsSender } from "./apns.js";
 import { FakeDevice } from "./device.fixture.js";
 import { DeviceHub } from "./hub.js";
 import { rawPublicKey } from "./keys.js";
-import { DevicePanel, PHONE_PANEL } from "./panel.js";
+import { approvalOf, DevicePanel, PHONE_PANEL } from "./panel.js";
 import { ASK_OPEN_CATEGORY, ASK_WHOLE_CATEGORY, PUSH_TOKEN_EVENT, PhonePush, askPush, pushConfig, readApnsEnv, type PushConfig } from "./push.js";
 import { deviceRoutes, PREFIX } from "./routes.js";
 import { DeviceStore, type PushSettings } from "./store.js";
@@ -129,6 +129,24 @@ describe("an ask's notification", () => {
     expect(aps(run, (t) => t.replaceAll("main", "[secret branch]")).category).toBe(ASK_OPEN_CATEGORY);
     // An app from before this has Approve on "kos.ask", whatever the words: KOS sends it no more.
     expect(ASK_WHOLE_CATEGORY).not.toBe("kos.ask");
+  });
+
+  it("says the same of one ask as its card on the line and in the Inbox, whatever bars it", () => {
+    const run = { id: "41", text: "x", tool: "shell.run", args: JSON.stringify({ command: "git status" }), where: { home: { folder: "projects/garden" }, root: "/ws" } };
+    const lines = ["Run: git status", "In projects/garden"];
+    const runs = { reason: "runs a command", category: "other", plain: true } as const;
+    const money = { reason: "may spend money", category: "money" } as const;
+    for (const [barred, whole] of [[undefined, undefined], [null, lines], [runs, lines], [money, undefined]] as const) {
+      const req = { ...run, ...(barred === undefined ? {} : { barred }) };
+      const line = approvalOf(req), older = approvalOf(req, false), inbox = cardOf(req);
+      const { alert, category } = askPush(req, (t) => t).payload.aps as { alert: { body: string }; category: string };
+      const name = JSON.stringify(barred);
+      expect([line.whole, older.whole, inbox.whole], name).toEqual([whole, whole, whole]);
+      expect(category, name).toBe(whole ? ASK_WHOLE_CATEGORY : ASK_OPEN_CATEGORY);
+      if (whole) expect(alert.body, name).toBe(whole.join("\n"));
+      // An app from before `whole` opens every one before a yes.
+      expect([line.openFirst, older.openFirst, inbox.openFirst], name).toEqual([true, true, true]);
+    }
   });
 
   it("is scrubbed of every secret value, and cut short", () => {

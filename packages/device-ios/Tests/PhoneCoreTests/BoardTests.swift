@@ -194,6 +194,28 @@ struct InboxTests {
     #expect(rig.phone.board.toasts.shown?.words == "Couldn't deny files.write. That is not one a phone does.")
   }
 
+  /// The host's own tests put these same requests through its routes (packages/shared/fixtures/decisions.json).
+  @Test func sendsEveryDecisionAsTheHostsTestsTakeIt() async throws {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/decisions.json").standardized
+    let table = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let cases = try #require(table["relay"] as? [[String: Any]])
+    #expect(cases.count == 6)
+    for one in cases {
+      let name = one["name"] as? String ?? ""
+      let from = try #require(DecidedFrom(rawValue: one["from"] as? String ?? ""), "\(name)")
+      let path = try #require(one["path"] as? String)
+      let approved = one["approved"] as? Bool == true, remember = one["remember"] as? Bool == true, code = one["code"] as? String
+      let rig = try await Rig.online()
+      let kos = Routed(rig: rig)
+      let ask = Routes.Pending(id: 41, tool: "shell.run", requestedAt: 1)
+      let decide = Task { await rig.phone.board.inbox.decide(ask, approved: approved, remember: remember, code: code, from: from) }
+      await kos.await(1)
+      #expect(kos.request(path)?["body"] as? NSDictionary == one["body"] as? NSDictionary, "\(name)")
+      try await kos.refuse(path, "No.")
+      _ = await decide.value
+    }
+  }
+
   @Test func aRowsYesSaysSoAndOpensItsCardWhenKOSDoesNotTakeIt() async throws {
     let rig = try await Rig.online()
     let kos = Routed(rig: rig)

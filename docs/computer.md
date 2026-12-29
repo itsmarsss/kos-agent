@@ -535,7 +535,7 @@ The reads, each with the query keys it takes and no other:
 
 And the actions, `POST`, each with exactly its body: `/api/approve` (`{
 "id": 41, "remember"?: true, "code"?: "123456", "from"?: "row" }`, `code` the one-time
-code typed on the card of an ask for one, never written to the audit; `from` where the yes was given when not on the opened card, below), `/api/deny` (`{ "id": 41 }`, and `from` as it likes),
+code typed on the card of an ask for one, never written to the audit; `from` where the yes was given, below), `/api/deny` (`{ "id": 41 }`; the apps send no `from` with a no, so any KOS takes it, and one that comes is read past),
 `/api/crons/run` (`{ "id": 3 }`), `/api/crons/enable` (`{ "id": 3,
 "enabled": false }`, pause and resume), `/api/artifacts/<id>/restore`
 (`{}`, out of the trash), and the calendar's: `/api/calendar/refresh`
@@ -552,10 +552,12 @@ settles everywhere as a phone's decision does, and answers `{ "id",
 "approved", "outcome" }`; one with no outcome (no such ask waiting, or not
 the owner's to decide) is an `error`.
 
-A yes given off the opened card says where: `from`, `"row"`, `"menu"` or
-`"push"`, here and on `chat.decide`. KOS judges that ask again then, and takes
-it only where nothing bars it, or `barred.plain` says it is a command the
-chat's Auto would have run. Else the ask waits: `/api/approve` answers
+A yes says where it was given: `from`, `"card"`, `"row"`, `"menu"` or
+`"push"`, here and on `chat.decide`. Off the card, KOS judges that ask again
+then, and takes the yes only where it has a `whole` ([below](#push)) and nothing
+bars it, or `barred.plain` says it is a command the chat's Auto would have run.
+A place KOS does not know is a row's, and so is none named by an app whose
+hello says `places`. Else the ask waits: `/api/approve` answers
 `error` with why, a sentence, and `chat.decide` gets that ask again as
 `chat.ask`, whichever chat the device shows, with `refused` (why) on its
 `approval`, that once. The call runs as Auto runs one: no network past this
@@ -734,9 +736,9 @@ without it the yes there opens the card, as it does in the iPhone's Inbox at
 the accessibility text sizes. An app from before `whole` is told `openFirst`
 of every ask, which it opens. Deny is offered everywhere. A row that approves
 leaves out KOS's own words for it (`why`), and a swipe draws its Approve to be
-pressed, never pressing it. A decision given off the card says where, as `from`
-(`row`, `menu` or `push`) on `chat.decide`, `/api/approve` and `/api/deny`: KOS
-judges a yes again, and one it does not take opens the card with why (the
+pressed, never pressing it. A yes says where it was given, as `from`
+(`card`, `row`, `menu` or `push`) on `chat.decide` and `/api/approve`, a no
+never: KOS judges one given off the card again, and one it does not take opens the card with why (the
 route's `error`, or the ask again with `refused`). The opened card
 draws what the title cannot hold as `blocks`, a long one with how much
 there is and a press that opens it in place.
@@ -1075,6 +1077,10 @@ told the whole story each time.
 `blocks` is the version of an ask's `blocks` the device draws (1). A device
 that sends none gets them as lines of the ask's `steps`, in `chat.ask`, a
 glance and what it reads of the dashboard, and the ask's title says all it can.
+
+`places` (1) says the device names where every yes was given (`from`): one
+without it is held as a row's. From an app that does not say it, a yes with no
+`from` is the card's.
 
 `keyed` (1) says the device marks a yes given by a key (`keyed: true` on
 `chat.decide`), so one without the mark was a press of the button. From KOS

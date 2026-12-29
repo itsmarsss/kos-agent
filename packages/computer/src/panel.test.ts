@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { attendance, openDatabase, printOf, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
@@ -1505,6 +1506,29 @@ describe("a Chrome's side panel", () => {
       { id: "3", approved: false, deciderId: chrome.id },
       { id: "7", approved: true, deciderId: chrome.id, from: "row" },
     ]);
+  });
+
+  it("takes every decision the apps send, as their own tests hold them to sending them", async () => {
+    const { line } = JSON.parse(readFileSync(new URL("../../shared/fixtures/decisions.json", import.meta.url), "utf8")) as { line: { name: string; approved: boolean; data: Record<string, unknown>; kept: Record<string, unknown> }[] };
+    expect(line).toHaveLength(10);
+    const { hub, panel, pair, setChat } = setup();
+    const app = pair();
+    app.drop();
+    app.placesVersion = 1;
+    hub.accept(app.socket);
+    app.hello({ app: { version: "0.0.9", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] });
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    const decided: unknown[] = [];
+    panel.onApproval((d) => (decided.push(d), { outcome: "approved" }));
+    const decide = async (data: Record<string, unknown>): Promise<void> => {
+      await panel.requestApproval("owner", { id: "41", text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+      app.event("chat.decide", data);
+      await flush();
+    };
+    for (const { data } of line) await decide(data);
+    // A yes of its own that does not say where is held as a row's.
+    await decide({ approval: "41", approved: true });
+    expect(decided).toEqual([...line.map(({ approved, kept }) => ({ id: "41", approved, deciderId: app.id, ...kept })), { id: "41", approved: true, deciderId: app.id, from: "row" }]);
   });
 
   it("says a yes came from an app too old to mark a key's, asks again where it was not taken, and takes its no as ever", async () => {
