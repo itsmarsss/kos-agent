@@ -40,7 +40,7 @@ const mill: AskSecret = { handle: "mill-login", label: "Mill portal", kind: "log
 const money: AskBar = { reason: "acts on a checkout or payment page", category: "money" };
 
 const KINDS: Record<string, Kind> = {
-  "one click": { tool: "browser.act", args: { actions: [{ click: "@e12" }], url: "https://portal.example.com/checkout" }, targets: { e12: { role: "button", name: "Place order" } }, barred: money, taint: [{ kind: "page", name: "portal.example.com" }], act: ["Click the button “Place order”"] },
+  "one click": { tool: "browser.act", args: { actions: [{ click: "@e12" }], url: "https://portal.example.com/checkout" }, targets: { e12: { role: "button", name: "Place order" } }, barred: money, taint: [{ kind: "page", where: "portal.example.com" }], act: ["Click the button “Place order”"] },
   "a run of steps": { tool: "browser.act", args: { actions: [{ click: "@e1" }, { open: "https://portal.example.com/pay" }] }, act: ["Click", "portal.example.com/pay"] },
   "script in a page": { tool: "browser.eval", args: { code: "document.forms[0].submit()" }, act: ["document.forms[0].submit()"] },
   "a handoff": { tool: "browser.handoff", args: { reason: "sign in to the portal" }, act: ["sign in to the portal"] },
