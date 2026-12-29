@@ -542,10 +542,10 @@ describe("GuardedTools", () => {
       expect(approvals.pending().at(-1)).toMatchObject({ reason: "outside this project, in the books project", beyondAuto: false, rule: { tool: "files.write" } });
     });
 
-    it("keeps the own reason of a tool that asks in every mode", async () => {
+    it("says the own reason of a tool that asks in every mode first, then what kept Auto from it", async () => {
       registry.register({ name: "cron.set_check", description: "c", inputSchema: { type: "object" } }, () => "set", { floor: "risky", asksAlways: true, why: "Can read and change your files" });
       await auto().execute("cron.set_check", { id: 1 });
-      expect(approvals.pending().at(-1)).toMatchObject({ reason: "Can read and change your files", beyondAuto: true, rule: null });
+      expect(approvals.pending().at(-1)).toMatchObject({ reason: "Can read and change your files; asked though the chat is in Auto: keeps a script that runs unattended", beyondAuto: true, rule: null });
     });
 
     it("lets nothing through while the kill switch is thrown, safe or risky, and asks nothing either", async () => {

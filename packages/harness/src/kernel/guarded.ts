@@ -994,8 +994,8 @@ export class GuardedTools implements ToolBox {
           return { content: `Already queued for approval (#${waiting.id}). Nothing was done. It runs if the owner approves it.`, isError: false, pendingId: waiting.id };
         }
       }
-      // What asks in every mode was not held by Auto: its own reason, which may warn, is the one to read.
-      const ownReason = heldBack === undefined && assessment.asksAlways ? assessment.reason : undefined;
+      // What asks in every mode says its own reason first, which may warn; what else kept Auto from it is said after it.
+      const whyAuto = beyond && [...(assessment.asksAlways && assessment.reason ? [assessment.reason] : []), `asked though the chat is in Auto: ${beyond}`].join("; ");
       const action = approvals.enqueue({
         assessed,
         ...(toolIs !== undefined ? { toolIs } : {}),
@@ -1005,7 +1005,7 @@ export class GuardedTools implements ToolBox {
         // The rule's own words first; the old labels only where a rule has none.
         reason: adds
           ? `${grantWhy}${context?.browser?.yours ? ", in your Chrome" : ""}`
-          : `${beyond && !ownReason ? `asked though the chat is in Auto: ${beyond}` : (assessment.reason ?? (assessment.escalated ? "argument escalation" : site ? `on ${site}` : "risky tool"))}${context?.browser?.yours ? ", in your Chrome" : ""}${heldByTaint ? `; ${bar.why !== assessment.reason ? `${bar.why}${bar.why.includes(READ_OUTSIDE) ? "" : ` ${READ_OUTSIDE}`}` : READ_OUTSIDE}, so ${TAINT_REASON}` : ""}${grantWhy ? `; ${grantWhy}` : ""}`,
+          : `${whyAuto || (assessment.reason ?? (assessment.escalated ? "argument escalation" : site ? `on ${site}` : "risky tool"))}${context?.browser?.yours ? ", in your Chrome" : ""}${heldByTaint ? `; ${bar.why !== assessment.reason ? `${bar.why}${bar.why.includes(READ_OUTSIDE) ? "" : ` ${READ_OUTSIDE}`}` : READ_OUTSIDE}, so ${TAINT_REASON}` : ""}${grantWhy ? `; ${grantWhy}` : ""}`,
         ...(userId ? { userId } : {}),
         ...(conversationId ? { conversationId } : {}),
         ...(rule ? { rule } : {}),

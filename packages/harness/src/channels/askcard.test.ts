@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DETACHED_WORDS, momentWords, READ_WHOLE_MAX } from "@kos/shared";
+import { DETACHED_WORDS, momentWords, READ_WHOLE_MAX, UNHELD } from "@kos/shared";
 
 import { approvalButtons, approvalCard, settledText } from "./askcard.js";
 import { DiscordAdapter } from "./discord.js";
@@ -191,6 +191,11 @@ describe("an approval card drawn from the ask view", () => {
     const reason = checkGives({ tables: ["shop_orders", "shop_customers", "shop_suppliers", "shop_stock_levels"], fetches: true }, true);
     const { content } = approvalCard({ id: "76", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s", tables: "shop_orders", hash: "ab" }, reason });
     expect(content).toContain("Uses the network, could send out what it reads · Runs without asking again · Reads ");
+    // The warning is whole though the chat is in Auto, and what kept Auto from it leads.
+    const inAuto = `${UNHELD}\nRuns without asking again; asked though the chat is in Auto: keeps a script that runs unattended`;
+    const held = approvalCard({ id: "76", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s", tables: "none", hash: "ab" }, reason: inAuto, barred: { reason: "keeps a script that runs unattended", category: "permanent" } }).content;
+    expect(held).toMatch(/^⚠ It changes something for good: keeps a script that runs unattended\./);
+    expect(held).toContain(`⚠ ${UNHELD}`);
   });
 
   it("says where a fixed post goes beside the post", () => {
