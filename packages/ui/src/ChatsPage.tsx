@@ -18,7 +18,7 @@ import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSe
 import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting, Leaves } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, type BlockActions, ChatIcon, Chips, ClockIcon, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, RowGroup, type BlockActions, ChatIcon, Chips, ClockIcon, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -2608,7 +2608,7 @@ export function ChatsPage({
                   }
                 >
                   {ownProjects === 0 ? (
-                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet</EmptyState>
+                    loading ? <EmptyState variant="inline" loading className="chats-group-empty" /> : <RowGroup bare label="Projects" empty="None yet" />
                   ) : (
                     /* A row is the project. It opens as its own page, with
                        its orchestrator and agents; nothing unfolds here. */

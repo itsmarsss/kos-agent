@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactElement } from "react";
-import { Chips, Countdown, DetailPane, EditIcon, EmptyState, Facts, Field, hintWords, IconButton, PaneSection, Pill, SecretField, toast, When, clearSecretValues, readSecretValues, takeSecretValues, type Tone } from "@kos/kit";
+import { Chips, Countdown, DetailPane, EditIcon, EmptyState, Facts, Field, hintWords, IconButton, PaneSection, Pill, RowGroup, SecretField, toast, When, clearSecretValues, readSecretValues, takeSecretValues, type Tone } from "@kos/kit";
 import { checkName, type SecretFieldName, type SecretSummary, type SecretUse, type SecretUseRow, type VaultStatus } from "@kos/shared";
 
 import { fieldErrorOf } from "./api.js";
@@ -469,7 +469,7 @@ function Grants({ secret, onChanged }: { secret: SecretSummary; onChanged: (s: S
   return (
     <PaneSection label="Remembered sites">
       {secret.policy.grants.length === 0 ? (
-        <EmptyState variant="inline">None yet.</EmptyState>
+        <RowGroup bare label="Remembered sites" empty="None yet" />
       ) : (
         <ul className="secret-lines">
           {secret.policy.grants.map((g) => (

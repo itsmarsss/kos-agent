@@ -1660,6 +1660,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 /* Chosen, the lead is a box with a tick. */
 .list-row-box { position: relative; width: 16px; height: 16px; box-sizing: border-box; border-radius: var(--r-xs); background: var(--accent); }
 .list-row-box::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* What a group with nothing in it says: a row like the rest, so it stands where one would. */
+.list-row--empty { color: var(--muted); font-size: var(--text-base); }
+.list-rows--bare > .list-row--empty { padding-inline: 8px; }
 /* The main press covers the whole row; the lead and the trail sit over it. */
 .list-row-main { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 2px; align-self: stretch; min-width: 0; padding: 6px 0; cursor: pointer; }
 .list-row-main::after { content: ""; position: absolute; inset: 0; }
