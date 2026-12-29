@@ -41,6 +41,8 @@ export type RunState = "scheduled" | "running" | "ok" | "partial" | "error" | "s
 export interface RunTally {
   total: number;
   states: Partial<Record<RunState, number>>;
+  /** How many of the skipped had nothing new. */
+  nothingNew?: number;
   /** More ran or will run that day than KOS counted (a schedule past the read's cap): say so on the day. */
   more?: true;
 }
@@ -118,7 +120,7 @@ export interface ScheduleDetail {
   instructions: string | null;
   nextRun: string | null;
   /** Its latest finished runs, newest first, at most five. */
-  recent: { runId: number; state: RunState; start: string; durationMs: number | null }[];
+  recent: { runId: number; state: RunState; start: string; durationMs: number | null; error?: string }[];
 }
 
 /** One run's own record, for a past run's detail. */

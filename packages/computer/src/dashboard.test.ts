@@ -206,7 +206,7 @@ describe("what a phone may ask the dashboard", () => {
     ]) {
       expect(get(path)).toEqual(NOT_ALLOWED);
     }
-    for (const path of ["/api/files/delete", "/api/files/upload", "/api/message", "/api/kill", "/api/pages/x/write", "/api/artifacts/x/delete", "/api/artifacts/x/trash", "/api/crons/delete", "/api/memory", "/api/home"]) {
+    for (const path of ["/api/files/delete", "/api/files/upload", "/api/message", "/api/kill", "/api/pages/x/write", "/api/artifacts/x/delete", "/api/artifacts/x/trash", "/api/crons/delete", "/api/crons/check", "/api/memory", "/api/home"]) {
       expect(post(path, {})).toEqual(NOT_ALLOWED);
     }
     expect(admit({ method: "DELETE", path: "/api/home" })).toEqual(NOT_ALLOWED);

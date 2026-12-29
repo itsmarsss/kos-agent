@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Inference } from "../agent/loop.js";
 import { RESUME_HEAD } from "../kernel/decisions.js";
 import { ConversationStore } from "../kernel/conversations.js";
+import { CHECK_QUOTE_HEAD } from "../kernel/origin.js";
 import { SessionStore } from "../kernel/session.js";
 import { SpendStore } from "../ops/spend.js";
 import type { ContentBlock, MessageOrigin, ModelMessage } from "../models/types.js";
@@ -349,12 +350,16 @@ describe("memory backfill", () => {
       answer("ok"),
     ]);
     store("c4:owner", [user("who signed up", NOV(5)), call("q", "sql", { sql: "SELECT * FROM club_members" }), result("q", "[]"), answer("nobody")]);
+    chat("c5:owner");
+    const found = { text: "back in stock", from: "look", check: true as const };
+    store("c5:owner", [{ role: "user", content: [{ type: "text", text: "say what changed" }, { type: "text", text: `${CHECK_QUOTE_HEAD}\n${found.text}`, quote: found }], at: NOV(5) }, answer("ok")]);
     const plans = planBackfill(ws.db, "owner", WINDOW, { context: { guestTables: ["club_"] } });
     expect(plans.map((p) => p.turns[0]!.sources)).toEqual([
       [{ kind: "file", where: "values.pdf" }],
       [{ kind: "file", where: "syllabus.png" }],
       [{ kind: "page", where: "news.example" }],
       [{ kind: "rows", where: "club_members" }],
+      [{ kind: "program", where: "skill look" }],
     ]);
     expect(plans.every((p) => p.turns[0]!.outside)).toBe(true);
     expect(plans[2]!.turns[0]!.words).toBe("what does this mean");

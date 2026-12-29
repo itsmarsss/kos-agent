@@ -223,6 +223,9 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
   /// What a change or removal of it may cover: this occurrence or the whole series, or nothing to ask.
   public var scopeChoices: [CalendarScope] { repeats ? [.this, .all] : [] }
 
+  /// A past run whose check found nothing new.
+  public var nothingNew: Bool { source == .cron && state == "skipped" && error == "nothing new" }
+
   /// A run that failed, said in its tone.
   public var failed: Bool { source == .cron && ["error", "partial", "interrupted"].contains(state ?? "") }
 }
@@ -231,21 +234,24 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
 public struct CalendarRunTally: Decodable, Equatable, Sendable {
   public let total: Int
   public let states: [String: Int]
+  /// How many of the skipped had nothing new.
+  public let nothingNew: Int
   public let more: Bool
 
-  public init(total: Int, states: [String: Int], more: Bool = false) {
+  public init(total: Int, states: [String: Int], nothingNew: Int = 0, more: Bool = false) {
     self.total = total
     self.states = states
+    self.nothingNew = nothingNew
     self.more = more
   }
 
-  private enum Keys: String, CodingKey { case total, states, more }
+  private enum Keys: String, CodingKey { case total, states, nothingNew, more }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: Keys.self)
     self.init(
       total: try c.decode(Int.self, forKey: .total), states: try c.decodeIfPresent([String: Int].self, forKey: .states) ?? [:],
-      more: try c.decodeIfPresent(Bool.self, forKey: .more) ?? false)
+      nothingNew: try c.decodeIfPresent(Int.self, forKey: .nothingNew) ?? 0, more: try c.decodeIfPresent(Bool.self, forKey: .more) ?? false)
   }
 }
 

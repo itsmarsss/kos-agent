@@ -15,6 +15,8 @@ describe("drawing runs", () => {
     expect(foldWords(fold({ ok: 9, error: 1, scheduled: 14 }))).toBe("24 runs: 1 failed, 9 done, 14 to come");
     expect(foldWords(fold({ ok: 4, interrupted: 1, partial: 2, skipped: 1 }))).toBe("8 runs: 1 failed, 2 partly done, 4 done, 1 skipped");
     expect(foldWords(fold({ scheduled: 24 }))).toBe("24 runs, all to come");
+    const checked = fold({ ok: 2, skipped: 22 });
+    expect(foldWords({ ...checked, tally: { ...checked.tally, nothingNew: 21 } })).toBe("24 runs: 2 done, 21 with nothing new, 1 skipped");
     // Counted only so far: said on the day, quietly.
     const cut = fold({ scheduled: 520 }, true);
     expect(foldWords(cut)).toBe("520+ runs, all to come");

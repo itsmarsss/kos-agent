@@ -95,6 +95,104 @@ describe("CronService", () => {
     ]);
   });
 
+  describe("with a check", () => {
+    const steps = { total: 1, failed: 0, firstError: null };
+    const well: SelfPromptResult = { ran: true, type: "self_prompt", finalText: "Noted.", steps };
+    let news: string | null;
+    let handed: string[][];
+    const checked = (over: Partial<CronServiceDeps> = {}): { svc: CronService; tick: () => Promise<unknown>; id: number } => {
+      const j = job("watch", { type: "self_prompt", prompt: "Look." });
+      crons.setCheck(j.id, "s");
+      const svc = service({
+        check: { condition: () => true, run: async (_s, seen) => ({ news, seen: Number(seen ?? 0) + 1 }) },
+        run: (of, _look, of_check) => {
+          handed.push((of_check?.found ?? []).map((f) => f.text));
+          return runResult(of);
+        },
+        ...over,
+      });
+      svc.start();
+      const { scheduler } = svc as unknown as { scheduler: { fire: (job: CronJob, scheduled: boolean) => Promise<unknown> } };
+      return { svc, id: j.id, tick: () => scheduler.fire(crons.get(j.id)!, true) };
+    };
+    beforeEach(() => {
+      news = "a";
+      handed = [];
+      runResult = async () => well;
+    });
+
+    it("hands what it found again after a turn that failed, was cut short or never reached the model, and once after one that ended well", async () => {
+      const { svc, tick } = checked();
+      for (const end of [{ stopped: "gone" }, { cut: "steps" as const }, { unreachable: "ENOTFOUND" }]) {
+        runResult = async () => ({ ...well, ...end });
+        await tick();
+        news = null;
+      }
+      runResult = async () => well;
+      await tick();
+      await tick();
+      expect(handed).toEqual([["a"], ["a"], ["a"], ["a"]]);
+      svc.stop();
+    });
+
+    it("does not hand a second turn what one waiting on the owner holds, until that one fails", async () => {
+      const { svc, tick } = checked();
+      let end!: (r: SelfPromptResult) => void;
+      runResult = async () => ({ ...well, later: new Promise<SelfPromptResult>((r) => (end = r)) });
+      await tick();
+      news = "b";
+      runResult = async () => well;
+      await tick();
+      end({ ...well, stopped: "gone" });
+      await new Promise((r) => setTimeout(r, 0));
+      news = null;
+      await tick();
+      expect(handed).toEqual([["a"], ["b"], ["a"]]);
+      svc.stop();
+    });
+
+    it("tells what waits although the check fails, and still calls the run failed", async () => {
+      let broken = false;
+      const { svc, tick, id } = checked({
+        check: {
+          condition: () => true,
+          run: async () => {
+            if (broken) throw new Error("no page");
+            return { news, seen: 1 };
+          },
+        },
+      });
+      runResult = async () => ({ ...well, stopped: "gone" });
+      await tick();
+      broken = true;
+      runResult = async () => well;
+      await tick();
+      expect(handed).toEqual([["a"], ["a"]]);
+      expect(log).toContain("finish:7:error:Its check failed: no page");
+      expect(log.filter((l) => l.startsWith("report:")).at(-1)).toMatch(/:fail:Its check failed: no page$/);
+      expect(crons.checkState(id).waiting).toEqual([]);
+      svc.stop();
+    });
+
+    it("runs nothing when KOS is halted while it looks, and keeps what it found", async () => {
+      const killSwitch = { halted: false };
+      const { svc, tick, id } = checked({
+        killSwitch,
+        check: {
+          condition: () => true,
+          run: async () => {
+            killSwitch.halted = true;
+            return { news, seen: 1 };
+          },
+        },
+      });
+      expect(await tick()).toEqual({ fired: false, reason: "halted" });
+      expect(handed).toEqual([]);
+      expect(crons.checkState(id).waiting).toMatchObject([{ text: "a" }]);
+      svc.stop();
+    });
+  });
+
   it("fails a run whose waiting turn was stopped short of its end", async () => {
     const j = job("digest", { type: "self_prompt", prompt: "Sum up." });
     const steps = { total: 0, failed: 0, firstError: null };

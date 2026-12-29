@@ -416,7 +416,7 @@ function pendingView(kernel: Kernel, a: PendingAction, plain = false): PendingCa
     // It places a secret: asked about every time, never remembered.
     ...(req.asksAlways ? { asksAlways: true } : {}),
     ...(req.asker ? { asker: req.asker.name } : {}),
-    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret: a.secret, barred: req.barred }),
+    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret: a.secret, barred: req.barred, names: req.names }),
     expiresAt: req.expiresAt,
     summary: summarizeAction(a.tool, a.args, req.names, req.where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),
@@ -430,7 +430,7 @@ function decidedView(kernel: Kernel, a: PendingAction): Omit<PendingAction, "arg
   return {
     ...rest,
     asker: kernel.askerOf(a.conversationId)?.name,
-    label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret }),
+    label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret, names: (kind, id) => kernel.labelFor(kind, id) }),
     summary: summarizeAction(a.tool, args, (kind, id) => kernel.labelFor(kind, id), kernel.actionHome(a.conversationId)),
   };
 }
@@ -1682,6 +1682,7 @@ export async function handleApiRequest(
          * The nightly backup had run since July and reported "never".
          */
         // When it fires next, from the scheduler that will fire it.
+        const { lookedAt, foundAt, inARow } = kernel.crons.checkState(job.id);
         const [nextRunAt] = job.enabled ? kernel.cronNextRuns(job.id, 1) : [];
         return {
           ...job,
@@ -1690,6 +1691,8 @@ export async function handleApiRequest(
             : {}),
           ...(nextRunAt !== undefined ? { nextRunAt } : {}),
           ...(spend ? { spend } : {}),
+          // When its check last looked and last found something: one long quiet may be broken, one that always finds saves nothing.
+          ...(job.check ? { checked: { lookedAt, foundAt, inARow } } : {}),
           // Its last few runs, newest first, so its sheet says how each went and why.
           lastRuns: kernel.runs.finishedFor("cron", String(job.id), JOB_RUNS_SHOWN),
         };
@@ -1737,6 +1740,18 @@ export async function handleApiRequest(
         status: 400,
         body: { error: err instanceof Error ? err.message : String(err) },
       };
+    }
+  }
+
+  // The script that checks before a job's runs, picked or taken off by the owner; a chat's way is cron.set_check, which asks them.
+  if (method === "POST" && path === "/api/crons/check") {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    if (body.skill !== null && (typeof body.skill !== "string" || !body.skill)) return { status: 400, body: { error: "skill required; null takes the check off" } };
+    try {
+      return ok(kernel.setCheck(id, body.skill));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
 

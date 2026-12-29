@@ -70,7 +70,7 @@ public struct CalendarItemCard: View {
       if let reminders = item.reminders, item.source == .local {
         fact("bell", Text(verbatim: reminders.isEmpty ? "No reminder" : reminders.sorted().map(CalendarWords.reminder).joined(separator: ", ")))
       }
-      if let error = item.error, !error.isEmpty { fact("exclamationmark.triangle", Text.outside(error), tint: Theme.danger) }
+      if let error = item.error, !error.isEmpty, !item.nothingNew { fact("exclamationmark.triangle", Text.outside(error), tint: Theme.danger) }
       if let tally = item.tally {
         fact("clock.arrow.circlepath", Text(verbatim: CalendarRuns.words(tally)))
         if let next = item.nextRun { fact("forward.end", Text(verbatim: "Next at \(CalendarWords.time(next, clock))")) }

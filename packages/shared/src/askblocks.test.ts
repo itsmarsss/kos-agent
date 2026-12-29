@@ -92,6 +92,11 @@ describe("an ask's blocks", () => {
     expect(mail.blocks![0]!.text).toContain("cc: o@example.com\nsubject: Hi\nbody: All of it");
   });
 
+  it("hold a schedule's check: its script whole, to be read, with its name and tables, and neither the id its title names nor the hash", () => {
+    const script = "line();\n".repeat(90);
+    expect(view("cron.set_check", { id: 3, skill: "look", script, tables: "shop_a, shop_b", hash: "ab12" }).blocks).toMatchObject([{ label: "Script", text: script, mustRead: true }, { label: "With", text: "skill: look\ntables: shop_a, shop_b" }]);
+  });
+
   it("show a character that hides text, and never take a part of a word for the whole", () => {
     expect(block("python.run", { code: "a = 'x\u202ey'" }, "Python")).toContain("⟨U+202E⟩");
     expect(block("files.mv", { from: "a.txt", to: "aa.txt", extra: "a" }, "With")).toBe("extra: a");
@@ -106,6 +111,7 @@ describe("a call's words", () => {
     for (const sql of ["UPDATE a SET b = 1", "WITH x AS (SELECT 1) DELETE FROM a", "/* read */ DELETE FROM a"]) expect(toolWords("sql", { sql }), sql).toBe("Change a table");
     expect(askLabel({ tool: "sql", args: { sql: "DELETE FROM a" } })).toBe("Change a table");
     expect(stepLine("http.fetch", { url: "https://a.example", method: "POST" }).title).toBe("Send to a web address");
+    expect(stepLine("cron.check", { skill: "look-page", found: "3 left" })).toEqual({ title: "Check first", detail: "3 left" });
     expect(askLabel({ tool: "notify", args: { to: "discord:channel:1", text: "x" } })).toBe("Post a message");
     expect(askLabel({ tool: "browser.visit", args: { url: "https://a.example/x" } })).toBe("Open a.example");
   });

@@ -4,7 +4,7 @@ import type { State } from "@kos/shared";
 import { agendaEntries, clockOf, daysOf, dayWords, foldWords, isFold, itemsByDay, type AgendaEntry, type CalendarItem, type Day } from "@kos/shared/calendar";
 
 import { ItemTitle } from "./bits.js";
-import { itemLabel, kindWords, runState, sourceWords, whenWords } from "./items.js";
+import { itemLabel, kindWords, runError, runState, sourceWords, whenWords } from "./items.js";
 import { ItemHover } from "./facts.js";
 import { repeatSummary } from "./repeat.js";
 
@@ -237,7 +237,7 @@ function metaOf(item: CalendarItem, zone: string): ReactNode[] {
     : item.source === "task"
       ? [kindWords(item), item.list ?? ""]
       : item.source === "cron"
-        ? [item.state === "scheduled" ? "Scheduled" : "", item.error ?? ""]
+        ? [item.state === "scheduled" ? "Scheduled" : "", runError(item) ?? ""]
         : [item.cancelled ? "Cancelled" : "", item.kind !== "event" ? kindWords(item) : "", item.recurrence ? repeatSummary(item.recurrence) : "", item.location ?? ""];
   return [from, span, ...words].filter((w) => w !== "");
 }

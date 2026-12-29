@@ -11,7 +11,12 @@ export interface KillSwitch {
 }
 
 /** Runs a fired job (typically wraps runCronJob with its deps). */
-export type CronRunner = (job: CronJob, how: { scheduled: boolean }) => Promise<unknown>;
+export type CronRunner = (job: CronJob, how: { scheduled: boolean; looked?: Looked }) => Promise<unknown>;
+
+/** What came of a job's check before its run: why it failed, when it did. */
+export interface Looked {
+  failed?: string;
+}
 
 export interface SchedulerOptions {
   killSwitch?: KillSwitch;
@@ -45,6 +50,11 @@ export interface SchedulerOptions {
    * model, and never before Run now.
    */
   idle?: (job: CronJob) => boolean;
+  /**
+   * Run a job's check, before the hour's runs are counted and any lane is
+   * taken: how the run ended when it ends there, on the record already.
+   */
+  look?: (job: CronJob, how: { scheduled: boolean }) => Promise<{ ended: unknown } | Looked>;
   /** Told of a scheduled run not started for that. */
   onIdle?: (job: CronJob) => void;
   /** Why a run that fired was left for later (it never reached the model), or null when it ran. */
@@ -133,7 +143,9 @@ export class CronScheduler {
       const task = cron.schedule(
         job.schedule,
         () => {
-          void this.fireScheduled(job, this.now());
+          // As it is now: this one was read when the scheduler started.
+          const now = this.store.get(job.id);
+          if (now) void this.fireScheduled(now, this.now());
         },
         timezone ? { timezone } : {},
       );
@@ -414,13 +426,24 @@ export class CronScheduler {
     if (this.firing.has(job.id)) {
       return { fired: false, reason: "error", error: `${job.name} is already running` };
     }
-    if (job.type === "self_prompt" && this.rateLimited()) {
-      return { fired: false, reason: "rate_limited" };
-    }
     this.firing.add(job.id);
     try {
-      if (job.type === "self_prompt") this.selfPromptFires.push(this.now());
-      const result = await this.run(job, { scheduled });
+      let looked: Looked | undefined;
+      if (job.type === "self_prompt" && job.check && this.options.look) {
+        const came = await this.options.look(job, { scheduled });
+        if ("ended" in came) {
+          this.store.markRun(job.id, this.now());
+          return { fired: true, result: came.ended };
+        }
+        // Halted while it looked; what it found waits.
+        if (this.options.killSwitch?.halted) return { fired: false, reason: "halted" };
+        looked = came;
+      }
+      if (job.type === "self_prompt") {
+        if (this.rateLimited()) return { fired: false, reason: "rate_limited" };
+        this.selfPromptFires.push(this.now());
+      }
+      const result = await this.run(job, { scheduled, ...(looked ? { looked } : {}) });
       // A run that never reached the model did not run: it is not marked, so it is still missed.
       const deferred = this.options.deferredBy?.(result) ?? null;
       if (deferred) return { fired: true, result, deferred };

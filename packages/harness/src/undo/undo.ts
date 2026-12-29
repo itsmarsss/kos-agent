@@ -45,7 +45,7 @@ export interface TurnUndoDeps {
 }
 
 /** KOS's own bookkeeping in a row, which changes with use (a run, a recall) and is no one's edit. */
-const BOOKKEEPING: Record<string, readonly string[]> = { crons: ["last_run_at"], memory_claims: ["last_used_at", "use_count"] };
+const BOOKKEEPING: Record<string, readonly string[]> = { crons: ["last_run_at", "looks", "check_state"], memory_claims: ["last_used_at", "use_count"] };
 const withoutBookkeeping = (table: string, row: Row | null): Row | null => {
   const skip = BOOKKEEPING[table];
   if (!row || !skip) return row;

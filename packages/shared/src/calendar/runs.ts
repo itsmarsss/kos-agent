@@ -42,7 +42,11 @@ export const foldCount = (fold: RunFold): string => `${fold.tally.total}${fold.t
 
 /** How a fold's runs went: "24 runs, all done", "24 runs: 1 failed, 9 done, 14 to come", "1440+ runs, all to come". */
 export function foldWords(fold: RunFold): string {
-  const counts = TALLY.map((t) => ({ words: t.words, n: t.states.reduce((sum, s) => sum + (fold.tally.states[s] ?? 0), 0) })).filter((c) => c.n > 0);
+  const nothingNew = fold.tally.nothingNew ?? 0;
+  const counts = TALLY.flatMap((t) => {
+    const n = t.states.reduce((sum, s) => sum + (fold.tally.states[s] ?? 0), 0);
+    return t.words === "skipped" ? [{ words: "with nothing new", n: nothingNew }, { words: t.words, n: n - nothingNew }] : [{ words: t.words, n }];
+  }).filter((c) => c.n > 0);
   const total = `${foldCount(fold)} ${fold.tally.total === 1 && !fold.tally.more ? "run" : "runs"}`;
   if (counts.length === 1) return `${total}, all ${counts[0]!.words}`;
   return `${total}: ${counts.map((c) => `${c.n} ${c.words}`).join(", ")}`;

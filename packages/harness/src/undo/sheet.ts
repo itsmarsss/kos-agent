@@ -56,12 +56,13 @@ const OWN: Record<string, { kind: Shown["kind"]; name: (r: Row) => string; named
     kind: "schedule",
     name: (r) => `Schedule “${text(r["name"])}”`,
     named: "name",
-    columns: ["name", "schedule", "type", "prompt", "query", "actions_json", "project_slug", "tool_allow", "post_template", "enabled"],
+    columns: ["name", "schedule", "type", "prompt", "query", "actions_json", "project_slug", "tool_allow", "post_template", "check_skill", "enabled"],
     words: {
       post_template: (cell) => {
         const template = parsed<{ to?: string; trustRows?: boolean }>(cell);
         return `posts to ${template?.to ?? "?"}${template?.trustRows ? ", without asking even when its rows came from the web" : ""}`;
       },
+      check_skill: (cell) => (cell === null ? "starts a model turn on every run" : `${text(cell)} checks first`),
       tool_allow: (cell) => `may use ${(parsed<string[]>(cell) ?? []).join(", ") || "no tools"}`,
       actions_json: (cell) => `runs ${(parsed<{ tool?: string }[]>(cell) ?? []).map((a) => a.tool ?? "?").join(", ") || "nothing"}`,
     },

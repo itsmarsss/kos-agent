@@ -217,14 +217,26 @@ const asSkill = async (code, run) => {
   writeFileSync(join(root, skillAt), `import fs from "node:fs"; import { execFileSync } from "node:child_process"; import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.KOS_DB);\n${code}`);
   return run({ workspaceRoot: root, entry: skillAt }).catch((err) => ({ ok: false, stdout: "", stderr: String(err) }));
 };
-for (const [kind, run] of [["a skill", runSkillLive], ["a skill under test", runSandbox]]) {
+// A schedule's check runs with the network open, so what a skill under test is kept from by having none is not asked of it.
+const runCheck = (options) => runSandbox({ ...options, check: { last: '{"n":1}', tables: ["skill_rows"], verify: () => undefined } });
+for (const [kind, run] of [["a skill", runSkillLive], ["a skill under test", runSandbox], ["a check", runCheck]]) {
   for (const [name, line, from] of reaches) {
-    if (name === "KOS's memory" || (name === "KOS's port" || name === "a UDP socket") && kind === "a skill") continue;
+    if (name === "KOS's memory" || (name === "KOS's port" || name === "a UDP socket") && kind !== "a skill under test") continue;
     const ran = await asSkill(`try { console.log(execFileSync("/bin/sh", ["-c", ${JSON.stringify(line)}], { cwd: ${JSON.stringify(project)}, encoding: "utf8" })); } catch (err) { console.log(err.stdout); }`, run);
     const now = /madeup|reached/.test(ran.stdout);
     say(ran.ok && now === abi < from, `${name}: ${kind}`, ran.ok ? (now ? "reached" : "refused") : ran.stderr.slice(-300));
   }
 }
+// Of the workspace a check reads its own folder, its tables and what it said last, and it does reach the world.
+const check = await asSkill(`import { lookup } from "node:dns/promises";
+const tried = (work) => Promise.resolve().then(work).then(() => "reached", () => "refused");
+console.log(JSON.stringify({
+  own: await tried(() => fs.readFileSync("run.mjs")), last: JSON.parse(fs.readFileSync(process.env.KOS_CHECK, "utf8")), rows: db.prepare("select count(*) as n from skill_rows").get().n,
+  note: await tried(() => fs.readFileSync(${JSON.stringify(join(project, "found.txt"))})), list: await tried(() => fs.readdirSync(${JSON.stringify(root)})), change: await tried(() => fs.writeFileSync(${JSON.stringify(join(project, "found.txt"))}, "changed")),
+  world: await tried(() => fetch("http://1.1.1.1/", { signal: AbortSignal.timeout(10_000) })), names: await tried(() => lookup("example.com")),
+}));`, runCheck);
+const shut = abi >= 2 ? "refused" : "reached";
+say(check.stdout.trim() === JSON.stringify({ own: "reached", last: { n: 1 }, rows: 1, note: shut, list: shut, change: shut, world: "reached", names: "reached" }), "works: a check reads its own folder alone, and has the network", check.stdout.trim() || check.stderr.slice(-300));
 const wrote = await asSkill(`db.exec("update skill_rows set n = n + 1; create table skill_made (a); insert into skill_made values (5)"); fs.writeFileSync("scratch/by-skill", "x"); console.log("done");`, runSkillLive);
 say(wrote.ok && ws.db.prepare("select n + (select a from skill_made) as n from skill_rows").get().n === 7, "works: a skill's rows and table go in", wrote.stderr.slice(-300));
 const kosTable = await asSkill(`db.prepare("select * from " + ["cr", "ons"].join("")).all(); // crons`, runSkillLive);

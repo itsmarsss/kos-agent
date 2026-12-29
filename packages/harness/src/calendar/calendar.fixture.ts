@@ -1,3 +1,4 @@
+import { NOTHING_NEW } from "@kos/shared";
 import Database from "better-sqlite3";
 
 import type { CronJob } from "../cron/types.js";
@@ -92,12 +93,13 @@ export function calendarFixture(now = Date.parse("2026-12-03T15:00:00Z")): Calen
       upcoming: (id, count) => (fixture.upcoming.get(id) ?? []).slice(0, count),
       // As RunsLog answers them, over the fixture's rows.
       tally: (from, to, without) => {
-        const rows = new Map<string, { ref: string | null; status: RunRecord["status"]; at: number; n: number }>();
+        const rows = new Map<string, { ref: string | null; status: RunRecord["status"]; at: number; n: number; nothingNew: number }>();
         for (const r of fixture.runs.filter((r) => r.startedAt >= from && r.startedAt < to && !without.includes(r.ref ?? ""))) {
           const at = Math.floor(r.startedAt / TALLY_BUCKET_MS) * TALLY_BUCKET_MS;
           const key = `${r.ref}|${r.status}|${at}`;
-          const row = rows.get(key) ?? { ref: r.ref, status: r.status, at, n: 0 };
+          const row = rows.get(key) ?? { ref: r.ref, status: r.status, at, n: 0, nothingNew: 0 };
           row.n += 1;
+          if (r.error === NOTHING_NEW) row.nothingNew += 1;
           rows.set(key, row);
         }
         return [...rows.values()];

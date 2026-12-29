@@ -248,6 +248,9 @@ public enum Routes {
     public let startedAt: Double
     public let ref: String?
     public let durationMs: Double?
+
+    /// Its schedule's check found nothing to do, which is all there is to say of it.
+    public var nothingNew: Bool { status == "skipped" && error == "nothing new" }
   }
 
   /// A blob (`/api/agents`).

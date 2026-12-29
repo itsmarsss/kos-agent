@@ -77,6 +77,13 @@ describe("Schedules", () => {
     expect([...document.querySelectorAll(".list-rows-section .group-head")].map((h) => h.textContent)).toEqual(["Yours1", "Blobs1", "KOS's upkeep1"]);
   });
 
+  it("says how its check has gone in place of its last run", () => {
+    const checked = { ...crons[0]!, check: "stock", checked: { lookedAt: now - 60_000, foundAt: null, inARow: 0 } } as CronJob;
+    setup({ crons: [checked] });
+    expect(document.querySelector(".list-row")!.textContent).toMatch(/Checked .*, no news yet/);
+    expect(document.querySelector(".list-row")!.textContent).not.toContain("last ran");
+  });
+
   it("says how the last run went in a few words, its time as History says one", () => {
     expect(outcomeWords(crons[0]!, now)).toBe(`last ran ${momentInLine(now - 5 * DAY, now)}`);
     expect(outcomeWords({ ...crons[0]!, lastRuns: [run("partial", 1)] } as CronJob, now)).toMatch(/^last ran yesterday .*, with errors$/);

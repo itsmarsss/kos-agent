@@ -15,6 +15,7 @@ export const STATE_WORDS = {
   running: { word: "Running", tone: "accent" },
   waiting: { word: "Needs you", tone: "warn" },
   skipped: { word: "Not run", tone: "muted" },
+  unchanged: { word: "Nothing new", tone: "muted" },
   on: { word: "On", tone: "ok" },
   off: { word: "Off", tone: "muted" },
   idle: { word: "Quiet", tone: "muted" },
@@ -36,12 +37,15 @@ export function isState(v: unknown): v is State {
   return typeof v === "string" && Object.hasOwn(STATE_WORDS, v);
 }
 
-/** A run's or a step's status as stored, as the state it is drawn as: "error" and "failed" alike are Failed. */
-export function stateOfRun(status: string): State {
+/** What a run is skipped with when its schedule's check found nothing to do. */
+export const NOTHING_NEW = "nothing new";
+
+/** A run's or a step's status as stored, as the state it is drawn as: "error" and "failed" alike are Failed. With its error, a skip for want of news is told from one that did not happen. */
+export function stateOfRun(status: string, error?: string | null): State {
   if (status === "ok" || status === "success" || status === "done") return "ok";
   if (status === "partial") return "partial";
   if (status === "error" || status === "failed" || status === "timeout" || status === "interrupted") return "failed";
   if (status === "running" || status === "started") return "running";
   if (status === "waiting" || status === "pending") return "waiting";
-  return "skipped";
+  return error === NOTHING_NEW ? "unchanged" : "skipped";
 }

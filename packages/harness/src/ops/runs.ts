@@ -1,3 +1,5 @@
+import { NOTHING_NEW } from "@kos/shared";
+
 import type { Db } from "../store/db.js";
 
 /**
@@ -48,6 +50,8 @@ export interface RunTallyRow {
   /** The bucket's start, epoch ms. */
   at: number;
   n: number;
+  /** How many of them a check found nothing new for. */
+  nothingNew: number;
 }
 
 /** Runs of one ref started in one window. */
@@ -195,9 +199,9 @@ export class RunsLog {
   tally(kind: string, from: number, to: number, without: readonly string[] = []): RunTallyRow[] {
     return this.db
       .prepare(
-        `SELECT ref, status, (started_at / ${TALLY_BUCKET_MS}) * ${TALLY_BUCKET_MS} AS at, COUNT(*) AS n FROM runs_log WHERE kind = ? AND started_at >= ? AND started_at < ? AND (ref IS NULL OR ref NOT IN (SELECT value FROM json_each(?))) GROUP BY ref, status, at`,
+        `SELECT ref, status, (started_at / ${TALLY_BUCKET_MS}) * ${TALLY_BUCKET_MS} AS at, COUNT(*) AS n, COALESCE(SUM(error = ?), 0) AS nothingNew FROM runs_log WHERE kind = ? AND started_at >= ? AND started_at < ? AND (ref IS NULL OR ref NOT IN (SELECT value FROM json_each(?))) GROUP BY ref, status, at`,
       )
-      .all(kind, from, to, JSON.stringify(without)) as RunTallyRow[];
+      .all(NOTHING_NEW, kind, from, to, JSON.stringify(without)) as RunTallyRow[];
   }
 
   /** Runs of one kind in [from, to) whose outcome is one of `statuses`, newest first, at most `limit`, leaving out the refs named. */

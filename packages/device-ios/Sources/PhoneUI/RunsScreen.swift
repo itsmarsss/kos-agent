@@ -66,6 +66,7 @@ struct RunRow: View {
     switch run.status {
     case "ok": ("checkmark", Theme.ok, "Done")
     case "running": ("bolt.fill", Theme.accent, "Running")
+    case "skipped" where run.nothingNew: ("forward", Theme.muted, "Nothing new")
     case "skipped": ("forward", Theme.muted, "Skipped")
     default: ("xmark", Theme.danger, "Failed")
     }
@@ -73,11 +74,12 @@ struct RunRow: View {
 
   var body: some View {
     let look = look
+    let error = run.nothingNew ? nil : run.error
     let took = run.durationMs.map { RunWords.took($0) }
     PageRowLabel(
       symbol: look.symbol, tint: look.tint, title: name,
-      detail: [look.word, ChatTime.relative(run.startedAt.at, now: now), took].compactMap { $0 }.joined(separator: " · ") + (run.error.map { "\n\($0)" } ?? ""),
-      detailLines: run.error == nil ? 1 : 3)
+      detail: [look.word, ChatTime.relative(run.startedAt.at, now: now), took].compactMap { $0 }.joined(separator: " · ") + (error.map { "\n\($0)" } ?? ""),
+      detailLines: error == nil ? 1 : 3)
   }
 }
 

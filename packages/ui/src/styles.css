@@ -7763,7 +7763,7 @@ img.ov-shape { object-fit: fill; }
 .cal-recent-mark--failed { background: var(--danger); }
 .cal-recent-mark--partial { background: var(--warn); }
 .cal-recent-mark--running { background: var(--accent); }
-.cal-recent-mark--skipped { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.cal-recent-mark--skipped, .cal-recent-mark--unchanged { background: color-mix(in srgb, var(--muted) 45%, transparent); }
 .cal-card { display: flex; flex-direction: column; gap: 0.35rem; min-width: 14rem; }
 .cal-card-title { font-weight: 600; overflow-wrap: anywhere; }
 .cal-card-kind { margin-top: -0.2rem; color: var(--muted); font-size: var(--text-sm); }

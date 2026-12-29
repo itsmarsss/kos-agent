@@ -1,4 +1,4 @@
-import { outlookEventUrl, stateOfRun, type State } from "@kos/shared";
+import { NOTHING_NEW, outlookEventUrl, stateOfRun, type State } from "@kos/shared";
 import { addDays, clockOf, daysBetween, daysOf, dayWords, foldWords, isFold, todayIn, wallOf, titleWords, type AccountProvider, type CalendarFeed, type CalendarItem, type CalendarSource } from "@kos/shared/calendar";
 
 import type { CalendarScope } from "../api.js";
@@ -104,7 +104,13 @@ export function kindWords(item: CalendarItem): string {
 /** A past run's outcome as the kit's state pill draws it; none for one still to come. */
 export function runState(item: CalendarItem): State | undefined {
   if (isFold(item)) return undefined;
-  return item.source === "cron" && item.state && item.state !== "scheduled" ? stateOfRun(item.state) : undefined;
+  return item.source === "cron" && item.state && item.state !== "scheduled" ? stateOfRun(item.state, item.error) : undefined;
+}
+
+/** Why a run went as it did, its own record's words first; none for one that had nothing new, which its outcome says. */
+export function runError(item: CalendarItem, run?: { error?: string }): string | undefined {
+  const error = run?.error ?? item.error;
+  return error === NOTHING_NEW ? undefined : error;
 }
 
 /**

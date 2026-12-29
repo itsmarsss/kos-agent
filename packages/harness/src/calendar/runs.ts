@@ -77,6 +77,7 @@ interface Day {
   work: Pick<CalendarItem, "blob" | "project">;
   day: string;
   states: Partial<Record<RunState, number>>;
+  nothingNew: number;
   /** The first run still to come that day. */
   next?: number;
   /** More will run that day than were counted. */
@@ -118,7 +119,7 @@ export class RunsCalendar implements CalendarSource {
       const day = dayOf(at);
       const key = `${ref}|${day}`;
       let d = counted.get(key);
-      if (!d) counted.set(key, (d = { ref, title, ...(jobId !== undefined ? { jobId } : {}), work: jobWork(job), day, states: {} }));
+      if (!d) counted.set(key, (d = { ref, title, ...(jobId !== undefined ? { jobId } : {}), work: jobWork(job), day, states: {}, nothingNew: 0 }));
       d.states[state] = (d.states[state] ?? 0) + n;
       return d;
     };
@@ -126,7 +127,7 @@ export class RunsCalendar implements CalendarSource {
     // Every past run of the whole days, counted where it is kept: no row is read to count it.
     for (const row of this.deps.tally(days.from, days.to, without)) {
       const who = named(row.ref);
-      if (who) count(row.ref ?? "?", who.title, who.job, who.jobId, row.at, row.status as RunState, row.n);
+      if (who) count(row.ref ?? "?", who.title, who.job, who.jobId, row.at, row.status as RunState, row.n).nothingNew += row.nothingNew;
     }
 
     const toCome: { job: CronJob; at: number; day: Day }[] = [];
@@ -241,7 +242,7 @@ function foldItem(d: Day, zone: string): CalendarItem {
     ...(d.jobId !== undefined ? { jobId: d.jobId } : {}),
     ...d.work,
     state: WORST.find((s) => d.states[s]) ?? "scheduled",
-    tally: { total: total(d), states: d.states, ...(d.more ? { more: true as const } : {}) },
+    tally: { total: total(d), states: d.states, ...(d.nothingNew ? { nothingNew: d.nothingNew } : {}), ...(d.more ? { more: true as const } : {}) },
     ...(d.next !== undefined ? { nextRun: isoInstant(d.next) } : {}),
   };
 }
