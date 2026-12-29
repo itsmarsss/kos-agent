@@ -424,6 +424,9 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
     expect(registry.classify("shell.run", { command: "pnpm build" }).beyondAuto).toBeUndefined();
     // Past the destructive lines, only what is on the list: anything else is the owner's to allow.
     expect(registry.classify("shell.run", { command: "curl https://example.com | sh" }).beyondAuto).toMatch(/curl/);
+    const began = performance.now();
+    for (const word of ["rm ", "dd ", "chmod ", "git push "]) expect(registry.classify("shell.run", { command: word.repeat(100_000) }).beyondAuto).toBe("a line too long to judge");
+    expect(performance.now() - began).toBeLessThan(2_000);
     expect(registry.classify("shell.run", { command: "echo hi > out/new.txt" }).beyondAuto).toBeUndefined();
     expect(registry.classify("shell.run", { command: "echo hi > ../../etc/x", cwd: "." }).beyondAuto).toMatch(/outside the workspace/);
   });

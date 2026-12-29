@@ -522,6 +522,107 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     expect(await box()).toBe("it says nothing of these");
   }, 40_000);
 
+  it("asks about words sent once the chat was late too before it gives them back, gives them up when KOS had them, and sends them again under the id they had", async () => {
+    welcoming.chat = true;
+    const old = lines.get("dev_test");
+    old?.close();
+    await until(() => lines.get("dev_test") !== old);
+    const { page, forward } = await openWithClock(String(await devtools.evaluate(popup, "chrome.runtime.getURL('panel.html')")));
+    await until(() => events.some((e) => e.name === "chat.open"));
+    const box = (): Promise<unknown> => devtools.evaluate(page, "document.querySelector('textarea').value");
+    const reads = async (wanted: string): Promise<void> => {
+      for (let i = 0; i < 100 && (await box()) !== wanted; i++) await until(() => false, 50);
+      expect(await box()).toBe(wanted);
+    };
+    const enter = (): Promise<unknown> => devtools.evaluate(page, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+    const type = async (text: string): Promise<void> => {
+      await devtools.evaluate(page, "document.querySelector('textarea').focus()");
+      await devtools.send("Input.insertText", { text }, page);
+    };
+    const sends = (text: string): Record<string, unknown>[] => events.filter((e) => e.name === "chat.send" && e.data["text"] === text).map((e) => e.data);
+    const asks = (): unknown[] => events.filter((e) => e.name === "chat.standing").map((e) => e.data["mids"]);
+    const had = (id: string, standing: string): Promise<unknown> => call("chat.standing", { asked: [id], standings: { [id]: { standing } } });
+
+    // The chat is late once those said before are asked about, which KOS has.
+    await type("said before");
+    await enter();
+    await until(() => sends("said before").length === 1);
+    await forward(6_500);
+    await until(() => asks().length === 1);
+    expect(await had(String(sends("said before")[0]!["mid"]), "waiting")).toMatchObject({ ok: true });
+    await type("said late");
+    await enter();
+    await until(() => sends("said late").length === 1);
+    const id = String(sends("said late")[0]!["mid"]);
+    await forward(12_500);
+    await until(() => asks().length === 2);
+    expect(asks()[1]).toEqual([id]);
+    await until(() => false, 200);
+    expect(await box()).toBe("");
+    await forward(12_500);
+    await reads("said late");
+
+    // Sent again as it is, before KOS says a thing: the same message, which it runs once.
+    await enter();
+    await until(() => sends("said late").length === 2);
+    expect(sends("said late")[1]).toMatchObject({ mid: id, again: true });
+    await reads("");
+    await forward(12_500);
+    await until(() => asks().length === 3);
+    await forward(12_500);
+    await reads("said late");
+
+    // The panel closed and opened again: the box has it still, and it is the same message yet.
+    await devtools.send("Page.reload", {}, page);
+    await until(() => false, 300);
+    await reads("said late");
+    await enter();
+    await until(() => sends("said late").length === 3);
+    expect(sends("said late")[2]).toMatchObject({ mid: id, again: true });
+    await reads("");
+    await forward(6_500);
+    await until(() => asks().length === 4);
+    await forward(12_500);
+    await reads("said late");
+
+    // KOS had it after all: out of a box nobody touched.
+    expect(await had(id, "waiting")).toMatchObject({ ok: true });
+    await reads("");
+
+    // Touched, the box is the owner's, and what they send from it is a message of its own.
+    await type("said later");
+    await enter();
+    await until(() => sends("said later").length === 1);
+    const other = String(sends("said later")[0]!["mid"]);
+    await forward(12_500);
+    await until(() => asks().length === 5);
+    await forward(12_500);
+    await reads("said later");
+    await type(" still");
+    await reads("said later still");
+    expect(await had(other, "waiting")).toMatchObject({ ok: true });
+    await until(() => false, 200);
+    expect(await box()).toBe("said later still");
+    await enter();
+    await until(() => sends("said later still").length === 1);
+    expect(sends("said later still")[0]!["mid"]).not.toBe(other);
+    expect(sends("said later still")[0]).not.toHaveProperty("again");
+
+    // It ran and failed: why is said, the words stay, and sent again they are a new message.
+    const failed = String(sends("said later still")[0]!["mid"]);
+    await forward(12_500);
+    await until(() => asks().length === 6);
+    await forward(12_500);
+    await reads("said later still");
+    expect(await call("chat.standing", { asked: [failed], standings: { [failed]: { standing: "failed", why: "The model failed." } } })).toMatchObject({ ok: true });
+    for (let i = 0; i < 100 && !(await devtools.evaluate(page, "document.body.innerText.includes('The model failed.')")); i++) await until(() => false, 50);
+    expect(await devtools.evaluate(page, "document.body.innerText.includes('The model failed.')")).toBe(true);
+    expect(await box()).toBe("said later still");
+    await enter();
+    await until(() => sends("said later still").length === 2);
+    expect(sends("said later still")[1]!["mid"]).not.toBe(failed);
+  }, 60_000);
+
   it("gives words back to the panel that sent them after the worker was started anew, whichever panel it finds first", async () => {
     const first = await chatting();
     const second = await extensionPage("/panel.html#second");

@@ -278,3 +278,13 @@ describe("read-only command lines", () => {
     expect(isReadOnlyCommand("ls && cat a")).toBe(true);
   });
 });
+
+describe("a line that reads as one thing and runs as another", () => {
+  it.each(["ls # it's\nrm a # '", "ls \\\n-la \\\n.env", "cat \\\n.env", "ec\\\nho a", "ls\u00a0a", "test -v 'a[$(rm x)]'", "printf -v 'a[$(rm x)]' y", "tree -Lo 2 a", "uniq -f 1 sub/*", "xxd sub/*", "echo \\>&rm a", "echo '>'&rm a", "echo hi >\\&1", "echo hi >'&1'", "cat <\\.env", "uniq a >&-b", "uniq a -oimportant.txt", "uniq a -c", "uniq a --", "xxd a -r", "xxd -ps a b", "xxd -plain a b", "xxd -- a b", "rg --hostname-bin=x a"])("%j is not read-only", (line) => {
+    expect(isReadOnlyCommand(line, { gitHeld: true })).toBe(false);
+  });
+
+  it("goes on over a broken line", () => {
+    expect(isReadOnlyCommand("ls \\\n  -la a")).toBe(true);
+  });
+});

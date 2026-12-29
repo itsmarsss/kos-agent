@@ -25,6 +25,10 @@ export interface Went {
   id?: string;
   /** To be asked about though KOS said it took it: the line was out since. */
   ask?: boolean;
+  /** KOS was asked what became of it, over the line that is up now. */
+  asked?: boolean;
+  /** Given back though KOS never said how it stands: it may have it. */
+  unsaid?: true;
   /** When KOS began to be waited on for it. */
   at: number;
   /** KOS said it has it. */
@@ -158,15 +162,50 @@ export class Wents {
     return back;
   }
 
-  /** Those KOS has not taken in its time, given back; one with an id only where this KOS knows none any more (`all`). */
-  late(now = Date.now(), all = false): Went[] {
-    return this.lapse(this.all.filter((w) => !w.taken && (all || w.id === undefined) && now - w.at >= TAKE_MS));
+  /** Those KOS has not taken in its time, given back; one with an id only from a KOS that says nothing (`silent`), and once it was asked. */
+  late(now = Date.now(), silent = false): Went[] {
+    const late = this.all.filter((w) => !w.taken && (w.id === undefined || (silent && w.asked === true)) && now - w.at >= TAKE_MS);
+    for (const w of late) w.unsaid = true;
+    return this.lapse(late);
+  }
+
+  /** The ids of those KOS is not known to have, to ask it of them all before their time. */
+  toAskEarly(): string[] {
+    for (const w of this.all) if (w.id !== undefined && !w.taken) w.asked = true;
+    return this.open();
+  }
+
+  /** The id for one given back with no word from KOS and sent again as it was: under the one it had, KOS runs it once. None where these are other words, for another chat, or KOS said it did not run. */
+  again(n: number, words: Words, chat: string | null): string | undefined {
+    const mine = this.lapsed.find((w) => w.n === n);
+    if (!mine?.unsaid || (mine.chat !== null && mine.chat !== chat) || mine.words.words !== words.words || mine.words.quote?.text !== words.quote?.text) return undefined;
+    this.lapsed = this.lapsed.filter((w) => w !== mine);
+    return mine.id;
+  }
+
+  /** One a panel closed since gave back with no word from KOS, in a box still: its place. */
+  left(chat: string | null, words: Words, id: string): number {
+    const n = this.place();
+    this.lapsed = [...this.lapsed, { chat, words, id, at: 0, taken: false, unsaid: true as const, n }].slice(-KEPT);
+    return n;
+  }
+
+  /** KOS says how one given back already ended, by its id: it is the owner's still, and sent again another message. */
+  ended(id: string): Went | undefined {
+    const mine = this.lapsed.find((w) => w.id === id);
+    this.lapsed = this.lapsed.filter((w) => w !== mine);
+    return mine;
+  }
+
+  /** KOS has one given back already, by its id: the box gives it up. */
+  hadAfterAll(id: string): Went | undefined {
+    return this.lapsed.some((w) => w.id === id) ? this.taken(undefined, undefined, undefined, id) : undefined;
   }
 
   /** The ids KOS is to be asked about now, asked again if it does not say. */
   toAsk(now = Date.now()): string[] {
     const due = this.all.filter((w) => w.id !== undefined && waited(w) && now - w.at >= TAKE_MS);
-    for (const w of due) w.at = now;
+    for (const w of due) Object.assign(w, { at: now, asked: true });
     return due.map((w) => w.id!);
   }
 
@@ -226,7 +265,7 @@ export class Wents {
 
   /** The line is back: KOS has its time from now to say what became of them, and is asked of those with an id once what was held for it has gone. */
   waitAgain(now = Date.now()): void {
-    for (const w of this.all) Object.assign(w, w.id === undefined ? { at: now } : { at: now - TAKE_MS + ASK_MS, ask: true });
+    for (const w of this.all) Object.assign(w, w.id === undefined ? { at: now } : { at: now - TAKE_MS + ASK_MS, ask: true, asked: false });
   }
 }
 
