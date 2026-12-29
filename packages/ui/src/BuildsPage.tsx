@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import { AnimatePresence, m } from "motion/react";
-import { Chips, EmptyState, heldItems, HoldMore, listItem, NewButton, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode } from "@kos/kit";
+import { Chips, EmptyState, heldItems, HoldMore, listItem, NewButton, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode, Leaves } from "@kos/kit";
 
 import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
@@ -392,13 +392,9 @@ export function BuildsPage({
           skips the exit entirely and it vanishes instead. */}
       <AnimatePresence>
         {reading !== null && (
-          <AgentTerminal
-            key={reading}
-            id={reading}
-            onClose={() => setReading(null)}
-            onDecide={onDecide}
-            deciding={deciding}
-          />
+          <Leaves key={reading}>
+            <AgentTerminal id={reading} onClose={() => setReading(null)} onDecide={onDecide} deciding={deciding} />
+          </Leaves>
         )}
       </AnimatePresence>
     </div>

@@ -79,6 +79,7 @@ export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announc
 export { clearToasts, toast, TOAST_ACTION_MS, toastDuration, TOAST_MS, ToastHost, toastWords, type ToastAction, type ToastHandle, type ToastLink, type ToastOptions, type ToastVariant } from "./Toast.js";
 export { springCurve } from "./springCurve.js";
 export { motionStill } from "./still.js";
+export { Leaves } from "./Leaves.js";
 export { restoreFocus, tabStops, useFocusTrap, type FocusTrapOptions } from "./useFocusTrap.js";
 export { openLayer, sheetOpen, type Layer } from "./layers.js";
 export { markChanged, useSheetDrag, useSheetMode } from "./sheetDrag.js";

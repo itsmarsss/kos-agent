@@ -552,8 +552,10 @@ fingertip does not scale with the density setting.
   popover is opened and shut by its `open`, or stands in an `AnimatePresence`,
   never drawn only while there is something to show, which takes it out at
   once. It leaves with the title and content it had, and shut part way in it
-  turns round from where it is; the page under it takes a press as soon as
-  it is shut (`leaving.test.ts`, `drawers.chrome.test.ts`).
+  turns round from where it is. Leaving, it takes nothing: no press, no key,
+  no focus, which has gone back to what opened it (the kit's `Leaves`, the
+  one child of its `AnimatePresence`), and the page under it is pressed at
+  once (`leaving.test.ts`, `drawers.chrome.test.ts`).
 - Nothing waits on an animation to finish; reduced motion turns them off:
   motion's own through `MotionConfig reducedMotion="user"` at each app's
   root, and every CSS animation and transition by one rule in `kit.css`.

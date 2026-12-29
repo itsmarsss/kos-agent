@@ -46,6 +46,14 @@ function scrollersOf(from: Element | null, top: HTMLElement, win: Window): HTMLE
   return found;
 }
 
+/** Puts a pulled sheet, and what dims the page under it, back where they rest: at once, or on the ease. */
+function settleSheet(sheet: HTMLElement, shade: HTMLElement | null | undefined, now: boolean): void {
+  sheet.style.transition = now ? "none" : SETTLE;
+  sheet.style.translate = "";
+  if (shade) shade.style.filter = "";
+  if (now) sheet.style.transition = "";
+}
+
 /** How long, in ms, a sheet let go of to shut may still be held before its close is taken as refused: a shut sheet lets go of the pull at once. */
 const REFUSED_MS = 300;
 
@@ -127,11 +135,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
     settle(still());
   };
   const settle = (now: boolean): void => {
-    sheet.style.transition = now ? "none" : SETTLE;
-    sheet.style.translate = "";
-    const shade = dim?.();
-    if (shade) shade.style.filter = "";
-    if (now) sheet.style.transition = "";
+    settleSheet(sheet, dim?.(), now);
   };
   const wrote = (e: Event): void => {
     if (e.target instanceof Element && e.target.closest("form") && !e.target.matches(SEARCH)) typed = true;
@@ -167,6 +171,8 @@ export function useSheetDrag(ref: RefObject<HTMLElement | null>, active: boolean
   useEffect(() => {
     const el = ref.current;
     if (!active || !el) return undefined;
+    // Pulled shut and opened again before it had gone: back from where the finger let it, to rest.
+    if (el.style.translate) settleSheet(el, dim?.current, false);
     return dragToShut(el, () => latest.current(), dim ? () => dim.current : undefined);
   }, [active, ref]);
 }

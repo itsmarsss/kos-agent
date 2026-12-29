@@ -46,6 +46,13 @@ export function tabStops(box: HTMLElement | null): HTMLElement[] {
   return [...(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.closest("[hidden], [inert]"));
 }
 
+/** What had the focus as `box` opened: what has it now, or had it before something in `box` took it as it mounted. */
+export function openerOf(box: HTMLElement | null): HTMLElement | null {
+  const now = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (!now || !box?.contains(now)) return now;
+  return cameFrom && !box.contains(cameFrom) ? cameFrom : null;
+}
+
 /** Give the focus back to `to`, or to the page's region when `to` is gone. */
 export function restoreFocus(to: HTMLElement | null): void {
   const target = to?.isConnected && to !== document.body ? to : document.querySelector<HTMLElement>(HOME);
@@ -96,8 +103,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     if (!active) return;
     const layer = openLayer(() => ref.current);
     const box = (): HTMLElement | null => ref.current;
-    const now = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const before = now && box()?.contains(now) ? (cameFrom && !box()?.contains(cameFrom) ? cameFrom : null) : now;
+    const before = openerOf(box());
     /** Takes the mark off a control still quiet when the sheet shuts: one kept mounted would open next by the keys with no ring. */
     let unquiet: (() => void) | undefined;
     // After the content has had its own say (autoFocus runs as it mounts).

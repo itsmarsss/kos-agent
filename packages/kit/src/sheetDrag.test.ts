@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { dragToShut, markChanged, shutsOnRelease } from "./sheetDrag.js";
+import { dragToShut, markChanged, shutsOnRelease, useSheetDrag } from "./sheetDrag.js";
 
 describe("shutsOnRelease", () => {
   it("shuts a sheet pulled far enough, however slowly", () => {
@@ -196,5 +197,18 @@ describe("dragToShut", () => {
     field.dispatchEvent(touch("touchend", 400, 120));
     expect(sheet.style.translate).toBe("");
     expect(shut).not.toHaveBeenCalled();
+  });
+});
+
+describe("useSheetDrag", () => {
+  it("puts a sheet pulled shut back at rest when it is opened again before it had gone", () => {
+    const sheet = document.createElement("div");
+    const dim = document.createElement("div");
+    const { rerender } = renderHook(({ open }) => useSheetDrag({ current: sheet }, open, () => undefined, { current: dim }), { initialProps: { open: false } });
+    sheet.style.translate = "0 240px";
+    dim.style.filter = "opacity(0.4)";
+    rerender({ open: true });
+    expect(sheet.style.translate).toBe("");
+    expect(dim.style.filter).toBe("");
   });
 });

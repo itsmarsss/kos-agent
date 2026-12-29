@@ -1,17 +1,12 @@
 import { Fragment, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 
-import { ease, fromFoot, fromSide, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
+import { ease, fromFoot, fromSide, Leaves, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 
 /** The dim over the page: a fade in and out, on its own layer. */
 const DIM = { hidden: { opacity: 0 }, show: { opacity: 1 } };
-
-/** What a sheet stands in, marked while it is on its way out: it takes no press then, and a phone's toasts are the page's again. */
-function Layer(props: HTMLMotionProps<"div">): ReactElement {
-  return <m.div {...props} data-leaving={useIsPresent() ? undefined : ""} />;
-}
 
 /**
  * A panel that slides in from the right.
@@ -78,29 +73,31 @@ export function Drawer({
   return (
     <AnimatePresence>
       {open && (
-        /* The frame holds the dim and the sheet side by side: a pull fades the dim alone, never the sheet over it. */
-        <Layer className="drawer-backdrop" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
-          <m.div ref={dim} className="drawer-dim" aria-hidden="true" variants={DIM} transition={ease} />
-          <m.aside
-            ref={box}
-            className={["drawer", wide && "drawer--wide", sheet && "kos-sheet", className].filter(Boolean).join(" ")}
-            role="dialog"
-            aria-modal="true"
-            aria-label={title}
-            variants={sheet ? fromFoot : fromSide}
-            initial="hidden"
-            animate="show"
-            exit="hidden"
-            transition={spring}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <SheetHead title={title} subtitle={subtitle} onClose={onClose} />
-            <div className="drawer-body" ref={body}>
-              <Fragment key={round.n}>{children}</Fragment>
-            </div>
-            {footer}
-          </m.aside>
-        </Layer>
+        <Leaves>
+          {/* The frame holds the dim and the sheet side by side: a pull fades the dim alone, never the sheet over it. */}
+          <m.div className="drawer-backdrop" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
+            <m.div ref={dim} className="drawer-dim" aria-hidden="true" variants={DIM} transition={ease} />
+            <m.aside
+              ref={box}
+              className={["drawer", wide && "drawer--wide", sheet && "kos-sheet", className].filter(Boolean).join(" ")}
+              role="dialog"
+              aria-modal="true"
+              aria-label={title}
+              variants={sheet ? fromFoot : fromSide}
+              initial="hidden"
+              animate="show"
+              exit="hidden"
+              transition={spring}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <SheetHead title={title} subtitle={subtitle} onClose={onClose} />
+              <div className="drawer-body" ref={body}>
+                <Fragment key={round.n}>{children}</Fragment>
+              </div>
+              {footer}
+            </m.aside>
+          </m.div>
+        </Leaves>
       )}
     </AnimatePresence>
   );

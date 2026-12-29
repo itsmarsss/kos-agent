@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactElement } from "react";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronLeft, ChevronRight, CloseIcon, ease, EmptyState, float, FullscreenIcon, IconButton, MaximizeIcon, PlusIcon, restoreFocus, RestoreIcon, RetryIcon, StatusDot } from "@kos/kit";
+import { ChevronLeft, ChevronRight, CloseIcon, ease, EmptyState, float, FullscreenIcon, IconButton, MaximizeIcon, PlusIcon, RestoreIcon, RetryIcon, StatusDot, Leaves } from "@kos/kit";
 
 import { tabName, toAddress } from "./address.js";
 import { api } from "./api.js";
@@ -117,16 +117,23 @@ function sendInput(tab: string, message: BrowserInputMessage): void {
 }
 
 /** Moves of the mouse, sent at most once a frame: the newest one is all the page needs. */
-function moveSender(): (tab: string, message: BrowserInputMessage) => void {
+function moveSender(): { send: (tab: string, message: BrowserInputMessage) => void; drop: () => void } {
   let pending: { tab: string; message: BrowserInputMessage } | null = null;
-  return (tab, message) => {
-    const first = pending === null;
-    pending = { tab, message };
-    if (!first) return;
-    requestAnimationFrame(() => {
-      if (pending) sendInput(pending.tab, pending.message);
+  let frame = 0;
+  return {
+    send: (tab, message) => {
+      const first = pending === null;
+      pending = { tab, message };
+      if (!first) return;
+      frame = requestAnimationFrame(() => {
+        if (pending) sendInput(pending.tab, pending.message);
+        pending = null;
+      });
+    },
+    drop: () => {
+      cancelAnimationFrame(frame);
       pending = null;
-    });
+    },
   };
 }
 
@@ -175,25 +182,20 @@ export function BrowserWindow({ open, grab = false, onClose, doing, prefer, pick
   /** What is in the address bar while it is being edited; null shows the tab's own address. */
   const [typed, setTyped] = useState<string | null>(null);
   const shell = useRef<HTMLDivElement>(null);
-  // Opened, the keys go to it (Escape then shuts it); shut, they go back to where they were.
+  // Opened, the keys go to it (Escape then shuts it); shut, they go back to where they were (Leaves).
   useEffect(() => {
     if (!open || !grab) return;
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const enter = requestAnimationFrame(() => {
       if (!shell.current?.contains(document.activeElement)) shell.current?.focus({ preventScroll: true });
     });
-    return () => {
-      cancelAnimationFrame(enter);
-      const at = document.activeElement;
-      if (!at || at === document.body || !at.isConnected) restoreFocus(before);
-    };
+    return () => cancelAnimationFrame(enter);
   }, [open]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const address = useRef<HTMLInputElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const resize = useRef<{ edge: Edge; x: number; y: number; box: Box } | null>(null);
   const frameSize = useRef({ width: 0, height: 0 });
-  const sendMove = useRef(moveSender()).current;
+  const moves = useRef(moveSender()).current;
 
   /** Show one tab, and keep showing it until another is picked. */
   const pin = useCallback((id: string): void => {
@@ -228,6 +230,8 @@ export function BrowserWindow({ open, grab = false, onClose, doing, prefer, pick
     });
     return () => {
       unstate();
+      // A move waiting for its frame would reach the tab after it was let go.
+      moves.drop();
       socket.send({ op: "release", tab });
     };
   }, [open, driving, tab]);
@@ -399,220 +403,222 @@ export function BrowserWindow({ open, grab = false, onClose, doing, prefer, pick
   return (
     <AnimatePresence>
       {open && (
-        <m.div
-          ref={shell}
-          variants={float}
-          initial="hidden"
-          animate="show"
-          exit="hidden"
-          transition={ease}
-          className={`browserwin${driving ? " is-driving" : ""}${maximized ? " is-max" : ""}${fullscreen ? " is-fullscreen" : ""}`}
-          role="dialog"
-          aria-label="KOS's browser"
-          tabIndex={-1}
-          onKeyDown={(e) => {
-            // Escape shuts it, unless the keys are driving the page in it or a field inside has had it.
-            if (e.key === "Escape" && !driving && !e.defaultPrevented) {
-              e.preventDefault();
-              onClose();
-            }
-          }}
-          style={fullscreen ? undefined : { left: placed.left, top: placed.top, width: placed.width, height: placed.height }}
-        >
-          <div
-            className="browserwin-head"
-            onPointerDown={maximized || fullscreen ? undefined : onDragStart}
-            onPointerMove={onDragMove}
-            onPointerUp={onDragEnd}
-            onPointerCancel={onDragEnd}
-            onDoubleClick={(e) => {
-              if (!(e.target as HTMLElement).closest("button")) setMaximized((v) => !v);
+        <Leaves>
+          <m.div
+            ref={shell}
+            variants={float}
+            initial="hidden"
+            animate="show"
+            exit="hidden"
+            transition={ease}
+            className={`browserwin${driving ? " is-driving" : ""}${maximized ? " is-max" : ""}${fullscreen ? " is-fullscreen" : ""}`}
+            role="dialog"
+            aria-label="KOS's browser"
+            tabIndex={-1}
+            onKeyDown={(e) => {
+              // Escape shuts it, unless the keys are driving the page in it or a field inside has had it.
+              if (e.key === "Escape" && !driving && !e.defaultPrevented) {
+                e.preventDefault();
+                onClose();
+              }
             }}
+            style={fullscreen ? undefined : { left: placed.left, top: placed.top, width: placed.width, height: placed.height }}
           >
-            <StatusDot state={state} label={label} />
-            <span className="browserwin-title">
-              <span className="browserwin-name" title={url}>
-                {current ? tabName(current) : "KOS's browser"}
-              </span>
-              {driving ? (
-                <span className="browserwin-doing browserwin-doing--you">
-                  {current?.waiting ? `${owner || "KOS"} is waiting for you to hand it back` : `you are using it${owner ? `, ${owner} waits` : ""}`}
-                </span>
-              ) : current?.held ? (
-                <span className="browserwin-doing browserwin-doing--you">you are using it in another window</span>
-              ) : doing ? (
-                <span className="browserwin-doing">{doing}</span>
-              ) : owner ? (
-                <span className="browserwin-doing" title="The chat this tab is working for">for {owner}</span>
-              ) : current ? (
-                <span className="browserwin-doing" title="A tab you opened in KOS's own Chrome">opened by you</span>
-              ) : null}
-            </span>
-            <span className="browserwin-acts">
-              <button
-                type="button"
-                className={`btn btn--sm${driving ? " btn--primary" : ""}`}
-                aria-pressed={driving}
-                disabled={!current}
-                onClick={() => setDriving((v) => !v)}
-                title={driving ? "Give the tab back to KOS, and it carries on" : "Click and type in this tab yourself; KOS waits until you hand it back"}
-              >
-                {driving ? "Hand back" : "Take over"}
-              </button>
-              <IconButton  label={maximized ? "Restore size" : "Maximize"} aria-pressed={maximized} title={maximized ? "Back to the window's own size" : "Fill the page (double-click the bar does too)"} onClick={() => setMaximized((v) => !v)}>
-                {maximized ? <RestoreIcon /> : <MaximizeIcon />}
-              </IconButton>
-              <IconButton  label={fullscreen ? "Leave full screen" : "Full screen"} aria-pressed={fullscreen} title={fullscreen ? "Leave full screen (Esc)" : "The whole screen"} onClick={toggleFullscreen}>
-                <FullscreenIcon size={14} />
-              </IconButton>
-              <IconButton  label="Close" onClick={onClose}>
-                <CloseIcon size={14} title="" />
-              </IconButton>
-            </span>
-          </div>
-          <div className="browserwin-tabs" role="tablist" aria-label="Browser tabs">
-            {live.tabs.length > 0 && (
-              <button
-                type="button"
-                className={`browserwin-follow${follow ? " is-on" : ""}`}
-                aria-pressed={follow}
-                title={follow ? "Showing whichever tab KOS is working in. Press to stay on the tab you choose" : "Staying on the tab you chose. Press to follow KOS from tab to tab as it works"}
-                onClick={() => setFollow((v) => !v)}
-              >
-                {follow ? "Following KOS" : "Staying here"}
-              </button>
-            )}
-            {live.tabs.map((t) => {
-              const { who, what } = tabLabel(t, titleFor);
-              const active = t.id === tab;
-              return (
-                <span key={t.id} className={`browserwin-tab${active ? " is-active" : ""}${t.owner ? "" : " browserwin-tab--yours"}`} title={t.url}>
-                  <button type="button" role="tab" aria-selected={active} className="browserwin-tab-pick" onClick={() => pin(t.id)}>
-                    {who && <span className="browserwin-tab-who">{who}</span>}
-                    <span className="browserwin-tab-what">{what}</span>
-                  </button>
-                  <IconButton tone="bare" className="browserwin-tab-x" label={`Close ${what}`} title="Close this tab" onClick={() => closeTab(t.id)}>
-                    <CloseIcon size={10} title="" />
-                  </IconButton>
-                </span>
-              );
-            })}
-            <IconButton className="browserwin-new" label="New tab" title="Open a tab of your own in KOS's Chrome" disabled={!ready} onClick={() => newTab()}>
-              <PlusIcon size={14} title="" />
-            </IconButton>
-          </div>
-          <div className="browserwin-nav">
-            <IconButton  label="Back" title="Back" disabled={!current} onClick={() => step("back")}>
-              <ChevronLeft size={14} title="" />
-            </IconButton>
-            <IconButton  label="Forward" title="Forward" disabled={!current} onClick={() => step("forward")}>
-              <ChevronRight size={14} title="" />
-            </IconButton>
-            <IconButton  label="Reload" title="Reload" disabled={!current} onClick={() => step("reload")}>
-              <RetryIcon size={14} title="" />
-            </IconButton>
-            <input
-              ref={address}
-              className="browserwin-address"
-              type="text"
-              aria-label="Address or search"
-              placeholder={current ? "Address or search" : "Address or search, in a new tab"}
-              value={typed ?? url}
-              disabled={!ready}
-              spellCheck={false}
-              autoComplete="off"
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => setTyped(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  go();
-                } else if (e.key === "Escape") {
-                  e.preventDefault();
-                  setTyped(null);
-                  e.currentTarget.blur();
-                }
+            <div
+              className="browserwin-head"
+              onPointerDown={maximized || fullscreen ? undefined : onDragStart}
+              onPointerMove={onDragMove}
+              onPointerUp={onDragEnd}
+              onPointerCancel={onDragEnd}
+              onDoubleClick={(e) => {
+                if (!(e.target as HTMLElement).closest("button")) setMaximized((v) => !v);
               }}
-            />
-          </div>
-          {handoff && onDecide && (
-            <div className="browserwin-handoff" role="status">
-              <span className="browserwin-handoff-text">
-                <strong>{handoff.conversationId ? (titleFor(handoff.conversationId) ?? "KOS") : "KOS"} needs your hands.</strong> {handoff.reason}
+            >
+              <StatusDot state={state} label={label} />
+              <span className="browserwin-title">
+                <span className="browserwin-name" title={url}>
+                  {current ? tabName(current) : "KOS's browser"}
+                </span>
+                {driving ? (
+                  <span className="browserwin-doing browserwin-doing--you">
+                    {current?.waiting ? `${owner || "KOS"} is waiting for you to hand it back` : `you are using it${owner ? `, ${owner} waits` : ""}`}
+                  </span>
+                ) : current?.held ? (
+                  <span className="browserwin-doing browserwin-doing--you">you are using it in another window</span>
+                ) : doing ? (
+                  <span className="browserwin-doing">{doing}</span>
+                ) : owner ? (
+                  <span className="browserwin-doing" title="The chat this tab is working for">for {owner}</span>
+                ) : current ? (
+                  <span className="browserwin-doing" title="A tab you opened in KOS's own Chrome">opened by you</span>
+                ) : null}
               </span>
-              <span className="browserwin-handoff-acts">
-                {!driving && (
-                  <button type="button" className="btn btn--sm btn--primary" onClick={() => setDriving(true)}>
-                    Take over
-                  </button>
-                )}
+              <span className="browserwin-acts">
                 <button
                   type="button"
-                  className="btn btn--sm btn--primary"
-                  onClick={() => {
-                    setDriving(false);
-                    onDecide(handoff.id, true);
-                  }}
+                  className={`btn btn--sm${driving ? " btn--primary" : ""}`}
+                  aria-pressed={driving}
+                  disabled={!current}
+                  onClick={() => setDriving((v) => !v)}
+                  title={driving ? "Give the tab back to KOS, and it carries on" : "Click and type in this tab yourself; KOS waits until you hand it back"}
                 >
-                  Done
+                  {driving ? "Hand back" : "Take over"}
                 </button>
-                <button type="button" className="btn btn--sm" onClick={() => onDecide(handoff.id, false)}>
-                  Can't
-                </button>
+                <IconButton  label={maximized ? "Restore size" : "Maximize"} aria-pressed={maximized} title={maximized ? "Back to the window's own size" : "Fill the page (double-click the bar does too)"} onClick={() => setMaximized((v) => !v)}>
+                  {maximized ? <RestoreIcon /> : <MaximizeIcon />}
+                </IconButton>
+                <IconButton  label={fullscreen ? "Leave full screen" : "Full screen"} aria-pressed={fullscreen} title={fullscreen ? "Leave full screen (Esc)" : "The whole screen"} onClick={toggleFullscreen}>
+                  <FullscreenIcon size={14} />
+                </IconButton>
+                <IconButton  label="Close" onClick={onClose}>
+                  <CloseIcon size={14} title="" />
+                </IconButton>
               </span>
             </div>
-          )}
-          <div className="browserwin-body">
-            <canvas
-              ref={canvas}
-              className="browserwin-canvas"
-              tabIndex={driving ? 0 : -1}
-              onPointerDown={(e) => {
-                if (!driving || !tab) return;
-                e.currentTarget.focus();
-                sendInput(tab, mouseMessage("mousePressed", place(e), e));
-              }}
-              onPointerUp={(e) => {
-                if (driving && tab) sendInput(tab, mouseMessage("mouseReleased", place(e), e));
-              }}
-              onPointerMove={(e) => {
-                if (driving && tab) sendMove(tab, mouseMessage("mouseMoved", place(e), e));
-              }}
-              onWheel={(e) => {
-                if (!driving || !tab) return;
-                e.preventDefault();
-                sendInput(tab, wheelMessage(place(e), e));
-              }}
-              onKeyDown={(e) => {
-                if (!driving || !tab) return;
-                e.preventDefault();
-                for (const m of keyMessages("keyDown", e)) sendInput(tab, m);
-              }}
-              onKeyUp={(e) => {
-                if (!driving || !tab) return;
-                e.preventDefault();
-                for (const m of keyMessages("keyUp", e)) sendInput(tab, m);
-              }}
-              onContextMenu={(e) => {
-                if (driving) e.preventDefault();
-              }}
-            />
-            {!live.frame && (
-              <EmptyState variant="inline" className="browserwin-empty">
-                {live.lost
-                  ? "The live stream dropped. Reconnecting…"
-                  : live.gone
-                    ? "That tab closed. Pick another above."
-                    : !current
-                      ? "No tab open yet."
-                      : "Waiting for the first frame…"}
-              </EmptyState>
+            <div className="browserwin-tabs" role="tablist" aria-label="Browser tabs">
+              {live.tabs.length > 0 && (
+                <button
+                  type="button"
+                  className={`browserwin-follow${follow ? " is-on" : ""}`}
+                  aria-pressed={follow}
+                  title={follow ? "Showing whichever tab KOS is working in. Press to stay on the tab you choose" : "Staying on the tab you chose. Press to follow KOS from tab to tab as it works"}
+                  onClick={() => setFollow((v) => !v)}
+                >
+                  {follow ? "Following KOS" : "Staying here"}
+                </button>
+              )}
+              {live.tabs.map((t) => {
+                const { who, what } = tabLabel(t, titleFor);
+                const active = t.id === tab;
+                return (
+                  <span key={t.id} className={`browserwin-tab${active ? " is-active" : ""}${t.owner ? "" : " browserwin-tab--yours"}`} title={t.url}>
+                    <button type="button" role="tab" aria-selected={active} className="browserwin-tab-pick" onClick={() => pin(t.id)}>
+                      {who && <span className="browserwin-tab-who">{who}</span>}
+                      <span className="browserwin-tab-what">{what}</span>
+                    </button>
+                    <IconButton tone="bare" className="browserwin-tab-x" label={`Close ${what}`} title="Close this tab" onClick={() => closeTab(t.id)}>
+                      <CloseIcon size={10} title="" />
+                    </IconButton>
+                  </span>
+                );
+              })}
+              <IconButton className="browserwin-new" label="New tab" title="Open a tab of your own in KOS's Chrome" disabled={!ready} onClick={() => newTab()}>
+                <PlusIcon size={14} title="" />
+              </IconButton>
+            </div>
+            <div className="browserwin-nav">
+              <IconButton  label="Back" title="Back" disabled={!current} onClick={() => step("back")}>
+                <ChevronLeft size={14} title="" />
+              </IconButton>
+              <IconButton  label="Forward" title="Forward" disabled={!current} onClick={() => step("forward")}>
+                <ChevronRight size={14} title="" />
+              </IconButton>
+              <IconButton  label="Reload" title="Reload" disabled={!current} onClick={() => step("reload")}>
+                <RetryIcon size={14} title="" />
+              </IconButton>
+              <input
+                ref={address}
+                className="browserwin-address"
+                type="text"
+                aria-label="Address or search"
+                placeholder={current ? "Address or search" : "Address or search, in a new tab"}
+                value={typed ?? url}
+                disabled={!ready}
+                spellCheck={false}
+                autoComplete="off"
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    go();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setTyped(null);
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+            </div>
+            {handoff && onDecide && (
+              <div className="browserwin-handoff" role="status">
+                <span className="browserwin-handoff-text">
+                  <strong>{handoff.conversationId ? (titleFor(handoff.conversationId) ?? "KOS") : "KOS"} needs your hands.</strong> {handoff.reason}
+                </span>
+                <span className="browserwin-handoff-acts">
+                  {!driving && (
+                    <button type="button" className="btn btn--sm btn--primary" onClick={() => setDriving(true)}>
+                      Take over
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--primary"
+                    onClick={() => {
+                      setDriving(false);
+                      onDecide(handoff.id, true);
+                    }}
+                  >
+                    Done
+                  </button>
+                  <button type="button" className="btn btn--sm" onClick={() => onDecide(handoff.id, false)}>
+                    Can't
+                  </button>
+                </span>
+              </div>
             )}
-          </div>
-          {!maximized && !fullscreen && EDGES.map((edge) => (
-            <div key={edge} className={`browserwin-edge browserwin-edge--${edge}`} onPointerDown={onResizeStart(edge)} onPointerMove={onResizeMove} onPointerUp={onResizeEnd} onPointerCancel={onResizeEnd} />
-          ))}
-        </m.div>
+            <div className="browserwin-body">
+              <canvas
+                ref={canvas}
+                className="browserwin-canvas"
+                tabIndex={driving ? 0 : -1}
+                onPointerDown={(e) => {
+                  if (!driving || !tab) return;
+                  e.currentTarget.focus();
+                  sendInput(tab, mouseMessage("mousePressed", place(e), e));
+                }}
+                onPointerUp={(e) => {
+                  if (driving && tab) sendInput(tab, mouseMessage("mouseReleased", place(e), e));
+                }}
+                onPointerMove={(e) => {
+                  if (driving && tab) moves.send(tab, mouseMessage("mouseMoved", place(e), e));
+                }}
+                onWheel={(e) => {
+                  if (!driving || !tab) return;
+                  e.preventDefault();
+                  sendInput(tab, wheelMessage(place(e), e));
+                }}
+                onKeyDown={(e) => {
+                  if (!driving || !tab) return;
+                  e.preventDefault();
+                  for (const m of keyMessages("keyDown", e)) sendInput(tab, m);
+                }}
+                onKeyUp={(e) => {
+                  if (!driving || !tab) return;
+                  e.preventDefault();
+                  for (const m of keyMessages("keyUp", e)) sendInput(tab, m);
+                }}
+                onContextMenu={(e) => {
+                  if (driving) e.preventDefault();
+                }}
+              />
+              {!live.frame && (
+                <EmptyState variant="inline" className="browserwin-empty">
+                  {live.lost
+                    ? "The live stream dropped. Reconnecting…"
+                    : live.gone
+                      ? "That tab closed. Pick another above."
+                      : !current
+                        ? "No tab open yet."
+                        : "Waiting for the first frame…"}
+                </EmptyState>
+              )}
+            </div>
+            {!maximized && !fullscreen && EDGES.map((edge) => (
+              <div key={edge} className={`browserwin-edge browserwin-edge--${edge}`} onPointerDown={onResizeStart(edge)} onPointerMove={onResizeMove} onPointerUp={onResizeEnd} onPointerCancel={onResizeEnd} />
+            ))}
+          </m.div>
+        </Leaves>
       )}
     </AnimatePresence>
   );

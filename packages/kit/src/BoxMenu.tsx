@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { CheckIcon } from "./icons.js";
 import { Switch } from "./kit.js";
 import { MenuMore } from "./MenuMore.js";
+import { Leaves } from "./Leaves.js";
 import { ease, float } from "./motion.js";
 import { useDismiss } from "./useDismiss.js";
 
@@ -147,72 +148,74 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
   return createPortal(
     <AnimatePresence>
       {open && (
-        <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Mode and model" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk} onPointerDownCapture={() => (early.current = settling())} onClickCapture={unmeant}>
-          <div className="box-menu-body" ref={body}>
-            <MenuMore way="up" box={body} />
-            <div className="box-menu-chips" role="group" aria-label="Mode">
-              {(["ask", "auto"] as const).map((name) => (
-                <button key={name} type="button" role="menuitemradio" aria-checked={mode.mode === name} title={MODE_WORDS[name].does} onClick={() => (name === "ask" ? pick(() => onMode({ mode: "ask" })) : inAuto ? undefined : onMode({ mode: "auto" }))}>
-                  {MODE_WORDS[name].label}
-                </button>
-              ))}
-            </div>
-            {inAuto && (
-              <>
-                <div className="box-menu-chips" data-four="" role="group" aria-label="Auto lasts">
-                  {AUTO_SPANS.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="menuitemradio"
-                      title={s.label}
-                      aria-label={s.label}
-                      aria-checked={span === s.id}
-                      onClick={() =>
-                        pick(() => {
-                          const until = untilOf(s.id, Date.now());
-                          if (typeof until === "number") picked.set(until, s.id);
-                          onMode({ mode: "auto", ...(until !== undefined ? { until } : {}), ...sessions });
-                        })
-                      }
-                    >
-                      {s.short}
-                    </button>
-                  ))}
-                </div>
-                <label className="box-menu-switch" title={AUTO_SESSIONS.hint}>
-                  <span>{AUTO_SESSIONS.label}</span>
-                  <Switch label={AUTO_SESSIONS.label} on={mode.sessions === true} onChange={(on) => onMode(withSessions(mode, on))} />
-                </label>
-              </>
-            )}
-            <a className="box-menu-link" href={AUTO_NEVER_DOC} target="_blank" rel="noreferrer">
-              What Auto never covers
-            </a>
-            {model && (model.choices.length > 0 || model.settings) && <hr />}
-            {model?.choices.map((choices) =>
-              choices.short ? (
-                <div key={choices.label} className="box-menu-short">
-                  <span aria-hidden="true">{choices.label}</span>
-                  <div className="box-menu-chips" role="group" aria-label={choices.label}>
+        <Leaves back={false}>
+          <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Mode and model" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk} onPointerDownCapture={() => (early.current = settling())} onClickCapture={unmeant}>
+            <div className="box-menu-body" ref={body}>
+              <MenuMore way="up" box={body} />
+              <div className="box-menu-chips" role="group" aria-label="Mode">
+                {(["ask", "auto"] as const).map((name) => (
+                  <button key={name} type="button" role="menuitemradio" aria-checked={mode.mode === name} title={MODE_WORDS[name].does} onClick={() => (name === "ask" ? pick(() => onMode({ mode: "ask" })) : inAuto ? undefined : onMode({ mode: "auto" }))}>
+                    {MODE_WORDS[name].label}
+                  </button>
+                ))}
+              </div>
+              {inAuto && (
+                <>
+                  <div className="box-menu-chips" data-four="" role="group" aria-label="Auto lasts">
+                    {AUTO_SPANS.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="menuitemradio"
+                        title={s.label}
+                        aria-label={s.label}
+                        aria-checked={span === s.id}
+                        onClick={() =>
+                          pick(() => {
+                            const until = untilOf(s.id, Date.now());
+                            if (typeof until === "number") picked.set(until, s.id);
+                            onMode({ mode: "auto", ...(until !== undefined ? { until } : {}), ...sessions });
+                          })
+                        }
+                      >
+                        {s.short}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="box-menu-switch" title={AUTO_SESSIONS.hint}>
+                    <span>{AUTO_SESSIONS.label}</span>
+                    <Switch label={AUTO_SESSIONS.label} on={mode.sessions === true} onChange={(on) => onMode(withSessions(mode, on))} />
+                  </label>
+                </>
+              )}
+              <a className="box-menu-link" href={AUTO_NEVER_DOC} target="_blank" rel="noreferrer">
+                What Auto never covers
+              </a>
+              {model && (model.choices.length > 0 || model.settings) && <hr />}
+              {model?.choices.map((choices) =>
+                choices.short ? (
+                  <div key={choices.label} className="box-menu-short">
+                    <span aria-hidden="true">{choices.label}</span>
+                    <div className="box-menu-chips" role="group" aria-label={choices.label}>
+                      {choices.options.map((option) => row(choices, option))}
+                    </div>
+                  </div>
+                ) : (
+                  <div key={choices.label} className="box-menu-rows" role="group" aria-label={choices.label}>
+                    {choices.every && <span aria-hidden="true">{choices.label}</span>}
                     {choices.options.map((option) => row(choices, option))}
                   </div>
-                </div>
-              ) : (
-                <div key={choices.label} className="box-menu-rows" role="group" aria-label={choices.label}>
-                  {choices.every && <span aria-hidden="true">{choices.label}</span>}
-                  {choices.options.map((option) => row(choices, option))}
-                </div>
-              ),
-            )}
-            {model?.settings && (
-              <button type="button" className="box-menu-link box-menu-settings" {...(model.settings.tip ? { title: model.settings.tip } : {})} onClick={() => pick(model.settings!.act)}>
-                {model.settings.label}
-              </button>
-            )}
-            <MenuMore way="down" box={body} />
-          </div>
-        </m.div>
+                ),
+              )}
+              {model?.settings && (
+                <button type="button" className="box-menu-link box-menu-settings" {...(model.settings.tip ? { title: model.settings.tip } : {})} onClick={() => pick(model.settings!.act)}>
+                  {model.settings.label}
+                </button>
+              )}
+              <MenuMore way="down" box={body} />
+            </div>
+          </m.div>
+        </Leaves>
       )}
     </AnimatePresence>,
     document.body,

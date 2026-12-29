@@ -5,6 +5,7 @@ import { AnimatePresence, m, useIsPresent } from "motion/react";
 
 import { CheckIcon } from "./icons.js";
 import { MenuMore } from "./MenuMore.js";
+import { Leaves } from "./Leaves.js";
 import { ease, float } from "./motion.js";
 import { useDismiss } from "./useDismiss.js";
 
@@ -139,9 +140,11 @@ export function Menu({ open, onClose, label, anchor, clear, at, over, side = "be
   return createPortal(
     <AnimatePresence>
       {open && (
-        <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} over={over} side={side} align={align} head={head} items={items} className={className}>
-          {children}
-        </MenuBox>
+        <Leaves back={false}>
+          <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} over={over} side={side} align={align} head={head} items={items} className={className}>
+            {children}
+          </MenuBox>
+        </Leaves>
       )}
     </AnimatePresence>,
     document.body,
@@ -159,7 +162,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
   const heardAtOpen = useRef(heard);
   /** Until a click of its own: the next of a run of clicks (`detail`) is still the one on what opened it. */
   const unclicked = useRef(true);
-  /** Still open: a menu that has been shut is drawn a moment longer as it leaves, and takes no focus and no press then. */
+  /** Still open: a menu that has been shut is drawn a moment longer as it leaves, and takes no focus then. */
   const here = useIsPresent();
   const present = useRef(here);
   present.current = here;
@@ -188,7 +191,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
       stop();
     };
   }, []);
-  useDismiss(true, onClose, { inside: [box, ...(anchor ? [anchor] : [])], by: anchor, escape: false });
+  useDismiss(here, onClose, { inside: [box, ...(anchor ? [anchor] : [])], by: anchor, escape: false });
   // Measured and placed before the first paint, then the focus goes in.
   useLayoutEffect(() => {
     const el = box.current;
@@ -250,12 +253,6 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, i
         armed.current = !held();
       }}
       onClickCapture={(e) => {
-        // Shut already: a second press on the row chosen would choose it twice, or whatever row is there.
-        if (!present.current) {
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
         // A key's click (no detail) chooses. A pointer's chooses only as the end of a press begun on the menu with no opening press still
         // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
         // never through to the row under the menu.

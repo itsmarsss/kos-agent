@@ -201,7 +201,7 @@ export function AgentTerminal({
   }, [build?.events.length, stick]);
 
   // A sheet over the page: Escape closes it, after any menu open in it.
-  useDismiss(true, onClose, { away: false, scroll: false, resize: false, escape: "dialog" });
+  useDismiss(here, onClose, { away: false, scroll: false, resize: false, escape: "dialog" });
 
   const live = build?.status === "running" || build?.status === "waiting";
 
@@ -227,7 +227,7 @@ export function AgentTerminal({
      * page, and going from one agent to the next meant closing and reopening.
      * Full screen is still a click away for when the log is the whole task.
      */
-    <m.div className={`term-wrap ${full ? "is-full" : ""}`} role="dialog" aria-label="Build log" data-leaving={here ? undefined : ""} initial="hidden" animate="show" exit="hidden">
+    <m.div className={`term-wrap ${full ? "is-full" : ""}`} role="dialog" aria-label="Build log" initial="hidden" animate="show" exit="hidden">
       <m.div className="term-backdrop" onClick={onClose} variants={{ hidden: { opacity: 0 }, show: { opacity: 1 } }} transition={ease} />
       <m.div className="term" variants={fromSide} transition={spring}>
         <header className="term-head">

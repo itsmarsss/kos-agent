@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
-import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting, Leaves } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
@@ -2798,26 +2798,29 @@ export function ChatsPage({
           createPortal(
             <AnimatePresence>
               {listOpen && hasView && (
-                <m.div key="shade" ref={sheetDim} className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
+                <Leaves key="shade">
+                  <m.div ref={sheetDim} className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
+                </Leaves>
               )}
               {listOpen && hasView && (
-                <m.div
-                  key="sheet"
-                  ref={sheetBox}
-                  tabIndex={-1}
-                  className="chats-sheet kos-sheet"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Chats"
-                  variants={fromFoot}
-                  initial="hidden"
-                  animate="show"
-                  exit="hidden"
-                  transition={spring}
-                >
-                  {/* Its own active bar, not one flown in from the list under the chat. */}
-                  <LayoutGroup id="chats-sheet">{rail(sheetScroll, true)}</LayoutGroup>
-                </m.div>
+                <Leaves key="sheet">
+                  <m.div
+                    ref={sheetBox}
+                    tabIndex={-1}
+                    className="chats-sheet kos-sheet"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Chats"
+                    variants={fromFoot}
+                    initial="hidden"
+                    animate="show"
+                    exit="hidden"
+                    transition={spring}
+                  >
+                    {/* Its own active bar, not one flown in from the list under the chat. */}
+                    <LayoutGroup id="chats-sheet">{rail(sheetScroll, true)}</LayoutGroup>
+                  </m.div>
+                </Leaves>
               )}
             </AnimatePresence>,
             document.body,
@@ -3530,7 +3533,7 @@ export function ChatsPage({
           {(project || agent) && <ArtifactStrip {...railProps} />}
         </section>
 
-        <AnimatePresence>{(project || agent) && drawer.open && <m.div className="chats-panel-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={drawer.close} />}</AnimatePresence>
+        <AnimatePresence>{(project || agent) && drawer.open && <Leaves><m.div className="chats-panel-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={drawer.close} /></Leaves>}</AnimatePresence>
         {project && (
           /* Mounted while hidden, so hiding is the column sliding shut rather
              than the panel vanishing; it polls nothing until it is back. */

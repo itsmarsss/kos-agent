@@ -128,6 +128,23 @@ describe.skipIf(!CHROME)("what is over the page, coming and going, in a real Chr
     expect(turn.end, "it goes back out").toBeGreaterThan(turn.from);
   }, 60_000);
 
+  it.each(EVERY)("$name takes no press and no key on its way out", async (over) => {
+    await open(over);
+    await film(over, over.opens);
+    const left = await driver.evaluate<{ drawn: boolean; under: boolean; focus: boolean }>(`(async () => {
+      const box = document.querySelector(${JSON.stringify(over.box)});
+      [...box.querySelectorAll("button, input, select, textarea")].at(-1)?.focus();
+      (${over.shuts}).click();
+      await new Promise(requestAnimationFrame);
+      const r = box.getBoundingClientRect();
+      // Where it still is, in the window.
+      const x = Math.min(innerWidth, r.right) - Math.min(40, (innerWidth - r.left) / 2), y = Math.min(r.top + 30, innerHeight - 5);
+      const at = document.elementFromPoint(x, y);
+      return { drawn: box.isConnected && getComputedStyle(box).display !== "none", under: !!at && !box.contains(at) && !at.closest("[data-leaving], [class*=backdrop]"), focus: box.contains(document.activeElement) };
+    })()`);
+    expect(left).toEqual({ drawn: true, under: true, focus: false });
+  }, 60_000);
+
   it("is there and gone at once when asked to move less", async () => {
     await driver.reducedMotion(true);
     try {

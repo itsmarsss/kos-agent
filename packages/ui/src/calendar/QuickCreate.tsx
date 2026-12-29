@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
-import { ease, float, useDismiss } from "@kos/kit";
+import { ease, float, useDismiss, Leaves } from "@kos/kit";
 
 import { timesWords } from "./drag.js";
 import type { Times } from "./edit.js";
@@ -59,37 +59,39 @@ export function QuickCreate({ draft, zone, busy, error, onSave, onMore, onCancel
   return createPortal(
     <AnimatePresence>
       {draft && (
-        <m.div ref={box} className="cal-quick" role="dialog" aria-label="New event" variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} style={spot ? { left: spot.left, top: spot.top, width: WIDTH } : { left: 0, top: 0, width: WIDTH, visibility: "hidden" }}>
-          <input
-            ref={field}
-            className="kos-input cal-quick-title"
-            placeholder="Add a title"
-            aria-label="Title"
-            value={title}
-            maxLength={200}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                save();
-              }
-            }}
-          />
-          <p className="cal-quick-when">{timesWords(draft.times, zone, false)}</p>
-          {error && (
-            <p className="cal-sheet-error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="cal-quick-acts">
-            <button type="button" className="btn btn--sm" onClick={() => onMore(title.trim())}>
-              More options
-            </button>
-            <button type="button" className="btn btn--sm btn--primary" disabled={!title.trim() || busy} onClick={save}>
-              Save
-            </button>
-          </div>
-        </m.div>
+        <Leaves>
+          <m.div ref={box} className="cal-quick" role="dialog" aria-label="New event" variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} style={spot ? { left: spot.left, top: spot.top, width: WIDTH } : { left: 0, top: 0, width: WIDTH, visibility: "hidden" }}>
+            <input
+              ref={field}
+              className="kos-input cal-quick-title"
+              placeholder="Add a title"
+              aria-label="Title"
+              value={title}
+              maxLength={200}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  save();
+                }
+              }}
+            />
+            <p className="cal-quick-when">{timesWords(draft.times, zone, false)}</p>
+            {error && (
+              <p className="cal-sheet-error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="cal-quick-acts">
+              <button type="button" className="btn btn--sm" onClick={() => onMore(title.trim())}>
+                More options
+              </button>
+              <button type="button" className="btn btn--sm btn--primary" disabled={!title.trim() || busy} onClick={save}>
+                Save
+              </button>
+            </div>
+          </m.div>
+        </Leaves>
       )}
     </AnimatePresence>,
     document.body,

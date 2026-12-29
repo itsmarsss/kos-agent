@@ -1,4 +1,4 @@
-import { type ChipOption, Chips, Count, EmptyState, Face, heldItems, HoldMore, NavIcon, NotFound, NewButton, PageBar, Skeleton, Tile, useHeldMenu, useSheetMode, When, type HeldMenu } from "@kos/kit";
+import { type ChipOption, Chips, Count, EmptyState, Face, heldItems, HoldMore, NavIcon, NotFound, NewButton, PageBar, Skeleton, Tile, useHeldMenu, useSheetMode, When, type HeldMenu, Leaves } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 import { AnimatePresence } from "motion/react";
@@ -967,17 +967,19 @@ export function ArtifactViewer({
           </div>
           <AnimatePresence>
             {notesOpen && (
-              <ArtifactNotes
-                id={record.id}
-                kind={record.artifactKind}
-                {...(picked ? { picked } : {})}
-                onShow={(anchor, place) => showPlace(anchor, place, [], true)}
-                onSent={(chat) => asker.current?.expect(chat)}
-                onAnswered={() => asker.current?.answered()}
-                onOpenChat={() => onOpenChat(whose)}
-                onCount={setNoteCount}
-                onClose={() => setNotesOpen(false)}
-              />
+              <Leaves>
+                <ArtifactNotes
+                  id={record.id}
+                  kind={record.artifactKind}
+                  {...(picked ? { picked } : {})}
+                  onShow={(anchor, place) => showPlace(anchor, place, [], true)}
+                  onSent={(chat) => asker.current?.expect(chat)}
+                  onAnswered={() => asker.current?.answered()}
+                  onOpenChat={() => onOpenChat(whose)}
+                  onCount={setNoteCount}
+                  onClose={() => setNotesOpen(false)}
+                />
+              </Leaves>
             )}
           </AnimatePresence>
         </div>

@@ -1,0 +1,39 @@
+import { useLayoutEffect, useRef, type ReactElement, type ReactNode, type SyntheticEvent } from "react";
+import { useIsPresent } from "motion/react";
+
+import { openerOf, restoreFocus } from "./useFocusTrap.js";
+
+/**
+ * What comes and goes over the page, the one child of its `AnimatePresence`
+ * (docs/design.md, Motion). Shut, it is drawn a moment longer as it leaves,
+ * and takes nothing by then: no press, no key, no focus, so a second press
+ * on Send, or an Enter after Escape, does nothing twice and what is under it
+ * has the page at once.
+ *
+ * The focus goes back to what opened it first, as `inert` would only drop
+ * it; `back={false}` for a menu, which gives it to its own anchor, or leaves
+ * it where the choice put it.
+ */
+export function Leaves({ children, back = true }: { children: ReactNode; back?: boolean }): ReactElement {
+  const here = useIsPresent();
+  const box = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    if (here) opener.current = openerOf(el);
+    else if (back && el.contains(document.activeElement)) restoreFocus(opener.current);
+    el.toggleAttribute("inert", !here);
+  }, [here]);
+  // A script's click and an event already under way are not stopped by `inert`.
+  const stop = here
+    ? undefined
+    : (e: SyntheticEvent): void => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+  return (
+    <div ref={box} className="kos-leaves" data-leaving={here ? undefined : ""} onClickCapture={stop} onPointerDownCapture={stop} onPointerMoveCapture={stop} onPointerUpCapture={stop} onKeyDownCapture={stop} onKeyUpCapture={stop} onSubmitCapture={stop}>
+      {children}
+    </div>
+  );
+}

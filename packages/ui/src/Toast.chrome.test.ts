@@ -309,7 +309,7 @@ describe.skipIf(!CHROME)("the toasts over an open sheet, in a real Chrome", () =
           const before = edge();
           shut();
           for (let i = 0; i < 30 && !document.querySelector("[data-leaving]"); i++) await new Promise(requestAnimationFrame);
-          const away = document.querySelector(".drawer-backdrop[data-leaving]");
+          const away = document.querySelector("[data-leaving] > .drawer-backdrop");
           return { left: !!away, taps: away && getComputedStyle(away).pointerEvents, still: edge() === before };
         })()`);
         expect(leaving).toEqual({ left: true, taps: "none", still: true });

@@ -11,7 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronDown, MenuMore, ease, float, markChanged, pointerMoved, useDismiss } from "@kos/kit";
+import { ChevronDown, MenuMore, ease, float, markChanged, pointerMoved, useDismiss, Leaves } from "@kos/kit";
 import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
 /**
@@ -154,88 +154,90 @@ export function Select({
       {createPortal(
         <AnimatePresence>
           {open && at && (
-            <m.ul
-              className="sel-menu"
-              role="listbox"
-              style={{
-                left: at.left,
-                ...(at.top !== undefined ? { top: at.top } : {}),
-                ...(at.bottom !== undefined ? { bottom: at.bottom } : {}),
-                minWidth: at.minWidth,
-                maxHeight: at.maxHeight,
-                transformOrigin: at.top !== undefined ? "top left" : "bottom left",
-              }}
-              variants={float}
-              initial="hidden"
-              animate="show"
-              exit="hidden"
-              transition={ease}
-              tabIndex={-1}
-              // Focused on mount so the keys work without a second click.
-              ref={(el) => {
-                menu.current = el;
-                if (el) {
-                  el.focus();
-                }
-              }}
-              onClickCapture={(e) => {
-                if (shownNow.current) return;
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              onKeyDown={(e) => {
-                // Its own Escape, not the drawer's or dialog's it sits in as well.
-                if (e.key === "Escape") {
+            <Leaves back={false}>
+              <m.ul
+                className="sel-menu"
+                role="listbox"
+                style={{
+                  left: at.left,
+                  ...(at.top !== undefined ? { top: at.top } : {}),
+                  ...(at.bottom !== undefined ? { bottom: at.bottom } : {}),
+                  minWidth: at.minWidth,
+                  maxHeight: at.maxHeight,
+                  transformOrigin: at.top !== undefined ? "top left" : "bottom left",
+                }}
+                variants={float}
+                initial="hidden"
+                animate="show"
+                exit="hidden"
+                transition={ease}
+                tabIndex={-1}
+                // Focused on mount so the keys work without a second click.
+                ref={(el) => {
+                  menu.current = el;
+                  if (el) {
+                    el.focus();
+                  }
+                }}
+                onClickCapture={(e) => {
+                  if (shownNow.current) return;
+                  e.preventDefault();
                   e.stopPropagation();
-                  e.preventDefault();
-                  done();
-                }
-                // Tab leaves it as a native select is left: shut, the focus back on its button, and on from there.
-                if (e.key === "Tab") done();
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  const next = (cursor + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length;
-                  setCursor(next);
-                  menu.current?.querySelectorAll<HTMLElement>("[role='option']")[next]?.scrollIntoView?.({ block: "nearest" });
-                }
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  const opt = options[cursor];
-                  if (opt) pick(opt.value);
-                }
-              }}
-            >
-              <MenuMore way="up" box={menu} />
-              {options.map((opt, i) => (
-                <li key={opt.value}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={opt.value === value}
-                    className={`sel-option ${i === cursor ? "is-cursor" : ""} ${
-                      opt.value === value ? "is-on" : ""
-                    }`}
-                    // A pointer that is moved, not one the list came or scrolled under: the keys have the cursor then.
-                    onPointerMove={() => pointerMoved() && setCursor(i)}
-                    // The second click of two on the button, however slow, where the menu came over it, picks nothing.
-                    onClick={(e) => {
-                      if (e.detail > 1 && unclicked.current) return;
-                      unclicked.current = false;
-                      pick(opt.value);
-                    }}
-                  >
-                    <span className="sel-option-label">
-                      {opt.icon && <span className="sel-icon" aria-hidden="true">{opt.icon}</span>}
-                      {opt.label}
-                    </span>
-                    {opt.hint && (
-                      <span className="sel-option-hint">{opt.hint}</span>
-                    )}
-                  </button>
-                </li>
-              ))}
-              <MenuMore way="down" box={menu} />
-            </m.ul>
+                }}
+                onKeyDown={(e) => {
+                  // Its own Escape, not the drawer's or dialog's it sits in as well.
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    done();
+                  }
+                  // Tab leaves it as a native select is left: shut, the focus back on its button, and on from there.
+                  if (e.key === "Tab") done();
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    const next = (cursor + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length;
+                    setCursor(next);
+                    menu.current?.querySelectorAll<HTMLElement>("[role='option']")[next]?.scrollIntoView?.({ block: "nearest" });
+                  }
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const opt = options[cursor];
+                    if (opt) pick(opt.value);
+                  }
+                }}
+              >
+                <MenuMore way="up" box={menu} />
+                {options.map((opt, i) => (
+                  <li key={opt.value}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={opt.value === value}
+                      className={`sel-option ${i === cursor ? "is-cursor" : ""} ${
+                        opt.value === value ? "is-on" : ""
+                      }`}
+                      // A pointer that is moved, not one the list came or scrolled under: the keys have the cursor then.
+                      onPointerMove={() => pointerMoved() && setCursor(i)}
+                      // The second click of two on the button, however slow, where the menu came over it, picks nothing.
+                      onClick={(e) => {
+                        if (e.detail > 1 && unclicked.current) return;
+                        unclicked.current = false;
+                        pick(opt.value);
+                      }}
+                    >
+                      <span className="sel-option-label">
+                        {opt.icon && <span className="sel-icon" aria-hidden="true">{opt.icon}</span>}
+                        {opt.label}
+                      </span>
+                      {opt.hint && (
+                        <span className="sel-option-hint">{opt.hint}</span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+                <MenuMore way="down" box={menu} />
+              </m.ul>
+            </Leaves>
           )}
         </AnimatePresence>,
         document.body,

@@ -142,25 +142,33 @@ const ASK_ARM_MS = 700;
 /**
  * A page's ask to message the chat, over the page in a dialog, so it shifts
  * nothing under the pointer, with the words in full and Send held off for a
- * moment after it opens.
+ * moment after it opens. Each ask is answered once, and Send is armed for
+ * the ask it was held off for, never for one that takes its place.
  */
-function AskDialog({ asked, onAnswer }: { asked: Asked | undefined; onAnswer: (sent: boolean) => void }): ReactElement {
-  const [armed, setArmed] = useState(false);
+function AskDialog({ asked, onAnswer }: { asked: Asked | undefined; onAnswer: (asked: Asked, sent: boolean) => void }): ReactElement {
+  const [armed, setArmed] = useState<Asked>();
+  // The ask itself, not its id: a page loaded again counts its calls from the start.
+  const answered = useRef<Asked>(undefined);
   useEffect(() => {
-    setArmed(false);
-    const later = setTimeout(() => setArmed(true), ASK_ARM_MS);
+    if (!asked) return undefined;
+    const later = setTimeout(() => setArmed(asked), ASK_ARM_MS);
     return () => clearTimeout(later);
-  }, [asked?.id, asked?.text]);
+  }, [asked]);
+  const answer = (sent: boolean): void => {
+    if (!asked || answered.current === asked) return;
+    answered.current = asked;
+    onAnswer(asked, sent);
+  };
   return (
-    <Modal open={asked !== undefined} title="The page asks to message the chat" size="sm" onClose={() => onAnswer(false)}>
+    <Modal open={asked !== undefined} title="The page asks to message the chat" size="sm" onClose={() => answer(false)}>
       <div className="artifact-ask">
         <p>This page wants to send this to the project's chat:</p>
         <blockquote>{asked?.text}</blockquote>
         <div className="artifact-ask-acts">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => onAnswer(false)}>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => answer(false)}>
             Don't send
           </button>
-          <button type="button" className="btn btn--primary btn--sm" disabled={!armed} onClick={() => onAnswer(true)}>
+          <button type="button" className="btn btn--primary btn--sm" disabled={!asked || armed !== asked} onClick={() => answer(true)}>
             Send
           </button>
         </div>
@@ -1007,9 +1015,9 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     <div className="artifact" data-layout={layout} ref={box} {...(notesShown ? { "data-notes": "" } : {})}>
       <AskDialog
         asked={asked}
-        onAnswer={(sent) => {
-          if (sent && asked) send(asked.text);
-          asked?.answer(sent);
+        onAnswer={(ask, sent) => {
+          if (sent) send(ask.text);
+          ask.answer(sent);
           setAsked(undefined);
         }}
       />
@@ -1064,12 +1072,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
       {told && <p className="hint">{told}</p>}
       <AnimatePresence>
         {mention && (
-          <MentionPicker
-            at={mention}
-            exclude={record.id}
-            onPick={(a) => answerMention({ id: a.id, title: a.title })}
-            onClose={(refocus) => answerMention(null, refocus)}
-          />
+          <MentionPicker at={mention} exclude={record.id} onPick={(a) => answerMention({ id: a.id, title: a.title })} onClose={(refocus) => answerMention(null, refocus)} />
         )}
       </AnimatePresence>
       {!left && (
