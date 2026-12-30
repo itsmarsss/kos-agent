@@ -55,7 +55,7 @@ import { pageBack } from "./pageback.js";
 import { CalendarPage } from "./calendar/CalendarPage.js";
 import { noteCalendarOn, useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
-import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
+import { CommandPalette, createHref, type PaletteContext } from "./CommandPalette.js";
 import { PageCrash } from "./PageCrash.js";
 import { RefusedAsks } from "./PendingAsk.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
@@ -68,7 +68,7 @@ import { presenting } from "./presenter.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
-import { askedFirst, closeTo, goBack, goTo, leaving, openRoot, replaceHash, sender, takeBack } from "./navhistory.js";
+import { closeTo, goBack, goTo, leaving, openRoot, replaceHash, sender } from "./navhistory.js";
 import { listRead } from "./gonepages.js";
 import { usePagePull, useSender } from "./pagepull.js";
 import { jobTitle } from "./schedulewords.js";
@@ -222,20 +222,30 @@ export function App(): React.ReactElement {
   const [sitesBase, setSitesBase] = useState<string | null>(null);
   const [agents, setAgents] = useState<BuildRecord[]>([]);
   const [editingCron, setEditingCron] = useState<OpenSchedule | null>(null);
-  /** The schedule the address names, by its name or id; renamed since, here or elsewhere, it is still that one. */
   const linkedTo = route.name === "crons" ? route.job?.trim().toLowerCase() : undefined;
-  const [linked, setLinked] = useState<{ to: string; id: number } | null>(null);
-  const linkedJob = linkedTo === undefined ? undefined : (crons.find((c) => c.name.toLowerCase() === linkedTo || String(c.id) === linkedTo) ?? (linked?.to === linkedTo ? crons.find((c) => c.id === linked.id) : undefined));
-  if (linkedTo !== undefined && linkedJob && (linked?.to !== linkedTo || linked.id !== linkedJob.id)) setLinked({ to: linkedTo, id: linkedJob.id });
+  const linkedJob = linkedTo === undefined ? undefined : (crons.find((c) => String(c.id) === linkedTo) ?? crons.find((c) => c.name.toLowerCase() === linkedTo));
   // A schedule linked to by name (#/schedule/<name>, where an @schedule:
   // chip points) opens its drawer once the jobs are known, so a chat or a
   // blob can refer to a job and the owner lands on it rather than the list.
   // Opened so, it shuts as the address stops naming the job (Back, a link elsewhere).
   useEffect(() => {
-    if (linkedJob) setEditingCron({ job: linkedJob, fromRoute: true });
+    if (linkedJob) {
+      setEditingCron({ job: linkedJob, fromRoute: true });
+      // One address for each, its id: renamed, it is still the one open.
+      const by = hrefFor({ name: "crons", job: String(linkedJob.id) });
+      if (window.location.hash === hrefFor(route) && window.location.hash !== by) {
+        history.replaceState(history.state, "", by);
+        setRoute({ name: "crons", job: String(linkedJob.id) });
+      }
+    }
     // Gone (deleted, here or elsewhere) once the jobs are read: its drawer goes with it rather than edit what is not there.
     else if (linkedTo === undefined || read.has("crons")) setEditingCron((e) => (e?.fromRoute ? null : e));
-  }, [linkedTo, linkedJob, read]);
+  }, [route, linkedTo, linkedJob, read]);
+  /** A schedule's sheet, or a new one's, over the page that is open: in place of one the address opened, by the address too. */
+  const openCron = (which: OpenSchedule): void => {
+    if (linkedTo === undefined) leaving(() => setEditingCron(which));
+    else goTo(which.job ? hrefFor({ name: "crons", job: String(which.job.id) }) : createHref({ name: "crons" }));
+  };
   // New schedule from the palette: the Schedule page with `?new` on its address.
   useCreateParam(() => setEditingCron({}), route.name === "crons");
   // Whether what the address names is there, for the pages that open one thing by its id or name.
@@ -439,10 +449,6 @@ export function App(): React.ReactElement {
     // An open artifact finishes its editing before the route moves on, however the move was made (a link, Back, a button): each viewer is capped as settle is.
     let moves = 0;
     const sync = (): void => {
-      // A changed draft is asked about first: the address goes back to the page it is on, and on from there once told to.
-      const to = window.location.hash;
-      const from = hrefFor(shown.current);
-      if (hrefFor(parseRoute(to)) !== from && askedFirst(() => goTo(to))) return takeBack(from);
       const move = ++moves;
       void settleOpenViewers().then((ok) => {
         if (move !== moves) return;
@@ -649,7 +655,7 @@ export function App(): React.ReactElement {
     const cron = /^cron:(\d+)$/.exec(key);
     const job = cron ? crons.find((c) => c.id === Number(cron[1])) : undefined;
     if (job) {
-      leaving(() => setEditingCron({ job }));
+      openCron({ job });
       return;
     }
     go({ name: "history" });
@@ -1148,7 +1154,7 @@ export function App(): React.ReactElement {
         onCreateProject={createProject}
         onDeleteProject={deleteProject}
         crons={crons}
-        onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
+        onEditCron={(job, projectSlug) => openCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onAside={askAside}
         onNotice={(text) => toast(text)}
         onChanged={() => void refresh()}
@@ -1184,7 +1190,7 @@ export function App(): React.ReactElement {
             onOpenChat={openConversation}
             onOpenFile={(path) => go({ name: "files", path })}
             onOpenArtifact={(id) => go({ name: "artifacts", id })}
-            onEditCron={(job) => setEditingCron(job ? { job } : { projectSlug: slug })}
+            onEditCron={(job) => openCron(job ? { job } : { projectSlug: slug })}
             onDelete={deleteProject}
             onBack={() => goBack(hrefFor(record.type === "system" ? { name: "chats" } : { name: "projects" }))}
             onChanged={refresh}
@@ -1222,7 +1228,7 @@ export function App(): React.ReactElement {
           onError: (text) => toast.error(text),
         }}
         crons={crons}
-        onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
+        onEditCron={(job, projectSlug) => openCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onAside={askAside}
         onNotice={(text) => toast(text)}
         onChanged={() => void refresh()}
@@ -1323,7 +1329,7 @@ export function App(): React.ReactElement {
           },
         }}
         crons={crons}
-        onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
+        onEditCron={(job, projectSlug) => openCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onAside={askAside}
         onNotice={(text) => toast(text)}
         onChanged={() => void refresh()}
@@ -1368,7 +1374,7 @@ export function App(): React.ReactElement {
         onOpen={(slug) => go({ name: "project", slug })}
         onCreate={createProject}
         onDelete={deleteProject}
-        onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
+        onEditCron={(job, projectSlug) => openCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onChanged={refresh}
       />,
     );
@@ -1387,7 +1393,7 @@ export function App(): React.ReactElement {
             .catch((err: unknown) => toast.error(err))
         }
         onOpenChat={(id) => go({ name: "chats", id })}
-        onOpenSchedule={(job) => setEditingCron({ job })}
+        onOpenSchedule={(job) => openCron({ job })}
         onFix={beginFix}
         onRunAgain={(job) => runCronNow(job.id, jobTitle(job.name))}
         onAskAgain={(id) =>
@@ -1419,12 +1425,9 @@ export function App(): React.ReactElement {
         firing={firing}
         calendarOn={calendarOn === true}
         // The address says which job is open, so it can be sent or come back to; closing the drawer takes it back off.
-        onOpen={(job) => {
-          // Opened by its address, as a link to it is: Back and its × go back to the list through it.
-          setEditingCron({ job, fromRoute: true });
-          goTo(hrefFor({ name: "crons", job: String(job.id) }));
-        }}
-        onNew={() => setEditingCron({})}
+        // Opened by its address, as a link to it is: Back and its × go back to the list through it.
+        onOpen={(job) => go({ name: "crons", job: String(job.id) })}
+        onNew={() => openCron({})}
         onRunNow={(job) => void runCronNow(job.id, jobTitle(job.name))}
         onOpenChat={(id) => go({ name: "chats", id })}
         onFix={beginFix}

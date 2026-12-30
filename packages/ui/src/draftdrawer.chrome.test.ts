@@ -40,6 +40,18 @@ const pull = async (): Promise<void> => {
   await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await settle(900);
 };
+/** Picks by the palette the first of what `find` finds whose words are `named`. */
+const palette = async (find: string, named: RegExp): Promise<void> => {
+  await value(`(window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true })), true)`);
+  await until(`!!document.querySelector(".pal-input")`, "the palette");
+  // What the host finds, by the made-up jobs' names.
+  const jobs = [{ kind: "schedule", id: "31", label: "Weekend menu post" }, { kind: "schedule", id: "1", label: "Backup" }].filter((j) => j.label.startsWith(find));
+  await value(`(window.ANSWERS[${JSON.stringify(`/api/mentions?q=${encodeURIComponent(find)}&limit=20`)}] = { mentions: ${JSON.stringify(jobs)} }, true)`);
+  await type(`document.querySelector(".pal-input")`, find);
+  const hit = `[...document.querySelectorAll(".pal [role=option]")].find((o) => ${named}.test(o.textContent))`;
+  await until(`!!${hit}`, `${find} in the palette`);
+  await value(`(${hit}.click(), true)`);
+};
 const newBlob = async (): Promise<void> => {
   await go("/blobs");
   await until(`!!document.querySelector(".list-row")`, "the list");
@@ -225,47 +237,6 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
   }, 60_000);
 
-  it("asks first whatever the way off the page, stays where told to, and goes there once it is let go", async () => {
-    const ways = [
-      ["⌘K", async () => {
-        await value(`(window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true })), true)`);
-        await until(`!!document.querySelector(".pal-input")`, "the palette");
-        await type(`document.querySelector(".pal-input")`, "Go to Blobs");
-        await pass(500);
-        await value(`([...document.querySelectorAll("[role=option]")].find((o) => /Blobs/.test(o.textContent)).click(), true)`);
-      }],
-      ["a link", () => value(`(() => { const a = document.createElement("a"); a.href = "#/blobs"; document.querySelector(".drawer-body").append(a); a.click(); return true; })()`)],
-      ["an address typed", () => value(`(location.hash = "#/blobs", true)`)],
-    ] as const;
-    for (const [opened, open] of [["by its address", () => go("/schedule/Weekend%20menu%20post")], ["from a project", async () => {
-      await go("/schedule");
-      await press(`[...document.querySelectorAll("button")].find((b) => /New schedule/.test(b.getAttribute("aria-label") ?? b.textContent))`);
-    }]] as const) {
-      for (const [way, out] of ways) {
-        const name = `${way}, opened ${opened}`;
-        await open();
-        const words = opened === "by its address" ? ".drawer textarea" : ".draft-new textarea";
-        if (opened === "by its address") await press(ROW("What to do"));
-        await until(`!!document.querySelector("${words}")`, name);
-        await pass(500);
-        const from = await value<string>(`location.hash`);
-        await type(`document.querySelector("${words}")`, "Mine.");
-        await pass(300);
-        await out();
-        await until(`!!document.querySelector('.modal[aria-label="Discard changes?"]')`, `${name}: asked`);
-        await settle();
-        expect(await value(`location.hash`), name).toBe(from);
-        await press(word("Keep editing"));
-        expect(await value(`document.querySelector("${words}").value`), name).toBe("Mine.");
-        await out();
-        await until(`!!document.querySelector('.modal[aria-label="Discard changes?"]')`, `${name}: asked again`);
-        await settle();
-        await press(word("Discard changes"));
-        await until(`location.hash === "#/blobs" && !document.querySelector(".drawer")`, `${name}: gone there, the sheet with it`);
-      }
-    }
-  }, 180_000);
-
   it("keeps a schedule opened by its name open once it is renamed, with what is typed", async () => {
     await go("/schedule/Weekend%20menu%20post");
     await press(ROW("What to do"));
@@ -289,5 +260,87 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
     await press(ROW("What to do"));
     await press(word("Fixed steps", ".drawer"));
     await until(`document.querySelector(".drawer .chatcfg-error")?.textContent === "Not promoted."`, "over the buttons");
+  }, 60_000);
+
+  /*
+   * Every way on from a schedule's sheet, by how it stood: asked first only
+   * where it was changed, and the same place come to either way.
+   */
+  const OPEN = "Weekend menu post";
+  const link = (href: string, first = true) => (): Promise<unknown> =>
+    value(`(() => { const a = ${first ? `[...document.querySelectorAll('a[href="${href}"]')][0]` : "null"} ?? Object.assign(document.createElement("a"), { href: "${href}" }); if (!a.isConnected) document.querySelector(".drawer-body, body").append(a); a.click(); return true; })()`);
+  const title = `document.querySelector(".drawer:not([data-leaving] *) .sheet-head")?.textContent ?? ""`;
+  const at = (hash: string, head: string | null): string => `location.hash === ${JSON.stringify(hash)} && ${head === null ? `!document.querySelector(".drawer")` : `(${title}).includes(${JSON.stringify(head)})`}`;
+  const ONTO: readonly (readonly [string, () => Promise<unknown>, string, string])[] = [
+    // The way, how it is gone, where that ends, and with which sheet.
+    ["⌘K, the same schedule", () => palette("Weekend menu", /^Weekend menu post/), "#/schedule/31", OPEN],
+    ["⌘K, another", () => palette("Backup", /^Backup/), "#/schedule/1", "Backup"],
+    ["⌘K, New schedule", () => palette("New schedule", /^New schedule/), "#/schedule", "New schedule"],
+    ["the sidebar", link("#/blobs"), "#/blobs", ""],
+    ["an address typed", () => value(`(location.hash = "#/blobs", true)`), "#/blobs", ""],
+    ["Back", () => value(`(history.back(), true)`), "", ""],
+    ["another's row", () => value(`(document.querySelector('[data-row-id="1"] .list-row-main, [data-row-id="1"] button').click(), true)`), "#/schedule/1", "Backup"],
+  ];
+  for (const stood of ["closed", "open", "changed"] as const)
+    it.each(ONTO)(`goes on from a schedule's sheet that is ${stood} by %s`, async (way, gone, hash, head) => {
+      await go("/home");
+      await until(`!!document.querySelector("main")`, "the page");
+      await value(`(location.hash = "#/schedule", true)`);
+      await until(`!!document.querySelector(".list-row")`, "the list");
+      await settle(300);
+      if (stood !== "closed") {
+        await value(`([...document.querySelectorAll(".list-row")].find((r) => r.textContent.includes("${OPEN}")).querySelector(".list-row-main, button").click(), true)`);
+        await press(ROW("What to do"));
+        expect(await value(`location.hash`)).toBe("#/schedule/31");
+      }
+      if (stood === "changed") await type(`document.querySelector(".drawer textarea")`, "Mine.");
+      await settle(300);
+      // Back from the list is the page before it; from a sheet, the list.
+      const ends = way === "Back" ? at(stood === "closed" ? "#/home" : "#/schedule", null) : at(hash, head || null);
+      const mine = `document.querySelector(".drawer textarea")?.value === "Mine."`;
+      await gone();
+      await settle();
+      if (stood === "changed" && !way.includes("same")) {
+        expect(await asked(), "asked").toBe("What to do");
+        await press(word("Keep editing"));
+        expect(await value(`${at("#/schedule/31", OPEN)} && ${mine}`), "kept, and where it was").toBe(true);
+        await gone();
+        await settle();
+        await press(word("Discard changes"));
+      }
+      await until(ends, "where it goes");
+      // And stays there, with no question left and nothing typed carried over.
+      await settle(1200);
+      expect(await value(ends), "still there").toBe(true);
+      expect(await asked()).toBe(null);
+      // The same schedule is where it was: nothing is left, so nothing is lost.
+      expect(await value(`${mine}`)).toBe(stood === "changed" && way.includes("same"));
+      if (head) {
+        await press(`document.querySelector('.drawer [aria-label="Close"]')`);
+        if (stood === "changed" && way.includes("same")) await press(word("Discard changes"));
+        await until(`!document.querySelector(".drawer")`, "and shuts");
+      }
+    }, 60_000);
+
+  it("takes a schedule linked by its name to its one address", async () => {
+    await go("/schedule/Weekend%20menu%20post");
+    await until(at("#/schedule/31", OPEN), "by its id");
+  }, 30_000);
+
+  it("leaves for the list where the browser is slow to step back", async () => {
+    await newBlob();
+    await type(`document.querySelector(".draft-new input")`, "price-check");
+    await settle();
+    // Each step lands 700 ms of real time after it is asked for, the page's own clock running on meanwhile: a loaded machine.
+    await value(`(() => { const f = document.createElement("iframe"); document.body.append(f); const later = f.contentWindow.setTimeout; const p = Object.getPrototypeOf(Object.getPrototypeOf(history)) === Object.prototype || !Object.hasOwn(Object.getPrototypeOf(history), "go") ? History.prototype : Object.getPrototypeOf(history); const go = p.go; p.go = function (by) { later(() => go.call(this, by), 700); }; p.back = function () { this.go(-1); }; return true; })()`);
+    await value(`(document.querySelector('.drawer [aria-label="Close"]').click(), true)`);
+    await until(`!!${word("Discard changes")}`, "asked");
+    await settle(300);
+    await value(`(${word("Discard changes")}.click(), true)`);
+    for (let i = 0; i < 40; i++) {
+      await pass(100);
+      await pause(60);
+    }
+    expect(await value(`[location.hash, !!document.querySelector(".drawer")]`)).toEqual(["#/blobs", false]);
   }, 60_000);
 });

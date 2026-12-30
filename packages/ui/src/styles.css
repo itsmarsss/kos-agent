@@ -4700,6 +4700,8 @@ a.health {
 /* Each cell whole, on its own line: nothing cut that the owner then clears unseen. */
 .cron-post-marks .hint { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+.cron-post-rule { margin: 0; }
+
 /* A fixed post as it would go now: its words as sent, markup and escapes shown. */
 .cron-post-preview { display: flex; flex-direction: column; gap: 0.4rem; }
 .cron-post-preview > .hint { margin: 0; }

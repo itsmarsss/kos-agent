@@ -230,7 +230,7 @@ describe("a schedule's Save", () => {
     await show({ job: { ...JOB, projectSlug: "garden", query: "SELECT 1 FROM garden_beds" } });
     expect(screen.queryByRole("note")).toBeNull();
     await pick("Project", /^Books/);
-    expect(screen.getByRole("note").textContent).toBe("Its query names the old project.");
+    expect(screen.getByRole("note").textContent).toBe("Its query may name the old project's tables.");
   });
 
   it("renames from its ⋯, a taken name said there and the host's refusal too", async () => {

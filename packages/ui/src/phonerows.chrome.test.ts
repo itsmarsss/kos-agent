@@ -132,7 +132,6 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     ["/settings/models", ["API key, billed by use", ", your subscription"]],
     ["/settings/devices", ["Asks before a session, unless you chose Always allow or Auto's Start sessions too. Click or type on it to pause."]],
     ["/settings/extensions", ["KOS's own start on; ones you install start off."]],
-    ["/schedule/Weekend%20menu%20post", ["Kept when you edit the schedule.", "Posts without asking, even after reading what guests wrote. Where others read, other words or another place ask first."]],
   ];
   const seenText = (text: string): Promise<boolean> =>
     value(`(() => { const want = ${JSON.stringify(text)}; for (const e of document.querySelectorAll("p, span, div, dd, button")) { if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes(want)) && e.textContent.trim() !== want) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden") return true; } return false; })()`);
@@ -149,7 +148,9 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     ["the last update", "/settings/system", [], ["Last update", "Updated to 2e6884f,"]],
     ["what opens the vault", "/settings/security", [], ["Opens", "By passphrase"]],
     ["what wiping the vault asks to be typed", "/settings/security", ["Wipe vault"], ["Type wipe and the passphrase."]],
-    ["what clearing a schedule's saved yeses did", "/schedule/Weekend%20menu%20post", ["Clear saved permissions", ".confirm-pop .btn--danger"], ["There was nothing saved."]],
+    ["when a schedule's fixed post asks", "/schedule/Weekend%20menu%20post", [".value-rows > .kos-leaves:last-child .value-row-head", "[data-value-row=post] .value-row-head"], ["Posts without asking, even after reading what guests wrote. Where others read, other words or another place ask first."]],
+    ["that an edit keeps a schedule's saved yeses", "/schedule/Weekend%20menu%20post", ['.drawer [aria-haspopup="menu"]', "Clear saved permissions…"], ["Editing keeps every yes saved for “Weekend menu post”. Cleared, its runs ask again."]],
+    ["what clearing a schedule's saved yeses did", "/schedule/Weekend%20menu%20post", ['.drawer [aria-haspopup="menu"]', "Clear saved permissions…", ".modal .btn--primary"], ["There was nothing saved."]],
     ["that a blob's name is for good", "/blobs/new", [], ["Letters, digits, dashes; can't change later."]],
   ];
   for (const [what, route, presses, lines] of SAID_AFTER) {

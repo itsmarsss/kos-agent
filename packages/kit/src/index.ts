@@ -105,7 +105,7 @@ export * from "./icons.js";
 export { useBackCloses } from "./backcloses.js";
 export { PHONE_WIDTH } from "./formfactor.js";
 export { useListPane, useOpenRow, type ListPane, type OpenRow } from "./useListPane.js";
-export { askedFirst, goTo, holdPage, keepOneEntry, leaving, type AsksLeaving } from "./onehistory.js";
+export { goTo, holdPage, keepOneEntry, leaving, type AsksLeaving } from "./onehistory.js";
 export {
   adoptLayer,
   arrivalCount,
@@ -135,7 +135,6 @@ export {
   replaceHash,
   sender,
   startHistory,
-  takeBack,
   watchStepKeys,
   type Arrival,
   type Sender,

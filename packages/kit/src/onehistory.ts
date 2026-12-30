@@ -53,33 +53,51 @@ function read(w: Window): { entries: Entry[]; at: number } | undefined {
  * a new entry. Every place that would write `location.hash` asks here.
  */
 export function goTo(href: string): void {
-  // The address there is already leaves nothing.
-  if (new URL(href.startsWith("#") ? href : `#${href}`, window.location.href).href === window.location.href) return;
-  leaving(() => {
-    if (kept) kept(href);
-    else window.location.hash = href;
-  });
+  if (addressOf(href) !== window.location.href) leaving(() => send(href));
+}
+
+const addressOf = (href: string): string => new URL(href.startsWith("#") ? href : `#${href}`, window.location.href).href;
+
+/** Goes to `href` with nothing left to ask. */
+export function send(href: string): void {
+  if (addressOf(href) === window.location.href) return;
+  sent = addressOf(href);
+  if (kept) kept(href);
+  else window.location.hash = href;
 }
 
 /** Asks the owner before `go` where a change would be lost, and runs it itself once told to; false where there is nothing to ask. */
 export type AsksLeaving = (go: () => void) => boolean;
 
-/** Every changed draft in the page, the last opened on top. */
+/** Every open sheet with a draft, the last opened on top. */
 const drafts: AsksLeaving[] = [];
 
-/** Whether an open draft took `go` to ask about it first. */
-export const askedFirst = (go: () => void): boolean => drafts.at(-1)?.(go) ?? false;
+/** The address a move that was asked about, or had nothing to ask, is on its way to. */
+let sent: string | undefined;
 
-/** Runs `go`, which leaves the page as it is: at once, or once the open draft was asked about. */
+/** Whether an open draft took `go` to ask about it first. */
+export function askedFirst(go: () => void): boolean {
+  for (const ask of [...drafts].reverse()) if (ask(go)) return true;
+  return false;
+}
+
+/** Runs `go`, which leaves the page as it is: at once, or once the open draft was asked about. Asked before anything moves, so what `go` opens is judged by nothing. */
 export function leaving(go: () => void): void {
   if (!askedFirst(go)) go();
 }
 
+/** Whether the tab is come to `address` by nothing that asked: typed, or written by hand. Read once for each new entry. */
+export function unasked(address: string): boolean {
+  const known = sent === address;
+  sent = undefined;
+  return !known;
+}
+
 /**
- * Holds the page while a draft is open: `goTo`, a link pressed and an
- * address typed (the app's own hashchange, by `askedFirst` and `takeBack`)
- * all ask it first. Returns what lets go. The one place this is done, so no
- * sheet, list or palette does it for itself.
+ * Holds the page while a sheet with a draft is open: `goTo`, `openRoot`, a
+ * link pressed and an address typed (navhistory.ts, `onStep`) ask it first.
+ * Returns what lets go. The one place this is done, so no sheet, list or
+ * palette does it for itself.
  */
 export function holdPage(ask: AsksLeaving): () => void {
   if (drafts.length === 0) document.addEventListener("click", onLink, true);
@@ -93,11 +111,16 @@ export function holdPage(ask: AsksLeaving): () => void {
 /** A press on a link to another of KOS's pages, before anything hears it: pressed again once the draft is let go of. */
 function onLink(e: MouseEvent): void {
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
-  if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.href === window.location.href) return;
+  const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+  if (!(a instanceof HTMLAnchorElement) || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.href === window.location.href) return;
   const [page, hash = ""] = a.href.split(/(?=#)/);
   if (page !== window.location.href.split("#")[0] || !hash.startsWith("#/")) return;
-  if (!askedFirst(() => (a.isConnected ? a.click() : goTo(hash)))) return;
+  const press = (): void => {
+    if (!a.isConnected) return send(hash);
+    sent = a.href;
+    a.click();
+  };
+  if (!askedFirst(press)) return void (sent = a.href);
   e.preventDefault();
   e.stopImmediatePropagation();
 }
@@ -226,8 +249,8 @@ export function keepOneEntry(w: Window = window): { more: () => boolean; stop: (
   const onClick = (e: MouseEvent): void => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const on = e.composedPath()[0];
-    const a = on instanceof Element ? on.closest<HTMLAnchorElement>("a[href]") : null;
-    if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+    const a = on instanceof Element ? on.closest("a[href]") : null;
+    if (!(a instanceof HTMLAnchorElement) || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
     const [page, hash = ""] = a.href.split(/(?=#)/);
     if (page !== w.location.href.split("#")[0] || !hash.startsWith("#/")) return;
     e.preventDefault();

@@ -279,7 +279,7 @@ function commonRows(of: RowsOf, system: boolean): ValueRowSpec[] {
       ? []
       : [
           row("project", {
-            ...(job?.query && draft.project !== (job.projectSlug ?? "") ? { note: "Its query names the old project." } : {}),
+            ...(job?.query && draft.project !== (job.projectSlug ?? "") ? { note: "Its query may name the old project's tables." } : {}),
             rare: draft.project === "",
             unset: draft.project === "",
             control: (
@@ -433,7 +433,7 @@ function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, o
       : [
           {
             label: "Clear saved permissions",
-            confirm: { text: `Clear every yes saved for “${jobTitle(job.name)}”? Its runs ask again.`, yes: "Clear" },
+            confirm: { text: `Editing keeps every yes saved for “${jobTitle(job.name)}”. Cleared, its runs ask again.`, yes: "Clear" },
             act: () => void api.forgetCronPermissions(job.id).then((r) => toast.success(r.cleared ? `Cleared ${r.cleared}. Its runs ask again.` : "There was nothing saved."), toast.error),
           },
           { label: "Delete", danger: true, confirm: { text: `Delete “${jobTitle(job.name)}” and its runs?`, yes: "Delete" }, act: () => onDelete(job), gone: onClose },

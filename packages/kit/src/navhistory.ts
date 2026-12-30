@@ -26,7 +26,7 @@
  * then read as a new page.
  */
 
-import { goTo, leaving as leavingPage } from "./onehistory.js";
+import { askedFirst, leaving as leavingPage, send, unasked } from "./onehistory.js";
 
 interface Stamp {
   kosPos: number;
@@ -62,8 +62,6 @@ let run = "";
 let pos = 0;
 let arrival = 0;
 let traversed = false;
-/** How many entries back the page before this one is, by the way it was left. */
-let cameBy = 0;
 /**
  * The entry shown: its run and address, whether it is an overlay's, and the
  * entry of its page. An overlay's entry is no place of its own: coming and
@@ -198,7 +196,6 @@ function arrive(a: Arrival): void {
   if (!still) {
     arrival += 1;
     traversed = a.traversed;
-    cameBy = a.from - a.pos;
   }
   shown = { run, hash: w.location.hash, layer, page: still ? shown.page : pos };
   for (const fn of [...entryListeners]) guarded(() => fn(still));
@@ -256,10 +253,28 @@ export function startHistory(w: Window = window): () => void {
     shown.hash = w.location.hash;
   };
 
-  const onStep = (): void => {
+  /** An address typed over a changed draft, on its way back off: nobody hears of it. */
+  let refused: string | undefined;
+  let landing = false;
+  const onStep = (e: Event): void => {
+    if (refused !== undefined && e instanceof HashChangeEvent && e.newURL === refused) {
+      refused = undefined;
+      return e.stopImmediatePropagation();
+    }
     const stamp = stampOf(h.state);
     const from = pos;
     if (stamp.kosPos === undefined || stamp.kosRun === undefined) {
+      const to = w.location.hash;
+      if (unasked(w.location.href) && to !== shown.hash && askedFirst(() => send(to))) {
+        if (e.type === "hashchange") e.stopImmediatePropagation();
+        else refused = w.location.href;
+        // The question's own entry waits for this one to be gone.
+        landing = true;
+        passing = true;
+        awaitStep(STEP_LANDS_MS);
+        h.back();
+        return;
+      }
       // A new entry, by a link or the address: the next place.
       pos = from + 1;
       replace(stamped(h.state, pos, rootNext), "");
@@ -269,7 +284,16 @@ export function startHistory(w: Window = window): () => void {
       return;
     }
     // The hashchange after the popstate of one step: already arrived.
-    if (stamp.kosPos === from && stamp.kosRun === run) return;
+    if (stamp.kosPos === from && stamp.kosRun === run) {
+      // Or back from an address nobody heard of.
+      if (landing) {
+        landing = false;
+        clearTimeout(stepOff);
+        passing = false;
+        rest();
+      }
+      return;
+    }
     run = stamp.kosRun;
     pos = stamp.kosPos;
     if (stamp.kosLayer !== undefined && !layers.has(stamp.kosLayer)) {
@@ -356,8 +380,14 @@ export function onPage(then: () => void): void {
   });
 }
 
-/** How long, in ms, a wait for the step off an overlay's entry lasts before it is given up on. */
+/** How long, in ms, a wait for a step that may never be made lasts before it is given up on. */
 const STEP_OFF_MS = 400;
+/**
+ * The same for a step the browser was asked for, which lands however late on
+ * a busy machine: acting before it does moves the wrong entry, and the step
+ * then takes the tab back to what was left.
+ */
+const STEP_LANDS_MS = 5000;
 
 /**
  * Runs `then` once the tab is below the overlay entry it is on now: at
@@ -366,8 +396,8 @@ const STEP_OFF_MS = 400;
  * is gone, the drawer's still there under it; a page's own back pressed
  * with a sheet open shuts the sheet and leaves the page in one press.
  *
- * Should the step never come (the overlay's entry was already gone), it
- * runs anyway after STEP_OFF_MS, once, but only while the tab is still at
+ * Should no step be made (the overlay's entry was already gone), it runs
+ * anyway after STEP_OFF_MS, once, but only while the tab is still at
  * that address and no further on: an owner who has moved on since is not
  * taken back.
  */
@@ -391,7 +421,11 @@ export function offOwnLayer(then: () => void): void {
   const stop = onEntry(() => {
     if (pos < at) finish(true);
   });
-  const late = setTimeout(() => finish(pos <= at && w.location.hash === address), STEP_OFF_MS);
+  const giveUp = (): void => {
+    if (passing) late = setTimeout(giveUp, STEP_OFF_MS);
+    else finish(pos <= at && w.location.hash === address);
+  };
+  let late = setTimeout(giveUp, STEP_OFF_MS);
 }
 
 /** This entry's place in the tab's history. */
@@ -472,18 +506,8 @@ export function openRoot(href: string): void {
   leavingPage(() => {
     // The page shown already is not opened again, and makes no entry to mark.
     rootNext = (win ?? window).location.hash !== href;
-    goTo(href);
+    send(href);
   });
-}
-
-/** Undoes the move that brought the tab here, for one that has to be asked about first: back to the entry it left, which was at `href`. */
-export function takeBack(href: string): void {
-  const w = win ?? window;
-  if (cameBy === 0) return w.history.replaceState(w.history.state, "", href);
-  // What opens meanwhile (the question) waits for it to land.
-  passing = true;
-  awaitStep();
-  w.history.go(cameBy);
 }
 
 /** The entry's name, for what is kept of a page by the entry it was left on (`at`: this one). */
@@ -559,13 +583,13 @@ export function pushLayer(hangs = false): number {
 }
 
 /** Waits for the step off an overlay's entry, and gives it up should it never land. */
-function awaitStep(): void {
+function awaitStep(ms: number): void {
   clearTimeout(stepOff);
   stepOff = setTimeout(() => {
     passing = false;
     leaving = undefined;
     rest();
-  }, STEP_OFF_MS);
+  }, ms);
 }
 
 /**
@@ -577,7 +601,7 @@ function awaitStep(): void {
 export function leaveLayer(layer: number): void {
   if (pos !== layer || !held.has(layer)) return;
   leaving = layer;
-  awaitStep();
+  awaitStep(STEP_OFF_MS);
 }
 
 /** The overlay at `at` has shut by its own close: its entry goes too, if it is still the one shown. */
@@ -587,7 +611,7 @@ export function dropLayer(layer: number): void {
   held.delete(layer);
   if (pos !== layer) return;
   passing = true;
-  awaitStep();
+  awaitStep(STEP_LANDS_MS);
   w.history.back();
 }
 
