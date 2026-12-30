@@ -4627,7 +4627,7 @@ a.health {
 @media (max-width: 640px) {
   .draft-drawer .sheet-foot { flex-wrap: wrap; }
   .draft-drawer .sheet-foot-note:not(:empty) { flex-basis: 100%; }
-  /* Narrower only where the text is large for the window: 320 still has both on the row. */
+  /* Narrower only where the text is large for the window, to keep both on the row at 320. */
   .draft-drawer .sheet-foot > .btn { padding-inline: clamp(6px, 100vw - 17rem, 0.75rem); }
 }
 .foot-swap { display: grid; }

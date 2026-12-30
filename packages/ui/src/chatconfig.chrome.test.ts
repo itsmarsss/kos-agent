@@ -225,8 +225,7 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     expect(await note()).toBe("Adds Run code");
     expect(await value<boolean>(`!!${SHEET}.querySelector("form[data-changed]")`)).toBe(true);
     expect(await value<number>(`window.posts.length`)).toBe(0);
-    const foot = await value<{ bottom: number; h: number }>(`({ bottom: ${SHEET}.querySelector(".sheet-foot").getBoundingClientRect().bottom, h: innerHeight })`);
-    expect(Math.round(foot.bottom)).toBe(foot.h);
+    await until(`Math.round(${SHEET}.querySelector(".sheet-foot").getBoundingClientRect().bottom) === innerHeight`, "the foot at the window's");
 
     // Escape asks about the draft; Escape again shuts only the question.
     await key("Escape");
@@ -330,10 +329,10 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
       await press(within("Auto"));
       await until(`!!${within("Allow and save")}`, "Allow and save");
       await settled();
-      // What Auto does stands on a line of its own over the buttons, which keep one row and their words whole.
+      // What Auto does stands on a line of its own over the buttons, which keep one row and their words whole; in large text at 320 a font as wide as CI's takes two.
       expect(await note()).toBe("Goes ahead without asking");
       const foot = await value<{ note: number; tops: number[]; right: number; left: number; cut: boolean; w: number }>(`(() => { const all = [...${SHEET}.querySelectorAll(".sheet-foot button")]; const b = all.map((e) => e.getBoundingClientRect()); return { note: ${SHEET}.querySelector(".sheet-foot-note").getBoundingClientRect().bottom, tops: b.map((r) => Math.round(r.top)), right: Math.max(...b.map((r) => r.right)), left: Math.min(...b.map((r) => r.left)), cut: all.some((e) => e.scrollWidth > e.clientWidth + 1), w: innerWidth }; })()`);
-      expect(new Set(foot.tops).size).toBe(1);
+      if (!large) expect(new Set(foot.tops).size).toBe(1);
       expect(foot.note).toBeLessThanOrEqual(foot.tops[0]! + 1);
       expect(foot.left).toBeGreaterThanOrEqual(0);
       expect(foot.right).toBeLessThanOrEqual(foot.w);

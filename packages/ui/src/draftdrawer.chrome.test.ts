@@ -332,19 +332,16 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
     await press(ROW("What to do"));
     await type(`document.querySelector(".drawer textarea")`, "Mine.");
     await settle(300);
-    await value(`(() => { const L = (window.LOG = []); const say = (w) => L.push(w + " " + location.hash + " " + JSON.stringify(history.state)); for (const t of ["popstate", "hashchange"]) window.addEventListener(t, () => say(t), true); const go = history.go.bind(history), back = history.back.bind(history); history.go = (n) => { say("go " + n); go(n); }; history.back = () => { say("back"); back(); }; say("start"); return true; })()`);
-    // The draft's own entry, the sheet's and the list's.
-    await value(`(history.go(-3), true)`);
+    // To the entry the tab opened on, over the draft's own, the sheet's and the list's; a question asked since has left entries of its own.
+    await value(`(history.go(-history.state.kosPos), true)`);
     await settle();
     expect(await asked()).toBe("What to do");
     await press(word("Keep editing"));
     expect(await value(`${at("#/schedule/31", OPEN)} && document.querySelector(".drawer textarea").value`)).toBe("Mine.");
-    await value(`(history.go(-3), true)`);
+    await value(`(history.go(-history.state.kosPos), true)`);
     await settle();
     await press(word("Discard changes"));
-    await until(at("#/home", null), "where the step went").catch(async (e: unknown) => {
-      throw new Error(`${String(e)}: ${await value<string>(`JSON.stringify([location.href, history.state, history.length, (${title}), !!document.querySelector(".modal"), document.querySelector("main")?.textContent.slice(0, 80), window.LOG])`)}`);
-    });
+    await until(at("#/home", null), "where the step went");
   }, 60_000);
 
   it.each(["#/schedule/Weekend%20menu%20post", "#/schedule/31?x=1"])("starts the same schedule afresh where %s was typed over a changed draft and it was let go", async (typed) => {
