@@ -597,8 +597,8 @@ session is on another Chrome is refused (`refused:changed`).
 
 Where it differs from KOS's own browser, it fails closed:
 
-- **Service workers.** KOS clears a credential site's workers in its own
-  profile; it never clears the owner's site data. So a page a service
+- **Service workers.** KOS's own Chrome sends nothing through one; the
+  owner's is left as it is. So a page a service
   worker runs takes no fill in the owner's Chrome at all (`worker`), a
   site's own worker included; the owner fills that one themselves.
 - **Scripts on credential sites.** KOS's script step does not run in the

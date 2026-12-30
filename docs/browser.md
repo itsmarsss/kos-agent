@@ -239,11 +239,10 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   `saved` values the host gives) is cleaned from every tab's words; a
   page's pictures are masked only for the values it may be sent
   (`savedFor`, those of secrets for its site, and the conversation's
-  filled ones). Service workers on credential sites are cleared at attach
-  and when a site is listed (`purgeWorkers`); a list of them that has not
-  gone quiet in three seconds leaves the sites uncleared, and they take no
-  fill. So does a page still open from before that could plant another
-  (`suspects.ts`), until it has gone. See docs/secrets.md.
+  filled ones). No request goes through a
+  service worker, on any site: each tab and frame is held as it opens
+  until that is set (`bypassWorkers`), and a page not seen to load that
+  way takes no fill. See docs/secrets.md.
 - **A conversation's tabs together.** A popup can read its opener, and
   any tab can echo what another sent, so the secrets are held per
   conversation (`Kin`, from `BrowserLive`, popups adopted into the
