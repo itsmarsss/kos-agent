@@ -471,7 +471,7 @@ its name.
 | KOS updated (`, vault locked`) | version | the updates card, or Secrets |
 | `<job>` failed, `<job>` works again | how often, the error | the schedule, or the Inbox |
 | Can't reach the model, KOS reaches the model again | since when, that schedules wait; or how many runs failed, the error | Models |
-| Usage limit reached, Usage limit over | which one, when it resets, how many schedules wait | Usage |
+| Usage limit reached, Usage limit over | which one, when it resets, that schedules wait | Usage |
 | `<provider>` account stopped working, works again | the account, what it needs | the accounts |
 | Chosen model not available | the model, what chose it, what answers instead | the chat, or Models |
 | `<project>` build finished, did not finish, failed | its folder, the files; the error when it failed; what the agent said of its work stays on the build's page | the build |

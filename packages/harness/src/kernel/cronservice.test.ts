@@ -12,11 +12,11 @@ import { ranIn } from "./caller.js";
 import { CronService, type CronServiceDeps } from "./cronservice.js";
 
 describe("CronService", () => {
-  it("says in Runs what a schedule waits for, and counts it, only for the whole account's limit met by its own time", async () => {
+  it("says in Runs what a schedule waits for, only for the whole account's limit met by its own time", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-01T03:00:00Z") });
     try {
       const runs = new RunsLog(ws.db);
-      const waiting: number[] = [];
+      const waiting: boolean[] = [];
       runResult = async () => ({ ran: true, type: "self_prompt", finalText: "", steps: { total: 0, failed: 0 }, unreachable: "limit" }) as unknown as CronExecResult;
       const svc = service({ runs, limit: (said) => (said === "limit" ? { until: Date.parse("2026-12-01T14:00:00Z") } : null), unreachable: (_j, _d, n) => waiting.push(n) });
       const j = job("brief", { type: "self_prompt", prompt: "hi", schedule: "1 3 * * *" });
@@ -24,7 +24,7 @@ describe("CronService", () => {
       const rows = (): (string | null)[] => runs.finishedFor("cron", String(j.id), 5).map((r) => r.error);
       await vi.advanceTimersByTimeAsync(61_000);
       expect(rows()).toEqual(["Waiting for the usage limit, 2:00 PM"]);
-      expect(waiting).toEqual([1]);
+      expect(waiting).toEqual([true]);
       // Run now that meets it too is the owner's to see, and owes nothing more.
       await svc.fire(j.id);
       expect(rows()).toEqual(["Usage limit reached", "Waiting for the usage limit, 2:00 PM"]);

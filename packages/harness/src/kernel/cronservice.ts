@@ -84,8 +84,8 @@ export interface CronServiceDeps {
    * scheduled run with nothing due to be handed to it is not started.
    */
   work?: (job: CronJob) => string[] | undefined;
-  /** Told that a run fired and never reached the model, so the outage is watched from then; `waiting` schedules are owed a run for a usage limit, this one with them. */
-  unreachable?: (job: CronJob, detail: string, waiting: number) => void;
+  /** Told that a run fired and never reached the model, so the outage is watched from then; `waiting` when a schedule is owed a run for a usage limit. */
+  unreachable?: (job: CronJob, detail: string, waiting: boolean) => void;
   /** The account's usage limit an engine's error says was reached; null for any other error. */
   limit?: (error: string) => LimitWait | null;
   /** Told that a run reached the model, which ends any outage its route had. */
@@ -357,7 +357,7 @@ export class CronService {
     // The model was out of reach: the machine's state, not the job's. It is tried again, and health hears nothing.
     const unreachable = cronDeferred(result);
     if (unreachable) {
-      this.deps.unreachable?.(job, unreachable, new Set([...(this.scheduler?.owedRuns() ?? []), ...(owed ? [job.id] : [])]).size);
+      this.deps.unreachable?.(job, unreachable, owed || (this.scheduler?.owedRuns().length ?? 0) > 0);
       return;
     }
     if (result.ran && result.type === "self_prompt") this.deps.reached?.(job);

@@ -112,13 +112,13 @@ export class ModelReach {
     return why === null ? null : UNREACHABLE_REASON;
   }
 
-  /** A run on a task's route fired and still never reached the model: counted until one does. `waiting` schedules are owed a run once a usage limit is over. */
-  unreachable(task: Task, error: string, waiting = 0): void {
+  /** A run on a task's route fired and still never reached the model: counted until one does. `waiting` when schedules are owed a run once a usage limit is over. */
+  unreachable(task: Task, error: string, waiting = false): void {
     const url = this.endpoint(task);
     if (!url) return;
     const limit = usageLimit(error, this.deps.timezone?.());
     // Why nothing answers is known, so it is told as itself and counts toward no outage.
-    if (limit) return this.limited(url.href, limit, limit.everything ? waiting : 0);
+    if (limit) return this.limited(url.href, limit, limit.everything && waiting);
     const outage = this.missed(url.href);
     const now = this.now();
     outage.runs += 1;
@@ -136,7 +136,7 @@ export class ModelReach {
    * gets through; one model's is not followed, as the others answer. Nothing
    * is added to an outage already told.
    */
-  private limited(route: string, { label, resets, everything }: UsageLimit, waiting: number): void {
+  private limited(route: string, { label, resets, everything }: UsageLimit, waiting: boolean): void {
     if (this.outages.get(route)?.told) return;
     const now = this.now();
     const { told, open } = this.limits();
@@ -146,7 +146,7 @@ export class ModelReach {
       told: { ...Object.fromEntries(Object.entries(told).filter(([, t]) => now < t.until)), [key]: { label, ...(resets ? { resets } : {}), until: now + sameLimitMs(resets) } },
       open: everything ? { ...open, [route]: label } : open,
     });
-    this.deps.tell(notice({ title: "Usage limit reached", tone: "failed", facts: [{ name: "Limit", value: label }, ...(resets ? [{ name: "Resets", value: noticeTimeIn(resets) }] : []), ...(waiting > 0 ? [{ name: "Schedules", value: `${waiting} waiting` }] : [])], open: places.usage() }), { ping: true });
+    this.deps.tell(notice({ title: "Usage limit reached", tone: "failed", facts: [{ name: "Limit", value: label }, ...(resets ? [{ name: "Resets", value: noticeTimeIn(resets) }] : []), ...(waiting ? [{ name: "Schedules", value: "Waiting" }] : [])], open: places.usage() }), { ping: true });
   }
 
   /** A run on a task's route reached the model: whatever outage or limit that route had is over. */

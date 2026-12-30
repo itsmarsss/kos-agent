@@ -136,11 +136,11 @@ describe("ModelReach", () => {
     r.stop();
   });
 
-  it("says how many schedules wait for an account's limit, never for one model's", () => {
+  it("says that schedules wait for an account's limit, never for one model's", () => {
     const { reach: r, told } = reach({ up: () => true });
-    r.unreachable("reasoning", "You've hit your Opus limit · resets 3pm (UTC)", 2);
-    r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 8, 2pm (UTC)", 1);
-    expect(told.map((t) => t.said.slice(1, -1))).toEqual([["Limit: Opus", "Resets: 3:00 PM"], ["Limit: Weekly", "Resets: Dec 8, 2:00 PM", "Schedules: 1 waiting"]]);
+    r.unreachable("reasoning", "You've hit your Opus limit · resets 3pm (UTC)", true);
+    r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 8, 2pm (UTC)", true);
+    expect(told.map((t) => t.said.slice(1, -1))).toEqual([["Limit: Opus", "Resets: 3:00 PM"], ["Limit: Weekly", "Resets: Dec 8, 2:00 PM", "Schedules: Waiting"]]);
     r.stop();
   });
 
