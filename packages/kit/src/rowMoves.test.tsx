@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { DetailPane, ListLayout } from "./DetailPane.js";
 import { Row, RowGroup } from "./List.js";
+import { useRowMoves } from "./rowMoves.js";
 
 interface Ran {
   el: HTMLElement;
@@ -91,4 +92,30 @@ it("cuts with reduced motion", () => {
   rerender(list(["b"], "b"));
   expect(ran).toEqual([]);
   expect(container.querySelector(".list-rows--leaving")).toBeNull();
+});
+
+it("moves rows that change places among themselves only where the list asks for it, and says nothing of a long list's next stretch", () => {
+  const Ordered = ({ ids, order }: { ids: string[]; order: boolean }): ReactElement => {
+    const col = useRef<HTMLDivElement>(null);
+    useRowMoves(col, { order });
+    return (
+      <div ref={col} className="list-col">
+        <ul className="list-rows">
+          {ids.map((id) => (
+            <Row key={id} id={id} title={id} onOpen={() => undefined} />
+          ))}
+        </ul>
+      </div>
+    );
+  };
+  const { rerender } = render(<Ordered ids={["a", "b", "c"]} order={false} />);
+  rerender(<Ordered ids={["c", "a", "b"]} order={false} />);
+  expect(ran).toEqual([]);
+  cleanup();
+  const ordered = render(<Ordered ids={["a", "b", "c"]} order />);
+  ordered.rerender(<Ordered ids={["c", "a", "b"]} order />);
+  expect(moved()).toEqual([`c translateY(${2 * H}px)`, `a translateY(${-H}px)`, `b translateY(${-H}px)`]);
+  ran = [];
+  ordered.rerender(<Ordered ids={["c", "a", "b", ...Array.from({ length: 40 }, (_, i) => `n${i}`)]} order />);
+  expect(ran).toEqual([]);
 });

@@ -1,6 +1,7 @@
 import { EASE } from "@kos/shared";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
+import { showChosen, useEdgeFade } from "./edgefade.js";
 import { PHONE_WIDTH } from "./formfactor.js";
 import { ChevronDown, CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
@@ -500,6 +501,21 @@ export function FilterBar<F extends string>({ pages, chips, toggles, select, tai
       )}
       {select}
       {tail !== undefined && <span className="list-filter-tail">{tail}</span>}
+    </div>
+  );
+}
+
+/**
+ * One choice as chips in a row that never wraps: where a phone has no room
+ * for all of them the row scrolls to the window's edges, fading at an end with
+ * more past it, and the one chosen is brought into sight.
+ */
+export function ChipBar<V extends string>({ options, value, onChange, label }: ListChoice<V>): ReactElement {
+  const bar = useEdgeFade<HTMLDivElement>(".chips");
+  useLayoutEffect(() => showChosen(bar.current?.querySelector<HTMLElement>(".chips") ?? null, '[aria-pressed="true"]'), [bar, value]);
+  return (
+    <div ref={bar} className="list-filter-bar list-filter-bar--strip" data-heads="">
+      <Chips options={options} selected={value} onChoose={onChange} label={label} small scroll />
     </div>
   );
 }

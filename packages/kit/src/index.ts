@@ -91,11 +91,12 @@ export { STOP_LATE_MS, stoppingWords, useStopping, type Stopping } from "./stopp
 export { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
 export { showChosen, useEdgeFade } from "./edgefade.js";
+export { useRowMoves } from "./rowMoves.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export { DangerZone, HowTo, ScopePill, SCOPE_WORDS, SettingRow, SettingRowsLoading, SettingsCard, SettingsLoading, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
 export { MonthPicker, type MonthPickerProps } from "./MonthPicker.js";
-export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS, LONG_PRESS_SLOP, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
+export { BulkBar, ChipBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS, LONG_PRESS_SLOP, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
 export { movedAlready, pageMoved, place as placePull, slide, watchPull, type Pull } from "./PagePush.js";
 export { SubPager, type SubPagerProps } from "./SubPager.js";
 export { usePagePush } from "./PagePush.js";

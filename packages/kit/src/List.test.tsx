@@ -4,7 +4,7 @@ import { useRef, useState, type ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DetailPane, ListLayout, PaneSection, type PaneMode } from "./DetailPane.js";
-import { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice } from "./List.js";
+import { BulkBar, ChipBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice } from "./List.js";
 import { useListKeys } from "./useListKeys.js";
 
 beforeAll(() => {
@@ -716,6 +716,29 @@ describe("a row that is a link, or unread", () => {
     const time = document.querySelector(".list-row-time")!;
     expect(time.firstElementChild?.className).toBe("unread-dot");
     expect(time.textContent).toBe("6h");
+  });
+});
+
+describe("ChipBar", () => {
+  it("is one choice in one row that scrolls, the chosen chip brought into sight", () => {
+    // A row 100 wide with 300 of chips, Late past its end.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(50);
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.textContent === "Late" ? 250 : 0;
+    });
+    const onChange = vi.fn();
+    const bar = (value: "all" | "late"): ReactElement => <ChipBar options={[["all", "All"], ["late", "Late"]]} value={value} onChange={onChange} label="Kind" />;
+    const { container, rerender } = render(bar("all"));
+    const row = container.querySelector<HTMLElement>(".list-filter-bar--strip > .chips--scroll")!;
+    expect(row.scrollLeft).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Late" }));
+    expect(onChange).toHaveBeenCalledWith("late");
+    rerender(bar("late"));
+    expect(screen.getByRole("button", { name: "Late" }).getAttribute("aria-pressed")).toBe("true");
+    expect(row.scrollLeft).toBe(225);
+    vi.restoreAllMocks();
   });
 });
 

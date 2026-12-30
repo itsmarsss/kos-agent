@@ -259,11 +259,6 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
   white-space: nowrap;
 }
 .md-table tbody tr:last-child td { border-bottom: 0; }
-/* On a phone it is flush with the words around it: its first column begins where they do, its last ends there. */
-@media (max-width: 640px) {
-  .md-table :is(th, td):first-child { padding-left: 0; }
-  .md-table :is(th, td):last-child { padding-right: 0; }
-}
 
 .md > *:first-child { margin-top: 0; }
 .md > *:last-child { margin-bottom: 0; }
@@ -1091,8 +1086,13 @@ p.list-loading { padding: 4px 0; }
 .ask-details-why > span { color: var(--faint); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.02em; }
 .ask-details-copy { display: inline-flex; align-items: center; gap: 5px; }
 .ask-details-scroll { max-height: 240px; overflow: auto; overscroll-behavior: contain; }
-/* On a phone the page scrolls, not a box inside it that a thumb is caught in: the details grow to their length. */
-@media (max-width: 640px) { .ask-details-scroll { max-height: none; overflow: visible; } }
+@media (max-width: 640px) {
+  /* On a phone the page scrolls, not a box inside it that a thumb is caught in: the details grow to their length. */
+  .ask-details-scroll { max-height: none; overflow: visible; }
+  /* A table is flush with the words around it: its first column begins where they do, its last ends there. */
+  .md-table :is(th, td):first-child { padding-left: 0; }
+  .md-table :is(th, td):last-child { padding-right: 0; }
+}
 .ask-fields { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: var(--text-sm); line-height: 1.45; }
 .ask-field { display: grid; grid-template-columns: minmax(4rem, max-content) minmax(0, 1fr); gap: 10px; }
 .ask-field dt { color: var(--faint); font-family: var(--mono); font-size: var(--text-xs); line-height: 1.75; }
@@ -1979,7 +1979,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-filter-bar .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"]) { color: var(--faint); opacity: 0.6; }
 /* A phone wraps the chips rather than cutting the last one at the window's edge. */
 @media (max-width: 640px) {
-  .list-filter-bar .chips--scroll { flex-wrap: wrap; overflow: visible; contain: none; }
+  .list-filter-bar:where(:not(.list-filter-bar--strip)) .chips--scroll { flex-wrap: wrap; overflow: visible; contain: none; }
+  /* But where it is one row (ChipBar): it runs under the window's edges, and starts and ends on the gutter. */
+  .list-filter-bar--strip > .chips { margin-inline: calc(-1 * var(--page-gutter, 0px)); padding-inline: var(--page-gutter, 0px); max-width: none; }
 }
 
 /* Sub-pages first in the filter row: one segmented row of links, the page shown raised. */

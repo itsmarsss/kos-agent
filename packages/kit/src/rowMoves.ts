@@ -65,7 +65,11 @@ function fadeAway(col: HTMLElement, { el, top, wide }: Placed): void {
   list.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out", fill: "forwards" }).finished.then(done, done);
 }
 
-export function useRowMoves(col: RefObject<HTMLElement | null>): void {
+/**
+ * `order` is for a list whose rows change places among themselves (the
+ * phone's chats, by what needs the owner and the newest): they move to them.
+ */
+export function useRowMoves(col: RefObject<HTMLElement | null>, { order = false }: { order?: boolean } = {}): void {
   const was = useRef<Drawn | null>(null);
   // After every draw of the layout: what a row's list does not say, its place does.
   useLayoutEffect(() => {
@@ -76,7 +80,11 @@ export function useRowMoves(col: RefObject<HTMLElement | null>): void {
     if (!now || !before || before.col !== now.col || before.width !== now.width) return;
     const gone = [...before.rows].filter(([id]) => !now.rows.has(id));
     const came = [...now.rows].filter(([id]) => !before.rows.has(id));
-    if ((gone.length === 0 && came.length === 0) || typeof now.col.animate !== "function" || motionStill()) return;
+    const ids = [...now.rows.keys()];
+    const moved = order && [...before.rows.keys()].filter((id) => now.rows.has(id)).join("\n") !== ids.filter((id) => before.rows.has(id)).join("\n");
+    if ((gone.length === 0 && came.length === 0 && !moved) || typeof now.col.animate !== "function" || motionStill()) return;
+    // The next stretch of a long list, under the rows there were: nothing on screen changed.
+    if (gone.length === 0 && !moved && came.length > FEW && ids.slice(-came.length).every((id) => !before.rows.has(id))) return;
     if (gone.length + came.length > FEW || came.length === now.rows.size) {
       now.col.animate(CHANGED, { duration: FADE_MS, easing: "ease-out" });
       return;
