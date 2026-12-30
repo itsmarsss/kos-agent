@@ -207,6 +207,8 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
   /** A worker planted on the site while the vault does not know it, as a script of KOS's could have; the page then reloaded so it runs through it. */
   const plant = async (t: Tab, scripts: string[]): Promise<void> => {
     known = false;
+    // A clearing a restart began, not waited for, would take what is planted while it runs.
+    await live.purgeWorkers([]);
     try {
       await visit(t, [`${base}/swlogin`], { then: "none", until: "load" });
       for (const script of scripts) await evaluate(t, `await navigator.serviceWorker.register(${JSON.stringify(script)}); 1`);
