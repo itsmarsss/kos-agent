@@ -4622,9 +4622,15 @@ a.health {
 .draft-drawer > .drawer-body:has(> form > .value-rows:last-child, > form > .secret-new) { padding-block: 0; }
 .draft-drawer > .collapse { flex: none; margin-top: 0; }
 .draft-drawer > .collapse > .collapse-body { gap: 0; padding-top: 0; }
-/* What a save waits for or allows: beside the buttons where there is room, else over them on a line of its own. */
-.draft-drawer .sheet-foot { flex-wrap: wrap; }
-.draft-drawer .sheet-foot-note:not(:empty) { flex-basis: 10rem; overflow-wrap: anywhere; }
+/* What a save waits for or allows: beside the buttons at a desk, over them on a phone, where the two buttons keep one row. */
+.draft-drawer .sheet-foot-note { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .draft-drawer .sheet-foot { flex-wrap: wrap; }
+  .draft-drawer .sheet-foot-note:not(:empty) { flex-basis: 100%; }
+}
+@media (max-width: 360px) {
+  .draft-drawer .sheet-foot > .btn { padding-inline: 0.6rem; }
+}
 .foot-swap { display: grid; }
 .foot-swap > .kos-leaves > * { grid-area: 1 / 1; }
 .draft-new { display: flex; flex-direction: column; gap: 0.9rem; padding: 16px 0 18px; border-bottom: 1px solid var(--line); }
