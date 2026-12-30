@@ -3506,7 +3506,7 @@ li:hover .chats-more,
    scrolls as one again. */
 /* Settings scrolls inside its rail and pane, so the page itself is a scroll box: its bar sits at its top, not pulled up into the padding. */
 .ops-page.ops-page--split { padding-top: 0; }
-.ops-page.ops-page--split .page-bar { margin: 0 0 0.75rem; }
+.ops-page.ops-page--split .page-bar { margin-block: 0 0.75rem; }
 .ops-page--split {
   height: var(--window-h);
   flex: none;
@@ -7984,7 +7984,6 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   .chats.is-narrow > .chats-list.chats-list--root { padding-inline: var(--page-gutter); }
   .chats-list--root > .chats-scroll { margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--page-gutter); }
-  .chats-list--root > .chats-rail-bar { padding-inline: var(--fill-inset, 8px); }
   /* A head's press reaches a little past its words; the words start where the rows do, and the foot's too. */
   .chats-list--root :is(.rail-group-head, .chats-foot) { margin-inline: -8px; }
   .chats-list .project-mark { width: 28px; height: 28px; border-radius: var(--r-sm); font-size: var(--text-md); }
