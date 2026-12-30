@@ -59,6 +59,8 @@ export interface DraftDrawerProps {
   ready: boolean;
   /** Why it cannot yet, beside the button. */
   held?: string;
+  /** What a save would let it do that it may not now, said beside the button: that then reads Allow and save, and only a press on it saves. */
+  allows?: string;
   /** The thing is new: Create, and Cancel beside it from the start. */
   isNew?: boolean;
   /** The foot at rest: its verbs, or null for no foot. Left out, Cancel and Save are always there. */
@@ -82,7 +84,7 @@ export interface DraftDrawerProps {
   children: ReactNode;
 }
 
-export function DraftDrawer({ open, title, subtitle, lead, actions, changed, saving, ready, held, isNew = false, verbs, onSave, onClose, byAddress = false, after = null, elsewhere = [], refused = null, error: general = null, under, formId: named, formClass, children }: DraftDrawerProps): ReactElement {
+export function DraftDrawer({ open, title, subtitle, lead, actions, changed, saving, ready, held, allows, isNew = false, verbs, onSave, onClose, byAddress = false, after = null, elsewhere = [], refused = null, error: general = null, under, formId: named, formClass, children }: DraftDrawerProps): ReactElement {
   /** What was asked for with a changed draft open, done once it is discarded. */
   const [leaving, setLeaving] = useState<{ then: () => void } | null>(null);
   const [backArmed, setBackArmed] = useState(true);
@@ -141,13 +143,16 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
     // Once for each way out, by whichever was asked for.
   }, [leaves]);
 
+  const save = (): void => {
+    if (ready && !saving && !after && !going && (isNew || dirty)) onSave();
+  };
   const acts = (
     <SheetFoot
       onCancel={() => leave()}
-      {...(held ? { held } : {})}
+      {...(held ? { held } : allows ? { note: allows } : {})}
       primary={
-        <button type="submit" form={formId} className="btn btn--primary" aria-keyshortcuts="Meta+Enter" disabled={saving || !ready || (!isNew && !dirty)}>
-          {saving ? (isNew ? "Creating…" : "Saving…") : isNew ? "Create" : "Save"}
+        <button {...(allows ? { type: "button", onClick: save } : { type: "submit", form: formId, "aria-keyshortcuts": "Meta+Enter" })} className="btn btn--primary" disabled={saving || !ready || (!isNew && !dirty)}>
+          {saving ? (isNew ? "Creating…" : "Saving…") : isNew ? "Create" : allows ? "Allow and save" : "Save"}
         </button>
       }
     />
@@ -199,7 +204,7 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
           }}
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && !saving && !after && !going && (isNew || dirty)) onSave();
+            if (!allows) save();
           }}
         >
           {elsewhere.length > 0 && (
