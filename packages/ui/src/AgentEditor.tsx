@@ -85,8 +85,8 @@ const differs = (a: Draft, b: Draft, part: Part): boolean => settled(a[part]) !=
 export interface BlobSheetProps {
   /** The blob as it is now; none, the sheet is shut. */
   agent: AgentInfo | null | undefined;
-  /** What else can be done with it: its ⋯. */
-  actions: readonly SheetAction[];
+  /** What else can be done with it: its ⋯. Asked of the one drawn, so it is there while the sheet goes. */
+  actions: (agent: AgentInfo) => readonly SheetAction[];
   onSaved: (agent: AgentInfo) => void;
   onClose: () => void;
 }
@@ -131,7 +131,7 @@ function EditBlob({ open, agent, actions, onSaved, onClose }: Omit<BlobSheetProp
       title={titleOf(agent.name)}
       subtitle={whenLine(agent)}
       lead={<Face seed={agent.name} look={draft.face} size={36} label="" />}
-      actions={actions}
+      actions={actions(agent)}
       changed={touched.map((part) => PART_WORDS[part])}
       elsewhere={touched.filter((part) => differs(live, opened, part)).map((part) => PART_WORDS[part])}
       verbs={null}
@@ -197,7 +197,7 @@ interface BlobDraft {
   rows: ReactElement;
   /** Changes some parts, and takes back what was said of them. */
   set: (next: Partial<Draft>) => void;
-  /** Sends the whole draft; a refusal opens the row it is about, or says itself over the buttons. */
+  /** Sends the whole draft; a refusal is said by the field or the row it is about, or over the buttons. */
   save: (done: (agent: AgentInfo) => void) => void;
   saving: boolean;
   /** Why it cannot be sent yet. */
@@ -224,10 +224,10 @@ function useBlobDraft(draft: Draft, change: (next: Partial<Draft>) => void, chan
       .saveAgent(fromDraft(draft), { create: isNew })
       .then((r) => done(r.agent))
       .catch((err: unknown) => {
-        const at = (["name", "schedule"] as const).find((part) => fieldErrorOf(err, part) !== null);
+        // The name of one there is has no field to say it under.
+        const at = (isNew ? (["name", "schedule"] as const) : (["schedule"] as const)).find((part) => fieldErrorOf(err, part) !== null);
         if (!at) return setError(err instanceof Error ? err.message : String(err));
         setRefused({ [at]: fieldErrorOf(err, at)! });
-        if (at === "schedule") setRow(at);
       })
       .finally(() => setSaving(false));
   };

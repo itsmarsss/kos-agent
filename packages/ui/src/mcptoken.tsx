@@ -10,14 +10,17 @@ import { useState, type ReactElement } from "react";
 
 const AUTHORIZATION = "Authorization";
 
-/** The header a token goes in: Authorization as a bearer's, or another by its name. */
-export function useHeader(now?: string): { header: string; fields: (error?: string | null) => ReactElement; ready: boolean } {
+/** The header a token goes in: Authorization as a bearer's, or another by its name. `now` is the server's as it stands, which it follows until the owner sets one here. */
+export function useHeader(now?: string): { header: string; fields: (error?: string | null) => ReactElement; ready: boolean; touched: boolean } {
   const own = now !== undefined && now.toLowerCase() !== AUTHORIZATION.toLowerCase();
-  const [other, setOther] = useState(own);
-  const [name, setName] = useState(own ? now : "");
+  const [chosen, setOther] = useState<boolean>();
+  const [typed, setName] = useState<string>();
+  const other = chosen ?? own;
+  const name = typed ?? (own ? now : "");
   return {
     header: other ? name.trim() : AUTHORIZATION,
     ready: !other || name.trim() !== "",
+    touched: chosen !== undefined || typed !== undefined,
     fields: (error) => (
       <>
         <Field label="Sent as" group>

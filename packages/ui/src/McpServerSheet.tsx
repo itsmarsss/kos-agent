@@ -83,7 +83,7 @@ function ServerSheet({ server, state, open, onClose, onSaved }: Omit<McpServerSh
   const moved = {
     // One that is new or changed is told by being set, whatever to.
     tools: over || (allAsk && server.safeAhead === true) || tools.some((t) => t.floor !== t.was || (t.told && floors[t.name] !== undefined)),
-    token: typed || (server.token !== undefined && header.header.toLowerCase() !== server.token.header.toLowerCase()),
+    token: typed || (server.token !== undefined && header.touched && header.header.toLowerCase() !== server.token.header.toLowerCase()),
     untrusted: untrusted !== live.untrusted,
     outside: outside !== live.outside,
   };

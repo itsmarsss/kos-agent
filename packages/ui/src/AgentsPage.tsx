@@ -273,10 +273,10 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     toast.warning(`${verb} ${flipped.length} of ${jobs.length}; ${failed.length} failed`, { ...undo, description: capWords(errorWords(reasonOf(failed[0]!))) });
   };
 
-  /** Delete each on its own: how many went is said, and those that did not stay chosen, with why. */
-  const remove = (which: readonly AgentInfo[]): void => {
+  /** Delete each on its own: how many went is said, and those that did not stay chosen, with why. Whether any went. */
+  const remove = (which: readonly AgentInfo[]): Promise<boolean> => {
     setBusy(true);
-    void Promise.allSettled(which.map((a) => api.deleteAgent(a.name))).then((results) => {
+    return Promise.allSettled(which.map((a) => api.deleteAgent(a.name))).then((results) => {
       setBusy(false);
       void load();
       onChanged();
@@ -285,14 +285,15 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       setShown((was) => (gone.some((a) => a.name === was) ? null : was));
       if (gone.length === 0) {
         toast.error(capWords(reasonOf(failed[0]!)));
-        return;
+        return false;
       }
       const stays = gone.length === 1 ? "Its thread stays as a chat." : "Their threads stay as chats.";
       if (failed.length === 0) {
         toast.success(gone.length === 1 ? `Deleted ${titleOf(gone[0]!.name)}` : `Deleted ${gone.length} blobs`, { description: stays });
-        return;
+        return true;
       }
       toast.warning(`Deleted ${gone.length} of ${which.length}; ${failed.length} failed`, { description: `${capWords(errorWords(reasonOf(failed[0]!)))} ${stays}` });
+      return true;
     });
   };
 
@@ -380,10 +381,8 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       danger: true,
       disabled: busy || running.has(a.name),
       confirm: { text: deleteAsks(titleOf(a.name)), yes: "Delete for good" },
-      act: () => {
-        setEditing(null);
-        remove([a]);
-      },
+      act: () => remove([a]),
+      gone: () => setEditing(null),
     },
   ];
   const rowActs = useMemo<RowActs>(
@@ -521,7 +520,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       </ListLayout>
       {held.menu}
 
-      {/* A drawer, as the schedule editor has: the list stays beside it. */}
+      {/* A drawer, as a schedule has: the list stays beside it. */}
       {/* Opened by its address (#/blobs/new): shut by going back to the list's, made in place of it, so Back never comes back to it. */}
       <NewBlobSheet
         open={open === "new"}
@@ -534,7 +533,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       />
       <BlobSheet
         agent={editing && (byName(editing.name) ?? editing)}
-        actions={editing ? sheetActions(byName(editing.name) ?? editing) : []}
+        actions={sheetActions}
         onSaved={(saved) => {
           setEditing(null);
           void load();

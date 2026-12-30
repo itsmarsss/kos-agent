@@ -162,6 +162,14 @@ it("never says a token typed, in its row or as it asks before it is lost", async
   await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", token: "made-up-value", header: "Authorization" }));
 });
 
+it("takes a header changed elsewhere for no change of the owner's", () => {
+  const at = (header: string) => <McpServerSheet server={{ ...server("one"), token: { header, secret: "mail-token", own: true } }} state="" onClose={() => undefined} onSaved={() => undefined} />;
+  const { rerender } = render(at("Authorization"));
+  rerender(at("X-API-Key"));
+  screen.getByRole("button", { name: /^Token .*Sent as X-API-Key$/ });
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+});
+
 it("keeps what the owner set under a change from elsewhere, and follows it in the rest", () => {
   const { rerender } = render(many({ read: "risky", send: "risky" }));
   openRow("Tools");

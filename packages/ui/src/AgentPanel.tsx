@@ -129,11 +129,22 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
   const title = titleOf(name);
 
   const runNow = (): void => runBlob(name);
-  const remove = (): void => {
-    void run(async () => {
+  /** Deletes it, and says whether it went: refused, its page stays. */
+  const destroy = async (): Promise<boolean> => {
+    setBusy(true);
+    try {
       await api.deleteAgent(name);
-    }, `Deleted ${title}; its thread stays as a chat`).then(onRemoved);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+    onChanged();
+    onNotice(`Deleted ${title}; its thread stays as a chat`);
+    return true;
   };
+  const remove = (): void => void destroy().then((gone) => gone && onRemoved());
 
   // The bar's verbs call the latest of these, so telling the page again is only for what it draws.
   const verbs = useRef({ runNow, remove, edit: () => setEditing(true) });
@@ -278,7 +289,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
 
       <BlobSheet
         agent={editing ? agent : null}
-        actions={[
+        actions={() => [
           { label: "Run now", act: runNow, disabled: busy || running },
           ...(agent.job ? [{ label: paused ? "Resume" : "Pause", act: flip, disabled: busy }] : []),
           {
@@ -286,9 +297,10 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
             danger: true,
             disabled: busy || running,
             confirm: { text: deleteAsks(title), yes: "Delete for good" },
-            act: () => {
+            act: destroy,
+            gone: () => {
               setEditing(false);
-              remove();
+              onRemoved();
             },
           },
         ]}

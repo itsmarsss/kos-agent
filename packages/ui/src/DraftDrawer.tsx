@@ -1,6 +1,6 @@
-import { Collapse, ease, Leaves, Menu, MoreIcon, IconButton, SheetFoot } from "@kos/kit";
+import { Collapse, ease, Leaves, Menu, MoreIcon, IconButton, SheetFoot, useSending } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { useBackCloses } from "./backcloses.js";
 import { Drawer } from "./Drawer.js";
@@ -16,9 +16,25 @@ import { atRest, offOwnLayer } from "./navhistory.js";
  * the thing's own verbs, or is not there.
  */
 
+/** Leaves the sheet for `to`, asking first where a draft would be lost. */
+const Leave = createContext<(to: () => void) => void>((to) => to());
+
+/** A button in a sheet that goes elsewhere. */
+export function LeaveButton({ label, to }: { label: string; to: () => void }): ReactElement {
+  const leave = useContext(Leave);
+  return (
+    <button type="button" className="btn btn--sm leave-button" onClick={() => leave(to)}>
+      {label}
+    </button>
+  );
+}
+
 export interface SheetAction {
   label: string;
-  act: () => void;
+  /** What destroys the thing says whether it did: refused, the sheet stays, with what was typed. */
+  act: () => void | Promise<boolean>;
+  /** Run once `act` did, with no entry of the sheet's left in the way: it shuts the sheet. */
+  gone?: () => void;
   danger?: boolean;
   disabled?: boolean;
   /** Asks this before it acts. */
@@ -63,13 +79,18 @@ export interface DraftDrawerProps {
   children: ReactNode;
 }
 
-export function DraftDrawer({ open, title, subtitle, lead, actions, changed, saving, ready, held, isNew = false, verbs, onSave, onClose, byAddress = false, after = null, elsewhere = [], error = null, under, formId = "draft-form", formClass, children }: DraftDrawerProps): ReactElement {
+export function DraftDrawer({ open, title, subtitle, lead, actions, changed, saving, ready, held, isNew = false, verbs, onSave, onClose, byAddress = false, after = null, elsewhere = [], error = null, under, formId: named, formClass, children }: DraftDrawerProps): ReactElement {
   /** What was asked for with a changed draft open, done once it is discarded. */
   const [leaving, setLeaving] = useState<{ then: () => void } | null>(null);
   const [backArmed, setBackArmed] = useState(true);
   /** What closes it, once its own entries are gone from the history. */
   const [going, setGoing] = useState<{ then: () => void } | null>(null);
   const dirty = changed.length > 0;
+  // One of its own: two of these can be in the page, one on its way out.
+  const made = useId();
+  const formId = named ?? made;
+  const form = useRef<HTMLFormElement>(null);
+  useSending(form, saving);
   // Shut, it asks nothing more, and opens next with nothing under way.
   if (!open && leaving) setLeaving(null);
   if (!open && going) setGoing(null);
@@ -80,6 +101,7 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
     else then();
     return true;
   };
+  const elsewhereTo = (to: () => void): void => void leave(() => setGoing({ then: to }));
   const latest = useRef(leave);
   latest.current = leave;
   const out = open && going === null && after === null;
@@ -109,7 +131,7 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
       onCancel={() => leave()}
       {...(held ? { held } : {})}
       primary={
-        <button type="submit" form={formId} className="btn btn--primary" disabled={saving || !ready || (!isNew && !dirty)}>
+        <button type="submit" form={formId} className="btn btn--primary" aria-keyshortcuts="Meta+Enter" disabled={saving || !ready || (!isNew && !dirty)}>
           {saving ? (isNew ? "Creating…" : "Saving…") : isNew ? "Create" : "Save"}
         </button>
       }
@@ -133,19 +155,33 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
         title={title}
         subtitle={subtitle}
         lead={lead}
-        {...(actions?.length ? { actions: <SheetMenu name={title} actions={actions.map((a) => (a.leaves ? { ...a, act: () => void leave(() => setGoing({ then: a.act })) } : a))} /> } : {})}
+        {...(actions?.length ? { actions: <SheetMenu name={title} actions={actions.map((a) => ({
+          ...a,
+          act: () => {
+            if (a.leaves) return elsewhereTo(() => void a.act());
+            const did = a.act();
+            if (did && a.gone) void did.then((ok) => ok && setGoing({ then: a.gone! }));
+          },
+        }))} /> } : {})}
         onClose={() => leave()}
         backCloses={false}
         className="draft-drawer"
         footer={isNew || verbs === undefined ? foot : verbs === null ? <Collapse open={dirty}>{foot}</Collapse> : <FootSwap edits={dirty} verbs={<footer className="sheet-foot">{verbs}</footer>} foot={foot} />}
       >
         <form
+          ref={form}
           id={formId}
           className={formClass}
           noValidate
           autoComplete="off"
           data-asks=""
           {...(dirty ? { "data-changed": "" } : {})}
+          onKeyDown={(e) => {
+            // From a box of many lines too, where Enter alone is a new line.
+            if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            e.currentTarget.requestSubmit();
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             if (ready && !saving && (isNew || dirty)) onSave();
@@ -156,7 +192,7 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
               Changed elsewhere: {elsewhere.join(", ")}. Save keeps yours.
             </p>
           )}
-          {children}
+          <Leave.Provider value={elsewhereTo}>{children}</Leave.Provider>
         </form>
         {under && <div className="draft-under">{under}</div>}
       </Drawer>
@@ -195,7 +231,7 @@ function FootSwap({ edits, verbs, foot }: { edits: boolean; verbs: ReactNode; fo
   return (
     <div className="foot-swap">
       <AnimatePresence initial={false}>
-        <Leaves key={edits ? "edits" : "verbs"} back={false}>
+        <Leaves key={edits ? "edits" : "verbs"} back={false} part>
           <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
             {edits ? foot : verbs}
           </m.div>
@@ -229,7 +265,7 @@ function SheetMenu({ name, actions }: { name: string; actions: readonly SheetAct
           act: () => {
             setOpen(false);
             if (a.confirm) setAsking(a);
-            else a.act();
+            else void a.act();
           },
         }))}
       />
@@ -249,7 +285,7 @@ function SheetMenu({ name, actions }: { name: string; actions: readonly SheetAct
                   const act = asking!.act;
                   setAsking(null);
                   // From the entry under the question's: what it does may shut the sheet too.
-                  offOwnLayer(act);
+                  offOwnLayer(() => void act());
                 }}
               >
                 {asking?.confirm?.yes}

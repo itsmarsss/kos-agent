@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentInfo } from "./api.js";
 import { BlobSheet, NewBlobSheet } from "./AgentEditor.js";
+import type { SheetAction } from "./DraftDrawer.js";
 import { groupsOf, scopeWords, ToolPicker, type ToolsRead } from "./ToolPicker.js";
 
 const TOOLS = [
@@ -78,8 +79,12 @@ describe("the new blob form", () => {
 
 describe("a blob opened", () => {
   const blob = (over: Partial<AgentInfo> = {}): AgentInfo => ({ name: "price-watch", description: "Flags a jump", brief: "You watch.", memory: "own", tools: ["files", "memory"], project: "garden", path: "blobs/price-watch/blob.md", folder: "blobs/price-watch", updatedAt: 0, conversationId: "c1", ...over });
-  const sheet = (agent: AgentInfo, over: { onClose?: () => void; onSaved?: () => void } = {}) => <BlobSheet agent={agent} actions={[]} onSaved={over.onSaved ?? (() => undefined)} onClose={over.onClose ?? (() => undefined)} />;
+  const sheet = (agent: AgentInfo, over: { onClose?: () => void; onSaved?: () => void; actions?: SheetAction[] } = {}) => <BlobSheet agent={agent} actions={() => over.actions ?? []} onSaved={over.onSaved ?? (() => undefined)} onClose={over.onClose ?? (() => undefined)} />;
   const row = (name: RegExp): HTMLElement => screen.getByRole("button", { name });
+  const brief = (words: string): void => {
+    fireEvent.click(row(/^Brief/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Brief" }), { target: { value: words } });
+  };
 
   it("is rows, with nothing to fill in and no foot, and no Save until something differs", () => {
     render(sheet(blob()));
@@ -117,6 +122,60 @@ describe("a blob opened", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("That isn't a schedule.");
     expect(row(/^When/).getAttribute("aria-expanded")).toBe("true");
     row(/^Brief, changed Mine\.$/);
+  });
+
+  it("says a refused name over the buttons, there being no field for it", async () => {
+    saved = () => new Response(JSON.stringify({ error: "There is no blob called “price-watch”.", field: "name", problem: "invalid" }), { status: 400 });
+    render(sheet(blob()));
+    brief("Mine.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).closest(".chatcfg-foot")).not.toBeNull();
+  });
+
+  it("takes nothing typed while it is saved, and all of it again once refused", async () => {
+    let answer = (_: Response): void => undefined;
+    const waits = new Promise<Response>((done) => (answer = done));
+    vi.mocked(fetch).mockImplementation(async (path) => (path === "/api/agents/save" ? waits : new Response("[]")));
+    render(sheet(blob()));
+    brief("Mine.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(document.querySelector("form")!.hasAttribute("inert")).toBe(true);
+    // Nor is it left meanwhile.
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+    answer(new Response(JSON.stringify({ error: "no" }), { status: 500 }));
+    await waitFor(() => expect(document.querySelector("form")!.hasAttribute("inert")).toBe(false));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Brief" }).value).toBe("Mine.");
+  });
+
+  it("stays, with what was typed, where its Delete is refused", async () => {
+    const gone = vi.fn();
+    const act = vi.fn(async () => false);
+    render(sheet(blob(), { actions: [{ label: "Delete", danger: true, confirm: { text: "Delete it?", yes: "Delete for good" }, act, gone }] }));
+    brief("Mine.");
+    const remove = (): void => {
+      fireEvent.click(screen.getByRole("button", { name: "Price watch's actions" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+    };
+    remove();
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(gone).not.toHaveBeenCalled();
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Brief" }).value).toBe("Mine.");
+    act.mockResolvedValue(true);
+    remove();
+    await waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
+  });
+
+  it.each(["Cancel", "Escape"])("asks before %s loses a change", (way) => {
+    const onClose = vi.fn();
+    render(sheet(blob(), { onClose }));
+    brief("Mine.");
+    if (way === "Cancel") fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    else fireEvent.keyDown(screen.getByRole("textbox", { name: "Brief" }), { key: "Escape" });
+    screen.getByRole("dialog", { name: "Discard changes?" });
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("asks before a changed draft is lost, naming what changed", () => {
