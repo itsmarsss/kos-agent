@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { ASK, commandIn, type CommandSpec, MODE_WORDS, CHAT_HEAD_WORDS, type ChatMode, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, chatAgeSaid } from "@kos/shared";
+import { ASK, commandIn, type CommandSpec, MODE_WORDS, NEEDS_CHAT, CHAT_HEAD_WORDS, type ChatMode, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, chatAgeSaid } from "@kos/shared";
 import { announce, backIn, type BoxModel, type ChipOption, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, ChatTokens, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting, Leaves } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
@@ -324,6 +324,8 @@ interface Given {
   again?: { id: string; n: number };
   /** Let past the offer over the box it was typed in. */
   offered?: true;
+  /** Typed on New chat: KOS runs no command about a chat for it. */
+  newChat?: true;
   /** The id it is kept by already. */
   id?: string;
 }
@@ -525,9 +527,11 @@ export function ChatsPage({
   /** A phone's rows and sheets, and a list with no ⋯ of its own on a row. */
   const phoneRows = useSheetMode();
   /** New chat on a phone has the message box every chat has, and what is typed there is kept there. */
+  /** The chat this page just had made and opened, which the list may not have yet: what was on screen stays until it does. */
+  const madeHere = useRef<string>(undefined);
   // Begun so it stays so until it is left, the phone turned on its side or not: its words are in that box.
   const boxedLanding = useRef(false);
-  if (!composing && !activeId) boxedLanding.current = false;
+  if (activeId ? activeId !== madeHere.current || conversations.some((c) => c.id === activeId) : !composing) boxedLanding.current = false;
   else if (composing && (phoneRows || Boolean(chatDrafts.boxes.get(NEW_BOX)?.text.trim()) || (chatFiles.get(NEW_BOX) ?? []).length > 0)) boxedLanding.current = true;
   const boxOf = activeId ?? (boxedLanding.current ? NEW_BOX : "");
   const box = useHeardBox(boxOf, undefined, chatDrafts);
@@ -682,9 +686,7 @@ export function ChatsPage({
    * - project: stand up a project and its orchestrator, with this as the goal.
    */
   const [mode, setMode] = useState<LandingMode>(landingMode(composing));
-  /** The chat this page just had made and opened, which the list may not have yet: what was on screen stays until it does. */
-  const madeHere = useRef<string>(undefined);
-  /** The last chat New chat made for its words. */
+  /** The chat New chat made for its words, until New chat is left. */
   const freshHere = useRef<string>(undefined);
   const openMade = (id: string, made?: Conversation): void => {
     madeHere.current = id;
@@ -696,17 +698,23 @@ export function ChatsPage({
   const pickMode = (next: ChatMode): void => {
     nextModeNow.current = next;
     setNextMode(next);
-    // Made and opened, and not listed yet: it is that chat's to have, and never KOS's own.
-    if (activeId && activeId === freshHere.current) void api.setChatMode(activeId, next).catch((err: unknown) => toast.error(err));
+    // The chat is made and not in sight yet: it is that chat's to have, and never KOS's own.
+    if (freshHere.current) void api.setChatMode(freshHere.current, next).catch((err: unknown) => toast.error(err));
   };
   // New chat means a chat of the owner's own; opening Chats bare means KOS's front door.
   // A mode is picked for the one chat this New chat makes. Both stay as they are until that chat is in sight.
   useEffect(() => {
     if (activeId !== undefined && activeId === madeHere.current) return;
     setMode(landingMode(composing));
+    freshHere.current = undefined;
     nextModeNow.current = ASK;
     setNextMode(ASK);
   }, [composing, activeId]);
+  /** Where the landing's words go. Under Ask KOS no mode is New chat's to give, so one picked is let go with the chip that showed it. */
+  const pickLanding = (next: LandingMode): void => {
+    setMode(next);
+    if (next === "kos" && nextModeNow.current.mode !== "ask") pickMode(ASK);
+  };
   /** The chat the landing's words go to: KOS's own thread, where a command that names no chat runs too, or one made for them (`fresh`). */
   const landingChat = async (text: string, command: boolean): Promise<{ id: string; made?: Conversation; fresh?: true }> => {
     if (command && startsChat(text)) {
@@ -734,6 +742,7 @@ export function ChatsPage({
     if (making.current || creating || reach.down || activeId) return;
     const boxed = asked === undefined && phoneLanding;
     making.current = true;
+    freshHere.current = undefined;
     try {
       // A file still being read goes with the words it was put beside.
       if (boxed) await attachments.ready();
@@ -742,7 +751,7 @@ export function ChatsPage({
       const files = held ? (chatFiles.get(NEW_BOX) ?? []) : [];
       if (!text && files.length === 0) return;
       // Words a microphone heard are never a command.
-      const command = held?.mark || files.length > 0 || asked !== undefined ? undefined : commandIn(text);
+      const command = held?.mark || asked !== undefined ? undefined : commandIn(text);
       if (command && !startsChat(text) && notForNewChat(command, text)) return;
       if (held) {
         if (staysInBox(NEW_BOX)) return;
@@ -757,12 +766,14 @@ export function ChatsPage({
         await giveMode(id);
         freshHere.current = id;
       }
-      if (phoneLanding) movedOn(held ?? EMPTY_DRAFT, files, id);
+      // A command takes no files: they stay the owner's, in the box of the chat it opens.
+      const going = command ? [] : files;
+      if (phoneLanding) movedOn(held ?? EMPTY_DRAFT, going, id);
       else if (asked === undefined) setOpening("");
       onChanged();
       openMade(id, made);
       // The chat it asks for is its whole answer. The rest is past the box's own checks, or KOS's words to ask.
-      if (!(command && startsChat(text))) void send({ text, ...(files.length ? { files } : {}), ...(held?.quote ? { quote: held.quote } : {}), ...(held?.mark ? { heard: held.mark } : {}), ...(held?.byHand ? { byHand: true } : {}), offered: true }, id);
+      if (!(command && startsChat(text))) void send({ text, newChat: true, ...(going.length ? { files: going } : {}), ...(held?.quote ? { quote: held.quote } : {}), ...(held?.mark ? { heard: held.mark } : {}), ...(held?.byHand ? { byHand: true } : {}), offered: true }, id);
     } catch (err) {
       // Nothing was sent: what was typed or heard is still in the box.
       toast.error(err);
@@ -772,41 +783,46 @@ export function ChatsPage({
     }
   };
   /**
-   * A command New chat keeps to itself, done or refused: none typed there ever
-   * changes KOS's own chat. /mode is its own chip's, and one about the chat it
-   * is typed in (the command table says which) has none, its words left there.
+   * A command New chat answers itself, with its files or none beside it: /mode
+   * is its own chip's, and one about the chat it is typed in has none, its
+   * words left there. This is only the sooner answer: what goes from here says
+   * so (`newChat`), and KOS refuses such a command itself.
    */
   const notForNewChat = (command: CommandSpec, text: string): boolean => {
+    const refuse = (why: string): true => {
+      setBoxLine(why);
+      // The commands offered as it was typed would stand over that line.
+      setTrigger(null);
+      return true;
+    };
     if (command.name === "mode" && mode !== "kos") {
       const to = /^\/\S+\s*(\S*)\s*$/.exec(text)?.[1]?.toLowerCase();
       if (to === "ask" || to === "auto") pickMode({ mode: to });
-      else toast.info(MODE_WORDS[nextModeNow.current.mode].label);
+      else if (to === "") toast.info(MODE_WORDS[nextModeNow.current.mode].label);
+      else return refuse("/mode ask or /mode auto");
       if (phoneLanding) setDraft("");
       else setOpening("");
       return true;
     }
     if (command.noChat) return false;
-    setBoxLine(command.name === "mode" ? KOS_MODE_WORDS : "Needs an open chat");
-    // The commands offered as it was typed would stand over that line.
-    setTrigger(null);
-    return true;
+    return refuse(command.name === "mode" ? KOS_MODE_WORDS : NEEDS_CHAT);
   };
   /**
    * Puts a chat this page just made, and no other, in the mode the chip shows,
-   * the last it showed if that changed meanwhile. Refused Auto (KOS halted), it
-   * is in Ask, which is said, and the words still go; refused Ask, they do not.
+   * the last it showed if that changed meanwhile. Auto that failed is said and
+   * the words still go, the chat in Ask, or in Auto where only the answer was
+   * lost: so Ask picked by then is still set, and where that fails they do not.
    */
   const giveMode = async (id: string): Promise<void> => {
-    let has: ChatMode = ASK;
-    for (let next = nextModeNow.current; next !== has && (next.mode === "auto" || has.mode === "auto"); next = nextModeNow.current) {
+    let has: ChatMode["mode"] = "ask";
+    while (nextModeNow.current.mode !== has) {
+      const next = nextModeNow.current;
+      has = next.mode;
       try {
         await api.setChatMode(id, next);
-        has = next;
       } catch (err) {
-        if (next.mode === "ask") throw err;
+        if (has === "ask") throw err;
         toast.error(err);
-        if (has.mode === "ask") return;
-        has = next;
       }
     }
   };
@@ -817,7 +833,7 @@ export function ChatsPage({
    */
   const movedOn = (sent: Draft, files: Attachment[], to: string): void => {
     const now = box.now(NEW_BOX);
-    const added = sent.text !== "" && now.text.startsWith(sent.text) && /^(\s|$)/.test(now.text.slice(sent.text.length));
+    const added = sent.text !== "" && now.text.startsWith(sent.text) && (/\s$/.test(sent.text) || /^(\s|$)/.test(now.text.slice(sent.text.length)));
     const words = added ? now.text.slice(sent.text.length).trimStart() : now.text;
     const mark = added && now.mark === sent.mark && !now.phrases.some((p) => words.includes(p.words)) ? undefined : now.mark;
     // Heard phrases are remembered as an open chat's Send leaves them: cut from here and pasted, they are heard still.
@@ -1723,7 +1739,7 @@ export function ChatsPage({
     const mid = messageKey(DASHBOARD_SENDER, id);
     const bubble = bubbleOf(mid, text, files, quote);
     const place = given?.again?.n ?? ++chatSends;
-    const again: Unsent["given"] = { text, files, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } };
+    const again: Unsent["given"] = { text, files, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), ...(given?.newChat ? { newChat: true } : {}), again: { id, n: place } };
     const keepIt = (): void => chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(quote ? { quote } : {}), ...(files.length ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
     // Nothing goes while KOS is not answering: the words stay in the box until it is back; and one that was put back in its queue, in the thread.
     if (reach.down) {
@@ -1787,7 +1803,7 @@ export function ChatsPage({
       else setSendingIn((was) => (was === target ? null : was));
     };
     try {
-      const res = await api.message(text, target, files, await heardNow(heard), { mid: id, ...(given?.again ? { again: true } : {}), ...(quote ? { quote } : {}) });
+      const res = await api.message(text, target, files, await heardNow(heard), { mid: id, ...(given?.again ? { again: true } : {}), ...(given?.newChat ? { newChat: true } : {}), ...(quote ? { quote } : {}) });
       // Answered, and not run: as an error is, the words are the owner's still.
       if (res.halted || res.repeat?.standing === "notrun") throw new Error(res.repeat?.why ?? (res.reply || MESSAGE_WORDS.unsent));
       chatKept.message(id, undefined);
@@ -3441,7 +3457,7 @@ export function ChatsPage({
                 label: CHAT_HEAD_WORDS.newChat,
                 placeholder: mode === "project" ? "Describe the project" : "Message KOS",
                 onSend: () => void startFromLanding(),
-                over: <Chips small round scroll label="What to create" selected={mode} options={LANDING_MODES} onChoose={setMode} />,
+                over: <Chips small round scroll label="What to create" selected={mode} options={LANDING_MODES} onChoose={pickLanding} />,
                 // The chat is not there to be set yet: its mode goes to it as it is made, and it starts on the model every new one does.
                 // KOS's own is set in its own chat, never from here.
                 ...(target ? { onMode: () => setBoxLine(KOS_MODE_WORDS), model: modelNow && { ...modelNow.model, choices: [] } } : { mode: nextMode, onMode: pickMode, model: modelNow && { ...modelNow.model, choices: [] } }),
@@ -3502,7 +3518,7 @@ export function ChatsPage({
                         label="What to create"
                         selected={mode}
                         options={LANDING_MODES}
-                        onChoose={setMode}
+                        onChoose={pickLanding}
                       />
                       {/* Auto, by /mode: said here until it is pressed off, as the message box's chip says it. */}
                       {nextMode.mode === "auto" && mode !== "kos" && <Chips small round label="Mode" selected="auto" options={[["auto", MODE_WORDS.auto.label]]} onChoose={() => pickMode(ASK)} />}

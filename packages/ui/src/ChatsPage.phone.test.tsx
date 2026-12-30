@@ -470,7 +470,8 @@ describe("what New chat sends", () => {
   it("refuses a command about a chat there is none of, its words left in the box", async () => {
     const made = make();
     page({ composing: true });
-    for (const words of ["/clear", "/compact", "/brief be short", "/archive", "/trust"]) {
+    fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    for (const words of ["/clear", "/reset", "/done", "/brief be short", "/trust"]) {
       type(words);
       expect(screen.queryByText("Needs an open chat")).toBeNull();
       await send();
@@ -478,6 +479,102 @@ describe("what New chat sends", () => {
       expect(field().value).toBe(words);
     }
     expect([made.mock.calls.length, sent()]).toEqual([0, []]);
+  });
+
+  const attach = async (): Promise<void> => {
+    await act(async () => void fireEvent.change(document.querySelector('.chats-composer input[type="file"]')!, { target: { files: [new File(["words"], "notes.md", { type: "text/markdown" })] } }));
+    await screen.findByRole("button", { name: "Remove notes.md" });
+  };
+
+  it("refuses it with a file beside it too, and a command that goes leaves the file with the owner", async () => {
+    page({ composing: true });
+    fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    await attach();
+    for (const words of ["/mode auto", "/reset"]) {
+      type(words);
+      await send();
+      expect([field().value, sent()]).toEqual([words, []]);
+      expect(screen.getByRole("button", { name: "Remove notes.md" })).toBeTruthy();
+    }
+    type("/status");
+    await send();
+    await waitFor(() => expect(sent()).toEqual([["/status", "primary:owner", false]]));
+    expect(vi.mocked(api.message).mock.calls[0]![2] ?? []).toEqual([]);
+  });
+
+  it("says each message comes from New chat, and gives back what KOS then refuses", async () => {
+    vi.mocked(api.message).mockRejectedValue(new Error("Needs an open chat"));
+    vi.spyOn(api, "standings").mockResolvedValue({ standings: {} });
+    const { again, onOpen } = page({ composing: true });
+    onOpen.mockImplementation((id: string) => again({ composing: false, activeId: id }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    // As a page from before a name was added would send it.
+    type("/status");
+    await send();
+    expect(await screen.findByText("Needs an open chat")).toBeTruthy();
+    expect(vi.mocked(api.message).mock.calls[0]![4]).toMatchObject({ newChat: true });
+    expect(chatDrafts.boxes.get("primary:owner")?.text).toBe("/status");
+  });
+
+  it("keeps a /mode it cannot read", async () => {
+    page({ composing: true });
+    type("/mode atuo");
+    await send();
+    expect([field().value, sent()]).toEqual(["/mode atuo", []]);
+    expect(screen.getByText("/mode ask or /mode auto")).toBeTruthy();
+  });
+
+  it("lets a picked mode go with the chip that showed it: /new under Ask KOS makes a chat in Ask", async () => {
+    const mode = modes();
+    make();
+    page({ composing: true });
+    await pickAuto();
+    fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    type("/new Trip");
+    await send();
+    await waitFor(() => expect(api.newConversation).toHaveBeenCalledWith("Trip"));
+    expect([mode.mock.calls.length, sent()]).toEqual([0, []]);
+  });
+
+  it("sets Ask where Auto's answer was lost and Ask is picked by then, before any word goes", async () => {
+    make();
+    let lose: () => void = () => undefined;
+    const mode = vi.spyOn(api, "setChatMode").mockReturnValueOnce(new Promise((_, no) => (lose = () => no(new Error("lost"))))).mockResolvedValue({} as never);
+    page({ composing: true });
+    await pickAuto();
+    type("sort the photos");
+    await send();
+    await pick("Ask");
+    await act(async () => lose());
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(mode.mock.calls.map(([, to]) => to.mode)).toEqual(["auto", "ask"]);
+  });
+
+  it("gives a change to a project's chat made and not opened yet", async () => {
+    vi.spyOn(api, "createProject").mockResolvedValue({ conversationId: "project:trip" } as never);
+    const mode = modes();
+    const { again, onOpen } = page({ composing: true });
+    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    await pickAuto();
+    type("A trip to the coast");
+    await send();
+    await waitFor(() => expect(onOpen).toHaveBeenCalled());
+    await pick("Ask");
+    expect(mode.mock.calls.map(([id, to]) => [id, to.mode])).toEqual([["project:trip", "auto"], ["project:trip", "ask"]]);
+    // Left, it is no longer New chat's to set.
+    again({ composing: false });
+    again({ composing: true });
+    await pickAuto();
+    expect(mode).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes only what was typed on after words that ended in a space", async () => {
+    page({ composing: true });
+    const made = await slowly(async () => (type("plan the trip "), send()));
+    type("plan the trip and hotel");
+    await made();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(chatDrafts.boxes.get("c-new")?.text).toBe("and hotel");
   });
 
   it("waits for a file still being read, which goes with the words", async () => {
@@ -512,6 +609,11 @@ describe("what New chat sends", () => {
     window.matchMedia = wide ?? (((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never);
     again({ composing: true });
     expect(field().value).toBe("half a thought");
+    // Begun anew at that width, after a chat, it is a desk's.
+    chatDrafts.boxes.clear();
+    again({ composing: false, activeId: "trains" });
+    again({ composing: true, activeId: undefined });
+    expect(screen.getByPlaceholderText("Start a chat…")).toBeTruthy();
   });
 
   it("leaves the files where a command this page runs is sent", async () => {

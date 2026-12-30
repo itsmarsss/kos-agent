@@ -106,9 +106,10 @@ project among the chats at the time its latest chat moved.
   configure. Letting go opens nothing.
 - **New chat** is a chat with nothing in it yet: the message box is the one
   every chat has, with Ask KOS, New chat and New project on it. The chat it
-  makes gets the mode its chip shows. A command typed there never changes KOS's
-  own chat: `/mode` sets that chip, one about a chat (`/clear`) says "Needs an
-  open chat", and one about none (`/status`) goes to KOS's chat.
+  makes gets the mode its chip shows. A command typed there changes no chat's
+  settings or history: `/mode` sets that chip, KOS refuses one about a chat
+  (`/clear`) with "Needs an open chat", and one about none (`/status`) runs in
+  KOS's chat.
 - What a turn made stands in the thread, a row that opens it. A project's are
   all in the panel its chat's name opens; KOS's own are under Artifacts in the
   menu a hold on the name opens.
