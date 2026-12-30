@@ -58,9 +58,10 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
-  const [shown, setShown] = useState<string | null>(null);
-  /** Its pane opens on its label and values, asked for from its row's menu. */
-  const [toEdit, setToEdit] = useState(false);
+  /** Whose pane is open, and whether it opened on its label and values to change: its row's Edit alone asks for that. */
+  const [pane, setPane] = useState<{ id: string; edit: boolean } | null>(null);
+  const shown = pane?.id ?? null;
+  const setShown = useCallback((id: string | null, edit = false): void => setPane(id === null ? null : { id, edit }), []);
   const [current, setCurrent] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   /** Opened from this page: the list arrives in the lock's place, rather than being there at once as on a visit. */
@@ -130,14 +131,14 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       }
       setShown(null);
     });
-  }, [shown, focusRow, mode, leave]);
+  }, [shown, setShown, focusRow, mode, leave]);
   /** Another row in the pane, once what is typed in this one is kept or let go. */
-  const show = useCallback((id: string | null): void => leave(() => setShown(id)), [leave]);
+  const show = useCallback((id: string | null, edit = false): void => leave(() => setShown(id, edit)), [leave, setShown]);
   useBackCloses(open !== undefined && mode !== "beside", close);
   // Filtered out, or gone (deleted, the vault locked), a row's pane shuts with it.
   useEffect(() => {
     if (shown !== null && secrets !== null && !ids.includes(shown)) setShown(null);
-  }, [shown, ids, secrets]);
+  }, [shown, setShown, ids, secrets]);
 
   useListKeys({
     ids,
@@ -231,10 +232,9 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   );
   const openRow = (id: string, edit = false): void => {
     setCurrent(id);
-    setToEdit(edit);
-    show(id);
+    show(id, edit);
   };
-  /** A phone's long press, on one the vault keeps: what its pane can do, and no more. Its values are shown and copied in the pane alone, past the step-up it asks there. */
+  /** A phone's long press, on one the vault keeps: what its pane can do, and no more. Its values are shown in the pane alone, past the step-up it asks there. */
   const held = useHeldMenu((id) => {
     const s = all.find((one) => one.handle === id);
     if (!s || s.source === "env") return undefined;
@@ -290,7 +290,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
               reread={refresh}
               onDeleted={deleted}
               leaving={leaving}
-              edit={toEdit}
+              edit={pane?.edit === true}
             />
           )
         }

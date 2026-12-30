@@ -1025,6 +1025,20 @@ describe("the finder", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
+  it("goes from a project's or a blob's folder to its own page by a long press, on a phone", async () => {
+    width(390);
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: /max-width: 640px/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined }));
+    render(<Finder page onNavigate={() => undefined} onUp={() => undefined} />);
+    await screen.findByRole("button", { name: "Garden" });
+    for (const [name, to, hash] of [["Garden", "Open the project", "#/project/garden"], ["Plant watcher", "Open its chat", "#/blobs/plant-watcher"]] as const) {
+      fireEvent.click(await screen.findByRole("button", { name: `More for ${name}` }));
+      expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open", to]);
+      fireEvent.click(screen.getByRole("menuitem", { name: to }));
+      expect(window.location.hash).toBe(hash);
+    }
+    window.location.hash = "";
+  });
+
   it("drills in on a phone: the places are the root, a folder is pushed, a file is its page, and back goes up", async () => {
     width(390);
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: /max-width: 640px/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined }));

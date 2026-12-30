@@ -632,7 +632,7 @@ describe("a secret's long press, on a phone", () => {
   const items = (): string[] => screen.getAllByRole("menuitem").map((i) => i.textContent ?? "");
 
   it("opens, edits and deletes it, and neither shows nor copies a value: those are its pane's, past the step-up", async () => {
-    serve("ready");
+    serve("ready", { [`DELETE /api/secrets/${login.handle}`]: () => ({ ok: true }) });
     page();
     fireEvent.click(await screen.findByRole("button", { name: `More for ${login.label}` }));
     expect(items()).toEqual(["Open", "Edit", "Delete"]);
@@ -643,6 +643,26 @@ describe("a secret's long press, on a phone", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(screen.getByText(`Delete ${login.label}? This cannot be undone.`)).toBeTruthy();
     expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+    await waitFor(() => expect(screen.queryByText(login.label)).toBeNull());
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual([`/api/secrets/${login.handle}`]);
+  });
+
+  it("opens on the form for its Edit alone: one come to by its address afterwards shows its view", async () => {
+    serve("ready");
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: `More for ${login.label}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    await screen.findByRole("region", { name: `Edit ${login.label}` });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Back/ }));
+    await screen.findByRole("button", { name: `More for ${login.label}` });
+    act(() => {
+      window.location.hash = `#/secrets?open=${login.handle}`;
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(await screen.findByRole("region", { name: login.label })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: `Edit ${login.label}` })).toBeNull();
   });
 
   it("goes from Edit straight to its label and values, blank as ever", async () => {
