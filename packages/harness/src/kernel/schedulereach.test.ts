@@ -71,7 +71,7 @@ describe.each(["api", "sdk"] as const)("a schedule's run, on the %s engine", (en
   it("is owed for a usage limit until a call on the account goes through, no other provider's", () => {
     const { id, updatedAt } = job();
     kernel.crons.setOwed(id, { slot: Date.now(), limit: { notBefore: 0, updatedAt } });
-    kernel.reloadCrons();
+    kernel.reloadCron();
     const call = (provider: string): void => kernel.spend.record({ conversationId: null, task: "reasoning", provider, model: "m", inputTokens: 1, outputTokens: 1 });
     call("elsewhere");
     expect(kernel.crons.owed(id)!.limit.until).toBeUndefined();
