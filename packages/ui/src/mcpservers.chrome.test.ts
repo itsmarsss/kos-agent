@@ -191,7 +191,7 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await until(`document.body.textContent.includes("Serving 2 tools · 1 changed · Sent unencrypted")`, "the row's words");
     expect(await value(`/Not connected: not reachable · Next try \\d/.test(document.body.textContent)`)).toBe(true);
     await shot("retry");
-    await press("More for files");
+    await press("files: actions");
     await press("Token and tools");
     await openTools(2);
     const chosen = `[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.querySelector(".kos-mono").textContent + (l.querySelector(".tag") ? " " + l.querySelector(".tag").textContent : "") + ": " + l.querySelector(".sel-value").textContent)`;
@@ -214,7 +214,7 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: phone });
     await raw("Page.navigate", { url: `${base}/?changed=${width}` });
     await until(`document.body.textContent.includes("Serving 2 tools · 1 off · 1 new")`, "the row's words");
-    await press("More for tasks");
+    await press("tasks: actions");
     await press("Token and tools");
     await openTools(3);
     expect(await value(`[...document.querySelectorAll(".mcp-tools > li")].map((l) => [l.querySelector(".kos-mono").textContent, l.querySelector(".tag")?.textContent ?? "", l.querySelector(".sel-value").textContent].join("|"))`)).toEqual(["list_tasks||Safe", "task_remove|New|Asks", "delete_task|Not listed now|Off"]);
@@ -227,7 +227,7 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: phone });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: phone });
     await raw("Page.navigate", { url: `${base}/?many=${width}` });
-    await press("More for tracker");
+    await press("tracker: actions");
     await press("Token and tools");
     await openTools(19);
     const standing = (word: string): Promise<number> => value(`[...document.querySelectorAll(".mcp-tools .sel-value")].filter((b) => b.textContent === ${JSON.stringify(word)}).length`);
@@ -256,7 +256,7 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: phone });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: phone });
     await raw("Page.navigate", { url: `${base}/?full=${width}` });
-    await press("More for index");
+    await press("index: actions");
     await press("Token and tools");
     await value(`document.querySelector('.drawer [data-value-row="tools"] > button').click()`);
     await until(`!!document.querySelector(".mcp-tools")`, "its tools");
@@ -354,7 +354,7 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await until(`!document.querySelector(".drawer-backdrop")`, "the sheet's close");
     expect(await sent("/api/mcp/change")).toEqual([{ name: "mail", tools: { search_messages: "safe" } }]);
 
-    await press("More for mail");
+    await press("mail: actions");
     await press("Remove…");
     await press("Delete its token too");
     await shot(`${width}-remove`);

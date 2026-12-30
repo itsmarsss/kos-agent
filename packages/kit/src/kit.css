@@ -2003,7 +2003,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   .sub-pager { touch-action: pan-y pinch-zoom; }
   /* The first thing under a page's bar 8 px from it, chips as tabs are; the row keeps the bulk bar's height, so the list stays as one takes the other's place. */
   .list-filter-bar { align-items: flex-start; }
-  .list-filter-bar > .list-filter-tail { line-height: var(--control-h-sm); }
+  .list-filter-bar > .list-filter-tail { line-height: var(--control-h-sm, 1.875rem); }
   /* The tabs at the bar's top whatever is under them, so a tab with no filters (Builds) does not sit lower than one with them. */
   .list-filter-bar--pages { flex-wrap: wrap; row-gap: var(--filter-row-gap, 8px); align-content: flex-start; }
   .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }

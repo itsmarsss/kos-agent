@@ -109,13 +109,9 @@
     "shell: \"Usage\" (off-screen)"
   ],
   "/home": [
-    "\"0 chats\" (display-none)",
-    "\"1 chat\" (display-none)",
-    "\"KOS\" (display-none)",
-    "\"Maintenance\" (display-none)",
-    "\"Map\" (display-none)",
-    "\"no modules\" (display-none)",
-    "\"quiet\" (display-none)"
+    "\"Calendar\" (off-screen)",
+    "\"Inbox\" (off-screen)",
+    "\"KOS\" (display-none)"
   ],
   "/memory": [
     "\"0\" (display-none)",

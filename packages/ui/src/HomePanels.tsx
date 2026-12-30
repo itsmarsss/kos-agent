@@ -372,8 +372,9 @@ export function Panel({
           />
           {rows.length === 0 ? (
             <EmptyState variant="inline">
+              {/* The page says it could not load; the card only does not say all is well. */}
               {phone && unread
-                ? "Could not be read."
+                ? "Not known"
                 : report.recent.total === 0 && steps === 0
                 ? "Nothing has run yet."
                 : stepsFailed > 0 || report.recent.errors > 0

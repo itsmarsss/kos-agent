@@ -4166,7 +4166,7 @@ body.is-arranging { user-select: none; }
   /* The first head is as far under the bar as any page's. */
   .home > .cal-strip .panel-head.panel-head, .home:not(:has(> .cal-strip)) .home-cell:first-child .panel-head.panel-head { padding-top: 0; }
   .panel-line-failed { color: var(--danger); }
-  .panel-row { min-height: var(--row-h-one); align-items: center; font-size: 1rem; }
+  .panel-row { min-height: var(--row-h-one); align-items: center; font-size: var(--text-lg); }
   /* With no border to turn red, a failing panel says so in its head. */
   :where([data-phone]) .panel--bad .panel-head .group-title:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
 }

@@ -82,7 +82,7 @@ describe("Overview on a phone", () => {
     page();
     await waitFor(() => expect(heads()).toContain("Failed"));
     expect(screen.queryByText("Everything is working.")).toBeNull();
-    expect(screen.getByText("Could not be read.")).toBeTruthy();
+    expect(screen.getByText("Not known")).toBeTruthy();
   });
 });
 

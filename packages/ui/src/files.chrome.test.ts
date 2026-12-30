@@ -354,7 +354,8 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
       expect(await value<number>(`document.querySelectorAll(".finder-list--phone .list-row-trail button, .finder-list--phone .list-row-trail svg").length`)).toBe(0);
       expect(await boxed()).toEqual([]);
       expect(await value<boolean>(`!!document.querySelector('.page-bar [aria-label="Back to Files"]')`)).toBe(true);
-      expect(await value<boolean>(`!!document.querySelector(".list-filter-bar")`)).toBe(true);
+      // Nothing between the bar and the rows: the sort is in the bar's menu.
+      expect(await value<boolean>(`!!document.querySelector(".list-filter-bar")`)).toBe(false);
       // A long name is cut inside the row, never wider than the window.
       expect(await wider()).toBeLessThanOrEqual(0);
       expect(await smallBoxes(".finder")).toEqual([]);
