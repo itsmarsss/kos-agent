@@ -1,5 +1,16 @@
 import { usageLimit } from "./usagelimit.js";
 
+/** Transport failures: the network's, not the provider's. */
+const NO_CONNECTION = [
+  String.raw`can'?t reach the (api|model)`,
+  String.raw`\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENETDOWN|EPIPE)\b`,
+  "fetch failed",
+  "connection error",
+  "socket hang up",
+  "request timed out",
+];
+const CONNECTION = new RegExp(NO_CONNECTION.join("|"), "i");
+
 /**
  * Whether an error says the model could not be reached, rather than that the
  * work asked of it went wrong.
@@ -18,12 +29,7 @@ import { usageLimit } from "./usagelimit.js";
  */
 const UNREACHABLE = new RegExp(
   [
-    String.raw`can'?t reach the (api|model)`,
-    String.raw`\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENETDOWN|EPIPE)\b`,
-    "fetch failed",
-    "connection error",
-    "socket hang up",
-    "request timed out",
+    ...NO_CONNECTION,
     String.raw`\boverloaded`,
     String.raw`rate[ _-]?limit`,
     "too many requests",
@@ -39,6 +45,11 @@ export const UNREACHABLE_REASON = "couldn't reach the model";
 /** An error's words, when it says the model could not be reached. */
 export function modelUnreachable(error: string | null | undefined): boolean {
   return typeof error === "string" && (UNREACHABLE.test(error.trim()) || usageLimit(error) !== undefined);
+}
+
+/** Whether that is a dropped connection or a usage limit, which end by themselves; a refusal may be the job's own, as a prompt too long for the plan's rate. */
+export function endsByItself(error: string): boolean {
+  return CONNECTION.test(error) || usageLimit(error) !== undefined;
 }
 
 /**

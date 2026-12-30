@@ -215,7 +215,7 @@ describe("a run owed for a usage limit", () => {
   let store: CronStore;
   let ran: { name: string; at: string }[];
   let limited: boolean;
-  let dropped: boolean;
+  let failing: string | null;
   let during: (id: number) => Promise<void>;
   let until: number | undefined;
   let gone: number[];
@@ -227,7 +227,7 @@ describe("a run owed for a usage limit", () => {
       async (j) => {
         ran.push({ name: j.name, at: new Date().toISOString().slice(5, 16) });
         await during(j.id);
-        return dropped ? "dropped" : limited ? "limit" : "ran";
+        return failing ?? (limited ? "limit" : "ran");
       },
       { timezone: () => "UTC", catchUpGapMs: 5_000, ready: async () => null, deferredBy: (r) => (r === "ran" ? null : String(r)), limitOf: (r) => (r === "limit" ? { ...(until === undefined ? {} : { until }) } : null), onLetGo: (id) => gone.push(id), ...options },
     );
@@ -246,7 +246,7 @@ describe("a run owed for a usage limit", () => {
     ran = [];
     gone = [];
     limited = true;
-    dropped = false;
+    failing = null;
     during = async () => undefined;
     until = at("2026-12-01T18:00:00Z");
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], now: START });
@@ -333,12 +333,51 @@ describe("a run owed for a usage limit", () => {
     open();
     await goTo("2026-12-01T17:59:00Z");
     limited = false;
-    dropped = true;
+    failing = "connection error";
     await goTo("2026-12-01T18:55:00Z");
     expect(ran).toHaveLength(2);
-    dropped = false;
+    failing = null;
     await goTo("2026-12-01T20:00:00Z");
     expect(ran).toHaveLength(3);
+    expect(sched.owedRuns()).toEqual([]);
+  });
+
+  it("gives up after a day of failing for another reason, says so once, and counts on over a restart", async () => {
+    const id = make("monthly", "0 9 1 * *");
+    const skipped: string[] = [];
+    const onSkip = (_j: unknown, _slot: number, why: string): unknown => skipped.push(why);
+    open({ onSkip });
+    await goTo("2026-12-01T17:59:00Z");
+    limited = false;
+    failing = "API Error: 429 too many input tokens";
+    await goTo("2026-12-02T06:00:00Z");
+    expect(sched.owedRuns()).toEqual([id]);
+    sched.stop();
+    open({ onSkip });
+    await goTo("2026-12-02T17:55:00Z");
+    expect(sched.owedRuns()).toEqual([id]);
+    expect(skipped).toEqual([]);
+    await goTo("2026-12-02T20:00:00Z");
+    expect(skipped).toEqual(["couldn't reach the model for a day; not tried again"]);
+    expect(sched.owedRuns()).toEqual([]);
+    expect(store.owed(id)).toBeUndefined();
+    const tries = ran.length;
+    await goTo("2026-12-05T09:00:00Z");
+    expect(ran).toHaveLength(tries);
+  });
+
+  it.each(["Can't reach the API server (ENOTFOUND)", "You've hit your Opus limit · resets Dec 8, 2pm"])("stays owed past a day of %s", async (reason) => {
+    const id = make("monthly", "0 9 1 * *");
+    const skipped: string[] = [];
+    open({ onSkip: (_j, _slot, why) => skipped.push(why) });
+    await goTo("2026-12-01T17:59:00Z");
+    limited = false;
+    failing = reason;
+    await goTo("2026-12-04T09:00:00Z");
+    expect(sched.owedRuns()).toEqual([id]);
+    expect(skipped).toEqual([]);
+    failing = null;
+    await goTo("2026-12-04T11:00:00Z");
     expect(sched.owedRuns()).toEqual([]);
   });
 

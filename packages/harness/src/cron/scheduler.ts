@@ -1,6 +1,6 @@
 import cron, { type ScheduledTask } from "node-cron";
 
-import { UNREACHABLE_REASON } from "../models/unreachable.js";
+import { endsByItself, UNREACHABLE_REASON } from "../models/unreachable.js";
 import { lastOccurrence, shortestGap } from "./occurrence.js";
 import { type CronStore, type LimitHold, shapeOf } from "./store.js";
 import type { CronJob } from "./types.js";
@@ -90,6 +90,8 @@ const DAY_MS = 24 * HOUR_MS;
 const SOON_MS = 3 * HOUR_MS;
 /** How long after a reset an owed run starts, as clocks differ. */
 const AFTER_RESET_MS = MINUTE_MS;
+/** How long an owed run that keeps failing for another reason is tried. */
+const GIVE_UP_MS = DAY_MS;
 /** Runs looked ahead at to read a schedule's period. */
 const PERIOD_RUNS = 5;
 
@@ -356,8 +358,7 @@ export class CronScheduler {
     const met = outcome.fired && outcome.deferred ? this.options.limitOf?.(outcome.result) : undefined;
     const later = this.now() + HOUR_MS;
     if (met && this.owes(job, met.until)) this.owe(job.id, slot, { ...met, notBefore: limit ? later : this.now(), shape: shapeOf(job) });
-    // It met something else on the way: still owed, tried again in an hour.
-    else if (limit && outcome.fired && outcome.deferred && !met) this.owe(job.id, slot, { ...limit, until: later, notBefore: later });
+    else if (limit && outcome.fired && outcome.deferred && !met) this.oweAgain(job, slot, limit, outcome.deferred);
     else if (limit && !outcome.fired && outcome.reason !== "error") this.owe(job.id, slot, limit);
     else {
       this.store.setOwed(job.id, null);
@@ -405,6 +406,20 @@ export class CronScheduler {
     this.deferred.set(id, { slot, tried: false, limit });
     this.store.setOwed(id, { slot, limit });
     this.watchDeferred();
+  }
+
+  /** An owed run met something else on the way: tried again in an hour, and given up after a day of what may not end by itself. */
+  private oweAgain(job: CronJob, slot: number, limit: LimitHold, reason: string): void {
+    const now = this.now();
+    const failingSince = endsByItself(reason) ? undefined : (limit.failingSince ?? now);
+    if (failingSince !== undefined && now - failingSince >= GIVE_UP_MS) {
+      this.store.setOwed(job.id, null);
+      this.givenUp.set(job.id, slot);
+      this.options.onSkip?.(job, slot, `${UNREACHABLE_REASON} for a day; not tried again`);
+      return;
+    }
+    const later = now + HOUR_MS;
+    this.owe(job.id, slot, { until: later, notBefore: later, shape: limit.shape, ...(failingSince === undefined ? {} : { failingSince }) });
   }
 
   /** No longer owed. */
