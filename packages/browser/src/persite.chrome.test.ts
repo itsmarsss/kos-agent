@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { ChromeHost, findChrome } from "./chrome.js";
 import { act, evaluate, fieldSpots, fillSecrets, look, stepsOf, visit, type Tab } from "./hands.js";
@@ -141,6 +141,12 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     });
     await visit(await tabOf("warm"), [`${otherBase}/next`], { then: "none" });
   }, 60_000);
+
+  // A tab left on the site would hold up the next test's fills, as it should; one stays, elsewhere, so Chrome has a window.
+  afterEach(async () => {
+    const warm = await live.tabFor("warm");
+    for (const t of live.tabs()) if (t.id !== warm) await live.closeTab(t.id);
+  });
 
   afterAll(async () => {
     try {
