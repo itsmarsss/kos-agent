@@ -510,6 +510,9 @@ the reset or at the first call that goes through, one after another
 (`cron/scheduler.ts`). Its own next time takes its place if that comes first;
 one whose next time is within three hours of the reset just goes on, and one
 paused, edited or run since is owed none. Runs says "Waiting for the usage limit" meanwhile.
+An owed run that then meets something else is tried again each hour: past a
+day of anything but a usage limit or a dropped connection it is given up,
+and Runs says so.
 
 ## Where a message goes
 
