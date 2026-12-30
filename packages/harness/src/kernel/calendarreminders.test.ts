@@ -23,10 +23,10 @@ describe("reminders from a booted KOS", () => {
   let kernel: Kernel;
   const googleDir = process.env.KOS_GOOGLE_DIR;
 
-  async function boot(notify?: (payload: NotifyPayload) => Promise<void>): Promise<void> {
+  async function boot(notify?: (payload: NotifyPayload) => Promise<void>, onOwnerNotice?: () => void): Promise<void> {
     root = mkdtempSync(join(tmpdir(), "kos-calendar-reminders-"));
     process.env.KOS_GOOGLE_DIR = join(root, "google");
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false }, ...(notify ? { notify } : {}) });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false }, ...(notify ? { notify } : {}), ...(onOwnerNotice ? { onOwnerNotice } : {}) });
   }
 
   /** An event starting ten minutes from now on the owner's clock, reminding ten minutes before. */
@@ -65,15 +65,19 @@ describe("reminders from a booted KOS", () => {
   it("tries again while the owner's surface is down, rather than marking it sent", async () => {
     let down = true;
     const posted: NotifyPayload[] = [];
+    let pushed = 0;
     await boot(async (payload) => {
       if (down) throw new SurfaceDownError("discord", []);
       posted.push(payload);
-    });
+    }, () => void pushed++);
     dueNow("Dentist");
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
     expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
     down = false;
     expect(await kernel.calendar!.reminders!.tick()).toHaveLength(1);
     expect(posted).toHaveLength(1);
+    // The owner's devices are told once, not at each try.
+    expect(pushed).toBe(1);
   });
 
   it("tries again when the surface refused the post, and not when it may have gone out", async () => {

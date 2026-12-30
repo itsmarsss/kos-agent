@@ -51,8 +51,9 @@ export interface ReminderDeps {
   /**
    * Post to the owner alone, through a path that never asks who is calling:
    * a reminder fires on a timer, beside whatever turn or press is running.
+   * `again` when every one in it was in a post that did not go.
    */
-  send: (post: ReminderPost) => Promise<void>;
+  send: (post: ReminderPost, again: boolean) => Promise<void>;
   halted: () => boolean;
   now?: () => number;
   report?: (message: string) => void;
@@ -136,6 +137,8 @@ export function dueReminders(items: readonly CalendarItem[], now: number, accoun
 export class Reminders {
   private timer: NodeJS.Timeout | undefined;
   private running = false;
+  /** Those a surface did not take, being tried again. */
+  private readonly refused = new Set<string>();
   private readonly now: () => number;
 
   constructor(private readonly deps: ReminderDeps) {
@@ -163,7 +166,10 @@ export class Reminders {
       const feed = await calendar.read({ range: { from: now - GRACE_MS, to: now + REMINDER_LEAD_MAX * 60_000 + GRACE_MS }, sources: ["local", "google", "microsoft"], cachedOnly: true, accounts: true });
       const sent = db.prepare(`SELECT 1 FROM calendar_reminders_sent WHERE key = ?`);
       const due = dueReminders(feed.items, now, calendar.settings().google.reminders).filter((d) => !sent.get(d.key));
-      if (!due.length) return [];
+      if (!due.length) {
+        this.refused.clear();
+        return [];
+      }
       // Claimed before sending: a reminder goes out at most once, even if KOS stops mid-send.
       const claim = db.prepare(`INSERT OR IGNORE INTO calendar_reminders_sent (key, sent_at) VALUES (?, ?)`);
       db.transaction(() => {
@@ -171,7 +177,7 @@ export class Reminders {
         db.prepare(`DELETE FROM calendar_reminders_sent WHERE sent_at < ?`).run(now - KEEP_MS);
       })();
       try {
-        await this.deps.send(reminderPost(due, now, calendar.timezone()));
+        await this.deps.send(reminderPost(due, now, calendar.timezone()), due.every((d) => this.refused.has(d.key)));
       } catch (err) {
         // Surely not sent (the surface is down, or refused it): given back, to be tried again within the grace.
         if (err instanceof ReminderNotSent) {
@@ -179,6 +185,7 @@ export class Reminders {
           db.transaction(() => {
             for (const d of due) unclaim.run(d.key);
           })();
+          for (const d of due) this.refused.add(d.key);
         }
         throw err;
       }

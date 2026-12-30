@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fullAccessElsewhere } from "@kos/shared";
 
 import type { ApprovalDecision, InboundMessage } from "./types.js";
+import { refusedSend } from "../tools/notify.js";
 import { chunkSms, SmsAdapter, twilioSignature, verifyTwilioSignature } from "./sms.js";
 
 function adapter(sent: { to: string; body: string }[], dropped: string[] = []) {
@@ -21,6 +22,18 @@ function adapter(sent: { to: string; body: string }[], dropped: string[] = []) {
 }
 
 describe("SMS", () => {
+  it("says a text was refused only where no part of it went", async () => {
+    let takes = 0;
+    const sms = new SmsAdapter({ accountSid: "AC1", authToken: "t", from: "+15550001111", owner: "+15559998888", fetch: (async () => (takes-- > 0 ? new Response("{}", { status: 201 }) : new Response("no", { status: 400 }))) as typeof fetch });
+    const long = { text: "a".repeat(4_000) };
+    const none = await sms.send("owner", long).catch((e: unknown) => e);
+    expect(refusedSend(none)).toBe(true);
+    takes = 1;
+    const some = await sms.send("owner", long).catch((e: unknown) => e);
+    expect(some).toBeInstanceOf(Error);
+    expect(refusedSend(some)).toBe(false);
+  });
+
   it("sends to the owner's number only, rendered as text", async () => {
     const sent: { to: string; body: string }[] = [];
     await adapter(sent).send("anyone", { text: "hi", card: { title: "Spend", fields: [{ name: "Today", value: "$12" }] } });

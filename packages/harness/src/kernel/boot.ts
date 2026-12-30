@@ -542,9 +542,10 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
        * dashboard without outside text; with one that is down it is tried
        * again.
        */
-      send: async (post) => {
+      send: async (post, again) => {
         if (!kernelRef) throw new ReminderNotSent("KOS is still starting");
-        options.onOwnerNotice?.({ text: post.kept.title, kind: "reminder", ...(post.kept.open ? { open: post.kept.open.route } : {}), ...(post.external ? { outside: true } : {}) });
+        // The owner's devices are told once, however often the post is tried.
+        if (!again) options.onOwnerNotice?.({ text: post.kept.title, kind: "reminder", ...(post.kept.open ? { open: post.kept.open.route } : {}), ...(post.external ? { outside: true } : {}) });
         if (!options.notify) return kernelRef.caretaker.record(post.kept);
         try {
           await options.notify({ ...kernelRef.caretaker.message(post.said), target: { kind: "owner" } });
