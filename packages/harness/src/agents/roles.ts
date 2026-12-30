@@ -109,7 +109,7 @@ export interface Role {
   description: string;
   /** Standing instructions, the body of the file. */
   brief: string;
-  /** Tool families it may reach: "browser", "memory", "files". Absent is the full toolkit. */
+  /** Tool families it may reach: "browser", "memory", "files". Absent is the full toolkit, an empty list none at all. */
   tools?: string[];
   /**
    * Where what it remembers goes. "own" is a scope of its own, agent:<name>,
@@ -163,6 +163,9 @@ export function agentConversationId(name: string): string {
   return `agent:${name}`;
 }
 
+/** What a file says for no tools at all; a file with no `tools:` line has them all. */
+const NO_TOOLS = "none";
+
 const KEYS = new Set(["name", "description", "tools", "memory", "task", "schedule", "prompt", "report", "face", "project"]);
 
 /**
@@ -191,14 +194,17 @@ function splitFrontmatter(text: string): { head: Map<string, string>; body: stri
   return { head, body: lines.slice(i + 1).join("\n").trim() };
 }
 
-function list(raw: string | undefined): string[] | undefined {
-  if (raw === undefined || raw === "") return undefined;
+/** The `tools:` line: no line is the full toolkit; `none`, or a line with nothing on it, is no tools. */
+function toolsLine(raw: string | undefined): string[] | undefined {
+  if (raw === undefined) return undefined;
   const items = raw
     .replace(/^\[|\]$/g, "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  return items.length ? items : undefined;
+  if (items.length > 1 && items.includes(NO_TOOLS)) throw new Error(`tools is ${NO_TOOLS}, or a list of families, not both`);
+  if (items.includes("all")) throw new Error("for every tool, leave the tools line out");
+  return items.filter((t) => t !== NO_TOOLS);
 }
 
 export function parseRole(text: string, fileName: string): Role {
@@ -215,7 +221,7 @@ export function parseRole(text: string, fileName: string): Role {
   if (task !== undefined && task !== "" && task !== "reasoning" && task !== "cheap") {
     throw new Error('task must be "reasoning" or "cheap"');
   }
-  const tools = list(head.get("tools"));
+  const tools = toolsLine(head.get("tools"));
   for (const t of tools ?? []) {
     if (!/^[a-z][a-z0-9_.]*$/.test(t)) throw new Error(`not a tool family: "${t}"`);
   }
@@ -251,7 +257,7 @@ export function formatRole(role: Role): string {
   const head = [
     `name: ${role.name}`,
     `description: ${oneLine(role.description)}`,
-    ...(role.tools?.length ? [`tools: ${role.tools.join(", ")}`] : []),
+    ...(role.tools ? [`tools: ${role.tools.join(", ") || NO_TOOLS}`] : []),
     `memory: ${role.memory}`,
     ...(role.task ? [`task: ${role.task}`] : []),
     ...(role.schedule ? [`schedule: ${role.schedule}`] : []),

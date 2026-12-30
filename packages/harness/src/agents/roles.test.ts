@@ -74,6 +74,18 @@ describe("roles", () => {
     expect(() => parseRole("---\ndescription: d\nface: shape\n---\nbody", "x")).toThrow(/or "shape <word>"/);
   });
 
+  it("tells no tools at all from every tool, in the file and back", () => {
+    const role = { name: "x", description: "d", brief: "b", memory: "own" as const };
+    expect(formatRole({ ...role, tools: [] })).toContain("\ntools: none\n");
+    expect(formatRole(role)).not.toContain("tools:");
+    expect(parseRole(formatRole({ ...role, tools: [] }), "x").tools).toEqual([]);
+    expect(parseRole(formatRole(role), "x").tools).toBeUndefined();
+    // By hand: a line with nothing on it names nothing.
+    for (const line of ["tools:", "tools: []", "tools: ,", "tools: none"]) expect(parseRole(`---\ndescription: d\n${line}\n---\nbody`, "x").tools, line).toEqual([]);
+    expect(() => parseRole("---\ndescription: d\ntools: none, browser\n---\nbody", "x")).toThrow(/not both/);
+    expect(() => parseRole("---\ndescription: d\ntools: all\n---\nbody", "x")).toThrow(/leave the tools line out/);
+  });
+
   it("lists what is on disk, names what does not parse, and reads an edit at once", () => {
     const store = new RoleStore(ws);
     expect(store.list()).toEqual({ roles: [], invalid: [] });

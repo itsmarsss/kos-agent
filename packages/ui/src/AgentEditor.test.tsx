@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentInfo } from "./api.js";
 import { BlobSheet, NewBlobSheet } from "./AgentEditor.js";
+import { ReachTags } from "./blobparts.js";
 import type { SheetAction } from "./DraftDrawer.js";
 import { groupsOf, scopeWords, ToolPicker, type ToolsRead } from "./ToolPicker.js";
 
@@ -53,6 +54,15 @@ describe("the new blob form", () => {
     fill("Name", "price-watch");
     expect(screen.queryByRole("alert")).toBeNull();
     expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows no tools as none, and only no list as everything", () => {
+    const { container, rerender } = render(<ReachTags tools={[]} />);
+    expect(container.textContent).toBe("No tools");
+    rerender(<ReachTags tools={undefined} />);
+    expect(container.textContent).toBe("Everything KOS can do");
+    rerender(<ReachTags tools={["memory"]} />);
+    expect(container.textContent).toBe("Memory");
   });
 
   it("puts the server's refusal of the name on the name, and submits on Enter", async () => {
@@ -191,13 +201,24 @@ describe("a blob opened", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("will not save a blob with no tools, which its file would keep as every tool", async () => {
-    render(sheet(blob()));
-    fireEvent.click(row(/^Tools/));
-    fireEvent.click(await screen.findByRole("switch", { name: "Files and folders" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Memory" }));
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
-    screen.getByText("Leave it one tool at least.");
+  it("saves None as no tools and Everything as every tool, and shows each as it is kept", async () => {
+    const sent: Record<string, unknown>[] = [];
+    saved = (body) => (sent.push(body), new Response(JSON.stringify({ agent: { name: "price-watch" } })));
+    const press = async (preset: string): Promise<void> => {
+      fireEvent.click(row(/^Tools/));
+      fireEvent.click(await screen.findByRole("button", { name: preset }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    };
+    const first = render(sheet(blob()));
+    await press("None");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ tools: [], project: "garden" });
+    first.unmount();
+    render(sheet(blob({ tools: [] })));
+    row(/^Tools None/);
+    await press("Everything");
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ tools: null });
   });
 });
 

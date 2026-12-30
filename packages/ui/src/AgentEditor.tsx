@@ -51,7 +51,7 @@ function toDraft(a: AgentInfo): Draft {
     name: a.name,
     description: a.description,
     brief: a.brief,
-    tools: a.tools?.length ? a.tools : null,
+    tools: a.tools ?? null,
     memory: a.memory,
     ...(a.project ? { project: a.project } : {}),
     task: a.task ?? "reasoning",
@@ -69,7 +69,9 @@ function fromDraft(d: Draft): AgentDraft {
     brief: d.brief.trim(),
     memory: d.memory,
     task: d.task,
-    ...(d.tools && d.tools.length ? { tools: d.tools } : {}),
+    // An empty list is None, null Everything: said each time, never left out.
+    tools: d.tools,
+    ...(d.project ? { project: d.project } : {}),
     ...(d.schedule.trim() ? { schedule: d.schedule.trim() } : {}),
     ...(d.prompt.trim() ? { prompt: d.prompt.trim() } : {}),
     ...(d.report === "always" ? { report: "always" as const } : {}),
@@ -238,13 +240,11 @@ function useBlobDraft(draft: Draft, change: (next: Partial<Draft>) => void, chan
     ? "Say what it is for."
     : !said("brief")
       ? "Give it a brief."
-      : draft.tools?.length === 0
-        ? "Leave it one tool at least."
-        : scheduled && cronProblem(draft.schedule)
-          ? "Fix when it runs."
-          : scheduled && !draft.prompt.trim()
-            ? "On each run is empty."
-            : null;
+      : scheduled && cronProblem(draft.schedule)
+        ? "Fix when it runs."
+        : scheduled && !draft.prompt.trim()
+          ? "On each run is empty."
+          : null;
 
   const rowOf = (id: Part, spec: Omit<ValueRowSpec, "id" | "label" | "changed">): ValueRowSpec => ({ id, label: PART_WORDS[id], changed: changed.has(id), problem: refused[id] ?? null, ...spec });
   const words = (id: "description" | "brief" | "prompt", rows: number, placeholder?: string): ValueRowSpec =>
@@ -261,7 +261,7 @@ function useBlobDraft(draft: Draft, change: (next: Partial<Draft>) => void, chan
   const rows = [
     ...(isNew ? [] : [words("description", 2), words("brief", 10)]),
     rowOf("tools", {
-      value: read.tools || !draft.tools ? scopeWords(draft.tools, read.tools ? familiesOf(read.tools) : []) : `${groups.length} ${groups.length === 1 ? "group" : "groups"}`,
+      value: read.tools || !draft.tools?.length ? scopeWords(draft.tools, read.tools ? familiesOf(read.tools) : []) : `${groups.length} ${groups.length === 1 ? "group" : "groups"}`,
       ...(groups.length ? { detail: groups.map((g, i) => (i === 0 ? g : g.charAt(0).toLowerCase() + g.slice(1))).join(", ") } : {}),
       editor: <ToolPicker read={read} allow={draft.tools} onChange={(tools) => set({ tools })} />,
     }),

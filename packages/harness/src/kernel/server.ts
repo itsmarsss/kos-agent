@@ -14,6 +14,7 @@ import { parseHomeLayout,
   messageKey,
   MESSAGE_WORDS,
 } from "@kos/shared";
+import { givenScope } from "../agent/toolscope.js";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
 import { KOS_HEADER, anchorOf, askLabel, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, offCardOf, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, type AskCardWire, type AskView, type Must, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
@@ -2881,8 +2882,16 @@ export async function handleApiRequest(
     if (body.create === true && kernel.roles.exists(parsed.name)) {
       return { status: 409, body: nameRefusal({ problem: "taken", message: `There is already a blob called “${parsed.name}”. Pick another name, or edit that one.` }) };
     }
+    // A page from before None was kept says nothing of the tools, for None and for Everything alike: neither is guessed.
+    if (body.tools === undefined) {
+      return { status: 409, body: { error: "This page is older than KOS, so it can't save a blob. Reload the page and save again." } };
+    }
     try {
-      const record = kernel.roles.write(parsed);
+      // Whose it is stays as it was: an edit hands no blob over, whatever the page sent.
+      const { project, ...edited } = parsed;
+      const was = kernel.roles.get(parsed.name);
+      const owner = was ? was.project : project;
+      const record = kernel.roles.write({ ...edited, ...(owner ? { project: owner } : {}) });
       kernel.ensureAgentConversation(parsed.name);
       kernel.bindAgentSchedule(parsed.name, record);
       return ok({ agent: describeAgent(kernel, record) });
@@ -4651,11 +4660,13 @@ function parseRoleInput(body: Record<string, unknown>): Role | FieldRefusal | st
   if (!description) return "say what it is for";
   const brief = typeof body.brief === "string" ? body.brief.trim() : "";
   if (!brief) return "a brief is required";
-  const tools = Array.isArray(body.tools)
-    ? body.tools.filter((t): t is string => typeof t === "string" && t.trim() !== "").map((t) => t.trim())
-    : typeof body.tools === "string"
-      ? body.tools.split(",").map((t) => t.trim()).filter(Boolean)
-      : [];
+  // None is an empty list; null is every tool.
+  let tools: string[] | undefined;
+  try {
+    tools = givenScope(typeof body.tools === "string" ? body.tools.split(",").map((t) => t.trim()).filter(Boolean) : (body.tools ?? undefined));
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
   const schedule = typeof body.schedule === "string" ? body.schedule.trim() : "";
   if (schedule && !cron.validate(schedule)) return BAD_SCHEDULE;
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
@@ -4666,13 +4677,12 @@ function parseRoleInput(body: Record<string, unknown>): Role | FieldRefusal | st
     description,
     brief,
     memory: body.memory === "shared" ? "shared" : "own",
-    ...(tools.length ? { tools } : {}),
+    ...(tools ? { tools } : {}),
     ...(body.task === "cheap" || body.task === "reasoning" ? { task: body.task } : {}),
     ...(schedule ? { schedule } : {}),
     ...(prompt ? { prompt } : {}),
     ...(body.report === "always" ? { report: "always" as const } : {}),
     ...(Object.keys(face).length ? { face } : {}),
-    // Whose it is stays as it was: the editor carries it back unchanged.
     ...(typeof body.project === "string" && body.project.trim() ? { project: body.project.trim() } : {}),
   };
 }

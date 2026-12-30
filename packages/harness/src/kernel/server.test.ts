@@ -777,13 +777,33 @@ describe("handleApiRequest", () => {
     }
   });
 
+  it("saves a blob's None as none, for its thread too, and never hands a project's blob to the root", async () => {
+    const save = (body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "beds", description: "Plans", brief: "You plan.", ...body } });
+    await save({ tools: ["memory"], project: "garden", create: true });
+    // A page that leaves the project out, as the sheet did.
+    expect((await save({ tools: [] })).body).toMatchObject({ agent: { tools: [], project: "garden" } });
+    expect(kernel.roles.get("beds")).toMatchObject({ tools: [], project: "garden" });
+    expect(kernel.ensureAgentConversation("beds").toolAllow).toEqual([]);
+    // An older page says nothing of the tools, for None and for Everything alike: neither is guessed, for a new one either.
+    expect(await save({ name: "new", create: true })).toMatchObject({ status: 409 });
+    expect(kernel.roles.exists("new")).toBe(false);
+    expect(await save({ brief: "Newer." })).toMatchObject({ status: 409, body: { error: expect.stringMatching(/Reload the page/) } });
+    for (const tools of [{}, 3, ["memory", 3], [""]]) expect(await save({ tools }), JSON.stringify(tools)).toMatchObject({ status: 400, body: { error: expect.stringMatching(/list of tool families/) } });
+    expect(kernel.roles.get("beds")).toMatchObject({ tools: [], brief: "You plan." });
+    expect((await save({ tools: "" })).status).toBe(200);
+    expect(kernel.roles.get("beds")!.tools).toEqual([]);
+    await save({ tools: null });
+    expect(kernel.roles.get("beds")!.tools).toBeUndefined();
+    expect(kernel.ensureAgentConversation("beds").toolAllow).toBeNull();
+  });
+
   it("lists, writes, runs and removes standing agents for the Agents page", async () => {
     const empty = (await handleApiRequest(kernel, { method: "GET", path: "/api/agents" })).body as { agents: unknown[]; invalid: unknown[] };
     expect(empty).toEqual({ agents: [], invalid: [] });
-    const bad = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "Price Watch", description: "x", brief: "y" } });
+    const bad = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "Price Watch", description: "x", brief: "y", tools: null } });
     expect(bad.status).toBe(400);
     expect(bad.body).toMatchObject({ field: "name", problem: "invalid", error: expect.stringMatching(/letters, digits and dashes/) });
-    const noPrompt = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "x", brief: "y", schedule: "0 9 * * 1" } });
+    const noPrompt = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "x", brief: "y", schedule: "0 9 * * 1", tools: null } });
     expect((noPrompt.body as { error: string }).error).toMatch(/needs a prompt/);
     const saved = (await handleApiRequest(kernel, {
       method: "POST",
@@ -793,7 +813,7 @@ describe("handleApiRequest", () => {
     expect(saved.agent).toMatchObject({ name: "price-watch", tools: ["browser", "memory"], conversationId: "agent:price-watch", job: { schedule: "0 9 * * 1", enabled: true } });
     expect(kernel.conversations.get("agent:price-watch")).toMatchObject({ role: "price-watch", toolAllow: ["browser", "memory"] });
     // Making a new one under a name that exists is refused, not an overwrite.
-    const dup = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "Another", brief: "No.", create: true } });
+    const dup = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "Another", brief: "No.", tools: null, create: true } });
     expect(dup.status).toBe(409);
     expect(dup.body).toMatchObject({ field: "name", problem: "taken", error: expect.stringMatching(/already a blob called “price-watch”/) });
     expect(kernel.roles.get("price-watch")?.description).toBe("Watches a listing");
@@ -815,7 +835,7 @@ describe("handleApiRequest", () => {
     // Run now fires the agent's job; an agent without one has nothing to run.
     const ran = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/run", body: { name: "price-watch" } });
     expect(ran.status).toBe(200);
-    await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "Watches a listing", brief: "You watch." } });
+    await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "Watches a listing", brief: "You watch.", tools: null } });
     expect(kernel.crons.list().some((j) => j.agent === "price-watch")).toBe(false);
     expect((await handleApiRequest(kernel, { method: "POST", path: "/api/agents/run", body: { name: "price-watch" } })).status).toBe(400);
     const removed = await handleApiRequest(kernel, { method: "POST", path: "/api/agents/delete", body: { name: "price-watch" } });

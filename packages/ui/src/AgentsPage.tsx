@@ -4,7 +4,7 @@ import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { BlobSheet, NewBlobSheet, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type CronJob, type InvalidAgent } from "./api.js";
-import { deleteAsks, lastRunFact, useRunNow } from "./blobparts.js";
+import { deleteAsks, lastRunFact, ReachTags, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import type { SheetAction } from "./DraftDrawer.js";
 import { hashParam } from "./hashparams.js";
@@ -13,7 +13,6 @@ import { closeTo, goTo, replaceHash } from "./navhistory.js";
 import { usePaneAddress } from "./paneaddress.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
-import { groupsOf } from "./ToolPicker.js";
 
 /**
  * The blobs, a row each, its live state first.
@@ -699,15 +698,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
       </PaneSection>
       <PaneSection label="Reach">
         <div className="tags">
-          {a.tools?.length ? (
-            groupsOf(a.tools).map((g) => (
-              <Tag key={g.name} title={`${g.line} (${g.families.join(", ")})`}>
-                {g.name}
-              </Tag>
-            ))
-          ) : (
-            <Tag title="Every tool KOS has">Everything KOS can do</Tag>
-          )}
+          <ReachTags tools={a.tools} />
           <Tag title={a.memory === "own" ? "What it remembers is its own" : "It shares memory with the project it is in, or the global pool"}>{a.memory === "own" ? "Own memory" : "Shared memory"}</Tag>
         </div>
       </PaneSection>

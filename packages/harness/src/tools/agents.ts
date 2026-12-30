@@ -1,5 +1,6 @@
 import cron from "node-cron";
 
+import { givenScope } from "../agent/toolscope.js";
 import { agentConversationId, parseFaceLook, ROLE_NAME, type Role, type RoleRecord, type RoleStore } from "../agents/roles.js";
 import { guestCannot } from "../kernel/caller.js";
 import { reachesAll } from "../kernel/caretaker.js";
@@ -80,10 +81,11 @@ function optional(input: Record<string, unknown>, key: string): string | undefin
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
 }
 
-function stringList(raw: unknown): string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const items = raw.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
-  return items.length ? items : undefined;
+/** The families given; an empty list is none, and undefined is every tool. Not given, it is what the blob had. */
+function toolsOf(raw: unknown, was: RoleRecord | undefined): string[] | undefined {
+  if (Array.isArray(raw) && raw.length === 1 && raw[0] === "all") return undefined;
+  if (raw === undefined) return was?.tools;
+  return givenScope(raw);
 }
 
 /**
@@ -183,7 +185,7 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
           tools: {
             type: "array",
             items: { type: "string" },
-            description: "ONLY when the owner asked to limit it: tool families it may reach, like browser, memory, files. Omit for the full toolkit.",
+            description: "ONLY when the owner asked to limit it: tool families it may reach, like browser, memory, files. An empty list is no tools at all. Omit for the full toolkit; when replacing, omit to leave its reach as it is, or pass [\"all\"] for the full toolkit.",
           },
           memory: {
             type: "string",
@@ -227,7 +229,10 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
       if (schedule && !cron.validate(schedule)) throw new Error(`not a cron schedule: ${schedule}`);
       const prompt = optional(input, "prompt");
       if (schedule && !prompt) throw new Error("a schedule needs a prompt: what to do on each run");
-      const tools = stringList(input.tools);
+      const was = deps.roles.get(name);
+      const tools = toolsOf(input.tools, was);
+      // Made from inside a project, it is that project's; rewritten, it stays whose it was.
+      const project = was ? was.project : scope;
       const face = parseFaceLook(input.face);
       const role: Role = {
         name,
@@ -240,8 +245,7 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
         ...(prompt ? { prompt } : {}),
         ...(input.report === "always" ? { report: "always" as const } : {}),
         ...(Object.keys(face).length ? { face } : {}),
-        // Made from inside a project, it is that project's.
-        ...(scope ? { project: scope } : {}),
+        ...(project ? { project } : {}),
       };
       const record = deps.roles.write(role);
       const thread = deps.ensureAgent(name);
