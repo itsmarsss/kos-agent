@@ -51,7 +51,7 @@ describe.skipIf(!chrome || !existsSync(join(BUILT, "kos-deck.js")))("artifact ex
       // Busy past the ceiling, with a read set for after it.
       "stuck reader": { id: "stuck reader", title: "Stuck reader", html: '<h1>Reader</h1><script>addEventListener("load",function(){setTimeout(function(){for(var end=Date.now()+8000;Date.now()<end;);},800);setTimeout(function(){kos.query("SELECT 1")},900)})</script>' },
       // Reads once and settles, then is busy past the ceiling with another read set for after it.
-      "stuck later": { id: "stuck later", title: "Stuck later", html: '<h1>Reader</h1><script>addEventListener("load",function(){setTimeout(function(){kos.query("SELECT 1")},300);setTimeout(function(){for(var end=Date.now()+12000;Date.now()<end;);},1700);setTimeout(function(){kos.query("SELECT 2")},1800)})</script>' },
+      "stuck later": { id: "stuck later", title: "Stuck later", html: '<h1>Reader</h1><script>addEventListener("load",function(){setTimeout(function(){kos.query("SELECT 1")},300);setTimeout(function(){for(var end=Date.now()+12000;Date.now()<end;);},1200);setTimeout(function(){kos.query("SELECT 2")},1300)})</script>' },
       // Asks something it has not asked before, every 300 ms for as long as it is open.
       "new asker": { id: "new asker", title: "New asker", html: '<h1>Asker</h1><script>var n=0;function ask(){kos.query("SELECT "+(n++))}ask();setInterval(ask,300)</script>' },
       // Reads one thing, then the next once the first is answered, three deep: each read reaches KOS only after the frame has had the last answer.

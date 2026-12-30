@@ -509,8 +509,8 @@ export class ArtifactExporter {
       let loaded = false;
       /** Whether the frame has once come out of a quiet while with nothing KOS had not answered. */
       let caughtUp = false;
-      /** Whether every read the frame has made is answered, and the frame has had each answer: what its bridge still holds only asks again. */
-      const upToDate = (frame: StartedFrame): boolean => unanswered() === 0 && frame.pending.every(({ id: call, key }) => reads.get(key)?.answered === true && reads.get(key)?.first !== call);
+      /** Whether every read the frame has made is answered, and the frame has had each answer and given none up: what its bridge still holds only asks again. */
+      const upToDate = (frame: StartedFrame): boolean => frame.dropped === 0 && unanswered() === 0 && frame.pending.every(({ id: call, key }) => reads.get(key)?.answered === true && reads.get(key)?.first !== call);
       /** Whether the frame can still say so now: one that has since got stuck may have more to read. */
       const stillUpToDate = async (): Promise<boolean> => {
         for (const end = Date.now() + ANSWER_MS; Date.now() < end; await sleep(100)) {
@@ -538,13 +538,13 @@ export class ArtifactExporter {
         if (settled && reads.size === asked) break;
         caughtUp ||= settled;
         if (!left && !job.browserGone && Date.now() - start > ceiling) {
+          // It asks something new without end: what it has now is as whole as it gets.
+          if (caughtUp && (await stillUpToDate())) break;
           const waiting = unanswered();
           if (waiting > 0) throw new ExportRefusal(`the artifact was still waiting on ${waiting} of its reads after ${ceilingS} s, so KOS did not export it with its data half read; try again`);
           if (!loaded) throw new ExportRefusal(`the artifact's frame had not finished loading after ${ceilingS} s, so there is nothing whole to export; try again`);
           // Too busy to say, or its bridge holds calls KOS never heard of: there may be reads it has no answer for.
-          if (!caughtUp || !(await stillUpToDate())) throw new ExportRefusal(`the artifact had not settled after ${ceilingS} s, so KOS did not export it without all its data; try again`);
-          // It asks something new without end: what it has now is as whole as it gets.
-          break;
+          throw new ExportRefusal(`the artifact had not settled after ${ceilingS} s, so KOS did not export it without all its data; try again`);
         }
         await sleep(100);
       }
