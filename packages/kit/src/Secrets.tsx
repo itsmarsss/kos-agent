@@ -281,9 +281,10 @@ export function OriginList({ label, value, onChange, mode = "origin", presets = 
   const preset = new Set(presets.map((p) => p.origin));
   const own = value.filter((v) => !preset.has(v));
   const phone = useSheetMode();
-  /** The common ones drawn whole, kept as they were when it was asked so none goes as it is unticked. */
+  /** All of the common ones are drawn; folded, those ticked are, and one just unticked stays under the finger. */
   const [unfolded, setUnfolded] = useState(false);
-  const ticks = phone && !unfolded ? presets.filter((p) => value.includes(p.origin)) : presets;
+  const [unticked, setUnticked] = useState<readonly string[]>([]);
+  const ticks = phone && !unfolded ? presets.filter((p) => value.includes(p.origin) || unticked.includes(p.origin)) : presets;
 
   const add = (): void => {
     const checked = checkOrigin(draft, mode);
@@ -295,7 +296,10 @@ export function OriginList({ label, value, onChange, mode = "origin", presets = 
     setDraft("");
     setError(null);
   };
-  const toggle = (origin: string, on: boolean): void => onChange(on ? [...value, origin] : value.filter((v) => v !== origin));
+  const toggle = (origin: string, on: boolean): void => {
+    if (!on) setUnticked((was) => [...was, origin]);
+    onChange(on ? [...value, origin] : value.filter((v) => v !== origin));
+  };
 
   return (
     <Field label={label} group hint={hint} error={error}>

@@ -236,6 +236,11 @@ describe("a list of origins", () => {
     try {
       render(<Harness presets={[{ origin: "https://github.com", label: "GitHub" }, ...PAYMENT_FRAMES]} />);
       expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+      // Unticked by a slip, it is there to tick again.
+      fireEvent.click(screen.getByRole("checkbox", { name: /GitHub/ }));
+      expect(screen.getByTestId("value").textContent).toBe("");
+      fireEvent.click(screen.getByRole("checkbox", { name: /GitHub/ }));
+      expect(screen.getByTestId("value").textContent).toBe("https://github.com");
       fireEvent.click(screen.getByRole("button", { name: /^All/ }));
       expect(screen.getAllByRole("checkbox")).toHaveLength(PAYMENT_FRAMES.length + 1);
       fireEvent.click(screen.getByRole("checkbox", { name: /GitHub/ }));
