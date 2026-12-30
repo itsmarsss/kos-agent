@@ -452,9 +452,9 @@ Chrome, as on a machine without one.
   names `kos` is drawn once in KOS's Chrome first, and what its reads
   answered is frozen into the file, answered from it by the same call. The
   drawing waits, however slow the machine, until the frame has loaded, its
-  bridge has no call out or queued (`kos.pending`, read-only, so a read
-  the frame made but KOS has not heard yet is waited for), KOS has none
-  unanswered, and no read new to it has been asked for a second of the
+  bridge holds nothing, out or queued, but repeats of reads the frame has
+  had an answer to (`kos.pending`, read-only, so a read the frame made but
+  KOS has not heard yet is waited for), KOS has none unanswered, and no read new to it has been asked for a second of the
   frame's own time, up to 30 s: a timer in the frame counts it, so one the
   page set for sooner has run first, however late both are. A page that polls is not held up: a repeat of a read already
   answered is not a new one. A read still unanswered at 30 s, one the

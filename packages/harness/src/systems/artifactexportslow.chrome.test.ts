@@ -123,6 +123,10 @@ describe.skipIf(!chrome || !existsSync(join(BUILT, "kos-deck.js")))("artifact ex
       expect(Date.now() - started).toBeLessThan(15_000);
     }, 60_000);
 
+    it(`exports a page that polls faster than it is answered at ${THROTTLE} times slower, or refuses`, async () => {
+      expect(["frozen", "refused"]).toContain(await outcome("poller", frozen, THROTTLE));
+    }, 100_000);
+
     it("refuses in words, rather than freeze half its data, when a read is still waiting at the ceiling", async () => {
       const never = slow({ call: () => new Promise(() => undefined), drawMs: 4000, throttle: 1 });
       await expect(never.export("slow reader", "html")).rejects.toThrow(/still waiting on 1 of its reads/);

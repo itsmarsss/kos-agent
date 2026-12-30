@@ -15,7 +15,7 @@ function tab(answers: Record<number, unknown[]>): Parameters<typeof startedFrame
   };
 }
 const at = (...ids: number[]) => ids.map((id) => ({ sessionId: "s", id }));
-const LOADED = { loaded: true, pending: 0, dropped: 0 };
+const LOADED = { loaded: true, pending: [], dropped: 0 };
 const LOADING = { ...LOADED, loaded: false };
 const GONE = new Error("Cannot find context with specified id");
 const LATE = new Error("Runtime.evaluate timed out");

@@ -18,8 +18,8 @@ export interface StartedFrame {
   at: FrameContext;
   /** Its document is complete, with the bridge and the runtime in it. */
   loaded: boolean;
-  /** Calls its bridge holds, out or queued. */
-  pending: number;
+  /** Calls its bridge holds, out or queued: each by its id (0 for one still queued) and what it asks, as KOS keys a read. */
+  pending: { id: number; key: string }[];
   /** Calls its bridge gave up on unanswered. */
   dropped: number;
 }
@@ -50,7 +50,7 @@ const frameOf = (at: FrameContext, value: unknown): StartedFrame | undefined => 
 
 /** Asked in every context. A frame the artifact holds itself is a level further down. The frame's first, empty document and the page Chrome shows for a refused one are not at about:srcdoc. */
 const LOOK = `(function(){
-if(typeof window.kos==="object"&&window.kos&&document.documentElement.dataset.kind)return {loaded:document.readyState==="complete",pending:Number(window.kos.pending)||0,dropped:Number(window.kos.dropped)||0};
+if(typeof window.kos==="object"&&window.kos&&document.documentElement.dataset.kind)return {loaded:document.readyState==="complete",pending:window.kos.pending||[],dropped:Number(window.kos.dropped)||0};
 return parent!==top&&parent.parent===top&&/^about:srcdoc(#|$)/.test(location.href)&&document.readyState==="complete"?"malformed":null})()`;
 
 export async function lookAtFrame(cdp: Pick<CdpClient, "send">, contexts: readonly FrameContext[]): Promise<FrameLook> {

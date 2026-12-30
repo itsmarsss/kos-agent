@@ -455,8 +455,8 @@ export class ArtifactExporter {
     const kind = page.kind ?? "page";
     const answers: Answers = {};
     let size = 0;
-    /** Each read's key, once asked: whether it has had an answer (a refusal is one), and how many of it are out now. */
-    const reads = new Map<string, { answered: boolean; out: number }>();
+    /** Each read, by what it asks: the first call for it, and whether that has had an answer (a refusal is one). */
+    const reads = new Map<string, { first: number; answered: boolean }>();
     let left = false;
     const relay = (call: RelayedCall | "left"): void => {
       if (call === "left") {
@@ -465,9 +465,8 @@ export class ArtifactExporter {
       }
       const key = JSON.stringify([call.method, call.args]);
       const verb = call.method === "query" || call.method === "file" ? call.method : undefined;
-      const read = reads.get(key) ?? { answered: false, out: 0 };
+      const read = reads.get(key) ?? { first: call.id, answered: false };
       reads.set(key, read);
-      read.out += 1;
       // Reads only: an export, like a check, never writes, asks or saves.
       const asked = verb ? this.options.call(id, verb, call.args) : Promise.reject(new Error("an export only reads"));
       void asked
@@ -483,15 +482,10 @@ export class ArtifactExporter {
             return tab.reply({ id: call.id, error });
           },
         )
-        .finally(() => {
-          read.out -= 1;
-          read.answered = true;
-        });
+        .finally(() => (read.answered ||= read.first === call.id));
     };
-    /** Reads out whose key has never been answered: what an export may not freeze without. */
-    const unanswered = (): number => [...reads.values()].filter((r) => !r.answered && r.out > 0).length;
-    /** Calls out that KOS has heard: a bridge holding no more than these holds nothing KOS has not seen. */
-    const heard = (): number => [...reads.values()].reduce((n, r) => n + r.out, 0);
+    /** Reads never answered: what an export may not freeze without. */
+    const unanswered = (): number => [...reads.values()].filter((r) => !r.answered).length;
     const tab = await SealedTab.open(cdp, { scripts: true, offline: true, track: job.track, ...(this.options.cpuThrottle ? { cpuThrottle: this.options.cpuThrottle } : {}) }, relay);
     try {
       const view = kind === "deck" ? VIEW.deck : VIEW.other;
@@ -499,11 +493,12 @@ export class ArtifactExporter {
       await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, tab.sessionId);
       await tab.navigate(hostDocument(artifactFrame({ ...page, html: withoutExits(page.html) }, theme, assets), assets.tokens[theme]["--bg"], theme));
       /*
-       * Drawn once the frame has loaded, its bridge holds no call KOS has not
-       * heard (so a read the frame made has reached KOS), KOS has none unanswered,
-       * and all of that still holds, with no read new to it, after a quiet while
-       * of the frame's own time: a timer the page set for sooner has run by
-       * then, where KOS's clock could run out before a slow page reached it.
+       * Drawn once the frame has loaded, its bridge holds nothing but repeats of
+       * reads it has had an answer to (so every read it made has reached KOS, and
+       * its answer the frame), and that still holds, with no read new to KOS,
+       * after a quiet while of the frame's own time: a timer the page set for
+       * sooner has run by then, where KOS's clock could run out before a slow
+       * page reached it.
        * A poller's repeats of a read already answered are not new: they neither
        * hold the export up nor make it half read. A slow machine is waited for,
        * up to the ceiling, never frozen half read.
@@ -514,8 +509,8 @@ export class ArtifactExporter {
       let loaded = false;
       /** Whether the frame has once come out of a quiet while with nothing KOS had not answered. */
       let caughtUp = false;
-      /** Whether KOS has heard every call the frame's bridge holds (a poller's repeat may be on its way), and answered what is new in them. */
-      const upToDate = (frame: StartedFrame): boolean => frame.pending <= heard() && unanswered() === 0;
+      /** Whether every read the frame has made is answered, and the frame has had each answer: what its bridge still holds only asks again. */
+      const upToDate = (frame: StartedFrame): boolean => unanswered() === 0 && frame.pending.every(({ id: call, key }) => reads.get(key)?.answered === true && reads.get(key)?.first !== call);
       /** Whether the frame can still say so now: one that has since got stuck may have more to read. */
       const stillUpToDate = async (): Promise<boolean> => {
         for (const end = Date.now() + ANSWER_MS; Date.now() < end; await sleep(100)) {
