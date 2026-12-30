@@ -65,6 +65,13 @@ describe("SMS", () => {
     expect(decisions.at(-1)).toEqual({ id: "8", approved: true, deciderId: "+15559998888" });
   });
 
+  it("marks what warns in a word, before what would run", async () => {
+    const sent: { to: string; body: string }[] = [];
+    await adapter(sent).requestApproval("owner", { id: "9", text: "Approve shell.run?", tool: "shell.run", args: { command: "docker ps" }, reason: "as good as full access", fullAccess: true });
+    expect(sent[0]!.body).toMatch(/^Warning: As good as full access\.$[^]*^command: docker ps$/m);
+    expect(sent[0]!.body).not.toContain("⚠");
+  });
+
   it("takes no yes to an ask as good as full access, says where to open it, and takes a no", async () => {
     const sent: { to: string; body: string }[] = [];
     const a = adapter(sent);
