@@ -48,10 +48,10 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
    * over the control in its row, when the row is the control's alone.
    */
   const FEET: Array<{ what: string; route: string; last: string; row?: string; dock?: string; phone?: "menu" | false }> = [
-    { what: "the chats rail's foot row", route: "/chats", last: ".chats-foot-btn", row: ".chats-foot" },
+    { what: "the chats rail's foot row", route: "/chats", last: ".chats-foot-btn", row: ".chats-foot", phone: false },
     { what: "the sidebar's status", route: "/chats", last: ".side-foot > :last-child", dock: ".side", phone: "menu" },
     { what: "a chat's composer", route: "/chats/primary%3Aowner", last: ".composer-box", row: ".chats-composer" },
-    // A project's chat: its composer, or under it at a phone's width the strip of what the project made, folded to its one row.
+    // A project's chat: its composer, or under it in a narrow window the strip of what the project made, folded to its one row (a phone's is in the panel its header opens).
     { what: "a project chat's last row", route: "/project/bakery/project%3Abakery", last: ".chats-view .composer-box, .chats-view .artifact-strip > .drawer-row, .chats-view .artifact-strip .collapse-body" },
     { what: "Files' Trash", route: "/files", last: ".finder-side-foot .finder-side-item", phone: false },
   ];
@@ -88,7 +88,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
   for (const [name, size] of [["a desk", DESK], ["a phone", PHONE]] as const) {
     it(`Settings on ${name} holds its place while it is read: the bar, the rail and the pane's strip where the read page has them`, async () => {
       await frame(size);
-      await open("/chats", ".chats-foot-btn");
+      await open("/chats", ".chats-list :is(.chats-item, .list-row)");
       // Every read of Settings waits: the page is drawn with none of them in.
       await value(`(window.HOLD = "^/api/(settings|secrets|connections|devices)", location.hash = "#/settings/models", true)`);
       await until(`!!document.querySelector('.set-pane [role="status"][aria-label="Loading"]')`, "the pane's skeleton");
@@ -143,7 +143,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     it(`Settings on ${name}: a tab's own late reads hold their place too (Devices, Connections' accounts, System's version)`, async () => {
       await frame(size);
       // From another page, so Settings reads its devices as the tab opens: once the page has them the tab draws them at once, with nothing to wait for.
-      await open("/chats", ".chats-foot-btn");
+      await open("/chats", ".chats-list :is(.chats-item, .list-row)");
       for (const [tab, hold, waitingSel, readSel] of [
         // A phone draws no strip where nothing waits on the owner (no device is behind): its first card is what holds its place.
         size === PHONE
@@ -276,7 +276,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("the window's height is the dynamic viewport in a tab, and an installed app's large one wins the cascade over it", async () => {
     await frame({ width: 375, height: 812 });
-    await open("/chats", ".chats-foot-btn");
+    await open("/chats", ".chats-list :is(.chats-item, .list-row)");
     // As computed here, in a tab.
     expect(await value<string>(`getComputedStyle(document.documentElement).getPropertyValue("--window-h").trim()`)).toBe("100dvh");
     // Chrome cannot be told it is an installed app, so the cascade is walked as the browser walks it with that one

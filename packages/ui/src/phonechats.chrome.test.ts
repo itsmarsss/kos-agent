@@ -254,17 +254,23 @@ for (const width of [375, 390]) {
       }
     }, 60_000);
 
-    it("the chats rise as a sheet from the name, and its copy of the list holds the only New project form and the only row menu", async () => {
+    it("the chats rise as a sheet from the name, with the kinds but no ⋯, and its copy of the list holds the only row menu; New project is in the list's ⋯", async () => {
       await open("/chats/primary%3Aowner");
       await until(`!!document.querySelector(".chat-head-open")`);
       await tap(".chat-head-open");
-      await until(`!!document.querySelector('.chats-sheet [aria-label="New project"]')`);
+      await until(`!!document.querySelector(".chats-sheet .list-filter-bar--strip")`);
       await pause(600);
       const sheet = await value<{ left: number; width: number; foot: number; head: number; seen: number }>(`(() => { const r = document.querySelector(".chats-sheet").getBoundingClientRect(); return { left: r.left, width: r.width, foot: Math.round(r.bottom) - innerHeight, head: r.top, seen: document.querySelector(".chat-head").getBoundingClientRect().bottom }; })()`);
       expect(sheet).toMatchObject({ left: 0, width, foot: 0 });
       expect(sheet.head).toBeGreaterThanOrEqual(sheet.seen);
-      await tap('.chats-sheet [aria-label="New project"]');
-      await until(`!!document.querySelector("#new-project-form input") && !document.querySelector(".chats-sheet")`);
+      expect(await value<number>(`document.querySelectorAll('.chats-sheet [aria-label="More"]').length`)).toBe(0);
+      await open("/chats");
+      await until(`!!document.querySelector('.chats-list .page-bar [aria-label="More"]')`);
+      await tap('.chats-list .page-bar [aria-label="More"]');
+      await until(`!!document.querySelector(".kos-menu-row")`);
+      await pause(400);
+      await value(`([...document.querySelectorAll(".kos-menu-row")].find((b) => b.textContent.startsWith("New project")).click(), true)`);
+      await until(`!!document.querySelector("#new-project-form input")`);
       await pause(400);
       expect(await value<number>(`document.querySelectorAll("#new-project-form").length`)).toBe(1);
       // On top: what a finger on the field lands on is the field.

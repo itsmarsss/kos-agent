@@ -52,7 +52,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("an installed app takes its left edge from the system: the touch is prevented, and still opens the menu, pulls a pushed page back, taps a row and scrolls", async () => {
     await frame(PHONE, SAFE);
-    await open("/chats", ".chats-foot-btn", "light", 2);
+    await open("/chats", ".chats-list .list-row", "light", 2);
     const last = (): Promise<{ x: number; prevented: boolean }> => value(`starts().at(-1)`);
 
     // From the left edge across: the menu comes out with the finger, as in a tab.
@@ -91,7 +91,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("an installed app with nowhere to slide to leaves both edges to the page: the menu and a pushed page still come with the finger", async () => {
     await frame(PHONE, SAFE);
-    await open("/chats", ".chats-foot-btn", "light", 1);
+    await open("/chats", ".chats-list .list-row", "light", 1);
     const out = await drag(5, 370);
     expect(out.after).toMatchObject({ open: true, left: 0, held: "" });
     await drag(250, -300);
@@ -143,7 +143,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     // Each route, what says it is drawn, what is swiped where that is not the middle of the window, whether it is pushed over its list, and the page a swipe left turns to.
     const PAGES: Array<{ route: string; ready: string; on?: string; pushed?: true; turns?: string }> = [
       { route: "/home", ready: ".panel" },
-      { route: "/chats", ready: ".chats-foot-btn" },
+      { route: "/chats", ready: ".chats-list .list-row" },
       { route: "/chats/primary%3Aowner", ready: ".composer-box", pushed: true },
       { route: "/project/bakery", ready: ".project-ov-ask" },
       { route: "/inbox", ready: ".list-row", turns: "/inbox/decided" },
@@ -175,7 +175,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     it(`a phone ${name}: the app, the menu and its dim reach the window's foot; the menu stops at open and at shut; nothing pans sideways`, async () => {
       const size = { width: 375, height: 812 };
       await frame(size, safe);
-      await open("/chats", ".chats-foot-btn");
+      await open("/chats", ".chats-list .list-row");
       const foot = async (): Promise<{ app: number; view: number; wide: number; left: number }> => value(`({ app: document.querySelector(".app").getBoundingClientRect().bottom, view: visualViewport.offsetTop + visualViewport.height, wide: document.scrollingElement.scrollWidth - innerWidth, left: document.scrollingElement.scrollLeft + visualViewport.pageLeft })`);
       const shut = await foot();
       expect(shut.app).toBeCloseTo(shut.view, 0);

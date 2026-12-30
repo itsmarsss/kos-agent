@@ -1144,6 +1144,8 @@ export function App(): React.ReactElement {
         loading={!read.has("conversations") || !read.has("projects")}
         {...(route.id ? { activeId: route.id } : {})}
         composing={route.compose === true}
+        {...(route.show ? { show: route.show } : {})}
+        inArchive={route.archived === true}
         approvals={approvals}
         deciding={deciding}
         agents={agents}
