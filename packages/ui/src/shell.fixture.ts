@@ -87,10 +87,11 @@ export interface Box {
   h: number;
 }
 
-/** Helpers every read in the page shares: a box by selector (the last drawn match), and the foot inset the stylesheet declares. */
+/** Helpers every read in the page shares: a box by selector (the last drawn match), and the foot insets the stylesheet declares (a control's, a message box's). */
 const PAGE = `
 window.boxOf = (sel) => { const e = [...document.querySelectorAll(sel)].filter((x) => x.getBoundingClientRect().height > 0).at(-1); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 window.footInset = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--foot-inset"));
+window.boxFoot = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--box-foot"));
 // An installed app, as iOS says it; and each touch's start, kept as the window first hears it, so whether the page prevented it is read once it has been through the page (a pushed page stops it going back up).
 if (new URLSearchParams(location.search).has("installed")) {
   Object.defineProperty(navigator, "standalone", { value: true });
