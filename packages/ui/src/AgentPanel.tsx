@@ -4,7 +4,7 @@ import { momentWords } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type Conversation, type CronJob } from "./api.js";
-import { lastRunFact, useRunNow } from "./blobparts.js";
+import { lastRunFact, ReachTags, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, lastRunOf, nowLine } from "./blobstate.js";
 import { scheduleWords } from "./schedule.js";
 import { Drawer } from "./Drawer.js";
@@ -12,7 +12,6 @@ import { ConfirmButton } from "./kit.js";
 import { panelFrame, usePanelSheet } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
 import { hrefFor } from "./routes.js";
-import { groupsOf } from "./ToolPicker.js";
 
 /**
  * The column beside a blob's thread: who it is, how it is doing,
@@ -256,15 +255,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
 
       <Card className="project-panel-section" title="Reach">
         <div className="tags">
-          {agent.tools?.length ? (
-            groupsOf(agent.tools).map((g) => (
-              <Tag key={g.name} title={`${g.line} (${g.families.join(", ")})`}>
-                {g.name}
-              </Tag>
-            ))
-          ) : (
-            <Tag title="Every tool KOS has">Everything KOS can do</Tag>
-          )}
+          <ReachTags tools={agent.tools} />
           <Tag title={agent.memory === "own" ? "What it remembers is its own" : "It shares memory with the project it is in, or the global pool"}>{agent.memory === "own" ? "Own memory" : "Shared memory"}</Tag>
           <Tag title={agent.task === "cheap" ? "The cheap model, for routine checks" : "The model for thinking, for work that needs judgement"}>{agent.task === "cheap" ? "Cheap model" : "Thinking model"}</Tag>
           {agent.report === "always" && <Tag title="Each scheduled run's answer is sent to you, tagged as its own">Reports each run</Tag>}

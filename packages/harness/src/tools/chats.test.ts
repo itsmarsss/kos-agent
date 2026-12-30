@@ -313,6 +313,18 @@ describe("handing work on", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("makes a chat with no tools for an empty list, every tool for no list, and none at all for what is no list", async () => {
+    const h = await harness(ws, { ownerWaiting: true });
+    const make = (more: Record<string, unknown>) => h.registry.execute("chats.create", { title: "Talk", brief: "Talk only.", task: "Say hello.", ...more });
+    const scopeOf = async (more: Record<string, unknown>) => h.conversations.get((JSON.parse((await make(more)).content) as { id: string }).id)!.toolAllow;
+    expect(await scopeOf({ toolAllow: [] })).toEqual([]);
+    expect(await scopeOf({ toolAllow: ["files"] })).toEqual(["files"]);
+    expect(await scopeOf({})).toBeNull();
+    const before = h.conversations.list(OWNER).length;
+    for (const toolAllow of ["none", {}, ["files", 3]]) expect((await make({ toolAllow })).content, JSON.stringify(toolAllow)).toMatch(/toolAllow is a list of tool families/);
+    expect(h.conversations.list(OWNER)).toHaveLength(before);
+  });
+
   it("hands create, project and dispatch over while the owner waits on the caller, without running them here", async () => {
     // Awaiting the child held the owner's chat, and its lane, for the whole child turn.
     const h = await harness(ws, { ownerWaiting: true });

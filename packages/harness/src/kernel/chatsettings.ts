@@ -1,5 +1,6 @@
 import { parseChatMode, parseModelPick, type ChatMode, type ChatSetBy, type ChatSettings, type ChatSettingsChange, type ChatSettingsPart, type ChatSettingsRefusal } from "@kos/shared";
 
+import { givenScope } from "../agent/toolscope.js";
 import type { Conversation } from "./conversations.js";
 import { orchestratorId, type Kernel } from "./kernel.js";
 import { cronSessionId } from "./session.js";
@@ -100,8 +101,11 @@ function parseChange(kernel: Kernel, conversation: Conversation, raw: unknown): 
   }
   if ("toolAllow" in given) {
     const allow = given["toolAllow"];
-    if (allow !== null && !(Array.isArray(allow) && allow.every((f) => typeof f === "string"))) return refuse(400, "invalid", "a tool scope is a list of families, or null for all of them", "tools");
-    change.toolAllow = allow as string[] | null;
+    try {
+      change.toolAllow = allow === null ? null : givenScope(allow)!;
+    } catch {
+      return refuse(400, "invalid", "a tool scope is a list of families, or null for all of them", "tools");
+    }
   }
   if ("model" in given) {
     const pick = parseModelPick(given["model"]);

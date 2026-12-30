@@ -531,8 +531,8 @@ export interface AgentDraft {
   name: string;
   description: string;
   brief: string;
-  /** Tool families it may reach; absent is the full toolkit. */
-  tools?: string[];
+  /** Tool families it may reach: none of them for an empty list, all of them for null. */
+  tools: string[] | null;
   memory: "own" | "shared";
   task?: "reasoning" | "cheap";
   /** always: each scheduled run's answer is sent to you, tagged as the blob's. */
@@ -544,7 +544,9 @@ export interface AgentDraft {
   project?: string;
 }
 
-export interface AgentInfo extends AgentDraft {
+export interface AgentInfo extends Omit<AgentDraft, "tools"> {
+  /** Tool families it may reach: an empty list is none; absent is every tool. */
+  tools?: string[];
   /** Workspace-relative path of the file, blobs/<name>/blob.md. */
   path: string;
   /** The blob's own folder, blobs/<name>, where it keeps what it makes. */

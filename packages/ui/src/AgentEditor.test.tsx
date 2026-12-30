@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentEditor } from "./AgentEditor.js";
+import type { AgentInfo } from "./api.js";
+import { ReachTags } from "./blobparts.js";
 import { groupsOf, scopeWords, ToolPicker, type ToolsRead } from "./ToolPicker.js";
 
 const TOOLS = [
@@ -51,6 +53,36 @@ describe("the new blob form", () => {
     fill("Name", "price-watch");
     expect(screen.queryByRole("alert")).toBeNull();
     expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("saves None as no tools and not as every tool, and says whose the blob is", async () => {
+    const sent: Record<string, unknown>[] = [];
+    saved = (body) => (sent.push(body), new Response(JSON.stringify({ agent: { name: "beds" } })));
+    const beds = { name: "beds", description: "Plans", brief: "You plan.", memory: "own", project: "garden", tools: ["memory"] } as unknown as AgentInfo;
+    const press = async (preset: string): Promise<void> => {
+      fireEvent.click(await screen.findByRole("button", { name: preset }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    };
+    const first = render(<AgentEditor initial={beds} onSaved={() => undefined} onCancel={() => undefined} />);
+    await press("None");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ tools: [], project: "garden" });
+    first.unmount();
+    // Opened again it is still None, and Everything is said, not left out.
+    render(<AgentEditor initial={{ ...beds, tools: [] }} onSaved={() => undefined} onCancel={() => undefined} />);
+    expect((await screen.findByRole("button", { name: "None" })).getAttribute("aria-pressed")).toBe("true");
+    await press("Everything");
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ tools: null });
+  });
+
+  it("shows no tools as none, and only no list as everything", () => {
+    const { container, rerender } = render(<ReachTags tools={[]} />);
+    expect(container.textContent).toBe("No tools");
+    rerender(<ReachTags tools={undefined} />);
+    expect(container.textContent).toBe("Everything KOS can do");
+    rerender(<ReachTags tools={["memory"]} />);
+    expect(container.textContent).toBe("Memory");
   });
 
   it("puts the server's refusal of the name on the name, and submits on Enter", async () => {

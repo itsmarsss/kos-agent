@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
 import { RoleStore, type Role } from "../agents/roles.js";
+import { MAINTENANCE } from "../kernel/caretaker.js";
 import { ConversationStore } from "../kernel/conversations.js";
 import { ModuleLoader, toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -133,6 +134,28 @@ describe("blobs tools", () => {
     expect((await h.call("blobs.create", { name: "bad", description: "x", brief: "y", schedule: "0 4 * * *" })).content).toMatch(/needs a prompt/);
     expect((await h.call("blobs.create", { name: "Not A Name", description: "x", brief: "y" })).content).toMatch(/short and plain/);
     expect(h.roles.exists("bad")).toBe(false);
+  });
+
+  it("keeps no tools as none, and what a blob may reach and whose it is when it is rewritten without them", async () => {
+    const garden = await harness(ws, { scope: "garden" });
+    const kos = await harness(ws);
+    await garden.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan.", tools: [] });
+    expect(garden.roles.get("beds")).toMatchObject({ tools: [], project: "garden" });
+    expect(((await kos.call("blobs.list")).json!["blobs"] as Record<string, unknown>[])[0]).toMatchObject({ tools: [], owner: "garden" });
+    // KOS at the root rewrites its brief alone.
+    expect((await kos.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan well.", replace: true })).isError).toBe(false);
+    expect(kos.roles.get("beds")).toMatchObject({ brief: "You plan well.", tools: [], project: "garden" });
+    await garden.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan.", tools: ["all"], replace: true });
+    expect(garden.roles.get("beds")!.tools).toBeUndefined();
+    // Maintenance may rewrite any blob, and takes none for its own by it.
+    const maintenance = await harness(ws, { scope: MAINTENANCE.slug });
+    expect((await maintenance.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan.", replace: true })).isError).toBe(false);
+    expect(garden.roles.get("beds")!.project).toBe("garden");
+    // What is no list is refused, never read as every tool.
+    for (const tools of ["none", "browser", null, ["browser", 3], [""]]) {
+      expect((await garden.call("blobs.create", { name: "odd", description: "d", brief: "b", tools })).content, JSON.stringify(tools)).toMatch(/list of tool families/);
+    }
+    expect(garden.roles.exists("odd")).toBe(false);
   });
 
   it("lists what a chooser needs, with whether each will run on its own", async () => {

@@ -1,3 +1,4 @@
+import { givenScope } from "../agent/toolscope.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { StoppedWithTurn } from "../agent/registry.js";
@@ -586,7 +587,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
             type: "array",
             items: { type: "string" },
             description:
-              "ONLY set this if the owner explicitly asked to limit the conversation's tools. Omit it otherwise: the default is the full toolkit, and a restriction you guessed at becomes a capability the conversation silently lacks.",
+              "ONLY set this if the owner explicitly asked to limit the conversation's tools; an empty list is no tools at all. Omit it otherwise: the default is the full toolkit, and a restriction you guessed at becomes a capability the conversation silently lacks.",
           },
           task: {
             type: "string",
@@ -601,15 +602,13 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     async (input) => {
       // Read now, not when the answer lands: by then another chat may be calling.
       const asker = dispatchAsker(deps.currentConversationId?.());
-      const toolAllow = Array.isArray(input.toolAllow)
-        ? (input.toolAllow as unknown[]).filter((x): x is string => typeof x === "string")
-        : undefined;
+      const toolAllow = givenScope(input.toolAllow, "toolAllow");
       const created = conversations.create({
         projectSlug: deps.scope?.() ?? null,
         userId: ownerId,
         title: str(input, "title"),
         brief: str(input, "brief"),
-        ...(toolAllow?.length ? { toolAllow } : {}),
+        ...(toolAllow ? { toolAllow } : {}),
         ...(input.quick === true ? { quick: true } : {}),
       });
 
