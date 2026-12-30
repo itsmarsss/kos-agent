@@ -456,6 +456,51 @@ says it twice, runs nothing. Words a running turn takes in are in the chat
 before the turn acts on them, so a restart neither loses them nor runs them
 twice.
 
+## What KOS tells you
+
+What KOS says in its own words is a notice (`ops/notice.ts`): a title that
+says what happened, a few facts, and one button to the place on the
+dashboard. `Caretaker.tell` takes nothing else, so none is a bare
+sentence; what a blob or another chat wrote goes by `Caretaker.say`, under
+its name.
+
+| Notice | Facts | Opens |
+| --- | --- | --- |
+| Update needs you | version; the files it changes, or why | the updates card |
+| Update failed | version, the step it stopped at, what runs, the error | the updates card |
+| KOS updated (`, vault locked`) | version | the updates card, or Secrets |
+| `<job>` failed, `<job>` works again | how often, the error | the schedule, or the Inbox |
+| Can't reach the model, KOS reaches the model again | since when, that schedules wait, the error | Models |
+| Usage limit reached, Usage limit over | which one, when it resets, that schedules wait | Usage |
+| `<provider>` account stopped working, works again | the account, what it needs | the accounts |
+| Chosen model not available | the model, what chose it, what answers instead | the chat, or Models |
+| `<project>` build finished, did not finish, failed | its folder, the files, the error; what the agent said of its work stays on the build's page | the build |
+| `<project>/<name>` stopped | how often it crashed, the error | the project |
+| Secret refused, asked for on new sites, half or partly typed | the secret, the last reason or site, the app | the chat, or Secrets |
+| KOS asks to use a secret (or to show private data), which no chat surface can approve | the ask | the ask |
+| Watched page changed | the page, what changed | the chat |
+| Reminder: “…”, 3 reminders | where it is from | the calendar |
+| Memory skipped an event | which, how often tried | Memory |
+| Approved code pinned | what | Modules |
+| `<blob>` schedule off | the missing file | the schedule |
+
+Red is a failure, amber waits on you, and the rest have no colour. On
+Discord the title is the message, so a lock screen shows it, and the facts
+are the card. A text message gets the title, a line a fact and the link. A
+notice no surface took is left in the main chat the same way.
+
+Text from outside in a notice (a schedule's name, an error, a file's name)
+has its secrets masked and is cut, and each surface shows its characters as
+they are (`channels/literal.ts`): it cannot ping, link or format. The one
+link is the button's, to the dashboard's own address (`KOS_PUBLIC_URL`, or
+the host's). An address only the machine itself opens is no use on a
+phone: there is no button then, and the notice says where to look.
+
+The usage limits are the subscription engine's, heard with its answers
+(`chat/sdklimit.ts`); nothing asks for them. One is told once each time it
+is reached, and silently when a call goes through again. While one that
+stops every model stands, schedules wait until it resets.
+
 ## Where a message goes
 
 `notify` from a turn goes to you on the first surface wired, or to a named

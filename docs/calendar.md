@@ -379,29 +379,27 @@ whether KOS is told the owner's schedule each turn.
 ## Reminders
 
 KOS posts a reminder to the owner alone (their DM on Discord, or wherever
-the owner's messages go), from a fixed template no model writes:
+the owner's messages go), as a notice no model writes
+([channels.md](channels.md#what-kos-tells-you)). Its title:
 
 ```
 Reminder: “Dentist” at 15:00
 Deadline: “Taxes” today, all day
-Reminder: “Board sync” at 15:00 (Google Calendar)
-Reminder: “Lecture” at 15:00 (Outlook calendar)
 ```
 
-Reminders due together go as one post, one line each, at most 10 lines
-and then `and N more`. A title is put on
-one line, cut to 120 characters and escaped as a job's fixed post is
-(`cron/posttemplate.ts`): no ping, link, markup or invite card. An
-account's event, or one written after reading outside text, says so in brackets,
-and its post draws no link previews. A reminder goes out at its time or up
+Reminders due together go as one post titled `3 reminders`, one fact each
+under its time, at most 10. An event's title is put on one line, cut and
+shown as any outside text in a notice is: no ping, link, markup or invite
+card. An account's event, or one written after reading outside text, says
+where it is from. A reminder goes out at its time or up
 to 5 minutes after; one missed by more (KOS was off) is dropped, never
 sent late, and none is sent for an event already under way (except one at
 the start). Each is sent at most once: it is marked before it is sent,
 and given back only when the owner's surface is known to be down, to be
 tried again within those 5 minutes. With no messaging surface at all it is
 left in the owner's main chat on the dashboard, and there an outside
-text's title is not shown ("Reminder: an event on Google Calendar at
-15:00 (its title is shown in the calendar)"). Reminders go to the owner's
+text's title is not shown ("Reminder: “An event on Google Calendar” at
+15:00"). Reminders go to the owner's
 own DM whatever else is running, never into a press being answered or a
 chat's place. Nothing is posted while the kill switch is on or the
 calendar is off, and nothing else is posted: no receipt for a reminder set.

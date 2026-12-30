@@ -91,6 +91,13 @@ capability off.
 | `needs_admin` | a work or school tenant must approve KOS first | forwards `adminConsentUrl` to the tenant's admin, then reconnects |
 | `off` | switched off by the owner; its sign-in kept, its server stopped | switches it on |
 
+An account that was connected and stands as `needs_reconnect` or
+`needs_admin` for five seconds is told to the owner, whichever provider's
+it is (`connections/news.ts`): once each time, kept across restarts, and
+silently when it works again. One that failed in a sign-in the owner was at
+is not. KOS asks nothing of an account for this; it hears of a stop from
+the account's own reads.
+
 ## Routes
 
 Behind the dashboard's token, write key and cross-site check as every
