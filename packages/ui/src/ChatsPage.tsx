@@ -656,7 +656,7 @@ export function ChatsPage({
   const [archiveQuery, setArchiveQuery] = useState("");
   const [listOpen, setListOpen] = useState(false);
   useEffect(() => setListOpen(false), [activeId]);
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(inArchive);
   /** A chat just archived, said with Undo; `reopen` when it was open, so Undo brings the owner back to it. */
   const sayArchived = (was: { id: string; title: string; reopen?: boolean }): void =>
     void toast.success(`Archived “${was.title}”`, {

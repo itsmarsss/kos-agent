@@ -7980,8 +7980,8 @@ img.ov-shape { object-fit: fill; }
   .phone-chats { position: relative; }
   /* New chat's choice of where the words go, on the message box. */
   .chats-composer > .chips { margin-bottom: 4px; }
-  /* What a turn wrote, under its chip. */
-  .steps > .artifact-rows { margin-top: 6px; }
+  /* What a turn wrote, clear of its chip's finger box. */
+  .steps > .artifact-rows { margin-top: 8px; }
   .chats-list .project-mark { width: 28px; height: 28px; border-radius: var(--r-sm); font-size: var(--text-md); }
 }
 

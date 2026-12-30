@@ -1612,6 +1612,7 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
   .page-bar .page-bar-menu { margin-right: 4px; }
   .page-bar .page-bar-back { margin: 0 4px 0 0; }
   .page-bar-acts:not(:has(> .icon-btn:last-child)) { margin-right: var(--bar-out); }
+  .page-bar-lead:empty + .page-bar-where { margin-left: var(--bar-out); }
 }
 .page-bar[data-narrow] .page-bar-wide { display: none; }
 /* Narrow, searching: the field takes the title's place. */

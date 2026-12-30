@@ -2,9 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BOX_SETTLE_MS } from "@kos/shared";
 import { clearToasts, LONG_PRESS_MS, ToastHost } from "@kos/kit";
 
 import { api, type Conversation, type CronJob, type Project } from "./api.js";
+import { resetReach } from "./reach.js";
 import { chatDrafts, ChatsPage, chatUnsent, type ChatsPageProps } from "./ChatsPage.js";
 
 /** The chats on a phone (docs/design.md, Chat): one list, its chips and ⋯, Archived as a page, one long press, and New chat as a chat. */
@@ -14,6 +16,9 @@ vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} 
 Element.prototype.animate ??= (() => ({ finished: Promise.resolve(), cancel() {}, addEventListener() {} })) as never;
 beforeEach(() => {
   window.location.hash = "#/chats";
+  // Every read not answered below is answered with nothing: refused, KOS would be out of reach.
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+  resetReach();
   window.matchMedia = ((q: string) => ({ matches: /max-width: (640|860)px/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
   vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: [] }) as never);
   vi.spyOn(api, "message").mockResolvedValue({} as Awaited<ReturnType<typeof api.message>>);
@@ -153,6 +158,11 @@ describe("Archived", () => {
 });
 
 describe("New chat", () => {
+  /** Send, once it has stood long enough to take a press. */
+  const send = async (): Promise<void> => {
+    await act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  };
   const field = (): HTMLTextAreaElement => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "New chat" });
 
   it("is a chat with nothing in it: the message box, and on it where the words go", async () => {
@@ -161,7 +171,7 @@ describe("New chat", () => {
     expect(document.querySelector(".chats-welcome")).toBeNull();
     expect(within(screen.getByRole("group", { name: "What to create" })).getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
     fireEvent.change(field(), { target: { value: "never message me after 10pm" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await send();
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith("c-new", expect.anything()));
     expect(made).toHaveBeenCalledOnce();
     expect(vi.mocked(api.message).mock.calls.map(([words, to]) => [words, to])).toEqual([["never message me after 10pm", "c-new"]]);
@@ -180,7 +190,7 @@ describe("New chat", () => {
     const { onOpen } = page({ composing: true });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
     fireEvent.change(field(), { target: { value: "what is on today" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await send();
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith("primary:owner", expect.anything()));
   });
 });
