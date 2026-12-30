@@ -3571,6 +3571,13 @@ describe("owner-written schedules", () => {
     expect(job?.name).toBe("After");
     expect(job?.schedule).toBe("0 10 * * *");
   });
+
+  it("keeps what an edit does not name: the query and condition a run waits on, and its blob", async () => {
+    const job = kernel.crons.create({ name: "Beds", schedule: "0 9 * * *", type: "actions", query: "SELECT 1 AS n", condition: { test: "n > 0" }, actions: [{ tool: "notify", args: { text: "hi" } }], agent: "recap" });
+    const res = await post("/api/crons/update", { id: job.id, name: "Beds", schedule: "0 10 * * *", type: "actions", actions: [{ tool: "notify", args: { text: "hi" } }] });
+    expect(res.status).toBe(200);
+    expect(kernel.crons.get(job.id)).toMatchObject({ schedule: "0 10 * * *", query: "SELECT 1 AS n", condition: { test: "n > 0" }, agent: "recap" });
+  });
 });
 
 describe("the Discord server's channels", () => {
