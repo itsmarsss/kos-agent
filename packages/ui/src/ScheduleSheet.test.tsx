@@ -32,7 +32,7 @@ afterEach(() => {
 const noop = (): void => undefined;
 const at = (editing: OpenSchedule | null, over: Partial<ScheduleSheetProps> = {}) => (
   <>
-    <ScheduleSheet editing={editing} projects={PROJECTS} taken={["Morning brief"]} hooks={false} running={false} onClose={noop} onChanged={async () => undefined} onRunNow={noop} onToggle={noop} onDelete={async () => true} onOpenChat={noop} {...over} />
+    <ScheduleSheet editing={editing} projects={PROJECTS} taken={["Morning brief"]} hooks={false} running={false} onClose={noop} onChanged={async () => undefined} onRunNow={noop} onToggle={async () => undefined} onDelete={async () => true} onOpenChat={noop} {...over} />
     <ToastHost />
   </>
 );
@@ -61,7 +61,8 @@ describe("a schedule opened", () => {
   it("is rows with nothing to fill in, the unset and rare behind More, and its own verbs in the foot", async () => {
     scripts = [skill("shelf")];
     const onRunNow = vi.fn();
-    const onToggle = vi.fn();
+    let flipped = (): void => undefined;
+    const onToggle = vi.fn(() => new Promise<void>((done) => (flipped = done)));
     await show({ job: JOB }, { onRunNow, onToggle });
     expect(heads()).toEqual(["Last run", "What to do", "When", "Model", "More"]);
     expect(button("More Check first, project, fixed post")).toBeTruthy();
@@ -69,6 +70,11 @@ describe("a schedule opened", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     fireEvent.click(button("Pause"));
     expect(onToggle).toHaveBeenCalledWith(JOB, false);
+    // Pressed again before that is through, it does nothing.
+    fireEvent.click(button("Pause"));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    await act(async () => flipped());
+    expect(button("Pause").disabled).toBe(false);
     fireEvent.click(button("Run now"));
     expect(onRunNow).toHaveBeenCalledWith(JOB);
   });
@@ -175,6 +181,58 @@ describe("a schedule's Save", () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  it("sends no check with fixed steps, which have none", async () => {
+    scripts = [skill("shelf")];
+    const update = vi.spyOn(api, "updateCron").mockResolvedValue(JOB);
+    const check = vi.spyOn(api, "setCronCheck").mockResolvedValue({ id: 4, check: "shelf" });
+    const onClose = vi.fn();
+    await show({ job: JOB }, { onClose });
+    more();
+    await pick("Check first", /^shelf/);
+    open("What to do");
+    fireEvent.click(button("Fixed steps"));
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ type: "actions" }));
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it("never leaves a refusal unsaid: over the buttons once its row is not drawn", async () => {
+    scripts = [skill("shelf")];
+    vi.spyOn(api, "setCronCheck").mockRejectedValue(new Error("shelf is not promoted"));
+    await show({ job: JOB });
+    more();
+    await pick("Check first", /^shelf/);
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(row("Check first").textContent).toMatch(/shelf is n/i));
+    expect(document.querySelector(".chatcfg-error")).toBeNull();
+    open("What to do");
+    fireEvent.click(button("Fixed steps"));
+    expect(document.querySelector(".chatcfg-error")!.textContent).toMatch(/shelf is n/i);
+  });
+
+  it("says nothing was changed elsewhere of what it saved itself", async () => {
+    vi.spyOn(api, "updateCron").mockResolvedValue(JOB);
+    scripts = [skill("shelf")];
+    vi.spyOn(api, "setCronCheck").mockRejectedValue(new Error("no"));
+    const view = await show({ job: JOB }, { onChanged: async () => view.rerender(at({ job: { ...JOB, prompt: "First." } })) });
+    open("What to do");
+    type("What to do", "First.");
+    more();
+    await pick("Check first", /^shelf/);
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(heads()).toContain("What to do"));
+    type("What to do", "Second.");
+    expect(screen.queryByText(/Changed elsewhere/)).toBeNull();
+  });
+
+  it("warns that a kept query reads the old project's tables once another is picked", async () => {
+    await show({ job: { ...JOB, projectSlug: "garden", query: "SELECT 1 FROM garden_beds" } });
+    expect(screen.queryByRole("note")).toBeNull();
+    await pick("Project", /^Books/);
+    expect(screen.getByRole("note").textContent).toBe("Its query names the old project.");
+  });
+
   it("renames from its ⋯, a taken name said there and the host's refusal too", async () => {
     vi.spyOn(api, "updateCron").mockRejectedValue(new FieldError("There is already a schedule called “Beds”. Pick another name.", "name", "taken"));
     await show({ job: JOB });
@@ -233,6 +291,16 @@ describe("a schedule's ⋯", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
+  it("clears the yeses saved for its runs, once asked", async () => {
+    const forget = vi.spyOn(api, "forgetCronPermissions").mockResolvedValue({ cleared: 2 } as Awaited<ReturnType<typeof api.forgetCronPermissions>>);
+    await show({ job: JOB });
+    choose("Clear saved permissions…");
+    expect(forget).not.toHaveBeenCalled();
+    fireEvent.click(button("Clear"));
+    await waitFor(() => expect(forget).toHaveBeenCalledWith(4));
+    expect(await screen.findByText("Cleared 2. Its runs ask again.")).toBeTruthy();
+  });
+
   it("copies the address a service posts to, only where the host takes hooks", async () => {
     const writeText = vi.fn(async (_: string) => undefined);
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }));
@@ -274,6 +342,30 @@ describe("a schedule's fixed post", () => {
     const save = vi.spyOn(api, "setCronTemplate").mockResolvedValue(JOB);
     fireEvent.click(button("Save"));
     await waitFor(() => expect(save).toHaveBeenCalledWith(4, { ...POST, trustRows: true }));
+  });
+
+  it("clears the marks of rows a run wrote, once asked", async () => {
+    vi.mocked(api.cronTemplateMarks).mockResolvedValue({ marks: [{ table: "board_posts", rowid: 7, columns: ["title"], shows: "title: hi" }] });
+    const clear = vi.spyOn(api, "clearCronTemplateMarks").mockResolvedValue({ cleared: 1 });
+    await show({ job: { ...JOB, postTemplate: POST } });
+    open("Fixed post");
+    await screen.findByText("board_posts row 7");
+    vi.mocked(api.cronTemplateMarks).mockResolvedValue({ marks: [] });
+    fireEvent.click(button("Clear model-written marks"));
+    expect(clear).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear model-written marks" }).at(-1)!);
+    await waitFor(() => expect(clear).toHaveBeenCalledWith(4));
+    await waitFor(() => expect(screen.queryByText("board_posts row 7")).toBeNull());
+  });
+
+  it("shows no preview of words typed over since it was asked for", async () => {
+    let answer = (_: { text: string; to: string }): void => undefined;
+    vi.mocked(api.previewCronTemplate).mockReturnValue(new Promise((done) => (answer = done)));
+    await show({ job: { ...JOB, postTemplate: POST } });
+    open("Fixed post");
+    type("Words", "Other.");
+    await act(async () => answer({ text: "Daily 12", to: "discord:channel:42" }));
+    expect(screen.queryByText("Daily 12")).toBeNull();
   });
 
   it("is taken off by clearing it, once saved", async () => {
@@ -331,6 +423,37 @@ describe("a new schedule", () => {
     fireEvent.click(button("Create"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("“Beds”"));
     expect(document.activeElement).toBe(screen.getByPlaceholderText("Morning summary"));
+  });
+
+  it("is made by Enter in its name, once, and is not made with a line that is no schedule", async () => {
+    const make = vi.spyOn(api, "createCron").mockResolvedValue(JOB);
+    await show({});
+    name("Garden check");
+    what("Check the beds.");
+    open("When");
+    fireEvent.click(button("Advanced: write the line"));
+    type("The cron line", "0 99 * * *");
+    expect(screen.getByRole("alert").textContent).toBe("The hour must be 0 to 23, *, or a range such as 0-2.");
+    expect(button("Create").disabled).toBe(true);
+    type("The cron line", "0 9 * * *");
+    const field = screen.getByPlaceholderText("Morning summary");
+    fireEvent.submit(field.closest("form")!);
+    await waitFor(() => expect(screen.getByText("Made Garden check")).toBeTruthy());
+    // Pressed again as it goes, nothing is sent.
+    fireEvent.submit(field.closest("form")!);
+    expect(make).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the projects with None first, and the scripts of fixed steps", async () => {
+    scripts = [skill("shelf")];
+    await show({ projectSlug: "books" });
+    fireEvent.click(row("Project").querySelector("button")!);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["None", "Garden", "Books"]);
+    fireEvent.click(screen.getByRole("option", { name: "Books" }));
+    await pick("Start from", /^Run a script/);
+    fireEvent.click(button(/^Script to run/));
+    fireEvent.click(await screen.findByRole("option", { name: /^shelf/ }));
+    expect(box("Steps").value).toContain('"shelf"');
   });
 
   it("starts from a template, with fixed steps where it has them", async () => {

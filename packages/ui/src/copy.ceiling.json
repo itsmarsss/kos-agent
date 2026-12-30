@@ -51,7 +51,7 @@
   "packages/ui/src/ProjectPane.tsx": [22, 0],
   "packages/ui/src/QuickAsk.tsx": [34, 0],
   "packages/ui/src/SchedulePicker.tsx": [5, 0],
-  "packages/ui/src/ScheduleSheet.tsx": [51, 0],
+  "packages/ui/src/ScheduleSheet.tsx": [57, 0],
   "packages/ui/src/SchedulesPage.tsx": [7, 0],
   "packages/ui/src/SecretOffer.tsx": [8, 0],
   "packages/ui/src/SettingsPage.tsx": [3, 0],

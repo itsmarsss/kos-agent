@@ -71,6 +71,8 @@ const differs = (a: Draft, b: Draft, part: Part): boolean => settled(a, part) !=
 
 /** What goes with a job's own save; its check and its fixed post have a call each. */
 const OWN: readonly Part[] = ["name", "what", "schedule", "task", "project"];
+/** What a schedule of fixed steps has no row for. */
+const ASK_ONLY: readonly Part[] = ["check", "task"];
 const FIELDS: Record<Part, readonly (keyof Draft)[]> = { name: ["name"], what: ["type", "prompt", "actions"], schedule: ["schedule"], check: ["check"], task: ["task"], project: ["project"], post: ["post"] };
 
 const bodyOf = (d: Draft, system: boolean): Record<string, unknown> => ({
@@ -124,7 +126,7 @@ export interface ScheduleSheetProps {
   /** Something of it changed: read again, and drawn once that is done. */
   onChanged: () => Promise<unknown>;
   onRunNow: (job: CronJob) => void;
-  onToggle: (job: CronJob, enabled: boolean) => void;
+  onToggle: (job: CronJob, enabled: boolean) => Promise<unknown>;
   /** Removes it, and says whether it went. */
   onDelete: (job: CronJob) => Promise<boolean>;
   onOpenChat: (conversationId: string) => void;
@@ -277,6 +279,7 @@ function commonRows(of: RowsOf, system: boolean): ValueRowSpec[] {
       ? []
       : [
           row("project", {
+            ...(job?.query && draft.project !== (job.projectSlug ?? "") ? { note: "Its query names the old project." } : {}),
             rare: draft.project === "",
             unset: draft.project === "",
             control: (
@@ -336,11 +339,12 @@ function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, o
   const system = job.name.startsWith("kos.");
   const named = !system && !job.name.startsWith("blob.");
   /** As it was when the sheet opened: what the owner's changes are changes from. */
-  const [opened] = useState(() => toDraft(job));
+  const [opened, setOpened] = useState(() => toDraft(job));
   /** Only what the owner set; every other part shows the schedule as it is now. */
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [row, setRow] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
+  const [flipping, setFlipping] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [problems, setProblems] = useState<Partial<Record<Part, string>>>({});
@@ -349,7 +353,8 @@ function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, o
 
   const live = toDraft(job);
   const draft = { ...live, ...edits };
-  const touched = PARTS.filter((part) => FIELDS[part].some((f) => edits[f] !== undefined) && differs(draft, live, part));
+  // Of what only Ask KOS has, nothing is sent while the steps are fixed: no row says it.
+  const touched = PARTS.filter((part) => (draft.type === "self_prompt" || !ASK_ONLY.includes(part)) && FIELDS[part].some((f) => edits[f] !== undefined) && differs(draft, live, part));
   const set = (next: Partial<Draft>): void => {
     setEdits((was) => ({ ...was, ...next }));
     setProblems((was) => Object.fromEntries(Object.entries(was).filter(([part]) => !FIELDS[part as Part].some((f) => f in next))));
@@ -386,6 +391,7 @@ function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, o
       if (kept.length > 0) {
         await onChanged();
         const done = new Set<string>(kept.flatMap((part) => FIELDS[part]));
+        setOpened((was) => ({ ...was, ...Object.fromEntries([...done].map((field) => [field, draft[field as keyof Draft]])) }));
         setEdits((was) => Object.fromEntries(Object.entries(was).filter(([field]) => !done.has(field))));
       }
       const refused = at ?? (["name", "schedule"] as const).find((part) => fieldErrorOf(err, part) !== null);
@@ -489,7 +495,15 @@ function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, o
       elsewhere={touched.filter((part) => differs(live, opened, part)).map((part) => PART_WORDS[part])}
       verbs={
         <>
-          <button type="button" className="btn" onClick={() => onToggle(job, !job.enabled)}>
+          <button
+            type="button"
+            className="btn"
+            disabled={flipping}
+            onClick={() => {
+              setFlipping(true);
+              void onToggle(job, !job.enabled).finally(() => setFlipping(false));
+            }}
+          >
             {job.enabled ? "Pause" : "Resume"}
           </button>
           <button type="button" className="btn" disabled={running} onClick={() => onRunNow(job)}>
@@ -500,6 +514,7 @@ function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, o
       saving={saving}
       ready={held === null}
       {...(held ? { held } : {})}
+      refused={Object.values(problems)[0] ?? null}
       error={error}
       onSave={() => void save()}
       after={saved ? onClose : null}
@@ -573,6 +588,7 @@ function NewSchedule({ open, project, projects, taken, onClose, onChanged }: She
       saving={saving}
       ready={filled && !nameProblem && held === null}
       {...(filled && held ? { held } : {})}
+      refused={Object.values(problems)[0] ?? null}
       error={error}
       onSave={() => void save()}
       after={made ? onClose : null}

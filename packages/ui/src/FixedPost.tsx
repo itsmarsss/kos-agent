@@ -1,6 +1,6 @@
 import { errorWords } from "@kos/shared";
 import { Field, Switch, toast } from "@kos/kit";
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { api, type PostMark, type PostTemplate } from "./api.js";
 import { ConfirmButton } from "./kit.js";
@@ -54,13 +54,18 @@ export function FixedPost({ jobId, stored, draft, onChange }: FixedPostProps): R
   const [marks, setMarks] = useState<PostMark[]>([]);
   const failed = (err: unknown): void => setProblem(errorWords(err instanceof Error ? err.message : String(err)));
 
+  /** Which words the answer on its way is about: typed on since, it is not shown. */
+  const asked = useRef(0);
   const show = (template?: PostTemplate): void => {
+    const mine = ++asked.current;
     void api.previewCronTemplate(jobId, template).then(
       (post) => {
+        if (mine !== asked.current) return;
         setPreview(post);
         setProblem(null);
       },
       (err: unknown) => {
+        if (mine !== asked.current) return;
         setPreview(null);
         failed(err);
       },
@@ -81,6 +86,7 @@ export function FixedPost({ jobId, stored, draft, onChange }: FixedPostProps): R
 
   const set = (next: Partial<PostDraft>): void => {
     // What it would say was said of other words.
+    asked.current += 1;
     setPreview(null);
     setProblem(null);
     onChange({ ...draft, ...next });

@@ -68,7 +68,7 @@ import { presenting } from "./presenter.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
-import { closeTo, goBack, goTo, openRoot, replaceHash, sender } from "./navhistory.js";
+import { askedFirst, closeTo, goBack, goTo, leaving, openRoot, replaceHash, sender, takeBack } from "./navhistory.js";
 import { listRead } from "./gonepages.js";
 import { usePagePull, useSender } from "./pagepull.js";
 import { jobTitle } from "./schedulewords.js";
@@ -222,21 +222,20 @@ export function App(): React.ReactElement {
   const [sitesBase, setSitesBase] = useState<string | null>(null);
   const [agents, setAgents] = useState<BuildRecord[]>([]);
   const [editingCron, setEditingCron] = useState<OpenSchedule | null>(null);
+  /** The schedule the address names, by its name or id; renamed since, here or elsewhere, it is still that one. */
+  const linkedTo = route.name === "crons" ? route.job?.trim().toLowerCase() : undefined;
+  const [linked, setLinked] = useState<{ to: string; id: number } | null>(null);
+  const linkedJob = linkedTo === undefined ? undefined : (crons.find((c) => c.name.toLowerCase() === linkedTo || String(c.id) === linkedTo) ?? (linked?.to === linkedTo ? crons.find((c) => c.id === linked.id) : undefined));
+  if (linkedTo !== undefined && linkedJob && (linked?.to !== linkedTo || linked.id !== linkedJob.id)) setLinked({ to: linkedTo, id: linkedJob.id });
   // A schedule linked to by name (#/schedule/<name>, where an @schedule:
   // chip points) opens its drawer once the jobs are known, so a chat or a
   // blob can refer to a job and the owner lands on it rather than the list.
   // Opened so, it shuts as the address stops naming the job (Back, a link elsewhere).
   useEffect(() => {
-    if (route.name !== "crons" || !route.job) {
-      setEditingCron((e) => (e?.fromRoute ? null : e));
-      return;
-    }
-    const want = route.job.trim().toLowerCase();
-    const job = crons.find((c) => c.name.toLowerCase() === want || String(c.id) === want);
-    if (job) setEditingCron({ job, fromRoute: true });
+    if (linkedJob) setEditingCron({ job: linkedJob, fromRoute: true });
     // Gone (deleted, here or elsewhere) once the jobs are read: its drawer goes with it rather than edit what is not there.
-    else if (read.has("crons")) setEditingCron((e) => (e?.fromRoute ? null : e));
-  }, [route, crons, read]);
+    else if (linkedTo === undefined || read.has("crons")) setEditingCron((e) => (e?.fromRoute ? null : e));
+  }, [linkedTo, linkedJob, read]);
   // New schedule from the palette: the Schedule page with `?new` on its address.
   useCreateParam(() => setEditingCron({}), route.name === "crons");
   // Whether what the address names is there, for the pages that open one thing by its id or name.
@@ -440,6 +439,10 @@ export function App(): React.ReactElement {
     // An open artifact finishes its editing before the route moves on, however the move was made (a link, Back, a button): each viewer is capped as settle is.
     let moves = 0;
     const sync = (): void => {
+      // A changed draft is asked about first: the address goes back to the page it is on, and on from there once told to.
+      const to = window.location.hash;
+      const from = hrefFor(shown.current);
+      if (hrefFor(parseRoute(to)) !== from && askedFirst(() => goTo(to))) return takeBack(from);
       const move = ++moves;
       void settleOpenViewers().then((ok) => {
         if (move !== moves) return;
@@ -646,7 +649,7 @@ export function App(): React.ReactElement {
     const cron = /^cron:(\d+)$/.exec(key);
     const job = cron ? crons.find((c) => c.id === Number(cron[1])) : undefined;
     if (job) {
-      setEditingCron({ job });
+      leaving(() => setEditingCron({ job }));
       return;
     }
     go({ name: "history" });
@@ -973,7 +976,7 @@ export function App(): React.ReactElement {
             go({ name: "chats", id });
           }}
           onRunNow={(job) => void runCronNow(job.id, jobTitle(job.name))}
-          onToggle={(job, enabled) => void api.setCronEnabled(job.id, enabled).then(() => refresh(), toast.error)}
+          onToggle={(job, enabled) => api.setCronEnabled(job.id, enabled).then(() => refresh(), toast.error)}
           onDelete={(job) =>
             api.deleteCron(job.id).then(
               () => {
@@ -1403,8 +1406,7 @@ export function App(): React.ReactElement {
 
   if (route.name === "crons") {
     // A schedule linked to that is not there: said so, rather than the list as if the link had worked.
-    const wanted = route.job?.trim().toLowerCase();
-    if (wanted && read.has("crons") && !crons.some((c) => c.name.toLowerCase() === wanted || String(c.id) === wanted)) {
+    if (linkedTo && read.has("crons") && !linkedJob) {
       return gone(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedules", href: hrefFor({ name: "crons" }) }} />, "Runs", hrefFor({ name: "crons" }));
     }
     return shell(

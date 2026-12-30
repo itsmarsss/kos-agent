@@ -6239,6 +6239,8 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
 /* When something runs, as choices: a row of kinds, the kind's few controls, the line in words. */
 .sched { display: flex; flex-direction: column; gap: 0.55rem; }
 .sched-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; font-size: var(--text-md); color: var(--muted); }
+/* A time and the words it is said with: on one line, a new one where they do not fit on the last. */
+.sched-part { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }
 .kos-input--time { width: 7.5rem; min-width: max-content; flex: none; font-variant-numeric: tabular-nums; }
 /* The native clock and stepper drawn by the page's colour scheme, quieter than the value they sit beside. */
 .kos-input--time::-webkit-calendar-picker-indicator { opacity: 0.6; cursor: pointer; }

@@ -16,10 +16,17 @@ const ROW = (label: string): string => `document.querySelector('.drawer [data-fi
 const box = (selector: string): Promise<{ top: number; bottom: number; height: number }> => value(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
 const type = (field: string, words: string): Promise<unknown> =>
   value(`(() => { const e = ${field}; e.focus(); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, ${JSON.stringify(words)}); e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+/** The page's clock on by `ms`, a little at a time: a step through the history lands by the browser's own, and what waits for it must not run out first. */
+const settle = async (ms = 700): Promise<void> => {
+  for (let gone = 0; gone < ms; gone += 35) {
+    await pass(35);
+    await pause(8);
+  }
+};
 const press = async (button: string): Promise<void> => {
   await until(`!!${button}`);
   await value(`(${button}.click(), true)`);
-  await pass(700);
+  await settle();
 };
 const word = (words: string, within = ".modal"): string => `[...document.querySelectorAll("${within} button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)})`;
 const asked = (): Promise<string | null> => value(`document.querySelector('.modal[aria-label="Discard changes?"] .modal-body')?.textContent ?? null`);
@@ -31,7 +38,7 @@ const pull = async (): Promise<void> => {
     await pause(16);
   }
   await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await pass(900);
+  await settle(900);
 };
 const newBlob = async (): Promise<void> => {
   await go("/blobs");
@@ -70,7 +77,7 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
     expect(await value(`[...document.querySelectorAll(".drawer .value-row-head[aria-expanded=true] .value-row-name")].map((e) => e.textContent)`)).toEqual(["What it is for"]);
     await press(ROW("Brief"));
     await type(`document.querySelector(".drawer textarea[aria-label=Brief]")`, "Mine.");
-    await pass(700);
+    await settle();
     expect(await value(`document.querySelector(".drawer .sheet-foot").textContent`)).toBe("CancelSave");
     // Shut again, its row says what was typed, and nothing is lost.
     await press(ROW("Brief"));
@@ -96,7 +103,7 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
     await pass(300);
     for (const [name, out] of [["Back", () => value(`(history.back(), true)`)], ["a pull", pull], ["the ×", () => value(`(document.querySelector('.drawer [aria-label="Close"]').click(), true)`)]] as const) {
       await out();
-      await pass(700);
+      await settle();
       expect(await asked(), name).toBe("Name");
       expect(await value(`location.hash`), name).toBe("#/blobs/new");
       expect(Math.round((await box(".drawer")).bottom), `${name}: the sheet back in its place`).toBe(844);
@@ -104,10 +111,10 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
       expect(await value(`document.querySelector(".draft-new input").value`), name).toBe("price-check");
     }
     await value(`(history.back(), true)`);
-    await pass(700);
+    await settle();
     await press(word("Discard changes"));
     await until(`location.hash === "#/blobs" && !document.querySelector(".drawer")`, "gone, back at the list");
-    await pass(600);
+    await settle();
     // None of the sheet's entries is left behind it.
     expect(await value(`location.hash`)).toBe("#/blobs");
     expect(await value(`history.state?.kosLayer ?? null`)).toBe(null);
@@ -127,7 +134,7 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
     await press(`[...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent.startsWith("Delete"))`);
     expect(await value(`document.querySelector(".modal .modal-body").textContent`)).toBe("Delete Price watch? Its thread stays as a chat.");
     await value(`(history.back(), true)`);
-    await pass(700);
+    await settle();
     expect(await value(`[!!document.querySelector(".modal"), !!document.querySelector(".draft-drawer")]`), "Back takes the question alone").toEqual([false, true]);
   }, 60_000);
 
@@ -162,25 +169,125 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
     await until(`!!document.querySelector(".list-row")`, "the list");
     await value(`(() => { const j = window.ANSWERS["/api/crons"].find((c) => !c.name.startsWith("kos.")); location.hash = "#/schedule/" + j.id; return true; })()`);
     await until(`!!${ROW("What to do")}`, "its rows");
-    await pass(700);
+    await settle();
     expect(await value(`document.querySelectorAll(".drawer .value-rows :is(input, textarea)").length`)).toBe(0);
     const foot = await box(".drawer .foot-swap");
     expect(await value(`document.querySelector(".drawer .foot-swap").textContent`)).toMatch(/^(Pause|Resume)Run now$/);
     await press(ROW("What to do"));
     await type(`document.querySelector('.drawer textarea')`, "Mine.");
-    await pass(700);
+    await settle();
     expect(await value(`document.querySelector(".drawer .foot-swap").textContent`)).toBe("CancelSave");
     expect((await box(".drawer .foot-swap")).height).toBe(foot.height);
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 480, deviceScaleFactor: 1, mobile: true });
-    await pass(700);
+    await settle();
     expect((await box(".drawer .foot-swap")).bottom).toBeLessThanOrEqual(480);
     expect((await box(".drawer textarea")).top).toBeLessThan((await box(".drawer .foot-swap")).top);
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     // Its address opened it, so Back asks, and a yes leaves the address.
     await value(`(history.back(), true)`);
-    await pass(700);
+    await settle();
     expect(await asked()).toBe("What to do");
     await press(word("Discard changes"));
     await until(`!document.querySelector(".drawer") && !location.hash.includes("/schedule/")`, "gone");
   }, 90_000);
+
+  it("puts no ring on what the focus moves to after a tap, and one after a key", async () => {
+    await go("/schedule/Weekend%20menu%20post");
+    await until(`!!${ROW("What to do")}`, "its rows");
+    await settle();
+    const tap = async (at: string): Promise<void> => {
+      const p = await value<{ x: number; y: number }>(`(() => { const r = ${at}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p] });
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await settle();
+    };
+    const ring = (): Promise<[string, boolean]> => value(`(() => { const e = document.activeElement, h = e.closest(".value-row-head"); return [h?.querySelector(".value-row-name").textContent ?? e.tagName, !!h && getComputedStyle(h, "::after").borderTopWidth !== "0px"]; })()`);
+    // From a field, which is where Chrome would go on showing it.
+    await tap(ROW("What to do"));
+    await tap(`document.querySelector(".drawer textarea")`);
+    await tap(`[...document.querySelectorAll(".drawer .value-row-head")].at(-1)`);
+    expect(await ring()).toEqual(["Fixed post", false]);
+    await tap(`document.querySelector('.drawer [data-field="Model"] button')`);
+    await tap(`document.querySelectorAll("[role=option]")[1]`);
+    expect((await ring())[1], "a choice made by a tap").toBe(false);
+    for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await pass(200);
+    expect((await ring())[1], "by the keys").toBe(true);
+  }, 60_000);
+
+  it("keeps a time and its words on one line where a schedule's words run over", async () => {
+    await go("/schedule/Weekend%20menu%20post");
+    await until(`!!${ROW("When")}`, "its rows");
+    await press(ROW("When"));
+    await press(`[...document.querySelectorAll(".drawer .sched button")].find((b) => b.textContent === "Every few hours")`);
+    const tops = await value<number[]>(`[...document.querySelector(".drawer .sched-part").children].map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })`);
+    expect(tops).toHaveLength(3);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+  }, 60_000);
+
+  it("asks first whatever the way off the page, stays where told to, and goes there once it is let go", async () => {
+    const ways = [
+      ["⌘K", async () => {
+        await value(`(window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true })), true)`);
+        await until(`!!document.querySelector(".pal-input")`, "the palette");
+        await type(`document.querySelector(".pal-input")`, "Go to Blobs");
+        await pass(500);
+        await value(`([...document.querySelectorAll("[role=option]")].find((o) => /Blobs/.test(o.textContent)).click(), true)`);
+      }],
+      ["a link", () => value(`(() => { const a = document.createElement("a"); a.href = "#/blobs"; document.querySelector(".drawer-body").append(a); a.click(); return true; })()`)],
+      ["an address typed", () => value(`(location.hash = "#/blobs", true)`)],
+    ] as const;
+    for (const [opened, open] of [["by its address", () => go("/schedule/Weekend%20menu%20post")], ["from a project", async () => {
+      await go("/schedule");
+      await press(`[...document.querySelectorAll("button")].find((b) => /New schedule/.test(b.getAttribute("aria-label") ?? b.textContent))`);
+    }]] as const) {
+      for (const [way, out] of ways) {
+        const name = `${way}, opened ${opened}`;
+        await open();
+        const words = opened === "by its address" ? ".drawer textarea" : ".draft-new textarea";
+        if (opened === "by its address") await press(ROW("What to do"));
+        await until(`!!document.querySelector("${words}")`, name);
+        await pass(500);
+        const from = await value<string>(`location.hash`);
+        await type(`document.querySelector("${words}")`, "Mine.");
+        await pass(300);
+        await out();
+        await until(`!!document.querySelector('.modal[aria-label="Discard changes?"]')`, `${name}: asked`);
+        await settle();
+        expect(await value(`location.hash`), name).toBe(from);
+        await press(word("Keep editing"));
+        expect(await value(`document.querySelector("${words}").value`), name).toBe("Mine.");
+        await out();
+        await until(`!!document.querySelector('.modal[aria-label="Discard changes?"]')`, `${name}: asked again`);
+        await settle();
+        await press(word("Discard changes"));
+        await until(`location.hash === "#/blobs" && !document.querySelector(".drawer")`, `${name}: gone there, the sheet with it`);
+      }
+    }
+  }, 180_000);
+
+  it("keeps a schedule opened by its name open once it is renamed, with what is typed", async () => {
+    await go("/schedule/Weekend%20menu%20post");
+    await press(ROW("What to do"));
+    await type(`document.querySelector(".drawer textarea")`, "Mine.");
+    await value(`(() => { const all = window.ANSWERS["/api/crons"]; window.ANSWERS["/api/crons"] = all.map((c) => c.name === "Weekend menu post" ? { ...c, name: "Menu" } : c); document.dispatchEvent(new Event("visibilitychange")); return true; })()`);
+    await until(`document.querySelector(".drawer .sheet-head")?.textContent.includes("Menu")`, "read again");
+    expect(await value(`document.querySelector(".drawer textarea").value`)).toBe("Mine.");
+    expect(await value(`document.body.textContent.includes("No schedule called")`)).toBe(false);
+  }, 60_000);
+
+  it("says a refusal over the buttons once the row it was about has gone", async () => {
+    await go("/schedule");
+    await until(`!!document.querySelector(".list-row")`, "the list");
+    await value(`(() => { const was = window.fetch; const say = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } }); window.fetch = async (at, init) => String(at) === "/api/skills" ? say({ skills: [{ name: "shelf", description: "Reads the shelf", kind: "script", promoted: true, enabled: true }] }) : String(at) === "/api/crons/check" ? say({ error: "Not promoted." }, 400) : was(at, init); location.hash = "#/schedule/Weekend%20menu%20post"; return true; })()`);
+    await press(`[...document.querySelectorAll(".drawer .value-row-head")].find((e) => e.textContent.startsWith("More") && e.textContent.includes("Check first"))`);
+    await press(`document.querySelector('.drawer [data-field="Check first"] button')`);
+    await press(`[...document.querySelectorAll("[role=option]")].find((e) => e.textContent.startsWith("shelf"))`);
+    await press(word("Save", ".drawer"));
+    await until(`document.querySelector('.drawer [data-field="Check first"]')?.textContent.includes("Not promoted.")`, "on its row");
+    expect(await value(`document.querySelector(".drawer .chatcfg-error")`)).toBe(null);
+    await press(ROW("What to do"));
+    await press(word("Fixed steps", ".drawer"));
+    await until(`document.querySelector(".drawer .chatcfg-error")?.textContent === "Not promoted."`, "over the buttons");
+  }, 60_000);
 });
