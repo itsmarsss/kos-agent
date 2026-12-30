@@ -168,7 +168,9 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   row; the column it is in adds nothing under it. Nothing is kept clear of
   the home indicator (`--safe-bottom` is 0, the one number for it; no sheet
   reads the system's inset), and a phone's page ends 12 under its last line.
-  `shellgeometry.chrome.test.ts` holds every foot to it.
+  A message box that ends a column has 16 under it but on a phone
+  (`--box-foot`): its focus ring takes 3 of them. `shellgeometry.chrome.test.ts`
+  holds every foot to its own.
 - **The window's height** is `--window-h` for what fills it (the shell, a
   full page, a drawer, a dim): the dynamic viewport in a tab, the large
   one in an installed app, which has no bars (declared after the tokens'
