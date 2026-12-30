@@ -194,7 +194,7 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
   const hash = (): Promise<string> => value<string>("location.hash");
   const OVERVIEW = `document.querySelectorAll(".project-ov .list-rows-section").length >= 3 && !!${rowOf("job:41")}`;
   // A desk draws cards, a phone tiles.
-  const CARDS = `document.querySelectorAll(".project-card, .project-grid .tile").length >= 3`;
+  const CARDS = `document.querySelectorAll(".project-card, .projects-page .list-row").length >= 3`;
 
   beforeAll(async () => {
     const { build } = await import("esbuild");

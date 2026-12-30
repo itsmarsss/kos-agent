@@ -8,6 +8,7 @@ import { Chips, IconButton, type ChipOption } from "./kit.js";
 import { GroupHead } from "./PageParts.js";
 import { useSheetMode } from "./sheetDrag.js";
 import { motionStill } from "./still.js";
+import { ShortTimes } from "./When.js";
 
 /**
  * One row, one list, one bar over it: the pieces every list page is drawn
@@ -66,6 +67,8 @@ export interface RowProps {
   /** Its menu is open: the row is lit as a pressed one is. */
   held?: boolean;
   size?: RowSize;
+  /** Put away (archived, in the trash): drawn quieter rather than labelled. */
+  quiet?: boolean;
   /** Shown in the pane beside the list. */
   open?: boolean;
   /** Chosen for a bulk verb: the lead becomes a box. */
@@ -185,7 +188,7 @@ export function Row(props: RowProps): ReactElement {
   const said = [props.unread && "unread", chosen && "chosen"].filter(Boolean);
   const name = said.length > 0 && plainName !== undefined ? [plainName, ...said].join(", ") : props.label;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
-  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", props.unread && "is-unread", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", props.unread && "is-unread", props.quiet && "is-quiet", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
     <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
       {props.lead}
@@ -200,7 +203,7 @@ export function Row(props: RowProps): ReactElement {
    */
   const has = (n: ReactNode): boolean => n !== undefined && n !== null && n !== false && n !== "";
   const dot = props.unread && <span className="unread-dot" aria-hidden="true" />;
-  const time = phone && dot ? <>{dot}{props.time}</> : props.time;
+  const time = phone && has(props.time) ? <ShortTimes.Provider value>{dot}{props.time}</ShortTimes.Provider> : phone && dot ? dot : props.time;
   const lined = phone && size === "two";
   const endsId = useId();
   const atEnd = phone && size === "one" && props.action === undefined && (has(props.time) || has(props.status));

@@ -19,7 +19,7 @@ const CHAT = "/chats/primary%3Aowner";
 const CONFIGURE = `(async () => { document.querySelector(".chat-head .hold-more")?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click(); })()`;
 
 /** Where a page's own content begins: its first row, card, message, section or heading. */
-const CONTENT = "[data-row-id], [data-row-main], .list-rows, article, section, h2, .group-head, .turn, .settings-card, .chats-streams, .cal-allday, .tile";
+const CONTENT = "[data-row-id], [data-row-main], .list-rows, article, section, h2, .group-head, .turn, .settings-card, .chats-streams, .cal-allday";
 
 interface Lies {
   top: number;

@@ -195,21 +195,26 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   them, so each piece keeps its own there. A chat's thread and composer sit
   2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
   stay 44 and words their size.
-- **Phone: rows and tiles.** Under 640 px a page is built from two
-  surfaces and nothing else. A ROW has no fill and one hairline from its
-  words to the gutter; it is 64 high (52 with one line) and ends in one
-  stack, centred on the row: its state, and its time under it (either
-  alone sits on the row's middle). The time is never cut: the words give
-  way. Never a ⋯ or a column of icons. An item in Settings (an account, a
+- **Phone: rows.** Under 640 px a page is built from one surface, the
+  row, whatever it lists: a chat, a project, a build, an artifact, a file,
+  a secret, a tab of Settings. It has no fill and one hairline from its
+  words to the gutter; it is 64 high (52 with one line). Its lead is one
+  32 px plate, the kind's icon on its tone's tint, or a face or a
+  project's mark in its place, so words start on one line down every page.
+  Its first line is the name and when, its second what it is and its
+  state. How long ago is an age alone ("5h"), as in the chats. The time is
+  never cut: the words give way. Never a ⋯ or a column of icons. An item in Settings (an account, a
   device) is the same row: mark, name on one line, one meta line, state at
-  the end, at most one note line; a tap or a long press opens its verbs. A TILE is for something rich (a project,
-  a build, an artifact, an ask): `--panel`, `--r-lg`, 14 inside, 12 apart,
-  no rule inside, three lines at most. A state's fill (open, held, chosen)
+  the end, at most one note line; a tap or a long press opens its verbs. The
+  one box is an ask, which the owner answers: `--panel`, `--r-lg`, 14
+  inside. A page's sub-pages are one segmented row under the bar
+  (`FilterBar`), its filters one row of chips, and there is no third row
+  of controls: a sort, a layer and a way elsewhere are in the bar's ⋯. A state's fill (open, held, chosen)
   is inset 8 from the window's edges and rounded (`--r-md`): never a
   square slab cut off by the screen. One gutter, 16, for the bar, the
   content, a sheet and the composer. Groups read as groups: 24 over a
   group's caps head, 8 under it. Four sizes of type (12 a caps head, 13 a
-  meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
+  meta line, 15 body, 16 a row's title; 13 is the floor in a
   row). A count is state and shows (a group's, a tab's, a chip's); only one a page marks as the very figure it already says, beside its title or on the chosen chip, is left out (a group that is the whole list, All with nothing narrowing it), by the page's own numbers and never by position; a filter chip with nothing
   in it is not drawn; an empty list is one short line and one action at
   most. Settings are labels and controls (see Copy): no rule hides a
@@ -236,8 +241,8 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
 - **Long press.** A tap opens; a finger held 500 ms opens the row's menu,
   a sheet from the foot on a phone (Menu, below) and at the finger on
   anything wider: Open, the row's verbs, Select where rows can be chosen,
-  what destroys last in red after a rule. The row stays lit behind it. Every list row and tile with a
-  verb has one, by the same handlers its desk buttons call, and so has a
+  what destroys last in red after a rule. The row stays lit behind it. Every list row with a
+  verb has one, by the same handlers its desk buttons call, one without has neither the menu nor the lit row, and so has a
   chat's message ([A message's menu](#a-messages-menu)); the calendar's
   grid and the page bar's back do not. A keyboard and a
   screen reader reach it by the row's "More" button, in the Tab order and

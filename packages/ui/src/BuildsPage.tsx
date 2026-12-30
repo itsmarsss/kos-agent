@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
-import { Chips, EmptyState, heldItems, HoldMore, listItem, NewButton, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode, Leaves, useOverHost } from "@kos/kit";
+import { Chips, CodeIcon, EmptyState, heldItems, listItem, NewButton, PageBar, Pill, Row, RowsLoading, SheetFoot, useHeldMenu, type HeldMenu, type Tone, useSheetMode, Leaves, useOverHost } from "@kos/kit";
 
 import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
@@ -33,6 +33,9 @@ const LABEL: Record<string, string> = {
   stopped: "stopped",
 };
 
+/** A state as a phone's row says it, a word of its own: "Working". */
+const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+
 function elapsed(from: number, to: number): string {
   const secs = Math.max(0, Math.round((to - from) / 1000));
   if (secs < 60) return `${secs}s`;
@@ -50,7 +53,7 @@ function Build({
   onForget,
   held,
 }: {
-  /** On a phone: the list's held menu, and the build is drawn as the kit's tile, its verbs in that menu. */
+  /** On a phone: the list's held menu, and the build is drawn as the kit's row, its verbs in that menu. */
   held?: HeldMenu | undefined;
   build: BuildRecord;
   onStop: (id: number) => void;
@@ -74,19 +77,18 @@ function Build({
     const doing = build.phase && build.phase.phase !== "idle" && live ? `${build.phase.tool ? `preparing ${build.phase.tool}` : build.phase.phase}…` : undefined;
     const quiet = build.quietFor ? `No output for ${Math.round(build.quietFor / 60000)}m` : undefined;
     return (
-      <Tile
+      <Row
         id={String(build.id)}
         title={build.dir}
-        onOpen={() => onOpen(build.id)}
-        held={held.held === String(build.id)}
-        className={`build-tile build-tile--${build.status}`}
-        lead={<span className="build-tile-dot" data-tone={TONE[build.status] ?? "muted"} aria-hidden="true" />}
-        meta={[LABEL[build.status] ?? build.status, build.askedFor > 0 && `asked ${build.askedFor}×`]}
+        size="two"
+        lead={<CodeIcon size={15} />}
+        tone="muted"
+        meta={[quiet ? <span key="quiet" className="build-row-quiet">{quiet}</span> : (doing ?? build.latest), build.askedFor > 0 && `asked ${build.askedFor}×`]}
+        status={<Pill tone={TONE[build.status] ?? "muted"}>{capital(LABEL[build.status] ?? build.status)}</Pill>}
         time={elapsed(build.startedAt, build.endedAt ?? now)}
-        {...(quiet ? { note: <span>{quiet}</span>, tone: "warn" as const } : (doing ?? build.latest) ? { note: <span>{doing ?? build.latest}</span> } : {})}
-      >
-        <HoldMore id={String(build.id)} name={build.dir} menu={held} />
-      </Tile>
+        onOpen={() => onOpen(build.id)}
+        {...held.row(String(build.id))}
+      />
     );
   }
   return (
@@ -254,7 +256,7 @@ export function BuildsPage({
     setDraft({ dir: b.dir, task: b.task });
     setStarting(true);
   };
-  // A phone's builds are tiles: what the card's four buttons do is a long press away, by the same calls.
+  // A phone's builds are rows: what the card's four buttons do is a long press away, by the same calls.
   const phone = useSheetMode();
   const held = useHeldMenu((id) => {
     const b = builds?.find((each) => String(each.id) === id);
@@ -362,7 +364,7 @@ export function BuildsPage({
       )}
 
       {/* Where the builds will be while they are read, never a blank page. */}
-      {builds === null && !error && <EmptyState loading />}
+      {builds === null && !error && (phone ? <RowsLoading label="Builds" /> : <EmptyState loading />)}
       {builds && builds.length === 0 && (
         <EmptyState title="Nothing running" />
       )}
@@ -372,7 +374,7 @@ export function BuildsPage({
       )}
 
       {phone ? (
-        <ul className="builds-list tiles" {...held.area}>
+        <ul className="list-rows">
           {builds?.map((b) => (
             <Build key={b.id} build={b} held={held} onStop={(id) => act(api.stopBuild(id))} onInterrupt={(id) => act(api.interruptBuild(id))} onOpen={setReading} onAgain={again} onForget={(id) => act(api.forgetBuild(id))} />
           ))}

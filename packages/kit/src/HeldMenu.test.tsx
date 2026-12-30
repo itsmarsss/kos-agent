@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { heldItems, HoldMore, useHeldMenu } from "./HeldMenu.js";
-import { Tile } from "./Tile.js";
+import { Row } from "./List.js";
 
 afterEach(cleanup);
 
@@ -22,11 +22,18 @@ function Page({ open, verb }: { open: () => void; verb: () => void }): ReactElem
   const held = useHeldMenu((id) => (id === "none" ? undefined : { label: id, items: heldItems([{ label: "Open", act: open }, { label: "Rename", act: verb }]) }));
   return (
     <div>
-      <ul className="tiles" {...held.area}>
-        <Tile id="a" title="Alpha" onOpen={open} held={held.held === "a"}>
+      <ul {...held.area}>
+        <li data-hold-id="a" className={held.held === "a" ? "is-held" : undefined}>
+          <button type="button" data-row-main="" onClick={open}>
+            Alpha
+          </button>
           <HoldMore id="a" name="Alpha" menu={held} />
-        </Tile>
-        <Tile id="none" title="No verbs" onOpen={open} />
+        </li>
+        <li data-hold-id="none">
+          <button type="button" data-row-main="" onClick={open}>
+            No verbs
+          </button>
+        </li>
       </ul>
       {held.menu}
     </div>
@@ -34,20 +41,20 @@ function Page({ open, verb }: { open: () => void; verb: () => void }): ReactElem
 }
 
 describe("useHeldMenu", () => {
-  it("opens the tile's menu on a finger's long press, and a tap still opens the tile", () => {
+  it("opens a row's menu on a finger's long press, and a tap still opens the row", () => {
     vi.useFakeTimers();
     try {
       const open = vi.fn();
       const verb = vi.fn();
       const { container } = render(<Page open={open} verb={verb} />);
-      const main = container.querySelector('[data-row-id="a"] [data-row-main]')!;
+      const main = container.querySelector('[data-hold-id="a"] [data-row-main]')!;
       fireEvent.click(main);
       expect(open).toHaveBeenCalledTimes(1);
       fireEvent.pointerDown(main, { pointerType: "touch", clientX: 20, clientY: 30 });
       act(() => void vi.advanceTimersByTime(600));
       expect(screen.getByRole("menu")).toBeTruthy();
       expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Open", "Rename"]);
-      expect(container.querySelector('[data-row-id="a"]')?.classList.contains("is-held")).toBe(true);
+      expect(container.querySelector('[data-hold-id="a"]')?.classList.contains("is-held")).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -57,10 +64,10 @@ describe("useHeldMenu", () => {
     vi.useFakeTimers();
     try {
       const { container } = render(<Page open={() => undefined} verb={() => undefined} />);
-      fireEvent.pointerDown(container.querySelector('[data-row-id="none"] [data-row-main]')!, { pointerType: "touch", clientX: 20, clientY: 30 });
+      fireEvent.pointerDown(container.querySelector('[data-hold-id="none"] [data-row-main]')!, { pointerType: "touch", clientX: 20, clientY: 30 });
       act(() => void vi.advanceTimersByTime(600));
       expect(screen.queryByRole("menu")).toBeNull();
-      const main = container.querySelector('[data-row-id="a"] [data-row-main]')!;
+      const main = container.querySelector('[data-hold-id="a"] [data-row-main]')!;
       fireEvent.pointerDown(main, { pointerType: "touch", clientX: 20, clientY: 30 });
       fireEvent.pointerMove(main, { pointerType: "touch", clientX: 20, clientY: 60 });
       act(() => void vi.advanceTimersByTime(600));
@@ -117,5 +124,38 @@ describe("useHeldMenu", () => {
     rerender(<Vanishing there={false} />);
     rerender(<Vanishing there />);
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+describe("a Row with a held menu", () => {
+  it("has a long press and a More only where its menu holds something", () => {
+    function Rows(): ReactElement {
+      const held = useHeldMenu((id) => ({ label: id, items: id === "a" ? [{ label: "Open", act: () => undefined }] : [] }));
+      return (
+        <ul>
+          <Row id="a" title="Alpha" onOpen={() => undefined} {...held.row("a")} />
+          <Row id="b" title="Beta" onOpen={() => undefined} {...held.row("b")} />
+          {held.menu}
+        </ul>
+      );
+    }
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<Rows />);
+      const row = (id: string): Element => container.querySelector(`[data-row-id="${id}"]`)!;
+      expect([row("a").hasAttribute("data-row-hold"), row("b").hasAttribute("data-row-hold")]).toEqual([true, false]);
+      const press = (id: string): void => {
+        fireEvent.pointerDown(row(id).querySelector("[data-row-main]")!, { pointerType: "touch", clientX: 20, clientY: 30 });
+        act(() => void vi.advanceTimersByTime(600));
+      };
+      press("b");
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(row("b").className).not.toContain("is-held");
+      press("a");
+      expect(screen.getByRole("menu")).toBeTruthy();
+      expect(row("a").className).toContain("is-held");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

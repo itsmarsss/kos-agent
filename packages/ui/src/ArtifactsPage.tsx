@@ -1,4 +1,4 @@
-import { type ChipOption, Chips, Count, EmptyState, Face, heldItems, HoldMore, NavIcon, NotFound, NewButton, PageBar, Skeleton, Tile, useHeldMenu, useSheetMode, When, type HeldMenu, Leaves } from "@kos/kit";
+import { ChipBar, type ChipOption, Chips, Count, EmptyState, Face, GroupHead, heldItems, Menu, NavIcon, NotFound, NewButton, PageBar, Row, RowsLoading, Skeleton, useHeldMenu, useSheetMode, When, type HeldMenu, Leaves } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 import { AnimatePresence } from "motion/react";
@@ -135,25 +135,28 @@ export function ArtifactThumb({ a, theme }: { a: ArtifactSummary; theme: "light"
 }
 
 /**
- * One artifact on a phone: the kit's tile, its capture small in the lead's
- * place, the title, one line of kind, owner and when. No ⋯ on it: its verbs
- * are a long press away (`held`, the gallery's menu).
+ * One artifact on a phone: the kit's row, its kind's mark, the title and when,
+ * then one line of kind and owner. No ⋯ on it: its verbs are a long press away
+ * (`held`, the gallery's menu).
  */
-export function ArtifactTile({ a, projects, theme, onOpen, held }: { a: ArtifactSummary; projects?: Project[] | undefined; theme: "light" | "dark"; onOpen: () => void; held: HeldMenu }): ReactElement {
+function ArtifactRow({ a, projects, onOpen, held }: { a: ArtifactSummary; projects: Project[]; onOpen: () => void; held: HeldMenu }): ReactElement {
   return (
-    <Tile
+    <Row
       id={a.id}
       title={a.title}
-      onOpen={onOpen}
-      held={held.held === a.id}
-      quiet={a.trashedAt !== undefined}
-      className="artifact-tile"
-      lead={<ArtifactThumb a={a} theme={theme} />}
-      meta={[kindWord(a), projects && <span className="artifact-card-owner"><OwnerMark record={a} projects={projects} /></span>]}
+      size="two"
+      lead={<NavIcon name={a.artifactKind} />}
+      tone="muted"
+      meta={[
+        kindWord(a),
+        <span key="owner" className="artifact-row-owner">
+          <OwnerMark record={a} projects={projects} />
+        </span>,
+      ]}
       time={<When at={a.trashedAt ?? a.updatedAt} />}
-    >
-      <HoldMore id={a.id} name={a.title} menu={held} />
-    </Tile>
+      onOpen={onOpen}
+      {...held.row(a.id)}
+    />
   );
 }
 
@@ -176,10 +179,10 @@ function WidgetOutlineThumb({ outline }: { outline: WidgetOutline[] }): ReactEle
   );
 }
 
-function CardGrid({ items, label, tiles, children }: { items: ArtifactSummary[]; label: string; /** A phone: the cards are tiles (each its own item), and a long press on one is the list's to hear. */ tiles?: HeldMenu["area"] | undefined; children: (a: ArtifactSummary) => ReactElement }): ReactElement {
-  if (tiles)
+function CardGrid({ items, label, rows, children }: { items: ArtifactSummary[]; label: string; /** A phone: the kit's rows, each its own item. */ rows: boolean; children: (a: ArtifactSummary) => ReactElement }): ReactElement {
+  if (rows)
     return (
-      <ul className="tiles arrive" aria-label={label} {...tiles}>
+      <ul className="list-rows arrive" aria-label={label}>
         {items.map(children)}
       </ul>
     );
@@ -232,6 +235,8 @@ export function ArtifactsPage({
   const [query, setQuery] = useState("");
   const [grouping, setGrouping] = useState<Grouping>("recent");
   const [making, setMaking] = useState(false);
+  /** A phone's sheet of owners, asked for from the bar's ⋯. */
+  const [picking, setPicking] = useState(false);
   const bySlug = useMemo(() => new Map(projects.map((p) => [p.slug, p])), [projects]);
 
   useEffect(() => {
@@ -347,7 +352,7 @@ export function ArtifactsPage({
     setProject(ALL_PROJECTS);
     setQuery("");
   };
-  // A phone: tiles, and what a card's ⋯ holds is a long press away, the same items by the same calls.
+  // A phone: rows, and what a card's ⋯ holds is a long press away, the same items by the same calls.
   const phone = useSheetMode();
   const held = useHeldMenu((id) => {
     const a = (source ?? []).find((each) => each.id === id);
@@ -363,7 +368,7 @@ export function ArtifactsPage({
     };
   });
   const card = (a: ArtifactSummary): ReactElement =>
-    phone ? <ArtifactTile key={a.id} a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} held={held} /> : <ArtifactCard a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} menu={ops.items(a)} />;
+    phone ? <ArtifactRow key={a.id} a={a} projects={projects} onOpen={() => onOpen(a.id)} held={held} /> : <ArtifactCard a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} menu={ops.items(a)} />;
   const show = (next: View): void => {
     if (onView) return onView(next);
     setView(next);
@@ -384,12 +389,23 @@ export function ArtifactsPage({
     <div className={inTrash ? "artifacts is-trash" : "artifacts"}>
       <PageBar
         title={inTrash ? "Trash" : "Artifacts"}
-        {...(inTrash ? { crumbs: [{ label: "Artifacts", href: "#/artifacts", onClick: () => show("all") }], ...(back ? { back } : {}) } : {})}
-        {...(source ? { count: source.length } : {})}
+        {...(inTrash ? { crumbs: [{ label: "Artifacts", href: "#/artifacts", onClick: () => show("all") }], ...(back ? { back } : phone ? { back: { label: "Back to Artifacts", onBack: () => show("all") } } : {}) } : {})}
+        // A phone counts what there is: none is what the page itself says.
+        {...(source && (!phone || source.length > 0) ? { count: source.length } : {})}
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
         primary={!inTrash && newArtifact}
+        {...(phone && !inTrash
+          ? {
+              menu: [
+                ...(source && source.length > 0 ? [{ label: "By project", act: () => setGrouping((g) => (g === "project" ? "recent" : "project")), checked: grouping === "project", toggle: true }] : []),
+                ...(owners.length > 2 ? [{ label: "One project…", act: () => setPicking(true) }] : []),
+                { label: "Trash", act: () => show("trash") },
+              ],
+            }
+          : {})}
       />
+      <Menu open={picking} onClose={() => setPicking(false)} label="One project" at={{ x: 0, y: 0 }} items={owners.map((o) => ({ id: o.value, label: o.label, act: () => setProject(o.value), checked: o.value === project }))} />
       {trashed && !inTrash && (
         <div className="ops-alert artifact-preview" role="status">
           <span>“{trashed.title}” is in the trash.</span>
@@ -403,7 +419,19 @@ export function ArtifactsPage({
           </span>
         </div>
       )}
-      {((source && source.length > 0) || !inTrash) && (
+      {phone && source && source.length > 0 && <ChipBar options={kinds} value={kind} onChange={setKind} label="Kind" />}
+      {/* Narrowed to one owner, a phone says whose under the chips, and All is the way back. */}
+      {phone && project !== ALL_PROJECTS && (
+        <GroupHead
+          title={owners.find((o) => o.value === project)?.label ?? project}
+          action={
+            <button type="button" className="link" onClick={() => setProject(ALL_PROJECTS)}>
+              All
+            </button>
+          }
+        />
+      )}
+      {!phone && ((source && source.length > 0) || !inTrash) && (
         <div className="artifacts-bar" data-heads="" role="toolbar" aria-label="Filters">
           {source && source.length > 0 && <Chips options={kinds} selected={kind} onChoose={setKind} label="Kind" small scroll />}
           <div className="artifacts-bar-end">
@@ -424,7 +452,8 @@ export function ArtifactsPage({
           {error}
         </p>
       )}
-      {!source && !error && (
+      {!source && !error && phone && <RowsLoading label="Artifacts" />}
+      {!source && !error && !phone && (
         <ul className="artifact-grid" aria-label="Loading artifacts" aria-busy="true">
           {Array.from({ length: SKELETONS }, (_, i) => (
             <li key={i}>
@@ -447,7 +476,7 @@ export function ArtifactsPage({
         ))}
       {source && source.length > 0 && shown.length === 0 && <EmptyState query={{ noun: inTrash ? "items in the trash" : "artifacts", onClear: clearFilters }} />}
       {shown.length > 0 && inTrash && phone && (
-        <CardGrid items={shown} label="Trash" tiles={held.area}>
+        <CardGrid items={shown} label="Trash" rows>
           {card}
         </CardGrid>
       )}
@@ -455,7 +484,7 @@ export function ArtifactsPage({
         <TrashList items={shown} theme={theme} ops={ops} kindOf={kindWord} owner={(a) => <OwnerMark record={a} projects={projects} />} onOpen={onOpen} />
       )}
       {shown.length > 0 && !inTrash && grouping === "recent" && (
-        <CardGrid items={shown} label="Artifacts" tiles={phone ? held.area : undefined}>
+        <CardGrid items={shown} label="Artifacts" rows={phone}>
           {card}
         </CardGrid>
       )}
@@ -467,7 +496,7 @@ export function ArtifactsPage({
                 {ownerName(items[0]!, projects)}
                 <Count n={items.length} said={items.length === shown.length} />
               </h2>
-              <CardGrid items={items} label={ownerName(items[0]!, projects)} tiles={phone ? held.area : undefined}>
+              <CardGrid items={items} label={ownerName(items[0]!, projects)} rows={phone}>
                 {card}
               </CardGrid>
             </section>

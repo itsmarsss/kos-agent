@@ -1478,8 +1478,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 .artifacts-bar :is(.chips button, .sel-button, .btn, .know-search) { height: var(--control-h-sm); box-sizing: border-box; }
 
 /* A page's tabs (PageTabs): a line under the head, the open one underlined
-   in the accent. Chips are for filtering a list; these change the page.
-   Memory's tablist and Runs' links are the one row. */
+   in the accent. Chips are for filtering a list; these change the page. */
 .page-tabs { display: flex; gap: 0.25rem; min-width: 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
 .page-tabs::-webkit-scrollbar { display: none; }
 .page-tab {
@@ -1503,7 +1502,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   transition: color var(--hover), border-color var(--hover);
 }
 .page-tab:hover { color: var(--text); }
-.page-tab:is([aria-selected="true"], [aria-current="page"]) { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.page-tab[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
 .page-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 
 /* A page's search (the kit's SearchField), wherever the page keeps it. */
@@ -3221,14 +3220,14 @@ li:hover .chats-more,
    when it last moved. */
 .projects-page { min-width: 0; }
 .projects-group { display: flex; flex-direction: column; gap: var(--group-head-gap, 6px); }
-/* A phone's projects are the kit's tiles (kit.css, a phone): the mark at the row lead's size, a group's head 8 over its tiles and 24 under the last group. */
-.project-tile-mark.hero-mark--sm { width: 32px; height: 32px; border-radius: var(--r-sm); }
+/* A phone's projects are the kit's rows: the mark is the row's plate. */
+.project-row-mark.hero-mark--sm { width: 32px; height: 32px; border-radius: var(--r-sm); }
 @media (max-width: 640px) {
   .projects-group + .projects-group { margin-top: 8px; }
 }
 .projects-group-head { display: flex; align-items: center; gap: 0.4rem; }
 /* As many columns as fit at 280 px, never more than the largest group's cards (--cards), so they reach the right edge at any width and every group is on one grid. */
-.project-grid { --gap: var(--tile-gap, 12px); display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(max(min(280px, 100%), (100% - (var(--cards, 1) - 1) * var(--gap)) / var(--cards, 1)), 1fr)); list-style: none; margin: 0; padding: 0; }
+.project-grid { --gap: 12px; display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(max(min(280px, 100%), (100% - (var(--cards, 1) - 1) * var(--gap)) / var(--cards, 1)), 1fr)); list-style: none; margin: 0; padding: 0; }
 /* The card whose details the pane shows, as an open row is marked. */
 .project-card.is-open { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .project-status { min-width: 8.5rem; }
@@ -4308,14 +4307,6 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
   .term-input { padding: 6px var(--page-gutter) calc(6px + var(--safe-bottom, 0px)); }
   .term-input input { min-height: var(--tap, 44px); font-size: var(--tap-text); }
 }
-/* A phone's builds are the kit's tiles: the state as a dot in the lead's place, the last line of output as the note. */
-.build-tile-dot { width: 10px; height: 10px; margin: 6px 0 0; border-radius: 50%; background: var(--faint); }
-.build-tile-dot[data-tone="ok"] { background: var(--ok); }
-.build-tile-dot[data-tone="warn"] { background: var(--warn); }
-.build-tile-dot[data-tone="danger"] { background: var(--danger); }
-.build-tile-dot[data-tone="accent"] { background: var(--accent); }
-.build-tile .tile-title { font-family: var(--mono); font-size: var(--text-md); }
-.build-tile .tile-note { font-family: var(--mono); }
 .agent-asked { margin: 0; padding-left: 1.35rem; color: var(--warn); font-size: var(--text-sm); }
 
 .agent-quiet {
@@ -5189,9 +5180,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
     /* A row: two lines, one line. */
     --row-h: 64px;
     --row-h-one: 52px;
-    /* A tile: its inset, the room between two. */
-    --tile-pad: 14px;
-    --tile-gap: 12px;
+    /* An ask's inset, the one card. */
+    --ask-pad: 14px;
     /* A state's fill: how far in from the window's edges, and its corner. */
     --fill-inset: 8px;
     /* A phone's type: four sizes on a screen, nothing read under 13 (docs/design.md, Phone). */
@@ -6532,16 +6522,11 @@ html.has-presenter { overflow: hidden; }
 .artifacts-trash svg { width: 15px; height: 15px; }
 .artifacts-bar-end .artifacts-trash { margin-left: 4px; position: relative; }
 .artifacts-bar-end .artifacts-trash::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; border-left: 1px solid var(--line); }
-/* A phone's gallery: tiles (kit.css), each artifact's capture small in the lead's place; its filters over them with no rule under. */
-.artifact-tile .artifact-thumb { width: 56px; height: 42px; aspect-ratio: auto; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; }
-.artifact-tile .artifact-thumb:has(img) { padding: 0; }
-.artifact-tile .artifact-thumb img { border-radius: 0; }
-.artifact-tile .artifact-thumb-mark svg { width: 20px; height: 20px; }
-.artifact-tile .tile-words { align-self: center; }
-.artifact-tile .artifact-card-owner { display: inline; }
-.artifact-tile .artifact-card-owner::before { content: none; }
+/* A phone's row says whose in its line, the mark sat in the words. */
+.artifact-row-owner .artifact-card-owner { display: inline; }
+.artifact-row-owner .artifact-card-owner::before { content: none; }
+.artifact-row-owner .project-mark { display: inline-grid; margin-right: 5px; vertical-align: 1px; }
 @media (max-width: 640px) {
-  .artifacts-bar { border-bottom: 0; padding-bottom: 4px; }
   .artifact-groups { gap: 24px; }
   .artifact-group { gap: 8px; }
 }
@@ -8001,9 +7986,8 @@ img.ov-shape { object-fit: fill; }
   .modal, .modal--sm { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 1.5rem); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: var(--safe-bottom, 0px); box-sizing: border-box; }
 }
 
-/* A phone's builds are tiles, the tiles' gap apart; a claim's key in its row is the meta line's size. */
+/* A claim's key in its row is the meta line's size. */
 @media (max-width: 640px) {
-  .builds-list.tiles { gap: var(--tile-gap, 12px); }
   /* Memory's tabs, filters and subject: rows with a finger's room between them. */
   .mem .list-filter-bar { row-gap: 16px; }
   .list-row .mem-row-key { font-size: var(--text-sm); }
