@@ -227,9 +227,9 @@ folder of yours and name it in the entry's `MEMORY_FILE_PATH`.
 Nothing asks anew unless you let one outside.
 
 By hand: run the script again with the new `--ref` (it moves the checkout
-and rebuilds, keeping the image KOS runs as `kos:previous`; the image that
-was `kos:previous` before waits as `kos:replaced` and goes once the new one
-starts, and a build that fails leaves the names as they were), then
+and rebuilds, keeping the image KOS answers on as `kos:previous`; the image
+that was `kos:previous` before waits as `kos:replaced` and goes once the new
+one starts, and a build that fails puts back the names that run moved), then
 `kosc up -d` when no chat is mid-turn. It builds when `kos:local` is not
 this commit's image, by the image's own label
 (`org.opencontainers.image.revision`) as well as `/srv/kos/.built-commit`:
@@ -434,7 +434,7 @@ What it does, each time it runs:
   nothing uses it, or kept as `kos:in-use` while KOS's container is still on
   it (Docker refuses to take the last name of an image a container uses)
   and dropped once the container has left it. `setup.sh` follows the
-  same rule, without the health check. A `kos:before-build` left by an
+  same rule by the health of KOS's container, asked for once. A `kos:before-build` left by an
   update that died is put back on `kos:local` by the next one. Once KOS
   runs well on the new image, the image that was `kos:previous` before
   goes, so images do not pile up (on the containerd store it went with its
