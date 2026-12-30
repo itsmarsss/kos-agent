@@ -20,6 +20,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
   resetReach();
   window.matchMedia = ((q: string) => ({ matches: /max-width: (640|860)px/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
+  const real = performance.now.bind(performance);
+  vi.spyOn(performance, "now").mockImplementation(() => real() + ahead);
   vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: [] }) as never);
   vi.spyOn(api, "message").mockResolvedValue({} as Awaited<ReturnType<typeof api.message>>);
   vi.spyOn(api, "conversations").mockResolvedValue([...CHATS, chat("old", { title: "Old lamp", archived: true })]);
@@ -32,6 +34,15 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.matchMedia = wide;
 });
+
+/**
+ * The page's clock put forward past the time a control must stand to take a
+ * press, not waited out: each wait was real, and a test of several ran past
+ * its five seconds beside the whole suite. What a test cut off there had still
+ * to do then ran on into the ones after it.
+ */
+let ahead = 0;
+const settle = (): Promise<void> => act(async () => void (ahead += BOX_SETTLE_MS + 50));
 
 const chat = (id: string, over: Partial<Conversation> = {}): Conversation => ({ id, userId: "owner", title: id, channel: null, createdAt: 1, updatedAt: 1, archived: false, brief: null, toolAllow: null, projectSlug: null, kind: "chat", activity: "idle", ...over });
 const KOS = chat("primary:owner", { kind: "orchestrator", title: "KOS" });
@@ -177,7 +188,7 @@ describe("Archived", () => {
 describe("New chat", () => {
   /** Send, once it has stood long enough to take a press. */
   const send = async (): Promise<void> => {
-    await act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
   };
   const field = (): HTMLTextAreaElement => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "New chat" });
@@ -246,18 +257,17 @@ describe("what New chat sends", () => {
   const type = (words: string): void => void fireEvent.change(field(), { target: { value: words } });
   /** Enter does not send on a phone; Send does, once it has stood long enough to take a press. */
   const send = async (): Promise<void> => {
-    await act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
+    await settle();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send" })));
   };
   const say = async (words: string): Promise<void> => {
-    await act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
+    await settle();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Talk to KOS" })));
     await act(() => Heard.last.say(words));
   };
   /** A mode, from the box's plus, and the sheet shut again. */
   const pickAuto = (): Promise<void> => pick("Auto");
   const pick = async (name: string): Promise<void> => {
-    const settle = () => act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
     await settle();
     // In Auto the chip in the box opens it, and the plus no longer offers it.
     const chip = screen.queryByRole("button", { name: /^Mode and model: Auto/ });
@@ -287,7 +297,7 @@ describe("what New chat sends", () => {
     expect(mode.mock.calls.map(([id, to]) => [id, to.mode])).toEqual([["c-new", "auto"]]);
   });
 
-  it("never sets it on KOS's own chat: not for a command that goes there, nor picked under Ask KOS", async () => {
+  it("never sets it on KOS's own chat for a command that goes there", async () => {
     make();
     const mode = vi.spyOn(api, "setChatMode").mockResolvedValue({} as never);
     page({ composing: true });
@@ -295,7 +305,11 @@ describe("what New chat sends", () => {
     type("/status");
     await send();
     await waitFor(() => expect(sent()).toEqual([["/status", "primary:owner", false]]));
-    cleanup();
+    expect(mode).not.toHaveBeenCalled();
+  });
+
+  it("sets none picked under Ask KOS", async () => {
+    const mode = modes();
     page({ composing: true });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
     await pickAuto();
@@ -413,10 +427,10 @@ describe("what New chat sends", () => {
     expect(mode.mock.calls.map(([id, to]) => [id, to.mode])).toEqual([["c-new", "auto"], ["c-new", "ask"]]);
   });
 
-  it("gives a change to the chat it made, opened and not listed yet, and none to KOS's own", async () => {
+  it("gives a change to the chat it made, opened and not listed yet", async () => {
     const mode = modes();
     make();
-    const listed = vi.mocked(api.conversations).mockReturnValue(new Promise(() => undefined));
+    vi.mocked(api.conversations).mockReturnValue(new Promise(() => undefined));
     const { again, onOpen } = page({ composing: true });
     onOpen.mockImplementation((id: string) => again({ composing: false, activeId: id }));
     await pickAuto();
@@ -425,9 +439,10 @@ describe("what New chat sends", () => {
     await waitFor(() => expect(onOpen).toHaveBeenCalled());
     await pick("Ask");
     expect(mode.mock.calls.map(([id, to]) => [id, to.mode])).toEqual([["c-new", "auto"], ["c-new", "ask"]]);
-    cleanup();
-    mode.mockClear();
-    listed.mockResolvedValue(CHATS);
+  });
+
+  it("gives none to KOS's own, opened from there and not listed yet", async () => {
+    const mode = modes();
     const kos = page({ composing: true, conversations: CHATS.slice(1) });
     kos.onOpen.mockImplementation((id: string) => kos.again({ composing: false, activeId: id }));
     type("/status");
@@ -655,6 +670,15 @@ describe("what New chat sends", () => {
     expect(onAside).toHaveBeenCalledWith("what is on today");
     expect(field().value).toBe("");
     expect(screen.getByRole("button", { name: "Remove notes.md" })).toBeTruthy();
+  });
+});
+
+describe("what is over the page", () => {
+  it("opens Hand off from a row, with no chat open", async () => {
+    page();
+    hold("Trains");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hand off…" }));
+    expect(await screen.findByRole("dialog", { name: "Hand off “Trains”" })).toBeTruthy();
   });
 });
 
