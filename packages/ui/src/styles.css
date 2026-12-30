@@ -8031,7 +8031,8 @@ img.ov-shape { object-fit: fill; }
   .artifacts > .list-filter-bar { margin-bottom: 0; }
   .artifacts > .list-filter-bar:has(+ ul) { margin-bottom: -16px; }
   /* Settings' tabs: the first group close under them, as rows are under a page's. */
-  .set-pane > .list-filter-bar { margin: -4px 0 -12px; }
+  .set-pane { gap: 8px; }
+  .set-pane > .list-filter-bar { margin: -4px 0; }
   .builds > .list-filter-bar--pages { min-height: 0; margin-bottom: calc(var(--stack-gap) - var(--stack)); }
   /* The range's chips one filter gap over the figures: the column's gap is already under the bar, and a chip's face ends 4 px inside its finger box. */
   .usage-range-row { margin: -4px 0 calc(var(--filter-row-gap, 16px) - var(--stack-gap)); }
