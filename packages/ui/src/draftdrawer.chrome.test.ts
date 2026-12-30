@@ -130,4 +130,57 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
     await pass(700);
     expect(await value(`[!!document.querySelector(".modal"), !!document.querySelector(".draft-drawer")]`), "Back takes the question alone").toEqual([false, true]);
   }, 60_000);
+
+  it("keeps its ⋯ and its head as it goes", async () => {
+    await editBlob();
+    const way = await page.during<[boolean, boolean]>(`document.querySelector('.drawer [aria-label="Close"]').click()`, `(() => { const d = document.querySelector(".draft-drawer"); return [!!d, !!d?.querySelector('[aria-haspopup="menu"]')]; })()`);
+    const there = way.filter(([drawn]) => drawn);
+    expect(there.length, "it goes by a move").toBeGreaterThan(5);
+    expect(there.every(([, menu]) => menu)).toBe(true);
+  }, 60_000);
+
+  it("brings a refused name back into view from the foot of the form", async () => {
+    await newBlob();
+    await value(`(() => { const was = window.fetch; window.fetch = async (at, init) => String(at).endsWith("/api/agents/save") ? new Response(JSON.stringify({ error: "There is already a blob called “ghost”. Pick another name.", field: "name", problem: "taken" }), { status: 409, headers: { "content-type": "application/json" } }) : was(at, init); return true; })()`);
+    await type(`document.querySelectorAll(".draft-new input")[0]`, "ghost");
+    await type(`document.querySelectorAll(".draft-new input")[1]`, "Haunts");
+    await type(`document.querySelector(".draft-new textarea")`, "You haunt.");
+    // The keyboard is up, and the form longer than what is left.
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 480, deviceScaleFactor: 1, mobile: true });
+    await press(ROW("When"));
+    await value(`(document.querySelector(".drawer-body").scrollTop = 9999, true)`);
+    await pass(200);
+    expect((await box(".draft-new input")).bottom, "scrolled out of sight first").toBeLessThan((await box(".drawer-body")).top);
+    await press(word("Create", ".drawer"));
+    // It is scrolled to, not jumped to.
+    await until(`document.querySelector(".draft-new [data-fault]")?.getBoundingClientRect().top >= document.querySelector(".drawer-body").getBoundingClientRect().top - 1`, "the refused name in view");
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  }, 60_000);
+
+  it("holds a schedule: its verbs and Cancel and Save on one foot of one height, in reach over the keyboard", async () => {
+    await go("/schedule");
+    await until(`!!document.querySelector(".list-row")`, "the list");
+    await value(`(() => { const j = window.ANSWERS["/api/crons"].find((c) => !c.name.startsWith("kos.")); location.hash = "#/schedule/" + j.id; return true; })()`);
+    await until(`!!${ROW("What to do")}`, "its rows");
+    await pass(700);
+    expect(await value(`document.querySelectorAll(".drawer .value-rows :is(input, textarea)").length`)).toBe(0);
+    const foot = await box(".drawer .foot-swap");
+    expect(await value(`document.querySelector(".drawer .foot-swap").textContent`)).toMatch(/^(Pause|Resume)Run now$/);
+    await press(ROW("What to do"));
+    await type(`document.querySelector('.drawer textarea')`, "Mine.");
+    await pass(700);
+    expect(await value(`document.querySelector(".drawer .foot-swap").textContent`)).toBe("CancelSave");
+    expect((await box(".drawer .foot-swap")).height).toBe(foot.height);
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 480, deviceScaleFactor: 1, mobile: true });
+    await pass(700);
+    expect((await box(".drawer .foot-swap")).bottom).toBeLessThanOrEqual(480);
+    expect((await box(".drawer textarea")).top).toBeLessThan((await box(".drawer .foot-swap")).top);
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    // Its address opened it, so Back asks, and a yes leaves the address.
+    await value(`(history.back(), true)`);
+    await pass(700);
+    expect(await asked()).toBe("What to do");
+    await press(word("Discard changes"));
+    await until(`!document.querySelector(".drawer") && !location.hash.includes("/schedule/")`, "gone");
+  }, 90_000);
 });

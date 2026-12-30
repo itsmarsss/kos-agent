@@ -24,13 +24,11 @@ import { m } from "motion/react";
 import { chatShown, frameOf, hrefFor, pageKeyOf, pageName, pageTitle, parseRoute, placeWords, type Route } from "./routes.js";
 import { SideFrame } from "./sideframe.js";
 import { landOnHeading } from "./landing.js";
-import { Drawer } from "./Drawer.js";
 import { useFound } from "./found.js";
 import { isSettingsTab } from "./settingsindex.js";
 import { targetHref, useCreateParam } from "./hashparams.js";
-import { CronEditor } from "./CronEditor.js";
-import { scheduleWords } from "./schedule.js";
 import { HistoryPage } from "./HistoryPage.js";
+import { ScheduleSheet, type OpenSchedule } from "./ScheduleSheet.js";
 import { SchedulesPage } from "./SchedulesPage.js";
 import { HomePage } from "./HomePage.js";
 import { ChatsPage } from "./ChatsPage.js";
@@ -223,7 +221,7 @@ export function App(): React.ReactElement {
   // Where sites are served, so the palette can open one directly.
   const [sitesBase, setSitesBase] = useState<string | null>(null);
   const [agents, setAgents] = useState<BuildRecord[]>([]);
-  const [editingCron, setEditingCron] = useState<{ job?: CronJob; projectSlug?: string; fromRoute?: boolean } | null>(null);
+  const [editingCron, setEditingCron] = useState<OpenSchedule | null>(null);
   // A schedule linked to by name (#/schedule/<name>, where an @schedule:
   // chip points) opens its drawer once the jobs are known, so a chat or a
   // blob can refer to a job and the owner lands on it rather than the list.
@@ -962,66 +960,34 @@ export function App(): React.ReactElement {
           </PageCrash>
         </m.div>
 
-        {/* A drawer: a schedule has a name, a cron line, a type and a body
-            of actions, which is more than a dialog in the middle of the page
-            should be asked to hold. */}
-        <Drawer
-          open={editingCron !== null}
-          title={editingCron?.job ? jobTitle(editingCron.job.name) : "New schedule"}
-          // What is saved, said as saved: the line in the form says the time being set, and this one read as stale beside it.
-          {...(editingCron?.job ? { subtitle: `Saved: ${scheduleWords(editingCron.job.schedule).replace(/^./, (c) => c.toLowerCase())}` } : {})}
+        <ScheduleSheet
+          editing={editingCron && { ...editingCron, ...(editingCron.job ? { job: crons.find((c) => c.id === editingCron.job!.id) ?? editingCron.job } : {}) }}
+          projects={projects.filter((p) => p.status === "active")}
+          taken={crons.filter((c) => c.id !== editingCron?.job?.id).map((c) => c.name)}
+          hooks={status?.hooks === true}
+          running={editingCron?.job !== undefined && (firing === editingCron.job.id || crons.find((c) => c.id === editingCron.job!.id)?.running === true)}
           onClose={closeCron}
-          // Opened by its address, the address's entry is what Back leaves: no entry of its own.
-          backCloses={!editingCron?.fromRoute}
-        >
-          {editingCron && (
-            <CronEditor
-              onNotice={(text) => toast.success(text)}
-              projects={projects.filter((p) => p.status === "active").map((p) => ({ slug: p.slug, name: p.name }))}
-              {...(editingCron.projectSlug ? { defaultProject: editingCron.projectSlug } : {})}
-              {...(editingCron.job ? { job: editingCron.job } : {})}
-              taken={crons.filter((c) => c.id !== editingCron.job?.id).map((c) => c.name)}
-              hooks={status?.hooks === true}
-              onDone={() => {
-                closeCron();
+          onChanged={refresh}
+          onOpenChat={(id) => {
+            setEditingCron(null);
+            go({ name: "chats", id });
+          }}
+          onRunNow={(job) => void runCronNow(job.id, jobTitle(job.name))}
+          onToggle={(job, enabled) => void api.setCronEnabled(job.id, enabled).then(() => refresh(), toast.error)}
+          onDelete={(job) =>
+            api.deleteCron(job.id).then(
+              () => {
+                toast.success(`Deleted ${jobTitle(job.name)}`);
                 void refresh();
-              }}
-              onCancel={closeCron}
-              onOpenChat={(id) => {
-                closeCron();
-                go({ name: "chats", id });
-              }}
-              onRunNow={(id) => {
-                const job = crons.find((c) => c.id === id);
-                closeCron();
-                void runCronNow(id, job?.name ?? `cron #${id}`);
-              }}
-              onToggle={(id, enabled) => {
-                // Shut through its address too: none left behind to name a schedule that is off, or gone.
-                closeCron();
-                void api
-                  .setCronEnabled(id, enabled)
-                  .then(() => refresh())
-                  .catch((err: unknown) =>
-                    toast.error(err),
-                  );
-              }}
-              onDelete={(id) => {
-                // Shut through its address too: none left behind to name a schedule that is off, or gone.
-                closeCron();
-                void api
-                  .deleteCron(id)
-                  .then(() => {
-                    toast.success("Deleted the schedule");
-                    return refresh();
-                  })
-                  .catch((err: unknown) =>
-                    toast.error(err),
-                  );
-              }}
-            />
-          )}
-        </Drawer>
+                return true;
+              },
+              (err: unknown) => {
+                toast.error(err);
+                return false;
+              },
+            )
+          }
+        />
 
         <CommandPalette
           open={paletteOpen}

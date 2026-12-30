@@ -4655,6 +4655,7 @@ a.health {
 .draft-new { display: flex; flex-direction: column; gap: 0.9rem; padding: 16px 0 18px; border-bottom: 1px solid var(--line); }
 .draft-elsewhere { margin: 0; }
 .draft-elsewhere:has(+ .value-rows) { margin-top: 0.75rem; }
+.value-rows + .draft-new { border-top: 1px solid var(--line); }
 .draft-under { padding-block: 0 var(--sheet-x, 1.1rem); }
 /* A foot pinned inside the body: a field scrolled to (by a tab, or as the
    keyboard on screen comes up) stops above it rather than behind it. */
@@ -4691,28 +4692,7 @@ a.health {
 .hostlist-add .kos-input { max-width: 20rem; }
 
 /* The cron line, read back in words. */
-.cron-reads {
-  font-size: var(--text-md);
-  color: var(--text);
-}
-
-/* Actions stay in reach: the form is taller than the drawer and they used to
-   scroll off the end of it. */
-/* Auto on top: a short form left its foot floating mid-drawer with the rest
-   of it empty beneath. It sits at the bottom whatever the form's height. */
-.cron-editor > .sheet-foot--inline { margin-top: auto; }
-.drawer-body > .cron-editor { min-height: 100%; }
-.cron-editor { gap: 1.3rem; }
-.cron-delete { display: flex; padding-top: 1.1rem; border-top: 1px solid var(--line); }
-/* Sideways resizing pushed the box out of its own drawer, and there is
-   nothing to the right of it worth reaching. */
-.cron-editor textarea.kos-input { resize: vertical; min-height: 5rem; }
-/* The drawer already spaces its blocks, so the rule that separates groups
-   inside a settings card would space them twice over. */
-.cron-editor .set-group { display: flex; flex-direction: column; gap: 0.8rem; }
-.cron-editor .set-group + .set-group { margin-top: 0; padding-top: 1.1rem; }
-.cron-editor .set-group :is(h2, h3) { margin-bottom: -0.35rem; }
-.cron-editor .set-group > .hint { margin: 0; }
+.cron-reads { font-size: var(--text-md); color: var(--text); }
 
 /* The rows a fixed post reads that a tainted run wrote, each with what it shows. */
 .cron-post-marks { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
@@ -4735,30 +4715,13 @@ a.health {
   overflow-wrap: anywhere;
 }
 
-/* What an existing job is doing, and what can be done to it, above the form
-   that changes it. Save and Cancel stay at the foot on their own. */
-.cron-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--line);
-}
 .cron-extra { display: flex; gap: 0.4rem; }
-.cron-hook {
-  flex-basis: 100%;
-  margin-top: 0.4rem;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-.cron-spend {
-  flex-basis: 100%;
-  margin: 0.2rem 0 0;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
+.cron-spend { margin: 0; font-size: var(--text-base); color: var(--muted); }
+/* A schedule's last run in its row, and why it failed. */
+.cron-last { display: inline-flex; align-items: center; gap: 0.6rem; }
+.cron-failed { color: var(--err); }
+.leave-button { align-self: flex-start; }
+.post-trust { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-right: 2px; cursor: pointer; font-size: var(--text-base); }
 /* A job's last runs: a pill, when, and why on a line of its own under them. */
 .cron-runs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .cron-run { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.6rem; row-gap: 0.15rem; }
