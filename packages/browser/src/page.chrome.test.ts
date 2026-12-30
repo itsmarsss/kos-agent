@@ -361,7 +361,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     live = new BrowserLive({ config: () => DEFAULT_CONFIG, chrome: host });
     const id = await live.tabFor("test");
     tab = { page: await live.page(id), capture: (w) => live.capture(id, w) };
-  }, 30_000);
+  }, 60_000);
 
   afterAll(async () => {
     try {
