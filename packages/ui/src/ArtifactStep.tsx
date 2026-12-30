@@ -1,4 +1,4 @@
-import { NavIcon, Tag } from "@kos/kit";
+import { NavIcon, Row, Tag, useSheetMode } from "@kos/kit";
 import { isArtifactKind, stepAsked, stepEnd, type ArtifactKind } from "@kos/shared";
 import { createContext, useContext, useEffect, useState, type ReactElement } from "react";
 
@@ -96,9 +96,18 @@ export function writtenArtifact(event: Extract<ChatEvent, { kind: "tool" }>): Wr
 /** How long after a capture was missing it is asked for once more: artifacts.check usually runs just after the write. */
 export const THUMB_RETRY_MS = 8000;
 
+/** What a turn wrote, each in its step's place: cards at a desk, a phone's rows one list. */
+export function ArtifactSteps({ arts }: { arts: readonly WrittenArtifact[] }): ReactElement | null {
+  const phone = useSheetMode();
+  if (arts.length === 0) return null;
+  const each = arts.map((art, i) => <ArtifactStep key={i} art={art} />);
+  return phone ? <ul className="list-rows artifact-rows">{each}</ul> : <>{each}</>;
+}
+
 export function ArtifactStep({ art }: { art: WrittenArtifact }): ReactElement {
   const { projects, open, beside } = useContext(ArtifactOpen);
   const theme = useDashboardTheme();
+  const phone = useSheetMode();
   // Put in the trash since: said so, with the way back; opened, the viewer says it too.
   const trashed = useInTrash(art.id);
   const [restoring, setRestoring] = useState(false);
@@ -122,6 +131,35 @@ export function ArtifactStep({ art }: { art: WrittenArtifact }): ReactElement {
     }, THUMB_RETRY_MS);
     return () => clearTimeout(later);
   }, [missing, tries]);
+  const restore = (
+    <button
+      type="button"
+      className="btn btn--sm"
+      disabled={restoring}
+      onClick={() => {
+        setRestoring(true);
+        void restoreFromTrash(art.id)
+          .catch(() => undefined)
+          .finally(() => setRestoring(false));
+      }}
+    >
+      Restore
+    </button>
+  );
+  // A phone's thread has it on one line, as its lists have what they list: the whole row opens it.
+  if (phone)
+    return (
+      <Row
+        id={art.id}
+        size="one"
+        tone="muted"
+        lead={<NavIcon name={art.artifactKind} />}
+        title={art.title}
+        label={`${art.title}, ${KIND_WORD[art.artifactKind]}${trashed ? ", in the trash" : ""}`}
+        {...(trashed ? { action: restore } : { time: KIND_WORD[art.artifactKind] })}
+        onOpen={() => open(art.id)}
+      />
+    );
   return (
     <div className={`artifact-step${trashed ? " is-trashed" : ""}`}>
       <button type="button" className="artifact-step-thumb" data-kind={art.artifactKind} tabIndex={-1} aria-hidden="true" onClick={() => open(art.id)}>
@@ -141,21 +179,7 @@ export function ArtifactStep({ art }: { art: WrittenArtifact }): ReactElement {
         </span>
       </span>
       <span className="artifact-step-acts">
-        {trashed && (
-          <button
-            type="button"
-            className="btn btn--sm"
-            disabled={restoring}
-            onClick={() => {
-              setRestoring(true);
-              void restoreFromTrash(art.id)
-                .catch(() => undefined)
-                .finally(() => setRestoring(false));
-            }}
-          >
-            Restore
-          </button>
-        )}
+        {trashed && restore}
         {beside && !trashed && (
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => beside(art.id)}>
             Open here

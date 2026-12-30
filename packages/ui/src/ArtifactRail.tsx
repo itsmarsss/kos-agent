@@ -1,8 +1,9 @@
-import { Card, Collapse, DrawerRow, NavIcon, Row, RowGroup, When } from "@kos/kit";
+import { Card, Collapse, DrawerRow, EmptyState, NavIcon, Row, RowGroup, When } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api, type ArtifactSummary, type PageSummary } from "./api.js";
 import { KIND_WORD } from "./artifactowner.js";
+import { Modal } from "./Modal.js";
 import { onTurnEnd } from "./progress.js";
 
 /**
@@ -97,6 +98,29 @@ export function ArtifactRail(props: ArtifactRailProps): ReactElement {
     <Card className="project-panel-section" title="Artifacts" count={props.items.length}>
       <Rows {...props} />
     </Card>
+  );
+}
+
+/** KOS's own, which no project or blob owns, in a sheet: the way to them from a phone's chat outside a project, which has no panel. Read as it opens. */
+export function ArtifactSheet({ open, onClose, onOpen }: { open: boolean; onClose: () => void; onOpen: (item: PageSummary) => void }): ReactElement {
+  const [items, setItems] = useState<ArtifactSummary[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    let stale = false;
+    setFailed(false);
+    void api
+      .artifacts()
+      .then((list) => !stale && setItems(list.filter((a) => a.projectSlug === null && !a.blob).sort((a, b) => b.updatedAt - a.updatedAt)))
+      .catch(() => !stale && setFailed(true));
+    return () => {
+      stale = true;
+    };
+  }, [open]);
+  return (
+    <Modal open={open} title="Artifacts" size="sm" onClose={onClose}>
+      {items ? <Rows items={items} onOpen={onOpen} /> : failed ? <p className="ops-muted">Could not be read</p> : <EmptyState variant="inline" loading />}
+    </Modal>
   );
 }
 

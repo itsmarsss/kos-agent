@@ -4,7 +4,7 @@ import { pathsIn, stepAsked, stepEnd, stepLine, stepMechanics, stepTime, waitWor
 import { StepPicture, Steps, type StepsRow, useEdgeFade, viewerKeys } from "@kos/kit";
 
 import type { ChatEvent } from "./api.js";
-import { ArtifactStep, writtenArtifact } from "./ArtifactStep.js";
+import { ArtifactSteps, writtenArtifact } from "./ArtifactStep.js";
 import { useNear } from "./near.js";
 import { hrefFor } from "./routes.js";
 import { useSignedUrl } from "./signed.js";
@@ -248,10 +248,7 @@ export function TurnSteps({ items, place, runs = false }: { items: readonly Turn
   return (
     <Steps rows={rows} runs={runs} open={opened.has(place)} onOpen={() => toggle(place)} opened={{ has: (key) => opened.has(key), toggle }}>
       {pictures.length > 0 && <StepShots of={pictures} />}
-      {shown.map((e, i) => {
-        const art = writtenArtifact(e);
-        return art && <ArtifactStep key={i} art={art} />;
-      })}
+      <ArtifactSteps arts={shown.map(writtenArtifact).filter((art) => art !== undefined)} />
     </Steps>
   );
 }
