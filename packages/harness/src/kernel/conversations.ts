@@ -1,5 +1,6 @@
 import { CHAT_HEAD_WORDS } from "@kos/shared";
 
+import { keptScope } from "../agent/toolscope.js";
 import type { Db } from "../store/db.js";
 import { withoutPrivate } from "./private.js";
 
@@ -134,7 +135,7 @@ function toConversation(row: Row): Conversation {
     updatedAt: row.updated_at,
     archived: row.archived === 1,
     brief: row.brief ?? null,
-    toolAllow: parseAllow(row.tool_allow),
+    toolAllow: keptScope(row.tool_allow),
     projectSlug: row.project_slug ?? null,
     role: row.role ?? null,
     readAt: row.read_at ?? null,
@@ -142,22 +143,6 @@ function toConversation(row: Row): Conversation {
     settingsVersion: row.settings_version ?? 0,
     quick: row.quick === 1,
   };
-}
-
-/**
- * Stored as JSON, or SQL NULL for unrestricted. Malformed JSON reads as
- * unrestricted rather than as "no tools": failing open on a display bug is
- * recoverable, silently muting a conversation is not.
- */
-function parseAllow(raw: string | null): string[] | null {
-  if (raw === null || raw === undefined) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return null;
-    return parsed.filter((x): x is string => typeof x === "string");
-  } catch {
-    return null;
-  }
 }
 
 const MAX_TITLE = 60;

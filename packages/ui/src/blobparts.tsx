@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { toast, When } from "@kos/kit";
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Tag, toast, When } from "@kos/kit";
 
 import { titleOf } from "./AgentEditor.js";
 import { api } from "./api.js";
 import { capWords, type LastRun } from "./blobstate.js";
 import { lastRunWords } from "./schedulewords.js";
+import { groupsOf } from "./ToolPicker.js";
 
 /**
  * What the Blobs list and a blob's own page share beyond its state: the Last
@@ -20,6 +21,21 @@ export function lastRunFact(last: LastRun | null): ReactNode {
     </>
   ) : (
     <When at={last.at} />
+  );
+}
+
+/** What a blob may reach, as tags. No list is every tool; an empty one is none. */
+export function ReachTags({ tools }: { tools: string[] | undefined }): ReactElement {
+  if (!tools) return <Tag title="Every tool KOS has">Everything KOS can do</Tag>;
+  if (tools.length === 0) return <Tag title="It can talk, and nothing else">No tools</Tag>;
+  return (
+    <>
+      {groupsOf(tools).map((g) => (
+        <Tag key={g.name} title={`${g.line} (${g.families.join(", ")})`}>
+          {g.name}
+        </Tag>
+      ))}
+    </>
   );
 }
 

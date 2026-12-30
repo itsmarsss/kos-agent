@@ -1,5 +1,6 @@
 import { isReadOnlyQuery } from "@kos/shared";
 
+import { keptScope } from "../agent/toolscope.js";
 import type { Db } from "../store/db.js";
 import { UNCHECKED, type CheckState } from "./check.js";
 import type { Looks } from "./look.js";
@@ -68,7 +69,7 @@ function toJob(row: Row): CronJob {
     projectSlug: row.project_slug,
     task: row.task === "cheap" ? "cheap" : "reasoning",
     agent: row.agent ?? null,
-    toolAllow: row.tool_allow ? (JSON.parse(row.tool_allow) as string[]) : null,
+    toolAllow: keptScope(row.tool_allow),
     postTemplate: row.post_template ? (JSON.parse(row.post_template) as PostTemplate) : null,
     check: row.check_skill ?? null,
     enabled: row.enabled === 1,
