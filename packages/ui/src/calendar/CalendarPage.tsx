@@ -296,7 +296,10 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
         toast.success(`Deleted “${item.title}”`);
         reload();
       } catch (err) {
-        setSheetError(errorWords(err instanceof Error ? err.message : String(err)));
+        // Asked from a row's long press, no sheet is open to say it in.
+        const words = errorWords(err instanceof Error ? err.message : String(err));
+        if (editing) setSheetError(words);
+        else toast.error(words);
       } finally {
         setSaving(false);
       }
