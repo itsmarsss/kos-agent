@@ -2302,6 +2302,11 @@ export function ChatsPage({
   });
   /** The chat's undoable turns, read again whenever it is settled: opened, a turn ended, an undo done. */
   const settled = activeId !== null && sendingIn !== activeId && !rewinding;
+  // Both are about the chat they were opened in: another in sight, they go.
+  useEffect(() => {
+    setUndoing(null);
+    setHandingOff(null);
+  }, [activeId]);
   const refreshUndo = useStable(() => {
     if (!activeId) return;
     const id = activeId;
@@ -3369,6 +3374,39 @@ export function ChatsPage({
               />
             </div>
           )}
+          {/* What is over the page is drawn whatever is under it, so each goes its own way out. */}
+          {/* Undo a turn: what it changed, checked against now, and what it did beyond KOS. */}
+          <UndoSheet
+            turn={active && undoing ? undoing.turn : null}
+            conversationId={active?.id ?? ""}
+            {...(undoing?.rewind !== undefined ? { rewindTo: undoing.rewind } : {})}
+            onClose={() => setUndoing(null)}
+            onDone={() => {
+              refreshUndo();
+              const id = active?.id;
+              if (!id) return;
+              void readChat(id).then((got) => activeIdRef.current === id && showChat(id, got));
+            }}
+          />
+
+          {/* Handing a chat on: KOS drafts the brief, the owner sends it
+              to a chat or project, which runs with it. The door the agent
+              used to find through the sql tool, as a menu item. */}
+          <Modal open={handingOff !== null} title={handingOff ? `Hand off “${handingOff.title}”` : "Hand off"} onClose={() => setHandingOff(null)}>
+            {handingOff && (
+              <HandoffForm
+                key={handingOff.id}
+                from={handingOff}
+                projects={projects}
+                conversations={conversations}
+                onClose={() => setHandingOff(null)}
+                onDone={() => {
+                  setHandingOff(null);
+                  onChanged();
+                }}
+              />
+            )}
+          </Modal>
           {/* Renaming is the one thing about a chat an owner changes most,
               and it was reachable only by knowing to type /rename. */}
           <ArtifactSheet
@@ -3668,38 +3706,6 @@ export function ChatsPage({
                   />
                 );
               })()}
-
-              {/* Undo a turn: what it changed, checked against now, and what it did beyond KOS. */}
-              <UndoSheet
-                turn={undoing?.turn ?? null}
-                conversationId={active.id}
-                {...(undoing?.rewind !== undefined ? { rewindTo: undoing.rewind } : {})}
-                onClose={() => setUndoing(null)}
-                onDone={() => {
-                  refreshUndo();
-                  const id = active.id;
-                  void readChat(id).then((got) => activeIdRef.current === id && showChat(id, got));
-                }}
-              />
-
-              {/* Handing a chat on: KOS drafts the brief, the owner sends it
-                  to a chat or project, which runs with it. The door the agent
-                  used to find through the sql tool, as a menu item. */}
-              <Modal open={handingOff !== null} title={handingOff ? `Hand off “${handingOff.title}”` : "Hand off"} onClose={() => setHandingOff(null)}>
-                {handingOff && (
-                  <HandoffForm
-                    key={handingOff.id}
-                    from={handingOff}
-                    projects={projects}
-                    conversations={conversations}
-                    onClose={() => setHandingOff(null)}
-                    onDone={() => {
-                      setHandingOff(null);
-                      onChanged();
-                    }}
-                  />
-                )}
-              </Modal>
 
               {/* The thread knows the chats and agents by name, so a chip can
                   read "Lane A" rather than the id it is addressed by. */}
