@@ -81,6 +81,9 @@ export function verifyTwilioSignature(
   return diff === 0;
 }
 
+/** What marks a line that warns: a word, as a sign outside a text's own alphabet makes the whole text cost more. */
+const WARNING = "Warning:";
+
 export class SmsAdapter implements ChannelAdapter {
   readonly name = "sms";
   private messageHandler?: MessageHandler;
@@ -121,7 +124,7 @@ export class SmsAdapter implements ChannelAdapter {
 
   async requestApproval(_recipientId: string, req: ApprovalRequest): Promise<void> {
     this.pending.set(req.id, textAsk(req));
-    for (const part of chunkSms(approvalText(req))) await this.deliver(part);
+    for (const part of chunkSms(approvalText(req, WARNING))) await this.deliver(part);
   }
 
   /**

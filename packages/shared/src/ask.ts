@@ -69,7 +69,7 @@ export interface AskView {
   risk?: string;
   /** Why it asks, as the card says it: one plain sentence (askNotice). */
   notice?: string;
-  /** The notice warns (the turn read outside text, a control's name may mislead, a yes is as good as full access, or nothing holds what it runs): drawn on the warn's tint, else quietly. */
+  /** The notice warns (the turn read outside text, a control's name may mislead, a yes is as good as full access, or nothing holds all of what it runs): drawn on the warn's tint, else quietly. */
   warns?: boolean;
   /** Why it asks in the rule's own words, for Details, where the notice put it plainly. */
   detail?: string;
@@ -284,8 +284,9 @@ function destination(what: string, names?: ActionNames): string {
 /** The words a rule's reason uses when a yes to the call is worth the whole machine; the rule's fullAccess is what marks the ask. */
 export const FULL_ACCESS = "as good as full access";
 
-/** The words a reason leads with where nothing holds what a yes would let run: the card warns. */
+/** What a reason leads with where nothing holds what a yes would let run, and where a wall holds it only in part: the card warns. */
 export const UNHELD = "Can read and change your workspace's files, KOS's own too, and send them out";
+export const HELD_IN_PART = "Can still ";
 
 /** Said where such an ask takes no yes (a typed one, a text message): where a yes is given, and that a no is taken anywhere. */
 export function fullAccessElsewhere(id: number | string): string {
@@ -508,7 +509,8 @@ function softName(targets: AskTargets | null | undefined): string | undefined {
  * what was read and that it asks even in Auto, which holds whether or not
  * Auto or a saved yes would otherwise have covered it ("KOS read this
  * page's text, so it asks before clicking, even in Auto."). Otherwise the
- * rule's phrase, as a sentence, quietly unless it is as good as full access or nothing holds what would run. A control a page named to sound
+ * rule's phrase, as a sentence, quietly unless it is as good as full access, or
+ * nothing holds all of what would run. A control a page named to sound
  * harmless ("Cancel") on such an ask is said to be the page's own name.
  */
 export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets" | "fullAccess">): { words: string; warns: boolean } | undefined {
@@ -526,7 +528,7 @@ export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "ru
   }
   const risk = askRisk(input.reason);
   if (!risk) return caution ? { words: caution.trim(), warns: true } : undefined;
-  return { words: `${ended(risk)}${caution}`, warns: caution !== "" || input.fullAccess === true || risk.startsWith(UNHELD) };
+  return { words: `${ended(risk)}${caution}`, warns: caution !== "" || input.fullAccess === true || [UNHELD, HELD_IN_PART].some((words) => risk.startsWith(words)) };
 }
 
 /** A reason as the card ends it: a sentence with its full stop, a few short lines as they are. */

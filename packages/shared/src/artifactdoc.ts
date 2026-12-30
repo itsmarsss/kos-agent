@@ -253,10 +253,10 @@ export function tokenRule(tokens: Record<string, string>, mode: "light" | "dark"
  * Queries go out FRAME_QUERIES at a time, in the order asked; the rest wait
  * in the frame, so how many a page asks at once is never a refusal. One with
  * no answer in FRAME_QUERY_WAIT_MS gives its turn up and is refused.
- * How many of its calls are out (sent and not answered) or still queued is
- * kos.pending, read-only, kept in the bridge's own closure: an export waits
- * for it to reach 0, so a read the frame made but KOS has not heard yet is
- * not frozen as missing; kos.dropped, how many it gave up on unanswered,
+ * Its calls that are out (sent and not answered) or still queued, each by its
+ * id and what it asks, are kos.pending, read-only, kept in the bridge's own
+ * closure: an export waits until they only ask again, so a read the frame
+ * made but KOS has not heard yet is not frozen as missing; kos.dropped, how many it gave up on unanswered,
  * tells an export that a read never reached KOS in time. A page can only
  * mislead its own export with either.
  */
@@ -373,7 +373,8 @@ function watchGround(){ground();var o={attributes:true,attributeFilter:["style",
 ["transitionend","transitioncancel"].forEach(function(t){document.addEventListener(t,function(e){if(e.target===root||e.target===document.body)reground()},true)})}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",watchGround);else watchGround();
 addEventListener("load",ground);
-function call(method,args,sent){return new Promise(function(resolve,reject){var id=++seq;if(sent)sent.id=id;waiting[id]={resolve:resolve,reject:reject};top.postMessage({__kos:"call",id:id,method:method,args:args},"*");});}
+function call(method,args,sent){return new Promise(function(resolve,reject){var id=++seq;if(sent)sent.id=id;waiting[id]={resolve:resolve,reject:reject,method:method,args:args};top.postMessage({__kos:"call",id:id,method:method,args:args},"*");});}
+function held(id,method,args){var key;try{key=JSON.stringify([method,args])}catch(_){key=""}return {id:id,key:key}}
 var asking=0,asks=[];
 var dropped=0;
 function send(a){var sent={},over=false,timer=setTimeout(function(){if(end()){dropped++;a.reject(new Error("the query had no answer in ${FRAME_QUERY_WAIT_MS / 1000} s; KOS may be busy, so try again"))}},${FRAME_QUERY_WAIT_MS});
@@ -405,7 +406,7 @@ onTheme:function(f){themeFns.push(f)},
 refresh:function(f){refreshFns.push(f)}
 };
 Object.defineProperty(kos,"theme",{get:function(){return mode},enumerable:true});
-Object.defineProperty(kos,"pending",{get:function(){return Object.keys(waiting).length+asks.length},enumerable:false});
+Object.defineProperty(kos,"pending",{get:function(){return Object.keys(waiting).map(function(id){return held(Number(id),waiting[id].method,waiting[id].args)}).concat(asks.map(function(a){return held(0,"query",a.args)}))},enumerable:false});
 Object.defineProperty(kos,"dropped",{get:function(){return dropped},enumerable:false});
 Object.defineProperty(window,"kos",{value:Object.freeze(kos)});
 })();`;

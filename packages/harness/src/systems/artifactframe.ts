@@ -18,8 +18,8 @@ export interface StartedFrame {
   at: FrameContext;
   /** Its document is complete, with the bridge and the runtime in it. */
   loaded: boolean;
-  /** Calls its bridge holds, out or queued. */
-  pending: number;
+  /** Calls its bridge holds, out or queued: each by its id (0 for one still queued) and what it asks, as KOS keys a read. */
+  pending: { id: number; key: string }[];
   /** Calls its bridge gave up on unanswered. */
   dropped: number;
 }
@@ -45,9 +45,12 @@ export const ANSWER_MS = 3000;
 export const FRAME_MS = 30_000;
 const LOOK_MS = 50;
 
+/** A frame by its own word for how it stands; nothing for a context that is not the artifact's. */
+const frameOf = (at: FrameContext, value: unknown): StartedFrame | undefined => (value && typeof value === "object" ? { at, ...(value as Omit<StartedFrame, "at">) } : undefined);
+
 /** Asked in every context. A frame the artifact holds itself is a level further down. The frame's first, empty document and the page Chrome shows for a refused one are not at about:srcdoc. */
 const LOOK = `(function(){
-if(typeof window.kos==="object"&&window.kos&&document.documentElement.dataset.kind)return {loaded:document.readyState==="complete",pending:Number(window.kos.pending)||0,dropped:Number(window.kos.dropped)||0};
+if(typeof window.kos==="object"&&window.kos&&document.documentElement.dataset.kind)return {loaded:document.readyState==="complete",pending:window.kos.pending||[],dropped:Number(window.kos.dropped)||0};
 return parent!==top&&parent.parent===top&&/^about:srcdoc(#|$)/.test(location.href)&&document.readyState==="complete"?"malformed":null})()`;
 
 export async function lookAtFrame(cdp: Pick<CdpClient, "send">, contexts: readonly FrameContext[]): Promise<FrameLook> {
@@ -57,7 +60,7 @@ export async function lookAtFrame(cdp: Pick<CdpClient, "send">, contexts: readon
         const got = (await cdp.send("Runtime.evaluate", { expression: LOOK, contextId: at.id, returnByValue: true }, at.sessionId, ANSWER_MS)) as { result?: { value?: unknown } };
         const value = got.result?.value;
         if (value === "malformed") return value;
-        return value && typeof value === "object" ? { at, ...(value as Omit<StartedFrame, "at">) } : "absent";
+        return frameOf(at, value) ?? "absent";
       } catch (err) {
         // A context that has gone is refused at once; only one that is still there runs out of time.
         return /timed out/.test(String(err)) ? "busy" : "absent";
@@ -66,6 +69,18 @@ export async function lookAtFrame(cdp: Pick<CdpClient, "send">, contexts: readon
   );
   // One that did not answer may yet be the artifact's own.
   return answers.find((a) => typeof a === "object") ?? (["busy", "malformed"] as const).find((a) => answers.includes(a)) ?? "absent";
+}
+
+/**
+ * The frame after `quietMs` of its own time: asked by a timer in the frame,
+ * so every timer the artifact had set to run before then has run, in order,
+ * however slow the machine or busy the page. Undefined when the frame has
+ * gone, or its timer has not come within `ms`.
+ */
+export async function frameAfter(cdp: Pick<CdpClient, "send">, at: FrameContext, quietMs: number, ms: number): Promise<StartedFrame | undefined> {
+  const expression = `new Promise(function(done){setTimeout(function(){done(${LOOK})},${quietMs})})`;
+  const got = await cdp.send("Runtime.evaluate", { expression, contextId: at.id, awaitPromise: true, returnByValue: true }, at.sessionId, ms).catch(() => undefined);
+  return frameOf(at, (got as { result?: { value?: unknown } } | undefined)?.result?.value);
 }
 
 /**
