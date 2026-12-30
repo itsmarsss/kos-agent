@@ -617,9 +617,13 @@ the owner's credential sites at all. Two more layers stay: a document a
 script of KOS's ran in takes no fill (`refused:scripted`), so a hook
 planted before the vault knew the site cannot catch one; and the
 per-conversation refusals (docs/browser.md). The scripted documents are
-kept by `BrowserLive` per tab, and a tab joined to a scripted one by an
-opener (its popup, or the page that opened it) takes no fill at all,
-since the script can reach it.
+kept by `BrowserLive` per tab. A tab joined to a scripted one by openers,
+either way and at any remove, takes no fill at all, then or later: a
+window a script opened outlives its page and reads whatever that tab shows
+next. The group is kept though its tabs close. When `browser.visit` opens
+a page a secret may be filled on from such a tab, KOS opens it in a new
+one that no window holds; the old one stays as it is, what is typed there
+too, and one the owner has taken is not left for another.
 
 Service workers outlive the page that planted them, so one planted while
 a site was not yet a credential site could read a fill as it is sent, or
@@ -637,13 +641,17 @@ tab and on every frame of it in a process of its own (a challenge's aside,
 which is let be), and said of the tab's own document that it came from the
 web and from no worker. So a page KOS did not see load, one a script made
 of its own tab (`blob:`), and a tab whose session was lost take no fill
-until the address is opened afresh.
+until the address is opened afresh. A fill waits up to 2 s for Chrome to
+answer for a tab or a frame that has just come, and asks again on a tab
+where it said no.
 
 It is set everywhere, not only on listed sites, so no page is left from
 before a site was listed that a worker had served. The cost: a site that
 only works through its service worker does not work in KOS's Chrome, such
 as an editor that previews from one, a download streamed through one, or a
-page opened offline. Other sites are as on a first visit: a worker still
+page opened offline. So do pages that use one to add the headers
+cross-origin isolation needs, and previews that answer their own API from
+one. Other sites are as on a first visit: a worker still
 registers and may take a page, but is asked for nothing.
 
 Checked in Chrome 159: a page's own load, a form sent, `fetch`, XHR,
