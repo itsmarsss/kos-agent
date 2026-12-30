@@ -121,6 +121,7 @@ import type { SecretUses } from "../ops/secretuses.js";
 import type { PageLog } from "../memory/pages.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE } from "../memory/facts.js";
 import { MATCHED_LIMIT, STANDING_LIMIT, withStanding } from "../memory/retriever.js";
+import { accountLimit } from "../models/usagelimit.js";
 import { SCREEN_SUGGESTION, type Route, type Task } from "../models/router.js";
 import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
 import type { Effort, Provider } from "../models/provider.js";
@@ -1330,7 +1331,10 @@ export class Kernel {
       timezone: () => this.profile.timezone,
       limits: { get: () => args.settings.get<ToldLimits>(TOLD_LIMITS_KEY), set: (limits) => args.settings.set(TOLD_LIMITS_KEY, limits) },
     });
-    args.spend.onAnswer = (model) => this.reach.answered(model);
+    args.spend.onAnswer = (model, provider) => {
+      this.reach.answered(model);
+      if (provider === SDK_PROVIDER) this.cron.limitLifted();
+    };
     this.cron = new CronService({
       crons: args.crons,
       killSwitch: this.killSwitch,
@@ -1363,7 +1367,8 @@ export class Kernel {
       place: (job) => this.jobPlace(job),
       ready: (job) => this.reach.ready(job.task),
       work: args.upkeepWork,
-      unreachable: (job, detail) => this.reach.unreachable(job.task, detail),
+      unreachable: (job, detail, waiting) => this.reach.unreachable(job.task, detail, waiting),
+      limit: (error) => accountLimit(error, Date.now(), this.profile.timezone),
       reached: (job) => this.reach.reached(job.task),
     });
     this.extractor = new MemoryExtractor({
@@ -6114,7 +6119,7 @@ export class Kernel {
       ...(opts.attended === false ? { attended: false } : {}),
       ...(opts.owner === true ? { owner: true } : {}),
       ...(opts.ownWords === true ? { ownWords: true } : {}),
-      ...(opts.scheduled !== undefined ? { scheduled: opts.scheduled } : {}),
+      ...(opts.scheduled !== undefined ? { scheduled: opts.scheduled, onCall: () => this.cron.acted(opts.scheduled!) } : {}),
       ...(opts.scheduled !== undefined && this.crons.get(opts.scheduled) ? { scheduledSince: this.crons.get(opts.scheduled)!.createdAt } : {}),
       ...(opts.guest ? { guest: opts.guest } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),

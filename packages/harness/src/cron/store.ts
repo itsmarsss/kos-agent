@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { isReadOnlyQuery } from "@kos/shared";
 
 import { keptScope } from "../agent/toolscope.js";
@@ -12,6 +14,27 @@ import type {
   CronType,
   ToolCall,
 } from "./types.js";
+
+/** Why and how long a run that met the account's usage limit waits. */
+export interface LimitHold {
+  /** When the limit resets, or was seen to be over. */
+  until?: number;
+  /** No call before this ends the wait, so a limit met again is not tried over and over. */
+  notBefore: number;
+  /** The job as it was: one edited since is owed nothing. */
+  shape: string;
+}
+
+/** What a job does and when, as one short word: the same after a new name, not after an edit. */
+export function shapeOf({ schedule, type, query, condition, actions, prompt, projectSlug, task, agent, toolAllow, postTemplate, check }: CronJob): string {
+  return createHash("sha256").update(JSON.stringify([schedule, type, query, condition, actions, prompt, projectSlug, task, agent, toolAllow, postTemplate ?? null, check ?? null])).digest("hex").slice(0, 16);
+}
+
+/** A run owed when the usage limit it met is over. */
+export interface OwedRun {
+  slot: number;
+  limit: LimitHold;
+}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS crons (
@@ -124,6 +147,9 @@ export class CronStore {
     }
     if (!columns.has("check_state")) {
       this.db.exec(`ALTER TABLE crons ADD COLUMN check_state TEXT`);
+    }
+    if (!columns.has("owed")) {
+      this.db.exec(`ALTER TABLE crons ADD COLUMN owed TEXT`);
     }
   }
 
@@ -242,6 +268,16 @@ export class CronStore {
 
   setLooks(id: number, looks: Looks): void {
     this.db.prepare(`UPDATE crons SET looks = ? WHERE id = ?`).run(JSON.stringify(looks), id);
+  }
+
+  /** The run a job is owed for a usage limit, when it is. */
+  owed(id: number): OwedRun | undefined {
+    const row = this.db.prepare(`SELECT owed FROM crons WHERE id = ?`).get(id) as { owed: string | null } | undefined;
+    return row?.owed ? (JSON.parse(row.owed) as OwedRun) : undefined;
+  }
+
+  setOwed(id: number, owed: OwedRun | null): void {
+    this.db.prepare(`UPDATE crons SET owed = ? WHERE id = ?`).run(owed && JSON.stringify(owed), id);
   }
 
   /** Set the script that checks before a job's runs, with what is known so far, or take it off; the caller has checked it is the owner's to run. */
