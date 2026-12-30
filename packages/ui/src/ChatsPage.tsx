@@ -685,58 +685,87 @@ export function ChatsPage({
   const [nextMode, setNextMode] = useState<ChatMode>();
   // New chat means a chat of the owner's own; opening Chats bare means KOS's front door.
   useEffect(() => setMode(landingMode(composing)), [composing]);
-  /** The chat the landing's words go to: KOS's own thread, where a command that names no chat runs too, or one made for them. */
-  const landingChat = async (text: string, command: boolean): Promise<{ id: string; made?: Conversation }> => {
+  // A mode is picked for the one chat this New chat makes, and goes with it as it is left.
+  useEffect(() => {
+    if (!composing) setNextMode(undefined);
+  }, [composing]);
+  /** The chat the landing's words go to: KOS's own thread, where a command that names no chat runs too, or one made for them (`fresh`). */
+  const landingChat = async (text: string, command: boolean): Promise<{ id: string; made?: Conversation; fresh?: true }> => {
     if (command && startsChat(text)) {
       const made = await api.newConversation(text.replace(/^\/\S+\s*/, ""));
-      return { id: made.id, made };
+      return { id: made.id, made, fresh: true };
     }
-    if (mode === "project" && !command) return { id: (await api.createProject(text.split("\n")[0]!.slice(0, 48) || "New project")).conversationId };
+    if (mode === "project" && !command) return { id: (await api.createProject(text.split("\n")[0]!.slice(0, 48) || "New project")).conversationId, fresh: true };
     if (mode === "chat" && !command) {
       const made = await api.newConversation();
-      return { id: made.id, made };
+      return { id: made.id, made, fresh: true };
     }
     const own = orchestrator ?? (await api.conversations()).find((c) => c.kind === "orchestrator");
     if (!own) throw new Error("KOS is still starting");
     return { id: own.id, made: own };
   };
+  /** One chat is made at a time, whatever is pressed or heard between two renders. */
+  const making = useRef(false);
   /**
-   * Opens the chat at once and sends there, where the words are seen, and what
-   * became of them. `asked`: one of the things to ask, pressed, or words just
-   * heard; else what is typed, on a phone with what its message box holds.
+   * What the landing holds, or `asked`, one of the things to ask: its chat made
+   * and opened at once, and the words sent there, where they are seen, and what
+   * became of them. A phone's box is held to what an open chat's is
+   * (`staysInBox`), and what is in it stays until the chat that takes it is there.
    */
-  const startFromLanding = async (asked?: string, spoken?: HeardMark): Promise<void> => {
-    const own = asked === undefined;
-    const held = own && phoneLanding ? box.now() : undefined;
-    const typed = held?.text ?? opening;
-    const text = asked ?? typed.trim();
+  const startFromLanding = async (asked?: string): Promise<void> => {
+    if (making.current || creating || reach.down) return;
+    const held = asked === undefined && phoneLanding ? box.now(NEW_BOX) : undefined;
+    const text = asked ?? (held?.text ?? opening).trim();
     const files = held ? attachments.files : [];
-    const heard = spoken ?? held?.mark;
+    if (!text && files.length === 0) return;
+    if (held) {
+      if (staysInBox(NEW_BOX)) return;
+    } else if (asked === undefined) {
+      if (landingSecrets.holds(opening)) return;
+      if (runLocally(text)) return setOpening("");
+    }
     // Words a microphone heard are never a command.
-    const command = !heard && files.length === 0 && isCommand(text);
-    if ((!text && files.length === 0) || creating || reach.down || (own && (held ? secrets : landingSecrets).holds(typed))) return;
-    const emptied = (): void => {
-      if (!held) return setOpening("");
-      setDraft("");
-      attachments.clear();
-    };
-    if (own && !heard && runLocally(text)) return emptied();
+    const command = !held?.mark && files.length === 0 && isCommand(text);
+    making.current = true;
     setCreating(true);
     try {
-      const { id, made } = await landingChat(text, command);
-      if (own) emptied();
-      // Refused (KOS halted), the chat is in Ask, which is said, and the words still go.
-      if (nextMode && target === undefined) await api.setChatMode(id, nextMode).catch((err: unknown) => toast.error(err));
-      setNextMode(undefined);
+      const { id, made, fresh } = await landingChat(text, command);
+      // Only ever the chat this press made. Refused (KOS halted), it is in Ask, which is said, and the words still go.
+      if (fresh && nextMode) await api.setChatMode(id, nextMode).catch((err: unknown) => toast.error(err));
+      if (held) movedOn(held, files, id);
+      else if (asked === undefined) setOpening("");
       onChanged();
       onOpen(id, made);
-      // The chat it asks for is its whole answer.
-      if (!(command && startsChat(text))) void send({ text, ...(files.length ? { files } : {}), ...(heard ? { heard } : {}), ...(held?.byHand ? { byHand: true } : {}), offered: true }, id);
+      // The chat it asks for is its whole answer. The rest is past the box's own checks, or KOS's words to ask.
+      if (!(command && startsChat(text))) void send({ text, ...(files.length ? { files } : {}), ...(held?.quote ? { quote: held.quote } : {}), ...(held?.mark ? { heard: held.mark } : {}), ...(held?.byHand ? { byHand: true } : {}), offered: true }, id);
     } catch (err) {
-      // No chat was made: what was typed is still in the field.
+      // No chat was made: what was typed or heard is still in the box.
       toast.error(err);
       setCreating(false);
+    } finally {
+      making.current = false;
     }
+  };
+  /** A phone's New chat box emptied of what its new chat has; what was put in it meanwhile is in that chat's box. */
+  const movedOn = (sent: Draft, files: Attachment[], to: string): void => {
+    const now = box.now(NEW_BOX);
+    const more = now.text.startsWith(sent.text) ? now.text.slice(sent.text.length).trimStart() : now.text;
+    const heardSince = now.mark && now.mark !== sent.mark;
+    box.put(EMPTY_DRAFT, NEW_BOX);
+    if (more) box.put({ ...EMPTY_DRAFT, text: more, ...(heardSince ? { mark: now.mark! } : {}) }, to);
+    const newer = (chatFiles.get(NEW_BOX) ?? []).filter((f) => !files.includes(f));
+    attachments.put([], NEW_BOX);
+    if (newer.length) attachments.put(newer, to);
+  };
+  /**
+   * Words heard on a phone's New chat are in its box before anything else, so
+   * they are lost to nothing: they go from there, unless they stand beside
+   * something not sent yet or a chat is being made, where they wait.
+   */
+  const heardOnLanding = (words: string, duringSession: boolean): void => {
+    const was = box.now(NEW_BOX);
+    box.put(dictated(was, words, duringSession), NEW_BOX);
+    if (!was.text.trim() && attachments.files.length === 0) void startFromLanding();
   };
   const [menuFor, setMenuFor] = useState<string | null>(null);
   /** The New project dialog, from the rail's +. */
@@ -965,8 +994,8 @@ export function ChatsPage({
   const orchestrator = conversations.find((c) => c.kind === "orchestrator");
 
   const active = chatById(activeId);
-  /** New chat, on a phone: until the chat it makes is there, the same screen. */
-  const phoneLanding = phoneRows && !active && !project && !agent;
+  /** New chat, on a phone. */
+  const phoneLanding = phoneRows && !activeId && !project && !agent;
   /** The chat its words go to where there is one: KOS's own. */
   const target = phoneLanding && mode === "kos" ? orchestrator : undefined;
   const configuring = editing ? chatById(editing.id) : undefined;
@@ -1570,6 +1599,22 @@ export function ChatsPage({
     return true;
   };
 
+  /**
+   * Whether what a box holds goes no further than this page: a command this
+   * page runs, done; or what looks like a secret, which waits there under the
+   * offer to keep it, typed or heard. Every Send of a box asks this, an open
+   * chat's and a phone's New chat's.
+   */
+  function staysInBox(chat: string): boolean {
+    const now = box.now(chat);
+    if (!now.mark && runLocally(now.text.trim())) {
+      setDraft("");
+      takeEdit(chat);
+      return true;
+    }
+    return secrets.holds(now.text);
+  }
+
   /** Heard messages still asking, for the next to wait behind: they arrive as they were sent. */
   const asking = useRef<Promise<void>>(undefined);
   /**
@@ -1605,14 +1650,8 @@ export function ChatsPage({
       holdUnsent(target, mid, { bubble: { ...bubble, unsent: "unsent" }, given: again });
       return setEvents((all) => [...all]);
     }
-    if (composed && !heard && runLocally(text)) {
-      setDraft("");
-      takeEdit(target);
-      return;
-    }
-    // What looks like a secret waits in the box under the offer to keep it, whichever way it came to be sent.
-    if (composed ? secrets.holds(now.text) : !given.again && !given.offered && secretsIn(text).length > 0) {
-      if (composed) return;
+    if (composed && staysInBox(target)) return;
+    if (!composed && !given.again && !given.offered && secretsIn(text).length > 0) {
       const under = edits.under.now(target);
       const next = heard ? dictated(under, text, heard.duringSession, heard.at[0]) : backIn(under, [{ words: text, ...(quote ? { quote } : {}) }]);
       edits.under.put(typedOn ? { ...next, byHand: true } : next, target);
@@ -2016,10 +2055,9 @@ export function ChatsPage({
     stopping: stopping !== undefined,
     // Heard into an edit whose words were cleared, they are what it says.
     send: (text, { duringSession }) => {
-      const heard = { duringSession, at: [Date.now()] };
       if (edits.now) box.put(dictated(box.now(), text, duringSession));
-      else if (phoneLanding) void startFromLanding(text, heard);
-      else void send({ text, heard });
+      else if (phoneLanding) heardOnLanding(text, duringSession);
+      else void send({ text, heard: { duringSession, at: [Date.now()] } });
     },
     go: () => void (phoneLanding ? startFromLanding() : send()),
     away: (text, { duringSession, at = [Date.now()], edited }, whole) => {
@@ -3273,7 +3311,7 @@ export function ChatsPage({
               />
             </form>
           </Modal>
-          {!active && (loading || (unlisted && !archived)) && (activeId || project || agent) ? (
+          {!active && (loading || (unlisted && stray !== "gone")) && (activeId || project || agent) ? (
             <>
               {viewHead("Chats")}
               <div className="chats-placeholder">
@@ -3315,7 +3353,8 @@ export function ChatsPage({
                 onSend: () => void startFromLanding(),
                 over: <Chips small round scroll label="What to create" selected={mode} options={LANDING_MODES} onChoose={setMode} />,
                 // The chat is not there to be set yet: its mode goes to it as it is made, and it starts on the model every new one does.
-                ...(target ? {} : { mode: nextMode ?? ASK, onMode: setNextMode, model: modelNow && { ...modelNow.model, choices: [] } }),
+                // KOS's own is set in its own chat, never from here.
+                ...(target ? { onMode: () => toast.info("Set in KOS's chat"), model: modelNow && { ...modelNow.model, choices: [] } } : { mode: nextMode ?? ASK, onMode: setNextMode, model: modelNow && { ...modelNow.model, choices: [] } }),
               })}
             </>
           ) : !active ? (

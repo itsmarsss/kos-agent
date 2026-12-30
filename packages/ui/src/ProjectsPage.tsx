@@ -13,7 +13,7 @@ import { projectMenu } from "./projectmenu.js";
 import { ProjectPane } from "./ProjectPane.js";
 import { attentionOf, chatsOf, groupWords, lastMoved, projectGroups, statusChip, useFailingJobs } from "./projectstate.js";
 import { hrefFor } from "./routes.js";
-import { goBack } from "./navhistory.js";
+import { goBack, replaceHash } from "./navhistory.js";
 
 /**
  * Projects as cards, because each has a figure: the mark, the name over one
@@ -60,11 +60,20 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
   const ops = useProjectOps(onChanged);
   const mode = usePaneMode();
   const list = useRef<HTMLDivElement>(null);
-  /** The project in the pane, the one being edited, and where the keys are. */
   /** The project whose details were asked for by the address (`#/projects?details=bakery`, a long press in the chats): the page was come to for them, so their Back leaves it. */
   const [asked] = useHashParam("details");
   const [shown, setShown] = useState<string | null>(asked ?? null);
-  useEffect(() => setShown(asked ?? null), [asked]);
+  const was = useRef(asked);
+  useEffect(() => {
+    const before = was.current;
+    was.current = asked;
+    setShown((slug) => asked ?? (slug === before ? null : slug));
+  }, [asked]);
+  // Another opened, or none: the page is what is looked at now, and its address says no project.
+  useEffect(() => {
+    if (asked && shown !== asked) replaceHash(hrefFor({ name: "projects" }));
+  }, [shown]);
+  /** The one being edited, and where the keys are. */
   const [editing, setEditing] = useState<string | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);

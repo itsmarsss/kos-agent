@@ -151,6 +151,14 @@ describe("Archived", () => {
     expect(put).toHaveBeenCalledWith("old", false);
   });
 
+  it("never draws New chat under a chat's address, whatever archive was read before", async () => {
+    const { again } = page({ inArchive: true });
+    await waitFor(() => expect(rows(screen.getByRole("region", { name: "Archived chats" }))).toEqual(["Old lamp"]));
+    vi.mocked(api.conversations).mockReturnValue(new Promise(() => undefined));
+    again({ activeId: "trains", conversations: CHATS.filter((c) => c.id !== "trains") });
+    expect(screen.queryByRole("textbox", { name: "New chat" })).toBeNull();
+  });
+
   it("opens an archived chat as itself, never as New chat", async () => {
     page({ activeId: "old" });
     expect(await screen.findByRole("textbox", { name: "Message Old lamp" })).toBeTruthy();
@@ -192,6 +200,150 @@ describe("New chat", () => {
     fireEvent.change(field(), { target: { value: "what is on today" } });
     await send();
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith("primary:owner", expect.anything()));
+  });
+});
+
+describe("what New chat sends", () => {
+  /** The browser's recognizer, played by the test. */
+  class Heard {
+    static last: Heard;
+    onresult: ((e: unknown) => void) | null = null;
+    onend: (() => void) | null = null;
+    constructor() {
+      Heard.last = this;
+    }
+    start(): void {}
+    stop(): void {
+      this.onend?.();
+    }
+    abort(): void {}
+    /** A whole thing said, and the pause after it, which is not waited out. */
+    async say(words: string): Promise<void> {
+      const timeout = globalThis.setTimeout;
+      const quick = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => timeout(run, ms === 1_600 ? 0 : ms)) as typeof setTimeout);
+      this.onresult?.({ results: [[{ transcript: words }]] });
+      quick.mockRestore();
+      await new Promise((done) => timeout(done, 5));
+    }
+  }
+  beforeEach(() => {
+    localStorage.setItem("kos.voice.leaves", "yes");
+    vi.stubGlobal("webkitSpeechRecognition", Heard);
+    vi.spyOn(api, "status").mockResolvedValue({ overWork: false } as never);
+  });
+  afterEach(() => (localStorage.removeItem("kos.voice.leaves"), void vi.stubGlobal("webkitSpeechRecognition", undefined)));
+
+  const field = (): HTMLTextAreaElement => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "New chat" });
+  const type = (words: string): void => void fireEvent.change(field(), { target: { value: words } });
+  /** Enter does not send on a phone; Send does, once it has stood long enough to take a press. */
+  const send = async (): Promise<void> => {
+    await act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send" })));
+  };
+  const say = async (words: string): Promise<void> => {
+    await act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Talk to KOS" })));
+    await act(() => Heard.last.say(words));
+  };
+  /** Auto, from the box's plus, and the sheet shut again. */
+  const pickAuto = async (): Promise<void> => {
+    const settle = () => act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Mode and model/ }));
+    await settle();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Auto" }));
+    fireEvent.click(document.querySelector(".kos-menu-dim")!);
+    await waitFor(() => expect(document.querySelector(".kos-menu")).toBeNull());
+  };
+  const sent = (): unknown[] => vi.mocked(api.message).mock.calls.map(([words, to, , heard]) => [words, to, heard !== undefined]);
+  const make = () => vi.spyOn(api, "newConversation").mockResolvedValue({ id: "c-new" } as Conversation);
+
+  it("sets a mode picked there on the chat it made, once, before the words go", async () => {
+    make();
+    const mode = vi.spyOn(api, "setChatMode").mockResolvedValue({} as never);
+    page({ composing: true });
+    await pickAuto();
+    type("sort the photos");
+    await send();
+    await waitFor(() => expect(sent()).toEqual([["sort the photos", "c-new", false]]));
+    expect(mode.mock.calls.map(([id, to]) => [id, to.mode])).toEqual([["c-new", "auto"]]);
+  });
+
+  it("never sets it on KOS's own chat: not for a command that goes there, nor picked under Ask KOS", async () => {
+    make();
+    const mode = vi.spyOn(api, "setChatMode").mockResolvedValue({} as never);
+    page({ composing: true });
+    await pickAuto();
+    type("/status");
+    await send();
+    await waitFor(() => expect(sent()).toEqual([["/status", "primary:owner", false]]));
+    cleanup();
+    page({ composing: true });
+    fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    await pickAuto();
+    expect(mode).not.toHaveBeenCalled();
+  });
+
+  it("forgets it as New chat is left", async () => {
+    const { again } = page({ composing: true });
+    await pickAuto();
+    expect(screen.queryByRole("button", { name: /^Mode and model: Auto/ })).not.toBeNull();
+    again({ composing: false });
+    again({ composing: true });
+    expect(screen.queryByRole("button", { name: /^Mode and model: Auto/ })).toBeNull();
+  });
+
+  it("sends words heard, marked so, and leaves its box empty", async () => {
+    make();
+    page({ composing: true });
+    await say("water the garden");
+    await waitFor(() => expect(sent()).toEqual([["water the garden", "c-new", true]]));
+    expect(chatDrafts.boxes.get("new")?.text ?? "").toBe("");
+  });
+
+  it("holds a secret heard there in its box, under the offer to keep it", async () => {
+    const made = make();
+    page({ composing: true });
+    await say("pay with 4242 4242 4242 4242");
+    expect(field().value).toBe("pay with 4242 4242 4242 4242");
+    expect(screen.getByText("Not sent. This looks like a card number.")).toBeTruthy();
+    expect([made.mock.calls.length, sent()]).toEqual([0, []]);
+  });
+
+  it("keeps the words heard where no chat could be made, still marked", async () => {
+    vi.spyOn(api, "newConversation").mockRejectedValue(new Error("The disk is full"));
+    page({ composing: true });
+    await say("book the lab");
+    expect(await screen.findByText("The disk is full")).toBeTruthy();
+    expect(field().value).toBe("book the lab");
+    expect(screen.getByRole("button", { name: "Heard, not typed" })).toBeTruthy();
+    expect(sent()).toEqual([]);
+  });
+
+  it("holds what is put in the box until the chat is there, and takes what came meanwhile to that chat", async () => {
+    let answer: (made: Conversation) => void = () => undefined;
+    vi.spyOn(api, "newConversation").mockReturnValue(new Promise((done) => (answer = done)));
+    page({ composing: true });
+    type("plan the trip");
+    await send();
+    expect(field().value).toBe("plan the trip");
+    type("plan the trip and the hotel");
+    await act(async () => answer({ id: "c-new" } as Conversation));
+    await waitFor(() => expect(sent()).toEqual([["plan the trip", "c-new", false]]));
+    expect([chatDrafts.boxes.get("new")?.text ?? "", chatDrafts.boxes.get("c-new")?.text]).toEqual(["", "and the hotel"]);
+  });
+
+  it("leaves the files where a command this page runs is sent", async () => {
+    const onAside = vi.fn();
+    page({ composing: true, onAside });
+    await act(async () => void fireEvent.change(document.querySelector('.chats-composer input[type="file"]')!, { target: { files: [new File(["words"], "notes.md", { type: "text/markdown" })] } }));
+    await screen.findByRole("button", { name: "Remove notes.md" });
+    type("/btw what is on today");
+    await send();
+    expect(onAside).toHaveBeenCalledWith("what is on today");
+    expect(field().value).toBe("");
+    expect(screen.getByRole("button", { name: "Remove notes.md" })).toBeTruthy();
   });
 });
 

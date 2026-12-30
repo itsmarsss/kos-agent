@@ -63,3 +63,13 @@ it("is another list at once where another is asked for", () => {
   rerender(<List rows="cd" of="schedules" />);
   expect(said()).toBe("c");
 });
+
+it("hears the last of two fingers lift off elsewhere", () => {
+  const { rerender } = render(<List rows="ab" />);
+  fireEvent.touchStart(screen.getByRole("list"));
+  rerender(<List rows="ba" />);
+  lift([{}]);
+  fireEvent.touchEnd(document.body, { touches: [] });
+  act(() => vi.advanceTimersByTime(LIFT_MS));
+  expect(said()).toBe("ba");
+});
