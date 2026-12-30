@@ -2,7 +2,7 @@ import cron, { type ScheduledTask } from "node-cron";
 
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { lastOccurrence, shortestGap } from "./occurrence.js";
-import type { CronStore } from "./store.js";
+import type { CronStore, LimitHold } from "./store.js";
 import type { CronJob } from "./types.js";
 
 /** Shared halt flag. When halted, no cron or self-prompt fires. */
@@ -59,10 +59,20 @@ export interface SchedulerOptions {
   onIdle?: (job: CronJob) => void;
   /** Why a run that fired was left for later (it never reached the model), or null when it ran. */
   deferredBy?: (result: unknown) => string | null;
+  /** When the account's usage limit a run met is over, where the engine said; null when it met none, or one model's. */
+  limitOf?: (result: unknown) => LimitWait | null;
+  /** Told of a run owed for a usage limit no longer waiting: run, replaced or dropped. */
+  onLetGo?: (id: number) => void;
   /** A scheduled run left for later without starting, and why: noted, never judged. */
   onDefer?: (job: CronJob, slot: number, reason: string) => void;
   /** How often a run left for later looks again. */
   retryEveryMs?: number;
+}
+
+/** How long a usage limit is waited for. */
+export interface LimitWait {
+  /** When the engine says it resets; without it, the first call that goes through ends the wait. */
+  until?: number;
 }
 
 export type FireOutcome =
@@ -76,6 +86,10 @@ const DEFAULT_RETRY_EVERY_MS = 60_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+/** A schedule this frequent goes on with its next time after a usage limit, and is owed no run. */
+const FREQUENT_MS = 3 * HOUR_MS;
+/** How long after a reset an owed run starts, as clocks differ. */
+const AFTER_RESET_MS = MINUTE_MS;
 /** Runs looked ahead at to read a schedule's period. */
 const PERIOD_RUNS = 5;
 
@@ -115,6 +129,8 @@ type Verdict = { run: number } | { skip: string; at: number } | { wait: number }
 interface Deferred {
   slot: number;
   tried: boolean;
+  /** It met the account's usage limit: owed until that is over, however late. */
+  limit?: LimitHold;
 }
 
 /**
@@ -153,6 +169,7 @@ export class CronScheduler {
       task.on("execution:missed", (context) => this.missedTick(job.id, context.date.getTime()));
       this.tasks.set(job.id, task);
     }
+    this.checkOwed();
     if (this.deferred.size > 0) this.watchDeferred();
   }
 
@@ -234,6 +251,9 @@ export class CronScheduler {
     const verdict = this.verdict(id, since);
     if (!verdict || "wait" in verdict) return false;
     const job = this.store.get(id)!;
+    // One owed for a usage limit waits for that, unless a later time of its own takes its place.
+    const owed = this.deferred.get(id);
+    if (owed?.limit && !("run" in verdict && verdict.run > owed.slot)) return false;
     // A run already given up on, as not reaching the model twice, is not run a third time.
     if ("run" in verdict && verdict.run <= (this.givenUp.get(id) ?? -Infinity)) return false;
     // A run held for the model, found again by a wake or a boot: this is its one more try, not another.
@@ -242,12 +262,12 @@ export class CronScheduler {
       this.options.onSkip?.(job, verdict.at, held ? `${UNREACHABLE_REASON}; ${verdict.skip}` : verdict.skip);
       return false;
     }
-    this.queueRun(id, verdict.run, held);
+    this.queueRun(id, verdict.run, held && !owed?.limit);
     return true;
   }
 
-  /** Whether a job missed a run since `since` (or its last run), and what to do about it, by the catch-up rules above. */
-  private verdict(id: number, since?: number): Verdict {
+  /** Whether a job missed a run since `since` (or its last run), and what to do about it, by the catch-up rules above; `anyLate` leaves out how late it may be. */
+  private verdict(id: number, since?: number, anyLate = false): Verdict {
     const task = this.tasks.get(id);
     const job = this.store.get(id);
     if (!task || !job?.enabled) return null;
@@ -266,20 +286,27 @@ export class CronScheduler {
       if (nextWithinTheHour) return { wait: nextAt ?? now };
       const limitMs = (this.options.catchUpLimitHours?.() ?? DEFAULT_CATCH_UP_LIMIT_HOURS) * HOUR_MS;
       const lessThanDaily = shortestGap(task.getNextRuns(PERIOD_RUNS).map((d) => d.getTime()), timezone) > DAY_MS;
-      if (limitMs === 0 || (!lessThanDaily && late > limitMs)) return { skip: skipReason(late, nextAt, timezone), at: missedAt };
+      if (limitMs === 0 || (!anyLate && !lessThanDaily && late > limitMs)) return { skip: skipReason(late, nextAt, timezone), at: missedAt };
     }
     return { run: missedAt };
   }
 
   /** Queue one job's missed run, one after another with the rest, a few seconds apart. */
-  private queueRun(id: number, missedAt: number, retry: boolean): void {
+  private queueRun(id: number, missedAt: number, retry: boolean, limit?: LimitHold): void {
     this.queued.add(id);
     const gap = this.options.catchUpGapMs ?? DEFAULT_CATCH_UP_GAP_MS;
     this.catching = this.catching.then(async () => {
       // As it is now, not as it was when queued: turned off, or run by its own tick while this waited.
       const current = this.store.get(id);
-      const due = current?.enabled === true && (current.lastRunAt ?? 0) < missedAt;
-      if (due) await this.fireScheduled(current, missedAt, retry);
+      const due = current?.enabled === true && (current.lastRunAt ?? 0) < missedAt && (!limit || current.updatedAt === limit.updatedAt);
+      if (limit && due && (this.options.killSwitch?.halted || this.rateLimited())) {
+        // Not its turn yet: still owed.
+        this.queued.delete(id);
+        this.owe(id, missedAt, limit);
+        return;
+      }
+      if (due) await this.fireScheduled(current, missedAt, retry, limit);
+      else if (limit) this.letGo(id);
       this.queued.delete(id);
       if (due) await new Promise((resolve) => setTimeout(resolve, gap));
     });
@@ -300,10 +327,11 @@ export class CronScheduler {
    * job fired then failed before it did anything; judged as the job's
    * failure, it pinged the owner every day for jobs with nothing wrong.
    */
-  private async fireScheduled(job: CronJob, slot: number, retry = false): Promise<FireOutcome> {
+  private async fireScheduled(job: CronJob, slot: number, retry = false, limit?: LimitHold): Promise<FireOutcome> {
     if (this.options.killSwitch?.halted) return { fired: false, reason: "halted" };
     if (!this.firing.has(job.id) && this.options.idle?.(job)) {
       this.deferred.delete(job.id);
+      this.letGo(job.id);
       // Looked at, so it is not missed: a restart does not find it again.
       this.store.markRun(job.id, this.now());
       this.options.onIdle?.(job);
@@ -311,14 +339,79 @@ export class CronScheduler {
     }
     // Stored actions call no model: the backup and the like run whatever the model's state.
     const wait = job.type === "self_prompt" ? ((await this.options.ready?.(job)) ?? null) : null;
+    if (wait && limit) {
+      this.owe(job.id, slot, limit);
+      return { fired: false, reason: "deferred", error: wait };
+    }
     if (wait) {
+      this.letGo(job.id);
       this.options.onDefer?.(job, slot, wait);
       this.defer(job, slot, false);
       return { fired: false, reason: "deferred", error: wait };
     }
+    // This run is the one that was owed, or takes its place.
+    this.letGo(job.id);
     const outcome = await this.fire(job, true);
-    if (outcome.fired && outcome.deferred) this.defer(job, slot, retry);
+    if (outcome.fired && outcome.deferred) {
+      const met = this.options.limitOf?.(outcome.result);
+      if (!met) this.defer(job, slot, retry);
+      else if (this.owes(job)) this.owe(job.id, slot, { ...met, notBefore: this.now() + (limit ? HOUR_MS : 0), updatedAt: job.updatedAt });
+    } else if (limit && !outcome.fired && outcome.reason !== "error") this.owe(job.id, slot, limit);
     return outcome;
+  }
+
+  /**
+   * Whether a run of this job that met the account's usage limit is owed
+   * one when the limit is over: not a schedule that comes round every few
+   * hours anyway, nor where the owner never catches up.
+   */
+  owes(job: CronJob): boolean {
+    const task = this.tasks.get(job.id);
+    if (!task || (this.options.catchUpLimitHours?.() ?? DEFAULT_CATCH_UP_LIMIT_HOURS) === 0) return false;
+    return shortestGap(task.getNextRuns(PERIOD_RUNS).map((d) => d.getTime()), this.timezone()) > FREQUENT_MS;
+  }
+
+  /** Runs owed for a usage limit, by job id. */
+  owedRuns(): number[] {
+    return [...this.deferred.entries()].filter(([id, held]) => held.limit && this.stands(this.store.get(id), held.slot, held.limit)).map(([id]) => id);
+  }
+
+  /** A call went through: the limit is over for the runs owed with no reset named. */
+  limitLifted(): void {
+    const now = this.now();
+    for (const [id, { slot, limit }] of [...this.deferred.entries()]) {
+      if (limit && limit.until === undefined && now >= limit.notBefore) this.owe(id, slot, { ...limit, until: now });
+    }
+  }
+
+  /** Whether an owed run is still to be run: the job on, as it was, and not run since. */
+  private stands(job: CronJob | undefined, slot: number, limit: LimitHold): boolean {
+    return job?.enabled === true && job.updatedAt === limit.updatedAt && (job.lastRunAt ?? 0) < slot;
+  }
+
+  /** Keep a run owed, across a restart too. One per job, the latest. */
+  private owe(id: number, slot: number, limit: LimitHold): void {
+    this.deferred.set(id, { slot, tried: false, limit });
+    this.store.setOwed(id, { slot, limit });
+    this.watchDeferred();
+  }
+
+  /** No longer owed. */
+  private letGo(id: number): void {
+    if (this.deferred.get(id)?.limit) this.deferred.delete(id);
+    else if (!this.store.owed(id)) return;
+    this.store.setOwed(id, null);
+    this.options.onLetGo?.(id);
+  }
+
+  /** At a start and after any change of a job: what was owed is taken up again, and dropped for one paused, edited or gone. */
+  private checkOwed(): void {
+    for (const id of new Set([...this.deferred.keys(), ...this.store.list().map((job) => job.id)])) {
+      const owed = this.deferred.get(id) ?? this.store.owed(id);
+      if (!owed?.limit || this.queued.has(id)) continue;
+      if (this.stands(this.store.get(id), owed.slot, owed.limit)) this.deferred.set(id, { slot: owed.slot, tried: false, limit: owed.limit });
+      else this.letGo(id);
+    }
   }
 
   /**
@@ -346,14 +439,20 @@ export class CronScheduler {
   /**
    * Once the model can be reached, each run left for later runs once, by
    * the catch-up rules: still within the limit and its next run not within
-   * the hour. Otherwise it is skipped, and Runs says why.
+   * the hour. Otherwise it is skipped, and Runs says why. One owed for a
+   * usage limit waits for its reset first, and is run however late.
    */
   async lookAgain(): Promise<void> {
     if (this.looking || this.deferred.size === 0 || this.options.killSwitch?.halted) return;
     this.looking = true;
     try {
-      for (const [id, { slot }] of [...this.deferred.entries()]) {
+      for (const [id, { slot, limit }] of [...this.deferred.entries()]) {
         const job = this.store.get(id);
+        if (limit && !this.stands(job, slot, limit)) {
+          this.letGo(id);
+          continue;
+        }
+        if (limit && (limit.until === undefined || this.now() < limit.until + AFTER_RESET_MS)) continue;
         if (!job) {
           this.deferred.delete(id);
           continue;
@@ -361,10 +460,16 @@ export class CronScheduler {
         // Each by its own route: a cheap job's model may be back before the reasoning one is.
         if (this.queued.has(id) || ((await this.options.ready?.(job)) ?? null)) continue;
         this.deferred.delete(id);
-        const verdict = this.verdict(id, slot - 1);
-        if (!verdict) continue;
-        if ("run" in verdict) this.queueRun(id, verdict.run, true);
-        else if ("skip" in verdict) this.options.onSkip?.(job, verdict.at, `${UNREACHABLE_REASON}; ${verdict.skip}`);
+        // From the minute it was due in: a tick is a little later than its time.
+        const verdict = this.verdict(id, Math.floor(slot / MINUTE_MS) * MINUTE_MS - 1, limit !== undefined);
+        if (verdict && "run" in verdict) {
+          this.queueRun(id, verdict.run, limit === undefined, limit);
+          continue;
+        }
+        if (limit) this.letGo(id);
+        // One owed whose next time is near goes on with that, and has said why it did not run.
+        if (!verdict || limit) continue;
+        if ("skip" in verdict) this.options.onSkip?.(job, verdict.at, `${UNREACHABLE_REASON}; ${verdict.skip}`);
         else this.options.onSkip?.(job, slot, `${UNREACHABLE_REASON}; ${skipReason(this.now() - slot, verdict.wait, this.timezone())}`);
       }
       if (this.deferred.size === 0) this.stopWatching();

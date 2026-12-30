@@ -471,7 +471,7 @@ its name.
 | KOS updated (`, vault locked`) | version | the updates card, or Secrets |
 | `<job>` failed, `<job>` works again | how often, the error | the schedule, or the Inbox |
 | Can't reach the model, KOS reaches the model again | since when, that schedules wait; or how many runs failed, the error | Models |
-| Usage limit reached, Usage limit over | which one, when it resets | Usage |
+| Usage limit reached, Usage limit over | which one, when it resets, how many schedules wait | Usage |
 | `<provider>` account stopped working, works again | the account, what it needs | the accounts |
 | Chosen model not available | the model, what chose it, what answers instead | the chat, or Models |
 | `<project>` build finished, did not finish, failed | its folder, the files; the error when it failed; what the agent said of its work stays on the build's page | the build |
@@ -504,8 +504,12 @@ for one (`models/usagelimit.ts`) tells which it is and when it resets, once
 each time, and "Usage limit over" follows, silently, when a run gets through.
 What was told is kept, so a restart tells none again. A limit on one model is
 told without an end, as the others still answer; one with no reset time is
-told again only after a call on that model went through. No schedule is held
-for a limit: each run tries.
+told again only after a call on that model went through. A run that met
+the account's limit before it did anything is owed one run once it is over, at
+the reset or at the first call that goes through, one after another
+(`cron/scheduler.ts`). Its own next time takes its place if that comes first;
+a schedule every few hours just goes on, and one paused, edited or run since is
+owed none. Runs says "Waiting for the usage limit" meanwhile.
 
 ## Where a message goes
 

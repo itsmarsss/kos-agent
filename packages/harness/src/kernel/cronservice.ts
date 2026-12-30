@@ -1,10 +1,11 @@
 import { checkFailure, told, withAnswer, withoutSaid, type CheckAnswer, type CheckState, type Finding } from "../cron/check.js";
 import { cronDeferred, cronFailure, cronOutcome, endedWell, type CronExecResult } from "../cron/executor.js";
-import { CronScheduler, type FireOutcome, type KillSwitch, type Looked } from "../cron/scheduler.js";
+import { CronScheduler, type FireOutcome, type KillSwitch, type LimitWait, type Looked } from "../cron/scheduler.js";
 import { atLimit, due, Look, ranOut } from "../cron/look.js";
 import type { CronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
 import { BACKUP_JOB, unreadableNote } from "../ops/backup.js";
+import { noticeMoment } from "../ops/notice.js";
 import type { RunRecord, RunStatus } from "../ops/runs.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { ranIn } from "./caller.js";
@@ -55,6 +56,7 @@ export interface CronServiceDeps {
     start: (kind: string, ref: string) => number;
     finish: (id: number, status: RunStatus, error?: string | null) => void;
     finishedFor: (kind: string, ref: string, limit: number) => RunRecord[];
+    reword: (id: number, error: string) => void;
   };
   health: { failing: () => { key: string }[]; forget: (key: string) => void };
   /** Tell the caretaker how the job did, so a failure is noticed and told. */
@@ -82,14 +84,19 @@ export interface CronServiceDeps {
    * scheduled run with nothing due to be handed to it is not started.
    */
   work?: (job: CronJob) => string[] | undefined;
-  /** Told that a run fired and never reached the model, so the outage is watched from then. */
-  unreachable?: (job: CronJob, detail: string) => void;
+  /** Told that a run fired and never reached the model, so the outage is watched from then; `waiting` schedules are owed a run for a usage limit, this one with them. */
+  unreachable?: (job: CronJob, detail: string, waiting: number) => void;
+  /** The account's usage limit an engine's error says was reached; null for any other error. */
+  limit?: (error: string) => LimitWait | null;
   /** Told that a run reached the model, which ends any outage its route had. */
   reached?: (job: CronJob) => void;
 }
 
 /** How a missed run's skip reason starts, as the scheduler writes it. */
 const SKIP_PREFIX = "missed by ";
+/** How the row of a run owed for a usage limit starts while it waits, and what it says once it does not. */
+const LIMIT_WAITING = "Waiting for the usage limit";
+const LIMIT_MET = "Usage limit reached";
 /** Runs looked back over for a skip already noted. */
 const SKIP_LOOKBACK = 10;
 
@@ -114,6 +121,8 @@ export class CronService {
         onIdle: (job) => this.settle(this.deps.runs.start("cron", String(job.id)), job, this.idled(job)),
         deferredBy: (result) => cronDeferred(result as CronExecResult),
         onDefer: (job, _slot, reason) => this.deferred(job, reason),
+        limitOf: (result) => this.limitMet(result as CronExecResult),
+        onLetGo: (id) => this.letGo(id),
       },
     );
     this.scheduler.start();
@@ -139,6 +148,11 @@ export class CronService {
   reload(): void {
     this.scheduler?.reload();
     this.pruneHealth();
+  }
+
+  /** A call on the account went through: runs owed with no reset named may start. */
+  limitLifted(): void {
+    this.scheduler?.limitLifted();
   }
 
   /** Jobs the running scheduler actually holds, as opposed to rows in the table. */
@@ -284,7 +298,7 @@ export class CronService {
           .catch(() => undefined);
         return result;
       }
-      this.settle(runId, job, result, look, checked?.found);
+      this.settle(runId, job, result, look, checked?.found, scheduled);
       return result;
     } catch (err) {
       this.fail(runId, job, err);
@@ -307,6 +321,16 @@ export class CronService {
     this.deps.runs.finish(this.deps.runs.start("cron", ref), "skipped", reason);
   }
 
+  private limitMet(result: CronExecResult): LimitWait | null {
+    const said = cronDeferred(result);
+    return said === null ? null : (this.deps.limit?.(said) ?? null);
+  }
+
+  /** A run owed for a usage limit no longer waits: its row says so. */
+  private letGo(id: number): void {
+    for (const run of this.deps.runs.finishedFor("cron", String(id), SKIP_LOOKBACK)) if (run.error?.startsWith(LIMIT_WAITING)) this.deps.runs.reword(run.id, LIMIT_MET);
+  }
+
   /** A scheduled run left for later before it started, on the record in Runs only. */
   private deferred(job: CronJob, reason: string): void {
     this.deps.runs.finish(this.deps.runs.start("cron", String(job.id)), "skipped", `${reason}; it runs once that changes`);
@@ -318,7 +342,7 @@ export class CronService {
    * happened; one that ran is judged by its steps, so "Done." over failed
    * steps is not Done.
    */
-  private settle(runId: number, job: CronJob, result: CronExecResult, look?: Look, found: readonly Finding[] = []): void {
+  private settle(runId: number, job: CronJob, result: CronExecResult, look?: Look, found: readonly Finding[] = [], scheduled = false): void {
     const outcome = cronOutcome(result);
     if (look && result.ran && result.type === "self_prompt") {
       if (found.length > 0 && endedWell(result)) this.deps.crons.setCheckState(job.id, job.check!, told(this.deps.crons.checkState(job.id), found));
@@ -327,11 +351,13 @@ export class CronService {
       // Only a run that ended by itself was handed anything for good.
       else if (work && endedWell(result)) this.deps.crons.setLooks(job.id, { things: look.after(work, Date.now()) });
     }
-    this.deps.runs.finish(runId, outcome.status, outcome.error);
+    const limit = this.limitMet(result);
+    const owed = limit !== null && scheduled && this.scheduler?.owes(job) === true;
+    this.deps.runs.finish(runId, outcome.status, owed ? `${LIMIT_WAITING}${limit.until === undefined ? "" : `, ${noticeMoment(limit.until, Date.now(), this.deps.timezone())}`}` : limit ? LIMIT_MET : outcome.error);
     // The model was out of reach: the machine's state, not the job's. It is tried again, and health hears nothing.
     const unreachable = cronDeferred(result);
     if (unreachable) {
-      this.deps.unreachable?.(job, unreachable);
+      this.deps.unreachable?.(job, unreachable, new Set([...(this.scheduler?.owedRuns() ?? []), ...(owed ? [job.id] : [])]).size);
       return;
     }
     if (result.ran && result.type === "self_prompt") this.deps.reached?.(job);

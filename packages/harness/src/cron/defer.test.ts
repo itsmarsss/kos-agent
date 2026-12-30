@@ -202,3 +202,195 @@ describe("runs left for later when the model is out of reach", () => {
     expect(fired).toEqual([id]);
   });
 });
+
+/** A run that met the account's usage limit before it did anything is owed one when the limit is over, however late. */
+describe("a run owed for a usage limit", () => {
+  const MINUTE_MS = 60_000;
+  /** A Tuesday, a minute before the brief. */
+  const START = Date.parse("2026-12-01T08:59:00Z");
+  const at = (text: string): number => Date.parse(text);
+
+  let root: string;
+  let ws: Workspace;
+  let store: CronStore;
+  let ran: { name: string; at: string }[];
+  let limited: boolean;
+  let until: number | undefined;
+  let gone: number[];
+  let sched: CronScheduler;
+
+  const open = (options: SchedulerOptions = {}): CronScheduler => {
+    sched = new CronScheduler(
+      store,
+      async (j) => {
+        ran.push({ name: j.name, at: new Date().toISOString().slice(5, 16) });
+        return limited ? "limit" : "ran";
+      },
+      { timezone: () => "UTC", catchUpGapMs: 5_000, ready: async () => null, deferredBy: (r) => (r === "limit" ? "the limit" : null), limitOf: (r) => (r === "limit" ? { ...(until === undefined ? {} : { until }) } : null), onLetGo: (id) => gone.push(id), ...options },
+    );
+    sched.start();
+    sched.catchUp();
+    return sched;
+  };
+  const make = (name: string, schedule: string): number => store.create({ name, schedule, type: "self_prompt", prompt: "hi", enabled: true }).id;
+  const goTo = (text: string): Promise<unknown> => vi.advanceTimersByTimeAsync(at(text) - Date.now());
+  const runsOf = (name: string): string[] => ran.filter((r) => r.name === name).map((r) => r.at);
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-owed-"));
+    ws = Workspace.open(root);
+    store = new CronStore(ws.db);
+    ran = [];
+    gone = [];
+    limited = true;
+    until = at("2026-12-01T18:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], now: START });
+  });
+
+  afterEach(() => {
+    sched.stop();
+    vi.useRealTimers();
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("runs once at the reset, hours late, one after another", async () => {
+    const ids = [make("brief", "0 9 * * *"), make("notes", "0 9 * * *")];
+    open();
+    await goTo("2026-12-01T12:00:00Z");
+    expect(ran).toHaveLength(2);
+    expect(sched.owedRuns()).toEqual(ids);
+    limited = false;
+    await goTo("2026-12-01T18:00:30Z");
+    expect(ran).toHaveLength(2);
+    await goTo("2026-12-01T20:00:00Z");
+    expect(runsOf("brief")).toHaveLength(2);
+    expect(runsOf("notes")).toHaveLength(2);
+    expect(sched.owedRuns()).toEqual([]);
+    expect(gone).toEqual(ids);
+    expect(ids.map((id) => store.owed(id))).toEqual([undefined, undefined]);
+  });
+
+  it("with no reset named, runs after the first call that goes through; met again, it is not tried over and over", async () => {
+    until = undefined;
+    make("brief", "0 9 * * *");
+    open();
+    await goTo("2026-12-01T11:00:00Z");
+    expect(ran).toHaveLength(1);
+    for (let i = 0; i < 30; i++) {
+      sched.limitLifted();
+      await vi.advanceTimersByTimeAsync(MINUTE_MS);
+    }
+    // The one try after a call, and none more within its hour.
+    expect(ran).toHaveLength(2);
+    expect(sched.owedRuns()).toHaveLength(1);
+    limited = false;
+    await goTo("2026-12-01T12:30:00Z");
+    expect(ran).toHaveLength(2);
+    sched.limitLifted();
+    await vi.advanceTimersByTimeAsync(3 * MINUTE_MS);
+    expect(ran).toHaveLength(3);
+  });
+
+  it("met again at the reset, waits for the new one", async () => {
+    make("brief", "0 9 * * *");
+    open();
+    await goTo("2026-12-01T17:00:00Z");
+    until = at("2026-12-01T23:00:00Z");
+    await goTo("2026-12-01T22:59:00Z");
+    expect(ran).toHaveLength(2);
+    limited = false;
+    await goTo("2026-12-01T23:59:00Z");
+    expect(ran).toHaveLength(3);
+  });
+
+  it("gives its place to the schedule's own next time, and owes one run however many were missed", async () => {
+    until = at("2026-12-03T14:00:00Z");
+    make("brief", "0 9 * * *");
+    open();
+    await goTo("2026-12-03T13:00:00Z");
+    expect(runsOf("brief")).toEqual(["12-01T09:00", "12-02T09:00", "12-03T09:00"]);
+    expect(sched.owedRuns()).toHaveLength(1);
+    limited = false;
+    await goTo("2026-12-03T20:00:00Z");
+    expect(runsOf("brief")).toHaveLength(4);
+    // Over early, its next time ran it: nothing is owed at the reset.
+    limited = true;
+    until = at("2026-12-05T14:00:00Z");
+    await goTo("2026-12-04T10:00:00Z");
+    limited = false;
+    await goTo("2026-12-05T20:00:00Z");
+    expect(runsOf("brief").slice(4)).toEqual(["12-04T09:00", "12-05T09:00"]);
+  });
+
+  it("owes nothing to a schedule every few hours, or where nothing is caught up", async () => {
+    make("often", "0 */3 * * *");
+    make("brief", "0 9 * * *");
+    open({ catchUpLimitHours: () => 0 });
+    await goTo("2026-12-01T10:00:00Z");
+    expect(sched.owedRuns()).toEqual([]);
+    sched.stop();
+    ran = [];
+    open();
+    await goTo("2026-12-01T12:30:00Z");
+    expect(runsOf("often")).toHaveLength(1);
+    expect(sched.owedRuns()).toEqual([]);
+  });
+
+  it("owes nothing to a job paused, edited, deleted or run by hand since", async () => {
+    const [paused, edited, deleted, byHand] = ["paused", "edited", "deleted", "byHand"].map((name) => make(name, "0 9 * * *")) as [number, number, number, number];
+    open();
+    await goTo("2026-12-01T10:00:00Z");
+    expect(sched.owedRuns()).toHaveLength(4);
+    limited = false;
+    store.setEnabled(paused, false);
+    sched.reload();
+    store.setEnabled(paused, true);
+    store.rename(edited, "renamed");
+    store.delete(deleted);
+    sched.reload();
+    await sched.fire(store.get(byHand)!);
+    expect(sched.owedRuns()).toEqual([]);
+    ran = [];
+    await goTo("2026-12-01T20:00:00Z");
+    expect(ran).toEqual([]);
+    expect([...gone].sort()).toEqual([paused, edited, deleted, byHand].sort());
+  });
+
+  it("keeps a one-off, never run before, and what is owed over a restart", async () => {
+    const id = make("one-off", "0 9 1 12 *");
+    open();
+    await goTo("2026-12-01T10:00:00Z");
+    sched.stop();
+    limited = false;
+    open();
+    await goTo("2026-12-01T17:00:00Z");
+    expect(ran).toHaveLength(1);
+    expect(sched.owedRuns()).toEqual([id]);
+    await goTo("2026-12-01T20:00:00Z");
+    expect(ran).toHaveLength(2);
+  });
+
+  it("stays owed while KOS is halted, the hour's runs are used up, or the model is out of reach", async () => {
+    const killSwitch = { halted: false };
+    let reachable = true;
+    let perHour = 10;
+    make("brief", "0 9 * * *");
+    open({ killSwitch, maxSelfPromptsPerHour: () => perHour, ready: async () => (reachable ? null : "couldn't reach the model") });
+    await goTo("2026-12-01T17:59:00Z");
+    limited = false;
+    killSwitch.halted = true;
+    await goTo("2026-12-01T18:10:00Z");
+    killSwitch.halted = false;
+    reachable = false;
+    await goTo("2026-12-01T18:20:00Z");
+    reachable = true;
+    perHour = 0;
+    await goTo("2026-12-01T18:30:00Z");
+    expect(ran).toHaveLength(1);
+    expect(sched.owedRuns()).toHaveLength(1);
+    perHour = 10;
+    await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
+    expect(ran).toHaveLength(2);
+  });
+});

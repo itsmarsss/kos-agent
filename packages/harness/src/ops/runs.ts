@@ -157,6 +157,11 @@ export class RunsLog {
       .run(status, error, finishedAt, duration, id);
   }
 
+  /** Say something else of a run that ended, its times as they were. */
+  reword(id: number, error: string): void {
+    this.db.prepare(`UPDATE runs_log SET error = ? WHERE id = ?`).run(error, id);
+  }
+
   /**
    * Close every run still open as interrupted, and give them back.
    *
