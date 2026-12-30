@@ -93,7 +93,7 @@ describe("what the owner is told of the wall", () => {
 
   it("says nothing where all is held, what is not on an older one, and that nothing is without one", () => {
     expect(commandWall({ python: "p", abi: 6 })).toEqual({ holds: "all" });
-    expect(commandWall({ python: "p", abi: 4 })).toEqual({ holds: "part", detail: "Commands, daemons, modules and accounts can still stop KOS: this kernel's Landlock is 4, and 6 is needed" });
+    expect(commandWall({ python: "p", abi: 4 })).toEqual({ holds: "part", leaves: "stop KOS", detail: "Commands, daemons, modules and accounts can still stop KOS: this kernel's Landlock is 4, and 6 is needed" });
     expect(commandWall({ python: "p", abi: 2 }).detail).toContain("empty its files");
     expect(commandWall({ why: "it took too long", unsure: true })).toEqual({ holds: "refused", detail: "Commands do not run: it took too long. The next one tries again" });
     expect(commandWall({ why: "this kernel has no Landlock" })).toEqual({ holds: "none", detail: "Commands can read KOS's keys: this kernel has no Landlock" });

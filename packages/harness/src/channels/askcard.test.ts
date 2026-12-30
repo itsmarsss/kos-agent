@@ -188,7 +188,7 @@ describe("an approval card drawn from the ask view", () => {
   });
 
   it("keeps what could leave on a cut line, and cuts the tables' names", () => {
-    const reason = checkGives({ tables: ["shop_orders", "shop_customers", "shop_suppliers", "shop_stock_levels"], fetches: true }, true);
+    const reason = checkGives({ tables: ["shop_orders", "shop_customers", "shop_suppliers", "shop_stock_levels"], fetches: true });
     const { content } = approvalCard({ id: "76", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s", tables: "shop_orders", hash: "ab" }, reason });
     expect(content).toContain("Uses the network, could send out what it reads · Runs without asking again · Reads ");
     // The warning is whole though the chat is in Auto, and what kept Auto from it leads.
