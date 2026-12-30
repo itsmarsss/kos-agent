@@ -209,7 +209,12 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   one box is an ask, which the owner answers: `--panel`, `--r-lg`, 14
   inside. A page's sub-pages are one segmented row under the bar
   (`FilterBar`), its filters one row of chips, and there is no third row
-  of controls: a sort, a layer and a way elsewhere are in the bar's ⋯. A state's fill (open, held, chosen)
+  of controls: a sort, a layer and a way elsewhere are in the bar's ⋯.
+  Tabs and chips stand 8 under the bar on every page
+  (`phonerows.chrome.test.ts`). The Overview is one column of these rows,
+  a section with nothing in it not drawn (`panelQuiet`), all of them in
+  Arrange; Failed is there while anything failed or could not be read. A
+  state's fill (open, held, chosen)
   is inset 8 from the window's edges and rounded (`--r-md`): never a
   square slab cut off by the screen. One gutter, 16, for the bar, the
   content, a sheet and the composer. Groups read as groups: 24 over a
@@ -249,7 +254,9 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   ringed on its row; the menu shut, the focus is back where it was. A desk
   keeps its hover buttons, ⋯ and right click.
 - **One scroller to a phone's screen, one indicator.** A list page scrolls
-  with the window; a page the window's height (a chat, the chats' list)
+  with the window; a page the window's height (a chat, the chats' list,
+  the calendar's hours and month, which run to the window's foot, the
+  lines on past midnight so the last hour scrolls clear of the home bar)
   scrolls inside itself and holds the document still (`touch.css`), as do
   the menu and a build's log over a page; a sheet scrolls as one, never a
   box inside it. The document's indicator is the platform's (nothing takes
