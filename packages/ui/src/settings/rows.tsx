@@ -1,5 +1,5 @@
-import { IconButton, InfoIcon, Menu, MoreIcon, Pill, ScopePill, SettingRow, Switch, useSheetMode, type InstantControl, type SettingRowProps } from "@kos/kit";
-import { useRef, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
+import { IconButton, InfoIcon, Menu, MoreIcon, Pill, ScopePill, SettingRow, Switch, useLongPress, useSheetMode, type InstantControl, type SettingRowProps } from "@kos/kit";
+import { useRef, useState, type FormEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 
 import type { RowScope } from "../settingsindex.js";
 import { useScope } from "./data.js";
@@ -240,33 +240,67 @@ export interface PhoneRow {
   actions?: RowAction[];
 }
 
+/** Where a menu's press was, for one a finger still holds as it opens. */
+export type Pressed = { x: number; y: number } | undefined;
+
+/** A phone's item row as one press (kit's `SettingRow` `face`): a tap opens its verbs, and so does a finger held on it, as every list's row does. */
+export function RowFace({ button, open, label, onOpen }: { button: RefObject<HTMLButtonElement | null>; open: boolean; label: string; onOpen: (at: Pressed) => void }): ReactElement {
+  const down = useRef({ x: 0, y: 0 });
+  const { by, ...press } = useLongPress(() => onOpen(down.current));
+  return (
+    <button
+      type="button"
+      ref={button}
+      className="setting-face"
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-label={label}
+      {...press}
+      onPointerDown={(e) => {
+        down.current = { x: e.clientX, y: e.clientY };
+        press.onPointerDown(e);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (by.current !== "touch") onOpen(undefined);
+      }}
+      onClick={() => onOpen(undefined)}
+    />
+  );
+}
+
 /**
  * A row of a list (a skill, a server, a module) with its control at the
- * right and the rest in a ⋯ menu. What cannot be undone asks first, in the
+ * right and the rest in a ⋯ menu. On a phone the row itself is the press for
+ * its menu, a control that is not a verb (its switch) still at its end. What cannot be undone asks first, in the
  * row, with Cancel first and focused.
  */
 export function MenuRow({ actions, children, below, phone, ...rest }: SettingRowProps & { label: string; actions: RowAction[]; phone?: PhoneRow }): ReactElement {
   const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<Pressed>(undefined);
   const [asking, setAsking] = useState<RowAction | null>(null);
   const [also, setAlso] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const face = useRef<HTMLButtonElement>(null);
   const label = rest.label;
   const run = (a: RowAction, ticked: boolean): void => void Promise.resolve(a.act(ticked)).then((next) => next && setAsking(next));
-  const narrow = useSheetMode() && phone !== undefined;
-  const verbs = narrow ? [...(phone.actions ?? []), ...actions] : actions;
+  const narrow = useSheetMode();
+  // Said its own way on a phone, its controls are verbs in the menu; else they stay on the row.
+  const lean = narrow ? phone : undefined;
+  const verbs = [...(lean?.actions ?? []), ...actions];
   const menu = (
     <Menu
       open={open}
       onClose={() => setOpen(false)}
       anchor={narrow ? face : more}
+      {...(narrow && at ? { at } : {})}
       label={`${label}'s actions`}
       about={{ name: label }}
       items={verbs.map((a, i) => ({
         label: a.confirm ? `${a.label}…` : a.label,
         ...(a.danger ? { danger: true, divided: true } : {}),
         ...(a.disabled ? { disabled: true } : {}),
-        ...(narrow && !a.danger && i === (phone.actions?.length ?? 0) && i > 0 ? { divided: true } : {}),
+        ...(lean && !a.danger && i === (lean.actions?.length ?? 0) && i > 0 ? { divided: true } : {}),
         act: () => {
           setOpen(false);
           setAlso(false);
@@ -281,19 +315,27 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
       {...rest}
       {...(narrow
         ? {
-            description: phone.meta ?? rest.description,
+            description: lean?.meta ?? rest.description,
             face: (
               <>
-                <button type="button" ref={face} className="setting-face" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: actions`} onClick={() => setOpen(true)} onContextMenu={(e) => e.preventDefault()} />
+                <RowFace
+                  button={face}
+                  open={open}
+                  label={`${label}: actions`}
+                  onOpen={(from) => {
+                    setAt(from);
+                    setOpen(true);
+                  }}
+                />
                 {menu}
               </>
             ),
           }
         : {})}
       below={
-        asking || (narrow ? phone.note : below) ? (
+        asking || (lean ? lean.note : below) ? (
           <>
-            {narrow ? phone.note && <p className="setting-note">{phone.note}</p> : below}
+            {lean ? lean.note && <p className="setting-note">{lean.note}</p> : below}
             {asking?.confirm && (
               <div className="setting-confirm" role="alertdialog" aria-label={asking.label}>
                 <p className="hint">{asking.confirm.text}</p>
@@ -324,7 +366,9 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
         ) : undefined
       }
     >
-      {!narrow && (
+      {narrow ? (
+        !lean && children
+      ) : (
         <>
           {children}
           <IconButton tone="bare" ref={more} label={`More for ${label}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>

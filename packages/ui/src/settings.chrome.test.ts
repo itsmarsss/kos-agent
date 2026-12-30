@@ -292,7 +292,8 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
   }, 30_000);
 
   it("acts on what a search found once, not in the next tab opened", async () => {
-    await tap(".set-index .search-field-input");
+    await tap('.set-bar [aria-label="Search settings"]');
+    await until(`document.activeElement?.matches(".set-bar input")`);
     await raw("Input.insertText", { text: "steps in a turn" });
     await until(`!!document.querySelector(".set-index-found .set-result")`);
     await tap(".set-index-found .set-result");

@@ -58,6 +58,8 @@ export interface PageSearch {
   noun: string;
   /** Escape in the field: it clears, then this (a list takes the focus back). */
   onEscape?: () => void;
+  /** The page's own keys in the field, ahead of Escape: its results walked and chosen (Settings). */
+  onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
 }
 
 /** What the details card says: a line about the page, then its facts. */
@@ -290,7 +292,7 @@ export function PageBar(props: PageBarProps): ReactElement {
               <SearchIcon size={15} title="" />
             </IconButton>
           ) : (
-            <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} autoFocus={searchOpen} onBlur={() => setSearchOpen(false)} {...(props.search.onEscape ? { onKeyDown: searchEscape(props.search) } : {})} />
+            <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} autoFocus={searchOpen} onBlur={() => setSearchOpen(false)} {...(props.search.onEscape || props.search.onKeyDown ? { onKeyDown: searchKeys(props.search) } : {})} />
           ))}
         {props.actions}
         {(items.length > 0 || props.menuRows) && <OverflowMenu items={items} about={{ name: props.title, mark: props.mark }}>{props.menuRows}</OverflowMenu>}
@@ -631,10 +633,11 @@ export function BackButton({ back, crumbs, name }: { back: { label: string; onBa
   );
 }
 
-/** Escape in the bar's search, for a page that takes the focus back: the words cleared, then the page's move. */
-function searchEscape(search: PageSearch): (e: KeyboardEvent<HTMLInputElement>) => void {
+/** The keys of a page that steers the bar's search: its own, then Escape, the words cleared and the page's move. */
+function searchKeys(search: PageSearch): (e: KeyboardEvent<HTMLInputElement>) => void {
   return (e) => {
-    if (e.key !== "Escape") return;
+    search.onKeyDown?.(e);
+    if (e.defaultPrevented || e.key !== "Escape") return;
     e.preventDefault();
     search.onChange("");
     search.onEscape?.();

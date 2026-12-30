@@ -1433,16 +1433,20 @@ p.list-loading { padding: 4px 0; }
 .setting-row--item { grid-template-columns: auto minmax(0, 1fr) auto; }
 .setting-text { min-width: 0; }
 /* A phone's item (an account, a device): a mark, a name on one line, one meta line, its state at the row's end. The whole row is the press, its verbs in the menu that opens. */
-.setting-row:has(> .setting-face) { position: relative; grid-template-columns: auto minmax(0, 1fr); }
+.setting-row:has(> .setting-face) { position: relative; }
+.setting-row:has(> .setting-face):not(:has(> .setting-ctl)) { grid-template-columns: auto minmax(0, 1fr); }
 .setting-face { position: absolute; inset: 0 calc(-1 * var(--fill-inset, 8px)); border: 0; border-radius: var(--r-md); background: none; cursor: pointer; }
 .setting-face:active { background: var(--panel-2); }
-.setting-row:has(> .setting-face) > :is(.setting-mark, .setting-text, .setting-below) { position: relative; z-index: 1; }
+.setting-row:has(> .setting-face) > :is(.setting-mark, .setting-text, .setting-ctl, .setting-below), .setting-row:has(> .setting-face) > .setting-text > * { position: relative; z-index: 1; }
 .setting-row:has(> .setting-face) > :is(.setting-mark, .setting-text) { pointer-events: none; }
+/* The info mark stays its own press. */
+.setting-row:has(> .setting-face) .setting-about { pointer-events: auto; }
 .setting-row:has(> .setting-face) > .setting-text { flex: 1; min-width: 0; }
-.setting-row:has(> .setting-face) .setting-label { flex-wrap: nowrap; }
-.setting-row:has(> .setting-face) .setting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setting-row:has(> .setting-face) .setting-label > :is(.pill, .setting-pills) { flex: none; margin-left: auto; }
-.setting-row:has(> .setting-face) .setting-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-line-clamp: none; }
+/* One with a control of its own (a skill's switch) keeps its words as any setting's; one without is a list's row, a line each. */
+.setting-row:has(> .setting-face):not(:has(> .setting-ctl)) .setting-label { flex-wrap: nowrap; }
+.setting-row:has(> .setting-face):not(:has(> .setting-ctl)) .setting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setting-row:has(> .setting-face):not(:has(> .setting-ctl)) .setting-label > :is(.pill, .setting-pills) { flex: none; margin-left: auto; }
+.setting-row:has(> .setting-face):not(:has(> .setting-ctl)) .setting-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-line-clamp: none; }
 .setting-note { margin: 0; overflow: hidden; color: var(--warn); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .setting-label { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; font-weight: 500; color: var(--text); }
 /* A name and its mark are one: a pill that does not fit beside them goes under, and the name keeps the row. */
@@ -2174,16 +2178,16 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-label { grid-row: 1; }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-detail { grid-column: 1 / -1; font-size: var(--text-base); white-space: normal; }
   /* A setting with more words than fit beside its control: its name and its control share the first line, and the words run the row's whole width under them, never a column squeezed beside a field. */
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text { display: contents; }
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { grid-column: 1; grid-row: 1; }
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-column: 2; grid-row: 1; }
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > :is(.setting-desc, .collapse) { grid-column: 1 / -1; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text { display: contents; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { grid-column: 1; grid-row: 1; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-column: 2; grid-row: 1; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > :is(.setting-desc, .collapse) { grid-column: 1 / -1; }
   /* A line that does fit (data-beside, linebeside.ts) is one block with the name, the control centred beside the two. */
-  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { align-self: end; }
-  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-desc:not(.setting-desc--about) { grid-column: 1; align-self: start; }
-  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-row: 1 / span 2; }
+  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { align-self: end; }
+  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-desc:not(.setting-desc--about) { grid-column: 1; align-self: start; }
+  :where([data-phone]) .setting-row[data-beside]:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-row: 1 / span 2; }
   /* The name has the line first: the control is as wide as itself and no wider. */
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { column-gap: 0.75rem; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { column-gap: 0.75rem; }
   /* A number field is one box that ends on the gutter, its unit inside it at the box's end: fields with a unit and without share that edge down the page. The box is as wide as its number and its unit's word, so the name keeps the line. What sits beside it (Reset) comes before it. */
   :where([data-phone]) .setting-ctl .setting-numbox { display: inline-flex; align-items: center; flex: none; order: 1; box-sizing: border-box; height: 2.5rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); cursor: text; transition: border-color var(--hover), box-shadow var(--hover); }
   :where([data-phone]) .setting-ctl .setting-numbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }

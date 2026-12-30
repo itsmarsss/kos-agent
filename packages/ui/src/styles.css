@@ -5308,14 +5308,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .set-index .search-field-input { height: var(--tap); }
   .set-bar .page-bar-back { display: inline-flex; }
 }
-.set-index-list a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0.75rem; min-height: 3.6rem; padding: 0.5rem 0.9rem; color: var(--text); text-decoration: none; }
-.set-index-list a + a { border-top: 1px solid var(--line); }
-.set-index-list a > svg { color: var(--faint); }
-.set-index-mark { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--r-sm); background: var(--accent-dim); color: var(--accent); }
-.set-index-words { display: flex; flex-direction: column; min-width: 0; }
-.set-index-name { font-weight: 500; }
-.set-index-sub { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.set-index-meta { display: inline-flex; align-items: center; }
 .set-index-found .set-results { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 0.3rem; }
 
 /* Settings > Modules: a blueprint's instances, and the box for one more. */
@@ -7798,6 +7790,8 @@ img.ov-shape { object-fit: fill; }
 
 /* Settings' own pieces around the kit's rows (Settings.tsx). */
 .set-pane > .page-tabs { margin-top: -0.25rem; }
+/* A phone's segmented tabs: the first group close under them, as rows are under a page's. */
+@media (max-width: 640px) { .set-pane > .list-filter-bar { margin: 0 0 -16px; } }
 .setting-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 /* Fields and their buttons (FieldLine): a field gives way down to 12rem, then the line folds, the buttons together and as tall as the field beside them. */
 .setting-line { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; width: 100%; max-width: 34rem; }
@@ -8037,6 +8031,9 @@ img.ov-shape { object-fit: fill; }
   .usage-range-row { margin-bottom: calc(var(--filter-row-gap, 16px) - var(--stack-gap) - 4px); }
   /* App setup's lines are rows of the same card: a row's height, a hairline between, nothing looser. */
   .conn-setup { gap: 0; padding-block: 0; }
-  .conn-app > summary { min-height: var(--row-h, 64px); padding: 0; box-sizing: border-box; }
+  .conn-app > summary { min-height: var(--row-h-one, 52px); padding: 0; box-sizing: border-box; color: var(--text); font-size: var(--text-md); font-weight: 500; }
+  .conn-app > summary > .pill { margin-left: auto; }
+  /* What adds one has its head as every group's. */
+  .set-group > .ext-add-head > h2 { color: var(--muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
   .conn-app + .conn-app { border-top: 1px solid var(--line); }
 }
