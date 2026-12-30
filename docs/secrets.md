@@ -640,6 +640,32 @@ and clearings are ordered by a counter, not the wall clock. KOS's own
 tab for this is known by its id, never listed. A site running a
 worker of its own is not refused a fill.
 
+A page open since before the site was listed can plant a worker after the
+clearing (a timer is enough), and the worker outlives it. So KOS keeps
+which pages may hold code the site did not write (`suspects.ts`): those a
+script of its own ran in, those a worker it cleared was running (a worker
+can serve a page with code in it), and the tabs either can reach by an
+opener, a `blob:` page the script made among them. While one is open on a
+site being cleared, in any tab or frame, the site stays uncleared and
+takes no fill (`refused:worker`, saying it is another tab where it is);
+the first fill or visit after it has gone clears the site again. None is
+closed or reloaded for it, since the owner may have typed in it: the login
+they just saved, say. When KOS opens an address in a tab on a site not yet
+cleared, the old page goes first, the site is cleared with nothing of it
+there, and only then does the new page load: cleared later, a worker of
+the site's own could not be told from one planted. Every other open page
+of the site is the site's own code, and is left to register what it likes.
+KOS's Chrome keeps no page left for going back to
+(`BackForwardCache` off), so one that is gone stays gone.
+
+Not done, and why. Registering is not blocked in the page: a script there
+before can hold on to the real function, or take one from a new frame.
+Workers are not looked for before every fill: one found cannot be told
+from the site's own, so either honest sites would take no fill or the
+look would mean nothing, and a page still open could plant one just after
+it. Left open: a registration already under way as its page goes, whose
+script takes longer to come than the clearing waits (300 ms of quiet).
+
 Every saved value is cleaned out of what KOS reads back from every tab,
 in the host: KOS's browser reads the values the scrubber already looks
 for (`SecretsRegistry.browserValues`, the same strings, built from the

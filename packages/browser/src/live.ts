@@ -569,7 +569,9 @@ export class BrowserLive {
       let heard = (): void => undefined;
       const off = this.cdp.on((event) => {
         if (event.sessionId !== sessionId) return;
-        for (const v of event.method === "ServiceWorker.workerVersionUpdated" ? ((event.params["versions"] as { scriptURL?: string; controlledClients?: string[] }[] | undefined) ?? []) : []) {
+        for (const v of event.method === "ServiceWorker.workerVersionUpdated" ? ((event.params["versions"] as { scriptURL?: string; status?: string; controlledClients?: string[] }[] | undefined) ?? []) : []) {
+          // One cleared before is told of for a while, with the pages it had then.
+          if (v.status === "redundant") continue;
           const domain = domainOf(v.scriptURL ?? "");
           served.set(domain, new Set([...(served.get(domain) ?? []), ...(v.controlledClients ?? [])]));
         }
