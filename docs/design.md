@@ -342,8 +342,9 @@ and the dashboard's `styles.css` draw the same things.
   thing's own verbs, or none, until something differs, then Cancel and Save
   at the same height. The ⋯ in the head has what is about the thing rather
   than in it (Open its chat, Delete, which asks). A row that differs has the
-  accent's dot; every way out asks before a change is lost, naming the rows;
-  a refusal is said on its row, open, and nothing typed goes. A secret is
+  accent's dot; every way out asks before a change is lost, naming the rows,
+  a link, ⌘K and the address too; a refusal is said on its row, open, or over
+  the buttons where that row is not drawn, and nothing typed goes. A secret is
   "Set" or "New token typed", never its value.
 - **Empty.** A list with nothing in it says so (the kit's `EmptyState`): a
   dashed box with a title and at most its one action on a page, no sentence
