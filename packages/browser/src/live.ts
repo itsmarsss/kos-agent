@@ -622,7 +622,11 @@ export class BrowserLive {
     if (!target) throw new Error("Chrome made no tab");
     if (!this.targets.has(target)) this.targets.set(target, { id: target, title: "", url, type: "page" });
     if (owner) this.take(owner, target);
-    if (url !== "about:blank") await this.cdp.send("Page.navigate", { url }, await this.sessionFor(target));
+    if (url !== "about:blank") {
+      // Not waited for: a slow page is a tab all the same.
+      const sessionId = await this.sessionFor(target);
+      void this.cdp.send("Page.navigate", { url }, sessionId).catch((err: unknown) => this.report(`a new tab did not open its page: ${err instanceof Error ? err.message : String(err)}`));
+    }
     this.emitTabs();
     return target;
   }

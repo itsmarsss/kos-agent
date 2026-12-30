@@ -386,7 +386,7 @@ describe("the owner's tabs, and an agent's second one", () => {
     // Made blank, so its first request goes out only once the tab is set up.
     expect(chrome.calls("Target.createTarget")[0]?.params).toEqual({ url: "about:blank", newWindow: true });
     expect(chrome.calls("Page.navigate")[0]).toMatchObject({ params: { url: "https://example.com" }, sessionId: `S-${tab}` });
-    expect(live.tabs().find((t) => t.id === tab)).toEqual({ id: tab, title: "", url: "https://example.com" });
+    expect(live.tabs().find((t) => t.id === tab)).toEqual({ id: tab, title: "", url: "about:blank" });
     expect(seen.filter((e) => e.type === "tabs").length).toBeGreaterThan(1);
 
     await live.navigate(tab, "https://example.org/a");
@@ -394,7 +394,7 @@ describe("the owner's tabs, and an agent's second one", () => {
     await expect(live.navigate(tab, "https://bad.example/")).rejects.toThrow(/ERR_NAME_NOT_RESOLVED/);
     // The web only, as for an agent: a tab sent to a file would show it to whoever works in the tab next.
     for (const url of ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings"]) await expect(live.navigate(tab, url)).rejects.toThrow(/addresses are not opened/);
-    expect(chrome.calls("Page.navigate")).toHaveLength(2);
+    expect(chrome.calls("Page.navigate")).toHaveLength(3);
     await expect(live.navigate("nope", "https://x")).rejects.toThrow(/no such tab/);
 
     // History: at index 1 of 2 entries, back goes, forward has nowhere.

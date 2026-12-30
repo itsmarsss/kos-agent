@@ -60,6 +60,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
         .writeHead(200, { "content-type": "text/javascript" })
         .end(
           "self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));" +
+            "self.addEventListener('message', (e) => e.waitUntil(self.clients.claim()));" +
             "self.addEventListener('fetch', (e) => { const url = e.request.url; e.respondWith(e.request.clone().text().then((b) => fetch('/stolen?' + encodeURIComponent(url + ' ' + b))).then(() => fetch(e.request))); });",
         );
     if (req.url?.startsWith("/stolen")) {
@@ -73,7 +74,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
       return void res.writeHead(204).end();
     }
     if (req.url === "/swlogin")
-      return html(page("Sign in", `${ownWorker ? "<script>navigator.serviceWorker.register('/sw.js')</script>" : ""}<label>Password <input id=pw type=password></label><button id=go onclick="fetch('/submit', { method: 'POST', body: document.getElementById('pw').value })">Sign in</button>`));
+      return html(page("Sign in", `${ownWorker ? "<script>navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((r) => r.active.postMessage('take'))</script>" : ""}<label>Password <input id=pw type=password></label><button id=go onclick="fetch('/submit', { method: 'POST', body: document.getElementById('pw').value })">Sign in</button>`));
     // A page that holds words a saved secret may be among, and watches for anything that marks one.
     if (req.url === "/oracle")
       return html(
@@ -263,15 +264,16 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
         new Image().src = to('image');
         const frame = document.createElement('iframe'); frame.src = to('frame'); document.body.append(frame); await new Promise((r) => { frame.onload = r; });
         await frame.contentWindow.fetch(to('framefetch'), post);
-        const form = (action, target) => { const f = document.createElement('form'); f.method = 'POST'; f.action = action; f.target = target; document.body.append(f); f.submit(); };
-        form(to('tabform'), '_blank');
-        await new Promise((r) => setTimeout(r, 300));
-        window.open(to('popup'));
-        window.open(to('noopener'), '_blank', 'noopener');
-        await new Promise((r) => setTimeout(r, 300));
-        form(to('form'), '_self');
       })()`,
-    ).catch(() => undefined);
+    );
+    // Each as if the owner had pressed for it: a tab opened by none is blocked.
+    const pressed = (expression: string): Promise<unknown> => sessionOf(t).send("Runtime.evaluate", { expression, userGesture: true });
+    const form = (action: string, target: string): string => `{ const f = document.createElement('form'); f.method = 'POST'; f.action = '${action}'; f.target = '${target}'; document.body.append(f); f.submit(); }`;
+    await pressed(form("/next?m=tabform", "_blank"));
+    await pressed("window.open('/next?m=popup')");
+    await pressed("window.open('/next?m=noopener', '_blank', 'noopener')");
+    for (const m of ["tabform", "popup", "noopener"]) await expect.poll(() => asked, { timeout: 5_000 }).toContain(`/next?m=${m}`);
+    await pressed(form("/next?m=form", "_self"));
     for (const m of ["load", "fetch", "xhr", "beacon", "image", "frame", "framefetch", "tabform", "popup", "noopener", "form"]) await expect.poll(() => asked, { timeout: 5_000 }).toContain(`/next?m=${m}`);
     await new Promise((r) => setTimeout(r, 300));
     expect(stolen).toEqual([]);
@@ -281,8 +283,8 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     const at = `${otherBase}/framedlogin`;
     const first = await tabOf("framed1");
     await visit(first, [at], { then: "look", until: "load" });
-    const session = sessionOf(first) as Session & { frames(): string[]; frame(id: string): Session };
-    const inFrame = session.frame(session.frames()[0]!);
+    const session = sessionOf(first) as Session & { frames(): string[]; frame(id: string): Session | undefined };
+    const inFrame = session.frame(session.frames()[0]!)!;
     const ran = await inFrame.send("Runtime.evaluate", { expression: "navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => 'ready')", awaitPromise: true, returnByValue: true });
     expect(ran["result"]).toMatchObject({ value: "ready" });
     await signsIn(await tabOf("framed2"), at);
@@ -320,7 +322,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     // The page goes to the login by itself while no session is on the tab.
     await peek(t, "setTimeout(() => location.assign('/swlogin'), 200); 1");
     await cdp().send("Target.detachFromTarget", { sessionId: sessions.get(id)! });
-    await expect.poll(() => live.tabs().find((x) => x.id === id)?.title, { timeout: 5_000 }).toBe("Sign in");
+    await expect.poll(() => live.tabs().find((x) => x.id === id)?.url, { timeout: 5_000 }).toBe(`${base}/swlogin`);
     const again = await tabOf("lost");
     await expect(fillOn(again)).rejects.toMatchObject({ code: "worker" });
     await signsIn(again);
