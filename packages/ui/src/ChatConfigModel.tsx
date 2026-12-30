@@ -65,10 +65,11 @@ export function pickChangeWords(read: ModelsRead, pick: ModelPick): string {
 /**
  * What answers a chat as its rows: its model and, where that takes a choice,
  * how hard it thinks; on the API loop the one model, with a pick kept from
- * an engine shown as not used. `changed` is the pick's own dot.
+ * an engine shown as not used. `changed` is the pick's own dot; `problem`,
+ * what a save of it was refused with.
  */
-export function modelRows({ read, pick, changed, onChange }: { read: ModelsRead; pick: ModelPick; changed: { model: boolean; effort: boolean }; onChange: (pick: ModelPick) => void }): ValueRowSpec[] {
-  const row = { id: "model", label: "Model", changed: changed.model };
+export function modelRows({ read, pick, changed, problem, onChange }: { read: ModelsRead; pick: ModelPick; changed: { model: boolean; effort: boolean }; problem: string | null; onChange: (pick: ModelPick) => void }): ValueRowSpec[] {
+  const row = { id: "model", label: "Model", changed: changed.model, problem };
   if (read.kind === "reading") return [{ ...row, value: <Skeleton width="7rem" height="0.9rem" /> }];
   if (read.kind === "failed") return [{ ...row, value: "Couldn't load", unset: true, editor: <button type="button" className="btn btn--sm leave-button" onClick={read.retry}>Retry</button> }];
   if (read.kind === "route") {

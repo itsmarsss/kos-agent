@@ -158,7 +158,9 @@ In a chat:
   too"); how long Auto lasts is on its row and counts from the save. The
   toast says all that changed. With any such thing the button reads Allow and save, and only a
   press on it saves: a tool family added, Auto set, Auto that may last
-  longer, sessions started too. Longer is a later clock time, until off
+  longer, sessions started too; it is asked again at the
+  press, since an hour from then may end later than one from when it was
+  drawn. Longer is a later clock time, until off
   after anything, and this task against a clock time either way round,
   since a task may outlast the hour. A sooner clock time, anything after
   until off, sessions off, tools taken away, a name, a brief and a model

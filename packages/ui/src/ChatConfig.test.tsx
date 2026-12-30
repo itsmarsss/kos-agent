@@ -165,7 +165,7 @@ describe("a chat's Configure sheet", () => {
     expect(sheet().querySelector("[data-changed]")).toBeNull();
     press("Everything", row("Tools"));
     expect(save().textContent).toBe("Allow and save");
-    expect(allows()).toBe("Adds Memory, Run code");
+    expect(allows()).toBe("Adds Memory, Run code and what is added later");
     press("None", row("Tools"));
     expect(save().textContent).toBe("Save");
     // The defaults are the full toolkit.
@@ -173,7 +173,7 @@ describe("a chat's Configure sheet", () => {
     expect(row("Tools").textContent).toContain("Everything");
     expect(brief().value).toBe("");
     expect(save().textContent).toBe("Allow and save");
-    expect(allows()).toBe("Adds Memory, Run code");
+    expect(allows()).toBe("Adds Memory, Run code and what is added later");
     expect((await menu("Reset to defaults")).disabled).toBe(true);
     expect(sent).toEqual([]);
   });
@@ -360,13 +360,51 @@ describe("a chat's Configure sheet", () => {
     expect(sent[1]).toEqual(sent[0]);
   });
 
-  it("says a refusal over the buttons where its part has no row that can say it", async () => {
+  it("says a refused model on its row", async () => {
     answers.push({ status: 400, body: { error: "That model is not listed.", reason: "refused", part: "model" } });
     render(<Sheet chat={{ ...CHAT, modelPick: { model: "swift-mini" } }} />);
     await ready();
     fireEvent.change(brief(), { target: { value: "Other" } });
     fireEvent.click(save());
-    await waitFor(() => expect(sheet().textContent).toContain("That model is not listed."));
+    await waitFor(() => expect(row("Model").textContent).toContain("That model is not listed."));
+    expect(sheet().querySelector(".chatcfg-error")).toBeNull();
+  });
+
+  it("names what lets it do more by the time of the press, though it did not when it was drawn, and waits for another", async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    // Auto ends in seven hours: an hour from now is sooner.
+    render(<Sheet chat={{ ...CHAT, mode: { mode: "auto", until: start + 7 * 3_600_000 } }} />);
+    await ready();
+    press("1 hour", open("Mode"));
+    expect(save().textContent).toBe("Save");
+    clock.mockReturnValue(start + 6.5 * 3_600_000);
+    fireEvent.click(save());
+    expect(sent).toEqual([]);
+    expect(save().textContent).toBe("Allow and save");
+    expect(allows()).toBe("Auto may last longer");
+    expect(document.getElementById(save().getAttribute("aria-describedby")!)!.textContent).toBe("Auto may last longer");
+    // Not by the same press, nor by a key held since: by the next.
+    fireEvent.click(save());
+    expect(sent).toEqual([]);
+    clock.mockReturnValue(start + 6.5 * 3_600_000 + ASK_SETTLE_MS);
+    expect(fireEvent.keyDown(save(), { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(save(), { key: "Enter" })).toBe(true);
+    fireEvent.click(save());
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.change).toEqual({ mode: { mode: "auto", until: start + 7.5 * 3_600_000 + ASK_SETTLE_MS } });
+    clock.mockRestore();
+  });
+
+  it("says a save was not made though what was wanted is so already, written elsewhere", async () => {
+    answers.push({ status: 409, body: { error: "stale", reason: "stale", settings: settings({ version: 6, brief: "Other" }) } });
+    render(<Sheet />);
+    await ready();
+    fireEvent.change(brief(), { target: { value: "Other" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(sheet().querySelector(".chatcfg-error")?.textContent).toMatch(/^Not saved\. /));
+    expect(sheet().querySelector("[data-changed]")).toBeNull();
+    expect(save().disabled).toBe(true);
   });
 
   it("on a save made over settings written elsewhere, writes nothing, takes them in under the draft, and waits for another press", async () => {

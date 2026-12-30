@@ -49,7 +49,7 @@ export interface SheetFootProps {
   cancelLabel?: string;
   /** Something that destroys (Delete, Wipe), set apart at the far left. */
   danger?: ReactNode;
-  /** A quiet word before the buttons: where it goes, why it cannot yet. */
+  /** A quiet word before the buttons: where it goes, what it allows. In words alone, it is tied to the button too. */
   note?: ReactNode;
   /**
    * Why the primary is off, while it is: shown as the note, and tied to the
@@ -66,12 +66,13 @@ export interface SheetFootProps {
 }
 
 export function SheetFoot({ primary, onCancel, cancelLabel = "Cancel", danger, note, held, inline = false }: SheetFootProps): ReactElement {
-  const heldId = useId();
-  const action = held && isValidElement<{ "aria-describedby"?: string }>(primary) ? cloneElement(primary, { "aria-describedby": heldId }) : primary;
+  const saidId = useId();
+  const said = held ?? (typeof note === "string" ? note : undefined);
+  const action = said && isValidElement<{ "aria-describedby"?: string }>(primary) ? cloneElement(primary, { "aria-describedby": saidId }) : primary;
   return (
     <footer className={inline ? "sheet-foot sheet-foot--inline" : "sheet-foot"}>
       {danger && <span className="sheet-foot-danger">{danger}</span>}
-      <span className="sheet-foot-note" {...(held ? { id: heldId } : {})}>
+      <span className="sheet-foot-note" {...(said ? { id: saidId } : {})}>
         {held ?? note}
       </span>
       {onCancel && (

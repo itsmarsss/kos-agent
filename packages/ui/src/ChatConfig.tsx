@@ -1,6 +1,6 @@
 import { announce, ASK_SETTLE_MS, Chips, toast, ValueRows, type ValueRowSpec } from "@kos/kit";
 import { AUTO_SESSIONS, AUTO_SPANS, errorWords, MODE_WORDS, slugWords, type ChatModeName, type ChatSetBy, type ChatSettings } from "@kos/shared";
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactElement } from "react";
 
 import { api, ChatSettingsError, type Conversation } from "./api.js";
 import { changedParts, changeOf, changeWords, draftOf, elsewhereWords, heldWords, modeWords, offDefault, PART_WORDS, rebase, resetParts, settled, widenings, type ConfigDraft, type ConfigPart, type DraftMode, type DraftSpan } from "./chatdraft.js";
@@ -73,6 +73,7 @@ function Configure({ open, conversation, onEditBlob, onSaved, onClose }: ChatCon
   const [naming, setNaming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [refusal, setRefusal] = useState<{ part?: ConfigPart; words: string } | null>(null);
   /** What changed elsewhere under the draft, said of what is changed here too until the next change here. */
   const [elsewhere, setElsewhere] = useState<readonly ConfigPart[]>([]);
@@ -149,13 +150,21 @@ function Configure({ open, conversation, onEditBlob, onSaved, onClose }: ChatCon
 
   const save = async (): Promise<void> => {
     // A press as the settings changed under it was aimed at the button as it read before.
-    if (Date.now() - rebasedAt.current < ASK_SETTLE_MS) return;
+    const at = Date.now();
+    if (at - rebasedAt.current < ASK_SETTLE_MS) return;
+    // Auto's end counts from the press, not from when the sheet was last drawn: what lets it do more by now is named first, and waits for another press.
+    const [from, to] = [settled(edit?.base ?? shown, at), settled(edit?.draft ?? shown, at)];
+    if (widenings(from, to, say, at).some((more) => !allows.includes(more))) {
+      rebasedAt.current = at;
+      redraw();
+      return;
+    }
     setSaving(true);
     setRefusal(null);
     try {
-      await api.changeChatSettings(conversation.id, version, changeOf(base, draft, Date.now()));
+      await api.changeChatSettings(conversation.id, version, changeOf(from, to, at));
       onSaved();
-      toast.success(`Saved ${draft.title.trim()}`, { description: changeWords(base, draft, say, now) });
+      toast.success(`Saved ${draft.title.trim()}`, { description: changeWords(from, to, say, at) });
       setSaved(true);
     } catch (err) {
       const told = err instanceof ChatSettingsError ? err.refusal : null;
@@ -205,7 +214,7 @@ function Configure({ open, conversation, onEditBlob, onSaved, onClose }: ChatCon
     ...(naming || changed.includes("title")
       ? [partRow("title", { value: draft.title, types: true, problem: (refusal?.part === "title" ? refusal.words : held) ?? null, editor: <input className="kos-input" aria-label="Name" value={draft.title} maxLength={200} onChange={(e) => change({ title: e.target.value })} /> })]
       : []),
-    ...modelRows({ read: models, pick: draft.model, changed: { model: draft.model.model !== base.model.model, effort: draft.model.effort !== base.model.effort }, onChange: (model) => change({ model }) }),
+    ...modelRows({ read: models, pick: draft.model, changed: { model: draft.model.model !== base.model.model, effort: draft.model.effort !== base.model.effort }, problem: refusal?.part === "model" ? refusal.words : null, onChange: (model) => change({ model }) }),
     partRow("mode", {
       value: modeWords(mode, now),
       ...(mode.mode === "auto" && mode.sessions ? { detail: AUTO_SESSIONS.label } : {}),
