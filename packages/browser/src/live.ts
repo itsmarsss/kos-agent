@@ -1,5 +1,3 @@
-import { registrableDomain } from "@kos/shared";
-
 import { CdpClient, type CdpEvent } from "./cdp.js";
 import { within, type ChromeHost, type ChromeLaunch, type ChromeState } from "./chrome.js";
 import { keptSessionCookies, type CdpCookie } from "./cookies.js";
@@ -260,8 +258,6 @@ export interface BrowserLiveOptions {
   savedFor?: (origins: readonly string[]) => readonly FilledValue[];
   /** Why browser.eval may not run on an origin, if it may not: a site a saved secret may be filled on. */
   evalBlocked?: (origin: string) => string | undefined;
-  /** The registrable domains saved secrets may be filled on: their service workers are cleared each time Chrome is attached. */
-  workerSites?: () => readonly string[];
 }
 
 interface Target {
@@ -290,8 +286,10 @@ interface Binding {
   tabs: Set<string>;
 }
 
-/** Frames of a tab in processes of their own, attached flattened as they come, and nothing else (no workers): the page runs on as it would. */
-const FRAMES_ATTACHED = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: "iframe", exclude: false }, { exclude: true }] };
+/** New tabs and popups, attached flattened as they come and held before their first request until KOS has set them up. */
+const TABS_ATTACHED = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page", exclude: false }, { exclude: true }] };
+/** Frames of a tab in processes of their own, attached and held the same way, and nothing else (no workers). */
+const FRAMES_ATTACHED = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe", exclude: false }, { exclude: true }] };
 
 /** How often session cookies are given an expiry while Chrome runs. */
 const KEEP_LOGINS_MS = 60_000;
@@ -301,12 +299,17 @@ const LAST_KEEP_MS = 1_000;
 const CLOSE_MS = 6_000;
 /** How long an agent waits for the owner to let go of a tab before it is told the owner still has it. */
 export const HOLD_WAIT_MS = 10 * 60_000;
-/** How long the list of service workers may go quiet before it is taken as whole. */
-const WORKERS_QUIET_MS = 300;
-/** The most the list may take: a page that keeps registering workers keeps it from going quiet, and its sites then stay uncleared. */
-const WORKERS_LIST_MS = 3_000;
-/** The address of a tab KOS makes for its own work: never listed, never given to a conversation. */
-const INTERNAL_URL = "about:blank#kos-internal";
+
+/** Chrome keeps no answer's body for KOS, which reads none. */
+const NO_BODIES = { maxTotalBufferSize: 0, maxResourceBufferSize: 0 };
+/** How long a fill waits for Chrome to say service workers are bypassed, on a tab or a frame that has just come. */
+const ASKED_MS = 2_000;
+
+/** Tabs that can reach one another through openers: whether a script of KOS's ran in any, and whether there was ever more than one. */
+interface Group {
+  scripted: boolean;
+  joined: boolean;
+}
 
 export class BrowserLive {
   private readonly cdp = new CdpClient();
@@ -321,22 +324,18 @@ export class BrowserLive {
   private readonly secrets = new Map<string, TabSecrets>();
   /** Tab -> its documents (by loader) a script of KOS's ran in, or loaded while one ran: none takes a fill. */
   private readonly scripted = new Map<string, Set<string>>();
-  /** Tabs a script of KOS's in a related tab (an opener or a popup) could reach: none of their documents takes a fill. */
-  private readonly reached = new Set<string>();
-  /** Service workers being cleared off credential sites: a fill waits for it. */
-  private purging: Promise<void> = Promise.resolve();
-  /** Credential sites (registrable domains) whose service workers are not known to be cleared: none takes a fill. */
-  private readonly unpurged = new Set<string>();
-  /** When each site's workers were last cleared, and when clearing one found there ended, by `tick`. */
-  private readonly workersPurged = new Map<string, number>();
-  private readonly workersFound = new Map<string, number>();
-  /** A clock that only goes forward, for documents' starts against purges: a step of the wall clock cannot reorder them. */
-  private ticks = 0;
-  private readonly tick = (): number => ++this.ticks;
-  /** Tabs KOS made for its own work (a purge's): never listed, never given to a conversation. */
-  private readonly internal = new Set<string>();
-  /** KOS's own tabs being made: a tab created at INTERNAL_URL with no opener meanwhile is one of them. */
-  private makingInternal = 0;
+  /** Tab -> the tabs it was opened by or opened, at any remove, as one: kept once a tab is closed, since those it joined stay joined. */
+  private readonly groups = new Map<string, Group>();
+  /** Sessions on which Chrome has said service workers are bypassed. */
+  private readonly bypassed = new Set<string>();
+  /** Sessions Chrome has been asked that on and has not answered yet. */
+  private readonly asking = new Map<string, Promise<void>>();
+  /** Tabs being attached now: whoever else wants one's session meanwhile waits for the same. */
+  private readonly attaching = new Map<string, Promise<string>>();
+  /** Sessions attached to a tab or a frame before its first request. */
+  private readonly early = new Set<string>();
+  /** Tab -> its document (by loader) that was asked for from the web with no service worker in the way: only that one takes a fill. */
+  private readonly direct = new Map<string, string>();
   /** Conversation -> every value KOS filled in any of its tabs, for the conversation's life: its tabs share them (see Kin). */
   private readonly filled = new Map<string, FilledValue[]>();
   /** Tabs the owner has taken, each by which of their windows. */
@@ -358,7 +357,7 @@ export class BrowserLive {
    * session: the tab, the frame (its target's id), and the line its hands
    * reach it by (Page's Session.frame).
    */
-  private readonly frameSessions = new Map<string, { tab: string; frame: string; line: Session }>();
+  private readonly frameSessions = new Map<string, { tab: string; frame: string; heard: boolean; line: Session }>();
   private readonly maxFps: number;
   private readonly now: () => number;
   private readonly report: (message: string) => void;
@@ -394,7 +393,7 @@ export class BrowserLive {
     const owners = new Map<string, string>();
     for (const [conversationId, b] of this.bindings) for (const tab of b.tabs) owners.set(tab, conversationId);
     return [...this.targets.values()]
-      .filter((t) => t.type === "page" && !this.internal.has(t.id))
+      .filter((t) => t.type === "page")
       .map((t) => {
         const owner = owners.get(t.id);
         return {
@@ -439,17 +438,34 @@ export class BrowserLive {
     return this.dialing;
   }
 
-  /** The tab a conversation works in, in a window of its own, made the first time and remembered. */
-  async tabFor(conversationId: string): Promise<string> {
+  /**
+   * The tab a conversation works in, in a window of its own, made the first
+   * time and remembered. To open a page a saved secret may be filled on
+   * (`opening`) where a script of KOS's could reach it from another window,
+   * it goes on to a tab of its own that no window holds; the one it was on
+   * stays as it is, and is the one kept where the owner has it.
+   */
+  async tabFor(conversationId: string, opening: readonly string[] = []): Promise<string> {
     await this.ensure();
     const known = this.tabOf(conversationId);
-    if (known) return known;
+    if (known && (this.held.has(known) || !this.reachable(known) || !opening.some((url) => this.takesSecrets(url)))) return known;
     return this.openTab("about:blank", conversationId);
+  }
+
+  private takesSecrets(address: string): boolean {
+    try {
+      return this.options.evalBlocked?.(new URL(urlFor(address)).origin) !== undefined;
+    } catch {
+      return false;
+    }
   }
 
   /** A tab's hands, ready to drive it. */
   async page(tab: string): Promise<Page> {
     if (!this.targets.has(tab)) throw new Error("no such tab");
+    // Chrome said no on this tab: asked again, for the page opened there next.
+    const session = this.sessions.get(tab);
+    if (session && !this.bypassed.has(session) && !this.asking.has(session)) await within(this.bypassWorkers(session), ASKED_MS);
     let page = this.pages.get(tab);
     if (!page) {
       // The session is looked up at each call, so a tab re-attached after a detach is still reached.
@@ -467,10 +483,8 @@ export class BrowserLive {
           ...(this.options.saved ? { saved: this.options.saved } : {}),
           ...(this.options.savedFor ? { savedFor: this.options.savedFor } : {}),
           ...(this.options.evalBlocked ? { evalBlocked: this.options.evalBlocked } : {}),
-          scripted: { has: (loader) => this.reached.has(tab) || this.scripted.get(tab)?.has(loader) === true, mark: (loader) => this.markScripted(tab, loader) },
-          settled: () => this.purging,
-          workerBar: (origin, loadedAt, controlled) => this.workerBar(origin, loadedAt, controlled),
-          tick: this.tick,
+          scripted: { has: (loader) => this.reachable(tab) || this.scripted.get(tab)?.has(loader) === true, mark: (loader) => this.markScripted(tab, loader) },
+          direct: (loader) => this.isDirect(tab, loader),
           secrets: this.secretsOf(tab),
         },
       );
@@ -487,131 +501,68 @@ export class BrowserLive {
 
   /**
    * A script of KOS's ran in (or reached) a document of a tab: it takes no
-   * fill, and neither does any document of a tab joined to it by an opener,
-   * which the script can reach through window.opener or window.open.
+   * fill. Nor does any document, then or later, of a tab in one group with
+   * another: a window the script opened outlives its page, and reads
+   * whatever is opened next in the tab it came from.
    */
   private markScripted(tab: string, loader: string): void {
     this.scripted.set(tab, (this.scripted.get(tab) ?? new Set()).add(loader));
-    for (const other of this.relatives(tab)) if (other !== tab) this.reached.add(other);
+    this.groupOf(tab).scripted = true;
   }
 
-  /** A tab and every tab joined to it by openers, either way. */
-  private relatives(tab: string): Set<string> {
-    const out = new Set([tab]);
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const t of this.targets.values()) {
-        if (t.opener && out.has(t.opener) !== out.has(t.id)) {
-          out.add(t.opener);
-          out.add(t.id);
-          grew = true;
-        }
-      }
-    }
-    return out;
+  /** Whether a script of KOS's could reach any page of a tab from another window. */
+  private reachable(tab: string): boolean {
+    const group = this.groupOf(tab);
+    return group.scripted && group.joined;
   }
 
-  /**
-   * Every service worker on the given sites (registrable domains)
-   * unregistered, and its origin's workers and Cache Storage cleared;
-   * cookies and logins kept. One planted before a site was a credential
-   * site could catch a fill as it is sent. Fills wait for it, and a site
-   * whose clearing failed (or has not run) takes no fill until one works.
-   */
-  purgeWorkers(domains: readonly string[]): Promise<void> {
-    if (domains.length === 0) return this.purging;
-    for (const domain of domains) this.unpurged.add(domain);
-    const sites = new Set(domains);
-    this.purging = this.purging.then(() => this.purgeNow(sites)).catch((err: unknown) => this.report(`service workers not cleared: ${err instanceof Error ? err.message : String(err)}`));
-    return this.purging;
+  private groupOf(tab: string): Group {
+    let group = this.groups.get(tab);
+    if (!group) this.groups.set(tab, (group = { scripted: false, joined: false }));
+    return group;
   }
 
-  private async purgeNow(sites: ReadonlySet<string>): Promise<void> {
-    // Chrome not attached: the sites stay uncleared, and the next attach clears every credential site's.
-    if (!this.cdp.open) return;
-    // The ServiceWorker and Storage domains live on a page: one of KOS's own, made and closed for this, kept out of the tab list.
-    this.makingInternal++;
-    let targetId: string;
-    try {
-      targetId = String((await this.cdp.send("Target.createTarget", { url: INTERNAL_URL, background: true, newWindow: false }))["targetId"] ?? "");
-      this.internal.add(targetId);
-    } finally {
-      this.makingInternal--;
-    }
-    try {
-      const { sessionId } = (await this.cdp.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
-      const scopes = new Set<string>();
-      let heard = (): void => undefined;
-      const off = this.cdp.on((event) => {
-        if (event.sessionId !== sessionId || event.method !== "ServiceWorker.workerRegistrationUpdated") return;
-        for (const r of (event.params["registrations"] as { scopeURL?: string; isDeleted?: boolean }[] | undefined) ?? []) if (r.scopeURL && !r.isDeleted) scopes.add(r.scopeURL);
-        heard();
-      });
-      const failed = new Set<string>();
-      try {
-        // Enabling it lists every registration in the profile, in a burst: taken once it goes quiet.
-        await this.cdp.send("ServiceWorker.enable", {}, sessionId);
-        let late = false;
-        const deadline = setTimeout(() => ((late = true), heard()), WORKERS_LIST_MS);
-        try {
-          for (let quiet = false; !quiet; ) {
-            quiet = !(await new Promise<boolean>((r) => ((heard = () => r(true)), setTimeout(() => r(false), WORKERS_QUIET_MS))));
-            if (late) throw new Error("the list of service workers never went quiet");
-          }
-        } finally {
-          clearTimeout(deadline);
-        }
-        for (const scope of scopes) {
-          const url = new URL(scope);
-          const domain = registrableDomain(url.hostname);
-          if (!sites.has(domain)) continue;
-          try {
-            await this.cdp.send("ServiceWorker.unregister", { scopeURL: scope }, sessionId);
-            await this.cdp.send("Storage.clearDataForOrigin", { origin: url.origin, storageTypes: "service_workers,cache_storage" }, sessionId);
-          } catch (err) {
-            failed.add(domain);
-            this.report(`service worker at ${scope} not cleared: ${err instanceof Error ? err.message : String(err)}`);
-          } finally {
-            // Every document that began before the clearing ended may have been served by the worker (and clearing hides that it was): none takes a fill.
-            this.workersFound.set(domain, this.tick());
-          }
-        }
-      } finally {
-        off();
-      }
-      for (const domain of sites) {
-        if (failed.has(domain)) continue;
-        this.unpurged.delete(domain);
-        this.workersPurged.set(domain, this.tick());
-      }
-    } finally {
-      await this.cdp.send("Target.closeTarget", { targetId }).catch(() => undefined);
-    }
+  /** A tab opened by another: each may hold the other's window, and the windows of all either is joined to. */
+  private join(tab: string, opener: string): void {
+    const [a, b] = [this.groupOf(tab), this.groupOf(opener)];
+    if (a === b) return;
+    const both: Group = { scripted: a.scripted || b.scripted, joined: true };
+    for (const [id, group] of this.groups) if (group === a || group === b) this.groups.set(id, both);
   }
 
   /**
-   * Why a frame on `origin` of a document that began at `loadedAt` takes
-   * no fill, if it does not: its site's service workers were not cleared,
-   * or the document is from before they were and may still run through one.
+   * Nothing in KOS's Chrome goes through a service worker: one planted by a
+   * script, at any time and from any frame, could read a filled secret as
+   * it is sent, or serve a page with code of its own. Set on every tab and
+   * on every frame in a process of its own, for as long as its session is.
    */
-  private async workerBar(origin: string, loadedAt: number, controlled: boolean): Promise<string | undefined> {
-    let domain: string;
-    try {
-      const url = new URL(origin);
-      if (!/^https?:$/.test(url.protocol)) return undefined;
-      domain = registrableDomain(url.hostname);
-    } catch {
-      return undefined;
-    }
-    // Not cleared yet (a clearing failed, or never ran): tried once more now.
-    if (this.unpurged.has(domain)) await this.purgeWorkers([domain]);
-    if (this.unpurged.has(domain)) return `the service workers on ${domain} could not be cleared, and one could catch what is filled`;
-    const found = this.workersFound.get(domain);
-    const purged = this.workersPurged.get(domain);
-    if ((found !== undefined && loadedAt <= found) || (controlled && purged !== undefined && loadedAt <= purged)) {
-      return `the page was loaded before a service worker on ${domain} was cleared, and may still run through it`;
-    }
-    return undefined;
+  private bypassWorkers(sessionId: string): Promise<void> {
+    const asked = Promise.all([this.cdp.send("Network.enable", NO_BODIES, sessionId), this.cdp.send("Network.setBypassServiceWorker", { bypass: true }, sessionId)]).then(
+      () => void this.bypassed.add(sessionId),
+      (err: unknown) => {
+        // What loaded meanwhile may have gone through one.
+        this.early.delete(sessionId);
+        for (const [tab, s] of this.sessions) if (s === sessionId) this.direct.delete(tab);
+        this.report(`service workers not bypassed, so nothing is filled there: ${err instanceof Error ? err.message : String(err)}`);
+      },
+    );
+    this.asking.set(sessionId, asked);
+    return asked.finally(() => this.asking.delete(sessionId));
+  }
+
+  /**
+   * Whether a tab's document, and every frame of it in a process of its own,
+   * is known to have loaded with no service worker in the way. A frame that
+   * has just come is waited for a moment.
+   */
+  private async isDirect(tab: string, loader: string): Promise<boolean> {
+    const session = this.sessions.get(tab);
+    if (!session) return false;
+    // A challenge's frame is let be, and holds nothing of the site's.
+    const frames = (): string[] => [...this.frameSessions].filter(([, f]) => f.tab === tab && !isChallenge(this.targets.get(f.frame)?.url ?? "")).map(([id]) => id);
+    const waiting = [session, ...frames()].flatMap((id) => this.asking.get(id) ?? []);
+    if (waiting.length) await within(Promise.all(waiting), ASKED_MS);
+    return this.sessions.get(tab) === session && this.bypassed.has(session) && loader !== "" && this.direct.get(tab) === loader && frames().every((id) => this.early.has(id) && this.bypassed.has(id));
   }
 
   /** The tabs a tab shares its secrets with: its conversation's, popups among them. None for a tab of no one's. */
@@ -714,11 +665,17 @@ export class BrowserLive {
    */
   async openTab(url = "about:blank", owner?: string): Promise<string> {
     await this.ensure();
-    const result = await this.cdp.send("Target.createTarget", { url, newWindow: true });
+    // Made blank and sent on after: a tab made with an address asks for it before anything can be set on it.
+    const result = await this.cdp.send("Target.createTarget", { url: "about:blank", newWindow: true });
     const target = String(result["targetId"] ?? "");
     if (!target) throw new Error("Chrome made no tab");
     if (!this.targets.has(target)) this.targets.set(target, { id: target, title: "", url, type: "page" });
     if (owner) this.take(owner, target);
+    if (url !== "about:blank") {
+      // Not waited for: a slow page is a tab all the same.
+      const sessionId = await this.sessionFor(target);
+      void this.cdp.send("Page.navigate", { url }, sessionId).catch((err: unknown) => this.report(`a new tab did not open its page: ${err instanceof Error ? err.message : String(err)}`));
+    }
     this.emitTabs();
     return target;
   }
@@ -733,7 +690,7 @@ export class BrowserLive {
    */
   useTab(conversationId: string, target: string): void {
     const t = this.targets.get(target);
-    if (!t || t.type !== "page" || this.internal.has(target)) throw new Error("no such tab");
+    if (!t || t.type !== "page") throw new Error("no such tab");
     const other = [...this.bindings].find(([id, b]) => id !== conversationId && b.tabs.has(target))?.[0];
     if (other !== undefined && this.held.has(target)) throw new Error("that tab is another conversation's, and the owner has it now; open a tab of your own; it shares this browser's sign-ins");
     if (other !== undefined && (this.filled.get(other)?.length || this.secrets.get(target)?.filled.length)) {
@@ -777,8 +734,7 @@ export class BrowserLive {
     this.moves.delete(target);
     this.waiters.delete(target);
     this.scripted.delete(target);
-    this.reached.delete(target);
-    this.internal.delete(target);
+    this.direct.delete(target);
     for (const [conversationId, b] of [...this.bindings]) {
       if (!b.tabs.has(target)) continue;
       b.tabs.delete(target);
@@ -986,8 +942,8 @@ export class BrowserLive {
     this.targets.clear();
     for (const info of (listed["targetInfos"] as Record<string, unknown>[] | undefined) ?? []) this.remember(info);
     await this.cdp.send("Target.setDiscoverTargets", { discover: true });
-    // A worker planted on a credential site while KOS was away is cleared before anything is filled: fills wait for it, the rest need not.
-    void this.purgeWorkers(this.options.workerSites?.() ?? []);
+    // Without it a popup's first request could go through a service worker; it then takes no fill until opened afresh.
+    await this.cdp.send("Target.setAutoAttach", TABS_ATTACHED).catch((err: unknown) => this.report(`new tabs not attached as they open: ${err instanceof Error ? err.message : String(err)}`));
     // Downloads land in the staging folder named by guid, and Chrome says
     // when each is done, so KOS can move it to where it belongs.
     if (this.options.downloadsDir) {
@@ -1020,8 +976,11 @@ export class BrowserLive {
     this.pages.clear();
     this.secrets.clear();
     this.scripted.clear();
-    this.reached.clear();
-    this.internal.clear();
+    this.groups.clear();
+    this.bypassed.clear();
+    this.asking.clear();
+    this.early.clear();
+    this.direct.clear();
     this.targets.clear();
     this.bindings.clear();
     this.emit({ type: "status", status: this.status() });
@@ -1039,12 +998,11 @@ export class BrowserLive {
       type: typeof info["type"] === "string" ? info["type"] : "page",
       ...(opener ? { opener } : {}),
     });
+    if (opener) this.join(id, opener);
   }
 
   /** A popup is the tab of whoever's page opened it, beside the one they are on. */
   private adoptPopup(tab: string, opener: string): void {
-    // A popup of a page a script ran in, or could reach, is within that script's reach.
-    if (this.reached.has(opener) || (this.scripted.get(opener)?.size ?? 0) > 0) this.reached.add(tab);
     for (const b of this.bindings.values()) {
       if (b.tabs.has(opener)) {
         b.tabs.add(tab);
@@ -1065,16 +1023,17 @@ export class BrowserLive {
     switch (event.method) {
       case "Target.attachedToTarget":
         if (event.sessionId) this.frameAttached(event.sessionId, event.params);
+        else this.tabAttached(event.params);
         return;
       case "Target.targetCreated":
       case "Target.targetInfoChanged": {
         const info = event.params["targetInfo"] as Record<string, unknown> | undefined;
         if (info) {
           this.remember(info);
+          this.hearFrame(String(info["targetId"] ?? ""), String(info["url"] ?? ""));
           const made = this.targets.get(String(info["targetId"] ?? ""));
-          if (event.method === "Target.targetCreated" && made && this.makingInternal > 0 && made.url === INTERNAL_URL && !made.opener) this.internal.add(made.id);
           if (event.method === "Target.targetCreated" && made?.opener) this.adoptPopup(made.id, made.opener);
-          if (!made || !this.internal.has(made.id)) this.emitTabs();
+          this.emitTabs();
         }
         return;
       }
@@ -1116,9 +1075,12 @@ export class BrowserLive {
       case "Target.detachedFromTarget": {
         // The tab's hands go with its session: a new one is attached, and set up, on next use, holding what the tab held.
         const sessionId = String(event.params["sessionId"] ?? "");
+        this.bypassed.delete(sessionId);
+        this.early.delete(sessionId);
         for (const [tab, s] of this.sessions) {
           if (s !== sessionId) continue;
           this.sessions.delete(tab);
+          this.attaching.delete(tab);
           this.forgetFrames(tab);
           this.pages.delete(tab);
         }
@@ -1133,6 +1095,14 @@ export class BrowserLive {
           watch.sessionId = undefined;
           void this.startCast(tab, watch).catch((err: unknown) => this.report(`screencast of ${tab} not started again: ${err instanceof Error ? err.message : String(err)}`));
         }
+        return;
+      }
+      case "Network.responseReceived": {
+        // A tab's own document from the web, by Chrome's word that no service worker answered: never a blob: or blank page, which a script can have made.
+        const { type, requestId, loaderId, frameId, response } = event.params as { type?: string; requestId?: string; loaderId?: string; frameId?: string; response?: { url?: string; fromServiceWorker?: boolean } };
+        if (type !== "Document" || !event.sessionId || !frameId || !loaderId || requestId !== loaderId || this.sessions.get(frameId) !== event.sessionId) return;
+        if (!/^https?:/i.test(response?.url ?? "") || response?.fromServiceWorker !== false) return;
+        if (this.early.has(event.sessionId) || this.bypassed.has(event.sessionId)) this.direct.set(frameId, loaderId);
         return;
       }
       case "Page.navigatedWithinDocument":
@@ -1263,13 +1233,55 @@ export class BrowserLive {
   private async sessionFor(tab: string): Promise<string> {
     const known = this.sessions.get(tab);
     if (known) return known;
+    const under = this.attaching.get(tab);
+    if (under) return under;
+    const attaching = this.attachTab(tab).finally(() => {
+      if (this.attaching.get(tab) === attaching) this.attaching.delete(tab);
+    });
+    this.attaching.set(tab, attaching);
+    return attaching;
+  }
+
+  private async attachTab(tab: string): Promise<string> {
     await this.ensure();
     const result = await this.cdp.send("Target.attachToTarget", { targetId: tab, flatten: true });
     const sessionId = String(result["sessionId"] ?? "");
     if (!sessionId) throw new Error("Chrome gave no session for the tab");
+    // Chrome says so of every session first (tabAttached), which takes one: this, or one attached as the tab opened.
+    const known = this.sessions.get(tab);
+    if (known) {
+      if (known !== sessionId) this.letGoOf(sessionId);
+      await this.asking.get(known);
+      return known;
+    }
     this.sessions.set(tab, sessionId);
     await this.cdp.send("Target.setAutoAttach", FRAMES_ATTACHED, sessionId).catch((err: unknown) => this.report(`frames of other sites in ${tab} not attached: ${err instanceof Error ? err.message : String(err)}`));
+    await this.bypassWorkers(sessionId);
     return sessionId;
+  }
+
+  /** A tab attached as it opened, held until its session is set up: what is sent to it runs in order, so none of it is waited for. */
+  private tabAttached(params: Record<string, unknown>): void {
+    const sessionId = String(params["sessionId"] ?? "");
+    const info = params["targetInfo"] as { type?: unknown; targetId?: unknown } | undefined;
+    if (!sessionId || info?.type !== "page" || typeof info.targetId !== "string") return;
+    if (this.sessions.has(info.targetId)) return this.letGoOf(sessionId);
+    this.sessions.set(info.targetId, sessionId);
+    this.setUp(sessionId, params["waitingForDebugger"] === true);
+  }
+
+  /** A session KOS does not keep: what it holds goes on, and it is dropped. Two sessions on one page each hold it. A frame's is its parent session's to drop. */
+  private letGoOf(sessionId: string, parent?: string): void {
+    void this.cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => undefined);
+    void this.cdp.send("Target.detachFromTarget", { sessionId }, parent).catch(() => undefined);
+  }
+
+  /** A session's frames attached and its service workers bypassed, then what it holds let go on. */
+  private setUp(sessionId: string, waiting: boolean): void {
+    if (waiting) this.early.add(sessionId);
+    void this.cdp.send("Target.setAutoAttach", FRAMES_ATTACHED, sessionId).catch(() => undefined);
+    void this.bypassWorkers(sessionId);
+    void this.cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => undefined);
   }
 
   /**
@@ -1281,11 +1293,21 @@ export class BrowserLive {
     const sessionId = String(params["sessionId"] ?? "");
     const info = params["targetInfo"] as { type?: unknown; targetId?: unknown; url?: unknown } | undefined;
     const tab = [...this.sessions].find(([, s]) => s === parent)?.[0] ?? this.frameSessions.get(parent)?.tab;
-    if (!tab || !sessionId || info?.type !== "iframe" || typeof info.targetId !== "string") return;
-    this.frameSessions.set(sessionId, { tab, frame: info.targetId, line: { send: (method, p, timeoutMs) => this.cdp.send(method, p, sessionId, timeoutMs) } });
-    // Where its frames go is heard, for the hands' worlds there; a challenge's is let be.
-    if (!isChallenge(typeof info.url === "string" ? info.url : "")) void this.cdp.send("Page.enable", {}, sessionId).catch(() => undefined);
-    void this.cdp.send("Target.setAutoAttach", FRAMES_ATTACHED, sessionId).catch(() => undefined);
+    if (!sessionId) return;
+    if (!tab || info?.type !== "iframe" || typeof info.targetId !== "string") return this.letGoOf(sessionId, parent);
+    this.frameSessions.set(sessionId, { tab, frame: info.targetId, heard: false, line: { send: (method, p, timeoutMs) => this.cdp.send(method, p, sessionId, timeoutMs) } });
+    this.hearFrame(info.targetId, typeof info.url === "string" ? info.url : "");
+    this.setUp(sessionId, params["waitingForDebugger"] === true);
+  }
+
+  /** Where a frame's own frames go is heard, for the hands' worlds there, once its address says it is not a challenge's, which is let be. */
+  private hearFrame(frame: string, url: string): void {
+    if (!url || isChallenge(url)) return;
+    for (const [sessionId, f] of this.frameSessions) {
+      if (f.frame !== frame || f.heard) continue;
+      f.heard = true;
+      void this.cdp.send("Page.enable", {}, sessionId).catch(() => undefined);
+    }
   }
 
   /**

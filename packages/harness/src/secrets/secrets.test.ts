@@ -125,14 +125,6 @@ describe("SecretsRegistry over a vault", () => {
     for (const origin of ["https://example.com", "https://other.co.uk", "null", ""]) expect({ origin, why: reg.evalBlocked(origin) }).toEqual({ origin, why: undefined });
   });
 
-  it("tells of each site the vault newly lists, once", () => {
-    const told: string[][] = [];
-    reg.onSitesListed((domains) => void told.push(domains));
-    vault.add({ label: "Shop", kind: "login", values: { password: "pw-shop-0003" }, use: { web: { origins: ["https://login.shop.example"], frames: [] } } });
-    vault.add({ label: "Shop 2", kind: "login", values: { password: "pw-shop-0004" }, use: { web: { origins: ["https://www.shop.example"], frames: ["https://pay.stripe.com"] } } });
-    expect(told).toEqual([["shop.example"], ["stripe.com"]]);
-  });
-
   it("shows a page only the vault's values for its own site, never the harness's keys", () => {
     vault.add({ label: "Shop", kind: "login", values: { password: "pw-shop-0005" }, use: { web: { origins: ["https://shop.example"], frames: [] } } });
     expect(reg.pageValues(["https://www.shop.example"])).toEqual([{ text: "pw-shop-0005", digits: false }]);

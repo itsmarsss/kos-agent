@@ -617,28 +617,52 @@ the owner's credential sites at all. Two more layers stay: a document a
 script of KOS's ran in takes no fill (`refused:scripted`), so a hook
 planted before the vault knew the site cannot catch one; and the
 per-conversation refusals (docs/browser.md). The scripted documents are
-kept by `BrowserLive` per tab, and a tab joined to a scripted one by an
-opener (its popup, or the page that opened it) takes no fill at all,
-since the script can reach it.
+kept by `BrowserLive` per tab. A tab joined to a scripted one by openers,
+either way and at any remove, takes no fill at all, then or later: a
+window a script opened outlives its page and reads whatever that tab shows
+next. The group is kept though its tabs close. When `browser.visit` opens
+a page a secret may be filled on from such a tab, KOS opens it in a new
+one that no window holds; the old one stays as it is, what is typed there
+too, and one the owner has taken is not left for another. The visit says so. A
+sign-in window its opener waits for cannot be moved so without losing it:
+the owner finishes that one (`browser.handoff`), as the refusal says.
 
 Service workers outlive the page that planted them, so one planted while
-a site was not yet a credential site could catch a fill as it is sent.
-Each time the vault lists a new registrable domain (an edit, `secrets.allow_site`,
-the CLI, an unlock; `SecretsRegistry.onSitesListed`), and each time KOS
-attaches to Chrome for every listed one, `BrowserLive.purgeWorkers` lists
-the profile's service worker registrations from a tab of its own (never
-listed), unregisters those on the site and clears that origin's service
-workers and Cache Storage, cookies and logins kept, each scope on its
-own. A fill waits for a clearing under way, and fails closed: a site
-whose clearing failed, or has not run, takes no fill (`refused:worker`)
-unless the one more clearing the fill tries first works. A page still
-runs through a worker after it is unregistered, and clearing hides that
-it did, so a document that began before the clearing of a worker found
-on its site ended, or one a worker controls that began before its site's
-last clearing, takes no fill either; opened afresh, it does. Documents
-and clearings are ordered by a counter, not the wall clock. KOS's own
-tab for this is known by its id, never listed. A site running a
-worker of its own is not refused a fill.
+a site was not yet a credential site could read a fill as it is sent, or
+serve a page with code of its own. Clearing them was not enough: a page
+open since before can plant another at any time, from its own tab, a
+popup or a frame. So nothing in KOS's Chrome goes through one, on any
+site, whoever planted it (`Network.setBypassServiceWorker`,
+`BrowserLive.bypassWorkers`). Every tab, and every frame in a process of
+its own, is attached as it opens and held before its first request until
+this is set, popups and tabs a form opens among them; a tab KOS makes is
+made blank and sent on after. It lasts as long as the tab's session does.
+
+A fill fails closed (`refused:worker`) unless Chrome said yes to it on the
+tab and on every frame of it in a process of its own (a challenge's aside,
+which is let be), and said of the tab's own document that it came from the
+web and from no worker. So a page KOS did not see load, one a script made
+of its own tab (`blob:`), and a tab whose session was lost take no fill
+until the address is opened afresh. A fill waits up to 2 s for Chrome to
+answer for a tab or a frame that has just come, and a tab where it
+said no is asked again as KOS next uses it.
+
+It is set everywhere, not only on listed sites, so no page is left from
+before a site was listed that a worker had served. The cost: a site that
+only works through its service worker does not work in KOS's Chrome, such
+as an editor that previews from one, a download streamed through one, or a
+page opened offline. So do pages that use one to add the headers
+cross-origin isolation needs, and previews that answer their own API from
+one. Other sites are as on a first visit: a worker still
+registers and may take a page, but is asked for nothing.
+
+Checked in Chrome 159: a page's own load, a form sent, `fetch`, XHR,
+beacons, pictures, modules, workers and shared workers, event streams, a
+frame of the page's process or its own, a page a worker already had, and
+the first request of a tab the page opens. Left open: what a page sends as
+it goes (`pagehide`), where a worker had taken it by then, still goes
+through the worker. KOS's Chrome also keeps no page left for going back to
+(`BackForwardCache` off), where one came back with its scripts waiting.
 
 Every saved value is cleaned out of what KOS reads back from every tab,
 in the host: KOS's browser reads the values the scrubber already looks

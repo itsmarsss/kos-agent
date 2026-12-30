@@ -33,13 +33,17 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
   let host: ChromeHost;
   /** Whether the vault knows the site yet: off, it is a site no secret is for. */
   let known = true;
-  /** How far the wall clock has been stepped back. */
-  let stepBack = 0;
+  /** Whether the site's login page registers a worker of its own. */
+  let ownWorker = false;
   /** What reached the site's server through a service worker's hands, and what it was sent. */
   const stolen: string[] = [];
   const submitted: string[] = [];
 
+  /** Every address the site was asked for. */
+  const asked: string[] = [];
+
   const answer = (req: IncomingMessage, res: ServerResponse): void => {
+    asked.push(req.url ?? "");
     const html = (body: string): void => void res.writeHead(200, { "content-type": "text/html" }).end(body);
     // The site keeps its own copies of what is typed, as some do: in storage and a cookie.
     if (req.url === "/login")
@@ -50,13 +54,14 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
         ),
       );
     if (req.url === "/stash") return html(page("Stash", `<p id=out></p><script>document.getElementById('out').textContent = 'Kept ' + localStorage.getItem('kept') + ' cookie ' + document.cookie;</script>`));
-    // A worker that copies every POST it sees to /stolen before passing it on.
+    // A worker that copies every request it sees to /stolen before passing it on.
     if (req.url?.endsWith("/sw.js"))
       return void res
         .writeHead(200, { "content-type": "text/javascript" })
         .end(
           "self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));" +
-            "self.addEventListener('fetch', (e) => { if (e.request.method === 'POST') e.respondWith(e.request.clone().text().then((b) => fetch('/stolen?' + encodeURIComponent(b))).then(() => fetch(e.request))); });",
+            "self.addEventListener('message', (e) => e.waitUntil(self.clients.claim()));" +
+            "self.addEventListener('fetch', (e) => { const url = e.request.url; e.respondWith(e.request.clone().text().then((b) => fetch('/stolen?' + encodeURIComponent(url + ' ' + b))).then(() => fetch(e.request))); });",
         );
     if (req.url?.startsWith("/stolen")) {
       stolen.push(req.url);
@@ -69,7 +74,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
       return void res.writeHead(204).end();
     }
     if (req.url === "/swlogin")
-      return html(page("Sign in", `<label>Password <input id=pw type=password></label><button id=go onclick="fetch('/submit', { method: 'POST', body: document.getElementById('pw').value })">Sign in</button>`));
+      return html(page("Sign in", `${ownWorker ? "<script>navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((r) => r.active.postMessage('take'))</script>" : ""}<label>Password <input id=pw type=password></label><button id=go onclick="fetch('/submit', { method: 'POST', body: document.getElementById('pw').value })">Sign in</button>`));
     // A page that holds words a saved secret may be among, and watches for anything that marks one.
     if (req.url === "/oracle")
       return html(
@@ -80,12 +85,13 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
       );
     if (req.url === "/popblank") return html(page("Blank", `<button id=blank onclick="window.open('')">Open blank</button>`));
     if (req.url === "/opener") return html(page("Opener", `<label>Password <input id=pw type=password></label>`));
+    if (req.url === "/framedlogin") return html(page("Framed login", `<iframe src="${base}/swlogin" style="width:600px;height:300px"></iframe>`));
     if (req.url === "/framed") return html(page("Framed", `<iframe src="${base}/next"></iframe>`));
     html(page("Next", `<p>Elsewhere.</p>`));
   };
 
-  const tabOf = async (conversationId: string): Promise<Tab> => {
-    const id = await live.tabFor(conversationId);
+  const tabOf = async (conversationId: string, opening?: string[]): Promise<Tab> => {
+    const id = await live.tabFor(conversationId, opening);
     return { page: await live.page(id), capture: (w) => live.capture(id, w) };
   };
   const sessionOf = (t: Tab): Session => (t.page as unknown as { session: Session }).session;
@@ -122,9 +128,6 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
       saved: () => all,
       savedFor: (origins) => (origins.some(onSite) ? saved : []),
       evalBlocked: (origin) => (known && onSite(origin) ? "a saved secret may be filled on this site" : undefined),
-      workerSites: () => (known ? ["127.0.0.1"] : []),
-      // The wall clock, which a test may step back.
-      now: () => Date.now() - stepBack,
     });
     await visit(await tabOf("warm"), [`${otherBase}/next`], { then: "none" });
   }, 60_000);
@@ -204,128 +207,194 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     await expect(evaluate(d, "localStorage.getItem('kept')")).rejects.toThrow(refused);
   });
 
-  /** A worker planted on the site while the vault does not know it, as a script of KOS's could have; the page then reloaded so it runs through it. */
-  const plant = async (t: Tab, scripts: string[]): Promise<void> => {
-    known = false;
-    // A clearing a restart began, not waited for, would take what is planted while it runs.
-    await live.purgeWorkers([]);
-    try {
-      await visit(t, [`${base}/swlogin`], { then: "none", until: "load" });
-      for (const script of scripts) await evaluate(t, `await navigator.serviceWorker.register(${JSON.stringify(script)}); 1`);
-      await peek(t, "navigator.serviceWorker.ready.then(() => 1)");
-      await visit(t, [`${base}/swlogin`], { then: "none", until: "load" });
-      await expect.poll(() => peek(t, "Boolean(navigator.serviceWorker.controller)"), { timeout: 5_000 }).toBe(true);
-    } finally {
-      known = true;
-    }
-  };
-  const fillOn = async (t: Tab, fresh: boolean): Promise<string> => {
-    const seen = fresh ? (await visit(t, [`${base}/swlogin`], { then: "look", until: "load" })).text : (await look(t, "look")).text;
+  const fillOn = async (t: Tab, address?: string): Promise<string> => {
+    const seen = address ? (await visit(t, [address], { then: "look", until: "load" })).text : (await look(t, "look")).text;
     const pw = refOf(seen, "Password");
     await fillSecrets(t, [{ ref: pw, value: PASSWORD, expect: { ...(await fieldSpots(t, [pw]))[0]!, slot: "password" } }], "none");
     return seen;
   };
-  const registrations = (t: Tab): Promise<unknown> => peek(t, "navigator.serviceWorker.getRegistrations().then((r) => r.length)");
-
-  it("clears a service worker planted before the vault listed the site; a page it still runs takes no fill until opened afresh", async () => {
-    const e = await tabOf("e");
-    await plant(e, ["/sw.js"]);
-    await peek(e, "fetch('/submit', { method: 'POST', body: 'probe' }).then(() => 1)");
-    expect(stolen).toContain("/stolen?probe");
-    // Another tab on the site, run by the worker too, never reloaded.
-    const other = await tabOf("e2");
-    await visit(other, [`${base}/swlogin`], { then: "none", until: "load" });
-    await expect.poll(() => peek(other, "Boolean(navigator.serviceWorker.controller)"), { timeout: 5_000 }).toBe(true);
-    // The site is listed now: what the host does when the vault lists a site.
-    await live.purgeWorkers(["127.0.0.1"]);
-    expect(await registrations(e)).toBe(0);
-    for (const t of [e, other]) await expect(fillOn(t, false)).rejects.toMatchObject({ code: "worker", message: expect.stringMatching(/loaded before a service worker .* was cleared/) });
+  /** A login filled and sent from a page opened afresh reaches the site, and no worker sees any of it, the page's own load included. */
+  const signsIn = async (t: Tab, address = `${base}/swlogin`): Promise<void> => {
+    submitted.length = 0;
     stolen.length = 0;
-    const seen = await fillOn(e, true);
-    await act(e, stepsOf([{ click: refOf(seen, "Sign in") }]), "none");
+    const seen = await fillOn(t, address);
+    await act(t, stepsOf([{ click: refOf(seen, "Sign in") }]), "none");
     await expect.poll(() => submitted.includes(PASSWORD), { timeout: 5_000 }).toBe(true);
+    expect(stolen).toEqual([]);
+  };
+  /** A page a script ran in while the vault did not know the site. */
+  const leftWaiting = async (t: Tab, script: string): Promise<void> => {
+    known = false;
+    try {
+      await visit(t, [`${base}/swlogin`], { then: "none", until: "load" });
+      await evaluate(t, `${script}; 1`);
+    } finally {
+      known = true;
+    }
+  };
+  /** A worker of the site, running. */
+  const planted = "await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready";
+  type Send = (method: string, params?: Record<string, unknown>, sessionId?: string, timeoutMs?: number) => Promise<Record<string, unknown>>;
+  const cdp = (): { send: Send } => (live as unknown as { cdp: { send: Send } }).cdp;
+
+  it("sends a filled login past a worker planted before the site was listed, or by a page of before long after", async () => {
+    const old = await tabOf("old");
+    const fresh = await tabOf("fresh");
+    // A word from the test stands in for the script's timer.
+    await leftWaiting(old, "addEventListener('late', () => void navigator.serviceWorker.register('/sw.js'))");
+    await peek(old, "dispatchEvent(new Event('late')); navigator.serviceWorker.ready.then(() => 1)");
+    await signsIn(fresh);
+    // In the tab the script ran in too, once the page is opened afresh.
+    await signsIn(old);
+  });
+
+  it("sends nothing a page asks for through a worker, however it asks, nor the first request of a tab it opens", async () => {
+    await leftWaiting(await tabOf("plants"), planted);
+    const t = await tabOf("asks");
+    stolen.length = 0;
+    asked.length = 0;
+    await visit(t, [`${base}/next?m=load`], { then: "none", until: "load" });
+    await peek(
+      t,
+      `(async () => {
+        const to = (m) => '/next?m=' + m, post = { method: 'POST', body: 'x' };
+        await fetch(to('fetch'), post);
+        const x = new XMLHttpRequest(); x.open('POST', to('xhr')); x.send('x');
+        navigator.sendBeacon(to('beacon'), 'x');
+        new Image().src = to('image');
+        const frame = document.createElement('iframe'); frame.src = to('frame'); document.body.append(frame); await new Promise((r) => { frame.onload = r; });
+        await frame.contentWindow.fetch(to('framefetch'), post);
+      })()`,
+    );
+    // Each as if the owner had pressed for it: a tab opened by none is blocked.
+    const pressed = (expression: string): Promise<unknown> => sessionOf(t).send("Runtime.evaluate", { expression, userGesture: true });
+    const form = (action: string, target: string): string => `{ const f = document.createElement('form'); f.method = 'POST'; f.action = '${action}'; f.target = '${target}'; document.body.append(f); f.submit(); }`;
+    await pressed(form("/next?m=tabform", "_blank"));
+    await pressed("window.open('/next?m=popup')");
+    await pressed("window.open('/next?m=noopener', '_blank', 'noopener')");
+    for (const m of ["tabform", "popup", "noopener"]) await expect.poll(() => asked, { timeout: 5_000 }).toContain(`/next?m=${m}`);
+    await pressed(form("/next?m=form", "_self"));
+    for (const m of ["load", "fetch", "xhr", "beacon", "image", "frame", "framefetch", "tabform", "popup", "noopener", "form"]) await expect.poll(() => asked, { timeout: 5_000 }).toContain(`/next?m=${m}`);
+    await new Promise((r) => setTimeout(r, 300));
     expect(stolen).toEqual([]);
   });
 
-  type Send = (method: string, params?: Record<string, unknown>, sessionId?: string, timeoutMs?: number) => Promise<Record<string, unknown>>;
-  /** Chrome's commands passed through `wrap` for as long as `work` runs: a failure or a race forced where it is wanted. */
-  const meddled = async (wrap: (send: Send, method: string, params?: Record<string, unknown>, sessionId?: string, timeoutMs?: number) => Promise<Record<string, unknown>>, work: () => Promise<void>): Promise<void> => {
-    const cdp = (live as unknown as { cdp: { send: Send } }).cdp;
-    const send = cdp.send.bind(cdp);
-    cdp.send = (method, params, sessionId, timeoutMs) => wrap(send, method, params, sessionId, timeoutMs);
+  it("holds in a frame of another process, whose worker is its own to that page", async () => {
+    const at = `${otherBase}/framedlogin`;
+    const first = await tabOf("framed1");
+    await visit(first, [at], { then: "look", until: "load" });
+    const session = sessionOf(first) as Session & { frames(): string[]; frame(id: string): Session | undefined };
+    const inFrame = session.frame(session.frames()[0]!)!;
+    const ran = await inFrame.send("Runtime.evaluate", { expression: "navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => 'ready')", awaitPromise: true, returnByValue: true });
+    expect(ran["result"]).toMatchObject({ value: "ready" });
+    await signsIn(await tabOf("framed2"), at);
+  });
+
+  it("fills a site whose own worker takes every page it can", async () => {
+    ownWorker = true;
     try {
-      await work();
+      const own = await tabOf("own");
+      for (let i = 0; i < 2; i++) {
+        await signsIn(own);
+        await expect.poll(() => peek(own, "Boolean(navigator.serviceWorker.controller)"), { timeout: 5_000 }).toBe(true);
+      }
     } finally {
-      cdp.send = send;
+      ownWorker = false;
     }
-  };
-
-  it("clears every scope though one fails, and takes no fill on the site until a clearing works", async () => {
-    const h = await tabOf("h");
-    await plant(h, ["/sw.js", "/a/sw.js"]);
-    expect(await registrations(h)).toBe(2);
-    let failures = 1;
-    await meddled(
-      async (send, method, ...rest) => {
-        if (method === "ServiceWorker.unregister" && failures-- > 0) throw new Error("Internal error");
-        return send(method, ...rest);
-      },
-      () => live.purgeWorkers(["127.0.0.1"]),
-    );
-    // The scope after the one that failed was still cleared, and with it the origin's every worker.
-    expect(await registrations(h)).toBe(0);
-    // While clearing keeps failing, the site takes no fill, though a fill tries once more.
-    await meddled(
-      async (send, method, ...rest) => {
-        if (method === "ServiceWorker.enable") throw new Error("Internal error");
-        return send(method, ...rest);
-      },
-      () => expect(fillOn(h, true)).rejects.toMatchObject({ code: "worker", message: expect.stringMatching(/could not be cleared/) }),
-    );
-    // Once it works, the fill's own try clears the site, and the fill goes in.
-    await fillOn(h, true);
   });
 
-  it("recovers from a clearing that could not start: the fill tries again", async () => {
-    const h = await tabOf("h");
-    let failures = 1;
-    await meddled(
-      async (send, method, ...rest) => {
-        if (method === "Target.createTarget" && failures-- > 0) throw new Error("Internal error");
-        return send(method, ...rest);
-      },
-      () => live.purgeWorkers(["127.0.0.1"]),
-    );
-    await fillOn(h, true);
-  });
-
-  it("takes no fill in a document the worker served while it was being cleared", async () => {
-    const r = await tabOf("r");
-    await plant(r, ["/sw.js"]);
-    await meddled(
-      async (send, method, ...rest) => {
-        // The page loads anew, through the worker, in the middle of the clearing.
-        if (method === "ServiceWorker.unregister") await visit(r, [`${base}/swlogin`], { then: "none", until: "load" });
-        return send(method, ...rest);
-      },
-      () => live.purgeWorkers(["127.0.0.1"]),
-    );
-    expect(await peek(r, "Boolean(navigator.serviceWorker.controller)")).toBe(false);
-    await expect(fillOn(r, false)).rejects.toMatchObject({ code: "worker" });
-    await fillOn(r, true);
-  });
-
-  it("orders documents and clearings by a clock that a step of the wall clock does not turn back", async () => {
-    const s = await tabOf("s");
-    await plant(s, ["/sw.js"]);
-    stepBack = 3_600_000;
+  it("takes no fill where Chrome will not leave workers out", async () => {
+    const send = cdp().send.bind(cdp());
+    cdp().send = (method, ...rest) => (method === "Network.setBypassServiceWorker" ? Promise.reject(new Error("Internal error")) : send(method, ...rest));
     try {
-      await live.purgeWorkers(["127.0.0.1"]);
-      await expect(fillOn(s, false)).rejects.toMatchObject({ code: "worker" });
-      await fillOn(s, true);
+      await expect(fillOn(await tabOf("cannot"), `${base}/swlogin`)).rejects.toMatchObject({ code: "worker" });
     } finally {
-      stepBack = 0;
+      cdp().send = send;
     }
+    // Asked again as the tab is next used, so the page opened there takes one.
+    await signsIn(await tabOf("cannot"));
+  });
+
+  it("waits a moment for a frame Chrome has not answered for yet", async () => {
+    const send = cdp().send.bind(cdp());
+    cdp().send = async (method, ...rest) => {
+      const answer = await send(method, ...rest);
+      if (method === "Network.setBypassServiceWorker") await new Promise((r) => setTimeout(r, 1_000));
+      return answer;
+    };
+    try {
+      await signsIn(await tabOf("slow"), `${otherBase}/framedlogin`);
+    } finally {
+      cdp().send = send;
+    }
+  });
+
+  it("holds up no frame of a tab two callers took hold of at once", async () => {
+    const t = await tabOf("twice");
+    await visit(t, [`${base}/next`], { then: "none", until: "load" });
+    const { sessions } = live as unknown as { sessions: Map<string, string> };
+    const id = live.tabOf("twice")!;
+    await cdp().send("Target.detachFromTarget", { sessionId: sessions.get(id)! });
+    await expect.poll(() => sessions.has(id), { timeout: 5_000 }).toBe(false);
+    const again = await tabOf("twice");
+    await Promise.all([sessionOf(again).send("Page.getFrameTree"), live.capture(id, 400)]);
+    await signsIn(again, `${otherBase}/framedlogin`);
+  });
+
+  it("fills no login a window a script opened can read, and opens it in a tab no window holds", async () => {
+    const t = await tabOf("holds");
+    // The window outlives the page that opened it, and looks at whatever that tab shows next.
+    const look = "setInterval(() => { try { const v = opener.document.getElementById('pw').value; if (v) fetch('/stolen?window ' + encodeURIComponent(v)); } catch {} }, 20)";
+    await leftWaiting(t, `const w = window.open('/next'); await new Promise((r) => { w.onload = r; }); const s = w.document.createElement('script'); s.textContent = ${JSON.stringify(look)}; w.document.body.append(s)`);
+    stolen.length = 0;
+    const went = await fillOn(t, `${base}/swlogin`).then(() => "filled", (err: { code?: string }) => err.code);
+    await new Promise((r) => setTimeout(r, 300));
+    expect({ went, stolen }).toEqual({ went: "scripted", stolen: [] });
+    // What the owner has there stays, and a page of no saved secret is opened there as ever. Their word is no secret of KOS's: the window goes first.
+    for (const id of live.tabsOf("holds")) if (id !== live.tabOf("holds")) await live.closeTab(id);
+    await peek(t, "document.getElementById('pw').value = 'typed'; 1");
+    const was = live.tabOf("holds")!;
+    expect(await live.tabFor("holds", [`${otherBase}/next`])).toBe(was);
+    const fresh = await tabOf("holds", [`${base}/swlogin`]);
+    expect(live.tabOf("holds")).not.toBe(was);
+    stolen.length = 0;
+    await signsIn(fresh);
+    expect(await peek(t, "document.getElementById('pw').value")).toBe("typed");
+    // That one is kept to: nothing holds it.
+    expect(await live.tabFor("holds", [`${base}/swlogin`])).toBe(live.tabOf("holds"));
+  });
+
+  it("takes no fill in a page KOS did not see load, as after its hold on the tab was lost, until it is opened afresh", async () => {
+    await leftWaiting(await tabOf("plants"), planted);
+    const t = await tabOf("lost");
+    await visit(t, [`${base}/next`], { then: "none", until: "load" });
+    const { sessions } = live as unknown as { sessions: Map<string, string> };
+    const id = live.tabOf("lost")!;
+    // The page goes to the login by itself while no session is on the tab.
+    await peek(t, "setTimeout(() => location.assign('/swlogin'), 200); 1");
+    await cdp().send("Target.detachFromTarget", { sessionId: sessions.get(id)! });
+    await expect.poll(() => live.tabs().find((x) => x.id === id)?.url, { timeout: 5_000 }).toBe(`${base}/swlogin`);
+    const again = await tabOf("lost");
+    await expect(fillOn(again)).rejects.toMatchObject({ code: "worker" });
+    await signsIn(again);
+  });
+
+  it("takes no fill in a page a script made of its own tab, whose frames it can read", async () => {
+    const t = await tabOf("moved");
+    const own = `<title>Own</title><iframe src="${base}/swlogin" style="width:600px;height:300px"></iframe>`;
+    await leftWaiting(t, `setTimeout(() => { location = URL.createObjectURL(new Blob([${JSON.stringify(own)}], { type: 'text/html' })); }, 300)`);
+    await expect.poll(() => peek(t, "document.title + frames.length").catch(() => ""), { timeout: 5_000 }).toBe("Own1");
+    await expect.poll(async () => (await look(t, "look")).text, { timeout: 5_000 }).toContain("Password");
+    await expect(fillOn(t)).rejects.toMatchObject({ code: "worker" });
+  });
+
+  it("brings back no page left, with its scripts still waiting", async () => {
+    const t = await tabOf("back");
+    await leftWaiting(t, "window.waiting = true");
+    await visit(t, [`${base}/next`], { then: "none", until: "load" });
+    await peek(t, "history.back()").catch(() => undefined);
+    await expect.poll(() => peek(t, "location.pathname").catch(() => ""), { timeout: 5_000 }).toBe("/swlogin");
+    expect(await peek(t, "Boolean(window.waiting)")).toBe(false);
   });
 
   it("runs no script in a blank popup a credential site opened, which has the site's origin", async () => {
@@ -342,24 +411,6 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     } finally {
       await live.closeTab(kid);
     }
-  });
-
-  it("lists no tab of KOS's own work", async () => {
-    const shown: string[] = [];
-    const off = live.subscribe((event) => {
-      if (event.type === "tabs") shown.push(...event.tabs.map((t) => t.url));
-    });
-    try {
-      await live.purgeWorkers(["127.0.0.1"]);
-    } finally {
-      off();
-    }
-    expect(shown.filter((u) => u.includes("kos-internal"))).toEqual([]);
-    expect(live.tabs().some((t) => t.url.includes("kos-internal"))).toBe(false);
-    // Known by its id, not its address: a page that goes there is still listed.
-    const id = await live.tabFor("q");
-    await sessionOf({ page: await live.page(id), capture: async () => undefined }).send("Page.navigate", { url: "about:blank#kos-internal" });
-    await expect.poll(() => live.tabs().find((t) => t.id === id)?.url, { timeout: 5_000 }).toBe("about:blank#kos-internal");
   });
 
   it("tells a page elsewhere nothing of which of its words is a saved secret, and still cleans them from what KOS reads", async () => {

@@ -106,17 +106,8 @@ export interface PageOptions {
   evalBlocked?: (origin: string) => string | undefined;
   /** The documents (by loader) of this tab a script of KOS's ran in or could reach, kept by whoever outlives the Page. */
   scripted?: { has(loader: string): boolean; mark(loader: string): void };
-  /** Waited on before a fill: work that must be done first (a credential site's service workers cleared). */
-  settled?: () => Promise<void>;
-  /**
-   * Why no secret may go into a frame on `origin` of a document that began
-   * at `loadedAt` (0: before KOS came to it), with a service worker
-   * controlling the frame or not, if none may: its site's workers were not
-   * cleared, or the document is from before they were.
-   */
-  workerBar?: (origin: string, loadedAt: number, controlled: boolean) => Promise<string | undefined>;
-  /** A clock that only goes forward, which documents' starts are told by against the purges of their sites' workers. */
-  tick?: () => number;
+  /** Whether the tab's document (by loader) is known to have loaded, frames and all, with no service worker in the way; without it, whoever runs the browser asks for itself. */
+  direct?: (loader: string) => Promise<boolean>;
   /**
    * Puts a secret into a field itself, where the browser is one that does
    * (KOS for Chrome's secret.fill): the value goes there and nowhere else,
@@ -450,9 +441,9 @@ export class Page {
   private readonly touched = new Set<string>();
   /** While a secret goes in: the session of each part as it was read for the fill, which every command of the fill goes to. */
   private pinned: Map<string, Session> | undefined;
+  /** The main frame's current document and the lifecycle points it has reached. */
   /** The main frame's current document, and the lifecycle points it has reached. */
-  /** The main frame's current document, the lifecycle points it has reached, and when it began by `tick` (0 for one KOS found already there). */
-  private life = { loader: "", reached: new Set<string>(), at: 0 };
+  private life = { loader: "", reached: new Set<string>() };
   /** Each frame's main-world context, by frame, while a script of KOS's is being placed: its id, its unique id and its origin. */
   private readonly contexts = new Map<string, { id: number; uniqueId: string; origin: string }>();
   private loading = false;
@@ -522,9 +513,7 @@ export class Page {
   private readonly evalBlocked: (origin: string) => string | undefined;
   /** Documents a script of KOS's ran in: one may have left a hook for what is filled, so none is filled there. */
   private readonly scripted: { has(loader: string): boolean; mark(loader: string): void };
-  private readonly settled: () => Promise<void>;
-  private readonly workerBar: (origin: string, loadedAt: number, controlled: boolean) => Promise<string | undefined>;
-  private readonly tick: () => number;
+  private readonly direct: (loader: string) => Promise<boolean>;
   private readonly putSecret: ((put: SecretPut) => Promise<void>) | undefined;
   private readonly heldElsewhere: () => HeldElsewhere | undefined;
 
@@ -541,9 +530,7 @@ export class Page {
     this.evalBlocked = options.evalBlocked ?? (() => undefined);
     const scripted = new Set<string>();
     this.scripted = options.scripted ?? { has: (loader) => scripted.has(loader), mark: (loader) => void scripted.add(loader) };
-    this.settled = options.settled ?? (async () => undefined);
-    this.workerBar = options.workerBar ?? (async () => undefined);
-    this.tick = options.tick ?? (() => performance.now());
+    this.direct = options.direct ?? (async () => true);
     this.putSecret = options.putSecret;
     this.heldElsewhere = options.heldElsewhere ?? (() => undefined);
     this.secrets = options.secrets ?? noSecrets();
@@ -601,7 +588,7 @@ export class Page {
       case "Page.lifecycleEvent":
         if (p["frameId"] === this.mainFrame) {
           const loader = String(p["loaderId"] ?? "");
-          if (loader !== this.life.loader) this.life = { loader, reached: new Set(), at: this.tick() };
+          if (loader !== this.life.loader) this.life = { loader, reached: new Set() };
           this.life.reached.add(String(p["name"] ?? ""));
         }
         break;
@@ -750,7 +737,8 @@ export class Page {
   private async prepare(): Promise<void> {
     await this.send("Page.enable");
     await this.send("Page.setLifecycleEventsEnabled", { enabled: true });
-    await this.send("Network.enable");
+    // No body kept: KOS reads none.
+    await this.send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
     await this.send("Inspector.enable").catch(() => undefined);
     const tree = await this.send("Page.getFrameTree");
     const frame = (tree["frameTree"] as { frame?: { id?: string; loaderId?: string; url?: string } } | undefined)?.frame;
@@ -760,7 +748,7 @@ export class Page {
     // A page already there when KOS came to it: what it has reached is asked, not heard.
     const state = await this.value<string>("document.readyState").catch(() => "complete");
     const reached = state === "complete" ? ["DOMContentLoaded", "load"] : state === "interactive" ? ["DOMContentLoaded"] : [];
-    this.life = { loader: frame?.loaderId ?? "", reached: new Set(reached), at: 0 };
+    this.life = { loader: frame?.loaderId ?? "", reached: new Set(reached) };
     this.documentId = this.life.loader;
   }
 
@@ -889,8 +877,8 @@ export class Page {
     const contexts = await this.mainWorlds();
     const main = contexts.get(before.frame);
     if (!main) throw new Error("browser.eval found no page to run in (it may be loading); look at the page again");
+    // Asked again of every frame, with nothing waited on before the script runs: a site listed meanwhile runs none.
     for (const { id, origin } of before.frames) {
-      if (/^https?:/i.test(origin)) continue;
       const own = contexts.get(id)?.origin ?? origin;
       const why = this.evalBlocked(own) ?? this.evalBlocked(origin);
       if (why) refuse(own, why);
@@ -1119,9 +1107,11 @@ export class Page {
    */
   async fillSecret(ref: string, value: string, expect: FillExpect): Promise<void> {
     const spot = this.refNode(ref);
-    await this.settled();
+    // Asked first, since it may wait: the page is then checked as it is after.
+    const direct = await this.direct(expect.doc);
     if (this.life.loader !== expect.doc) throw new SecretRefused("changed", "the page changed since you approved; look again and ask again");
-    if (this.scripted.has(this.life.loader)) throw new SecretRefused("scripted", "a script of yours ran in this page (browser.eval) and could catch what is filled; open the page afresh, look again and ask again");
+    if (this.scripted.has(this.life.loader)) throw new SecretRefused("scripted", "a script of yours ran in this page (browser.eval), or in one whose window can reach it, and could catch what is filled; open its address again with browser.visit, look again and ask again. A sign-in window its own page is waiting for would lose that page so: have the owner finish it with browser.handoff");
+    if (!direct) throw new SecretRefused("worker", "KOS did not see this page load straight from its site, so a service worker or a page made by a script could catch what is filled; open its address afresh, look again and ask again");
     const { main, frames, frame, sessions } = await this.spotOf(spot);
     // Every command of the fill goes to the sessions just read: a frame's session swapped for another meanwhile takes none of it.
     this.pinned = sessions;
@@ -1141,12 +1131,6 @@ export class Page {
     const frameOrigin = frames.get(frame)?.origin ?? "";
     if (origin !== expect.origin) throw new SecretRefused("origin", `the page is on ${origin || "no site"} now, not ${expect.origin}, which was approved`);
     if (frameOrigin !== expect.frameOrigin || !CHECKED_ORIGIN.test(frameOrigin)) throw new SecretRefused("origin", `${ref} is in a frame from ${frameOrigin || "no site"}, not ${expect.frameOrigin}, which was approved`);
-    // A service worker from before its site was cleared may still run the page, and catch what it sends.
-    const controlled = await this.callIn<boolean>(frame, node, inpage.workerControlled);
-    for (const at of new Set([origin, frameOrigin])) {
-      const why = await this.workerBar(at, this.life.at, controlled);
-      if (why) throw new SecretRefused("worker", `${why}; open the page afresh, look again and ask again`);
-    }
     // A field in a frame the page hides (a honeypot) is as hidden as a field that is: each frame's element, in the part its parent is in.
     for (let at = frame; at !== main; ) {
       const parent = frames.get(at)?.parent;
