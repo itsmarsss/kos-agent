@@ -33,7 +33,7 @@ describe("the first boot that pins approved code", () => {
       rootDir: root,
       secrets: new SecretsRegistry(),
       inference: quiet,
-      notify: async (payload: NotifyPayload) => void told.push(payload.text),
+      notify: async (payload: NotifyPayload) => void told.push(JSON.stringify(payload)),
       profileOverrides: { name: "Kenny", timezone: "UTC" },
     });
 
@@ -54,7 +54,7 @@ describe("the first boot that pins approved code", () => {
     const settings = parseModuleSettings(kernel.settings.get(MODULES_KEY));
     expect(runnableModules(kernel.workspace, settings)).toEqual(["budget"]);
     expect(kernel.daemons.list()[0]?.codeHash).toMatch(/^[0-9a-f]{64}$/);
-    const said = told.filter((t) => t.includes("pins the code you approve"));
+    const said = told.filter((t) => t.includes("Approved code pinned"));
     expect(said).toHaveLength(1);
     expect(said[0]).toContain("module budget");
     expect(said[0]).toContain("daemon app/api");
@@ -65,6 +65,6 @@ describe("the first boot that pins approved code", () => {
     // Once: a later boot adopts nothing, and says nothing.
     const again: string[] = [];
     kernel = await boot(again);
-    expect(again.filter((t) => t.includes("pins the code you approve"))).toEqual([]);
+    expect(again.filter((t) => t.includes("Approved code pinned"))).toEqual([]);
   });
 });

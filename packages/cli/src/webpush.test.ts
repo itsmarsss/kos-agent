@@ -16,7 +16,7 @@ describe("a notification's title", () => {
 
 describe("what a notification opens", () => {
   it("is what the notice's button does, else the chat it is about", () => {
-    const open = (over: object): string => noticePush({ text: "x", kind: "notice", ...over }).url;
+    const open = (over: object) => noticePush({ text: "x", kind: "notice", ...over }).url;
     expect(open({ open: "#/settings/system/updates", place: "cron:7" })).toBe("/#/settings/system/updates");
     expect(open({ place: "cron:7" })).toBe("/#/chats/cron%3A7");
     expect(open({})).toBe("/#/chats");

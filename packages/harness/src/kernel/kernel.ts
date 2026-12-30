@@ -1336,11 +1336,6 @@ export class Kernel {
       tell: (text, how) => this.caretaker.tell(text, how),
       timezone: () => this.profile.timezone,
     });
-    this.limits = new UsageLimits({
-      tell: (said, how) => this.caretaker.tell(said, how),
-      kept: { read: () => this.settings.get(USAGE_LIMITS_KEY), write: (limits) => this.settings.set(USAGE_LIMITS_KEY, limits) },
-      timezone: () => this.profile.timezone,
-    });
     this.cron = new CronService({
       crons: args.crons,
       killSwitch: this.killSwitch,
@@ -1409,6 +1404,11 @@ export class Kernel {
       warn: (message) => console.warn(`[kernel] ${message}`),
     });
     this.settings = args.settings;
+    this.limits = new UsageLimits({
+      tell: (said, how) => this.caretaker.tell(said, how),
+      kept: { read: () => this.settings.get(USAGE_LIMITS_KEY), write: (limits) => this.settings.set(USAGE_LIMITS_KEY, limits) },
+      timezone: () => this.profile.timezone,
+    });
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
     // Every write to a chat's mode, the ones ChatModes makes on its own included, moves the chat's settings version.
     this.modes = new ChatModes(args.settings, () => Date.now(), () => this.killSwitch.halted, {

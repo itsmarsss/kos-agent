@@ -144,11 +144,14 @@ describe("a Google account's source", () => {
     const { items, status } = await google.read(day);
     expect(items).toHaveLength(1);
     expect(status).toMatchObject({ ok: true, stale: true, signIn: true, error: "Google (Personal) needs you to sign in again" });
-    expect(lapses).toEqual([true]);
+    // The first read since KOS started ends a lapse kept from before it.
+    expect(lapses).toEqual([false, true]);
     expect(logged.join("\n")).not.toMatch(/client_id|login_hint|me@example\.com|accounts\.google\.com/);
     answer = () => page([line("Dentist", "2026-12-03T16:00:00-05:00", "2026-12-03T17:00:00-05:00", "dent1")]);
     await google.refresh(day, { force: true });
-    expect(lapses).toEqual([true, false]);
+    expect(lapses).toEqual([false, true, false]);
+    await google.refresh(day, { force: true });
+    expect(lapses).toHaveLength(3);
     expect((await google.read(day, { cachedOnly: true })).status).not.toHaveProperty("signIn");
   });
 

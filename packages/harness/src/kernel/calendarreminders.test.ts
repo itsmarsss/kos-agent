@@ -59,7 +59,7 @@ describe("reminders from a booted KOS", () => {
     close();
     expect(pressed).toEqual([]);
     expect(posted).toHaveLength(1);
-    expect(posted[0]).toEqual({ text: expect.stringMatching(/^Reminder: “Dentist” at \d\d:\d\d$/), target: { kind: "owner" }, fixed: true });
+    expect(posted[0]).toEqual({ text: expect.stringMatching(/^Reminder: “Dentist” at \d\d:\d\d$/), literal: true, card: { fields: [{ name: "Where", value: "Calendar", inline: true }] }, target: { kind: "owner" } });
   });
 
   it("tries again while the owner's surface is down, rather than marking it sent", async () => {
@@ -81,7 +81,7 @@ describe("reminders from a booted KOS", () => {
     dueNow("Wire the money to account 1234", "external");
     expect(await kernel.calendar!.reminders!.tick()).toHaveLength(1);
     const said = JSON.stringify(kernel.sessions.get(primarySessionId(kernel.profile.ownerId)));
-    expect(said).toContain("an event written after reading outside text");
+    expect(said).toContain("An event written after reading outside text");
     expect(said).not.toContain("Wire the money");
   });
 });

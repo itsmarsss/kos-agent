@@ -137,6 +137,8 @@ export interface AccountCalendarDeps {
 export class AccountCalendar {
   readonly id: string;
   private readonly now: () => number;
+  /** A read went through since KOS started. */
+  private readOnce = false;
   private lastError: { at: number; message: string; signIn: boolean } | undefined;
   private readonly inFlight = new Map<string, { work: Promise<void>; started: number }>();
   private failures = 0;
@@ -209,7 +211,9 @@ export class AccountCalendar {
       // A server down backs off as any failure does: a minute, doubling.
       if (!this.deps.connected()) throw new CalendarFetchError(`${this.name()}'s server is not running`);
       await Promise.all(this.deps.calendars().map((id) => this.refreshOne(account.address, id, clipped)));
-      this.deps.lapsed?.(false);
+      // Only a lapse the calendar heard of itself, or one kept from before a restart, ends with its read: another tool may still be refused.
+      if (!this.readOnce || this.lastError?.signIn) this.deps.lapsed?.(false);
+      this.readOnce = true;
       this.lastError = undefined;
       this.failures = 0;
       this.retryAt = 0;
