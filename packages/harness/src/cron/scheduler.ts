@@ -351,7 +351,7 @@ export class CronScheduler {
       this.defer(job, slot, false);
       return { fired: false, reason: "deferred", error: wait };
     }
-    // This run is the one that was owed, or takes its place. Kept until it acts or ends, so a restart in the middle neither loses nor doubles it.
+    // This run is the one that was owed, or takes its place. Owed until its first call or its end: a restart before that call runs it again; after it, only the ordinary catch-up may, as for any run a restart cuts.
     if (this.deferred.get(job.id)?.limit) this.deferred.delete(job.id);
     if (this.store.owed(job.id)) this.options.onLetGo?.(job.id);
     const outcome = await this.fire(job, true);
