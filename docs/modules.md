@@ -531,7 +531,7 @@ changed"); it writes the script and asks you once, on a card with all of it,
 the project tables it is given and that it has the network; Approve waits until
 all of the script has been on screen. On your yes it runs once for real, is
 kept as promoted, and its first reading is the start. Check first in the
-schedule's editor picks one you promoted already, or takes it off.
+schedule's sheet picks one you promoted already, or takes it off.
 
 The script reads its last reading (JSON, `null` the first time) from the
 file `KOS_CHECK` names, looks, and prints one line of JSON last:
