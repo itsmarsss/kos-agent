@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SdkChatOptions, SdkChatResult, SdkToolCall } from "../chat/sdkchat.js";
 import type { ModelMessage } from "../models/types.js";
+import { linesOf } from "../ops/notice.fixture.js";
 
 /** The SDK played by the test: it tells each call as it lands, then answers when let go. */
 const sdk = vi.hoisted(() => ({ run: undefined as ((o: SdkChatOptions) => Promise<SdkChatResult>) | undefined }));
@@ -298,7 +299,7 @@ describe("a turn on the SDK engine", () => {
     kernel.applyModelSettings({ cheap: { provider: "anthropic", model: "claude-cheap-not-on-plan" } });
     await fireCheap();
     expect(tell).toHaveBeenCalledTimes(1);
-    expect(tell.mock.calls[0]![0]).toContain("cheap model you chose, claude-cheap-not-on-plan");
+    expect(linesOf(tell.mock.calls[0]![0])).toEqual(["Chosen model not available", "Model: claude-cheap-not-on-plan", "Chosen for: Small jobs", "Answering: The default model", "Open Models #/settings/models"]);
   });
 
   it("logs nothing for a guest's dispatched hop or a hop another chat passed on", async () => {
@@ -330,7 +331,7 @@ describe("a turn on the SDK engine", () => {
     expect(asked).toEqual(["claude-not-on-plan", undefined, "claude-not-on-plan", undefined]);
     expect(kernel.sessions.get(chat).filter((m) => m.role === "assistant").map((m) => (m.content[0] as { text: string }).text)).toEqual(["Answered.", "Answered."]);
     expect(tell).toHaveBeenCalledTimes(1);
-    expect(tell.mock.calls[0]![0]).toContain("claude-not-on-plan");
+    expect(linesOf(tell.mock.calls[0]![0])).toContain("Model: claude-not-on-plan");
   });
 
   const used = (model: string) => ({ model, inputTokens: 10, outputTokens: 2, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.001 });
@@ -380,12 +381,12 @@ describe("a turn on the SDK engine", () => {
     expect(asked).toEqual(["retired-model", undefined, undefined]);
     expect(kernel.modelPicks.of(chat)).toEqual({ effort: "low" });
     expect(tell).toHaveBeenCalledTimes(1);
-    expect(tell.mock.calls[0]![0]).toMatch(/^retired-model, the model Notes was set to, is not available/);
+    expect(linesOf(tell.mock.calls[0]![0])).toEqual(["Chosen model not available", "Model: retired-model", "Chosen for: Notes", "Answering: The default model", `Open the chat #/chats/${encodeURIComponent(chat)}`]);
     // The owner's default for the engine, gone too: named as that, and kept for them to change.
     kernel.setEngineModelDefault({ model: "retired-default" });
     await turn("third");
     expect(asked.slice(3)).toEqual(["retired-default", undefined]);
-    expect(tell.mock.calls[1]![0]).toContain("default model for Claude Code you chose, retired-default");
+    expect(linesOf(tell.mock.calls[1]![0]).slice(1, 3)).toEqual(["Model: retired-default", "Chosen for: Claude Code"]);
     expect(kernel.engineModelDefault()).toEqual({ model: "retired-default" });
   });
 

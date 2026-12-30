@@ -23,7 +23,7 @@ describe("what a notification opens", () => {
   });
 
   it("replaces the same words about the same place, and no other", () => {
-    const tag = (open: string): string => noticePush({ text: "Garden build finished", kind: "notice", open }).tag;
+    const tag = (open: string) => noticePush({ text: "Garden build finished", kind: "notice", open }).tag;
     expect(tag("#/builds/1")).toBe(tag("#/builds/1"));
     expect(tag("#/builds/1")).not.toBe(tag("#/builds/2"));
   });
