@@ -90,6 +90,26 @@ The list on the left, in one scroll:
   KOS repairs itself, so it is not among your projects. Archive from a
   chat's header gives you eight seconds to undo.
 
+On a phone the list is one: KOS, then what needs you, then the newest, a
+project among the chats at the time its latest chat moved.
+
+- **Chips** over it cut it to Projects, Chats or Schedules, and scroll
+  sideways where they do not fit. A schedule's thread is under its own chip,
+  whose dot says one has something unread; in All it shows only while it waits
+  on you, or has failed and you have not seen it.
+- The chip is in the address (`#/chats?show=schedules`), so Back and a reload
+  land there. Nothing in the list moves while a finger is on it.
+- **⋯** holds New project, Maintenance and Archived, which is a page of its
+  own (`#/chats?view=archived`).
+- **Hold a row** for its menu, on every row: a project's is the one its row has
+  on the Projects page, a schedule's edits it, KOS's and a surface's open and
+  configure. Letting go opens nothing.
+- **New chat** is a chat with nothing in it yet: the message box is the one
+  every chat has, with Ask KOS, New chat and New project on it.
+- What a turn made stands in the thread, a row that opens it. A project's are
+  all in the panel its chat's name opens; KOS's own are under Artifacts in the
+  menu a hold on the name opens.
+
 In a chat:
 
 - The header says where it sits: an agent names its project, a project
