@@ -4,6 +4,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactElemen
 import { ChevronRight } from "./icons.js";
 import { Leaves } from "./Leaves.js";
 import { inPlace, spring } from "./motion.js";
+import { bringIn } from "./sending.js";
 import { EDITABLE, isFinger } from "./useFocusTrap.js";
 
 /**
@@ -37,7 +38,7 @@ export interface ValueRowSpec {
   toggle?: ReactNode;
   /** What a switch as it stands opens the way to: a warning under it. */
   note?: ReactNode;
-  /** What changes it, opened by a press; kept as it was left while the row is shut, so nothing typed is lost. */
+  /** What changes it, opened by a press; kept as it was left while the row is shut, so nothing typed is lost. With neither this nor a control, the row only says what is so. */
   editor?: ReactNode;
   /** Its editor is words to type: they take the focus as it opens, except under a finger, where the keyboard waits for a tap. */
   types?: boolean;
@@ -124,7 +125,7 @@ function Comes({ children }: { children: ReactNode }): ReactElement {
   const still = useReducedMotionConfig() === true;
   const moves = (fade: typeof inPlace.enter | typeof inPlace.exit): object => (still ? { duration: 0 } : { height: spring, opacity: fade });
   return (
-    <Leaves back={false}>
+    <Leaves back={false} part>
       <m.div className="value-row-comes" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1, transition: moves(inPlace.enter) }} exit={{ height: 0, opacity: 0, transition: moves(inPlace.exit) }}>
         {children}
       </m.div>
@@ -135,12 +136,30 @@ function Comes({ children }: { children: ReactNode }): ReactElement {
 function ValueRow({ row, open, onToggle }: { row: ValueRowSpec; open: boolean; onToggle: () => void }): ReactElement {
   const id = useId();
   const opens = row.editor !== undefined;
+  /** Its editor is in the page from its first opening on. */
+  const [born, setBorn] = useState(open);
+  if (open && !born) setBorn(true);
+  const box = useRef<HTMLDivElement>(null);
+  const { changed = false } = row;
+  const noted = row.note !== undefined;
+  const faulty = Boolean(row.problem);
+  // A select or a switch is named by itself, not by its row: what the row says of it is tied to it here, beside what it says itself.
+  useLayoutEffect(() => {
+    const control = opens ? null : box.current?.querySelector(":scope > .value-row-head button");
+    if (!control) return;
+    const own = (control.getAttribute("aria-describedby") ?? "").split(" ").filter((d) => d !== "" && !d.startsWith(id));
+    const all = [...own, ...(changed ? [`${id}c`] : []), ...(noted ? [`${id}o`] : []), ...(faulty ? [`${id}p`] : [])];
+    if (all.length > 0) control.setAttribute("aria-describedby", all.join(" "));
+    else control.removeAttribute("aria-describedby");
+  }, [id, opens, changed, noted, faulty]);
   const name = (
     <span className="value-row-name" id={`${id}n`}>
       {row.label}
       {row.changed && (
         <span className="value-row-dot" title="Changed">
-          <span className="sr-only">, changed</span>
+          <span className="sr-only" id={`${id}c`}>
+            , changed
+          </span>
         </span>
       )}
     </span>
@@ -156,33 +175,39 @@ function ValueRow({ row, open, onToggle }: { row: ValueRowSpec; open: boolean; o
     </span>
   );
   const said = row.problem && (
-    <span className="field-error" role="alert">
+    <span className="field-error" role="alert" id={`${id}p`}>
       {row.problem}
     </span>
   );
   return (
-    <div className={`value-row${open ? " is-open" : ""}${opens ? "" : row.toggle !== undefined ? " value-row--toggle" : " value-row--control"}`} data-value-row={row.id} data-field={row.label}>
+    <div ref={box} className={`value-row${open ? " is-open" : ""}${opens ? "" : row.toggle !== undefined ? " value-row--toggle" : row.control !== undefined ? " value-row--control" : " value-row--plain"}`} data-value-row={row.id} data-field={row.label} {...(faulty ? { "data-fault": "" } : {})}>
       {opens ? (
-        <button type="button" className="value-row-head" aria-expanded={open} aria-controls={`${id}e`} aria-labelledby={`${id}n ${id}v`} onClick={onToggle}>
+        <button type="button" className="value-row-head" aria-expanded={open} {...(born ? { "aria-controls": `${id}e` } : {})} aria-labelledby={`${id}n ${id}v`} onClick={onToggle}>
           {name}
           {value}
           <Chevron />
         </button>
+      ) : row.toggle !== undefined ? (
+        // All of the row is the switch's: a press on its words turns it.
+        <label className="value-row-head">
+          {name}
+          {row.toggle}
+        </label>
       ) : (
         <div className="value-row-head">
           {name}
-          {row.toggle ?? value}
+          {value}
         </div>
       )}
       {opens ? (
-        <Editor id={`${id}e`} label={row.label} open={open} types={row.types === true}>
+        <Editor id={`${id}e`} label={row.label} born={born} open={open} types={row.types === true}>
           {row.editor}
           {said}
         </Editor>
       ) : (
         <>
           {row.note !== undefined && (
-            <p className="value-row-note" role="note">
+            <p className="value-row-note" role="note" id={`${id}o`}>
               {row.note}
             </p>
           )}
@@ -199,11 +224,9 @@ function ValueRow({ row, open, onToggle }: { row: ValueRowSpec; open: boolean; o
  * typed in it (a token above all, which is in no state of the form's) is
  * there when it opens again and when the form is sent.
  */
-function Editor({ id, label, open, types, children }: { id: string; label: string; open: boolean; types: boolean; children: ReactNode }): ReactElement {
+function Editor({ id, label, born, open, types, children }: { id: string; label: string; born: boolean; open: boolean; types: boolean; children: ReactNode }): ReactElement {
   const still = useReducedMotionConfig() === true;
   const box = useRef<HTMLDivElement>(null);
-  const [born, setBorn] = useState(open);
-  if (open && !born) setBorn(true);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -238,14 +261,4 @@ function Editor({ id, label, open, types, children }: { id: string; label: strin
       )}
     </AnimatePresence>
   );
-}
-
-/** The opened row's end in view; one taller than the room has its name at the top. */
-function bringIn(row: HTMLElement | null, still: boolean): void {
-  const room = row?.closest<HTMLElement>(".drawer-body, .modal-body, .list-pane-body");
-  if (!row || !room) return;
-  const at = row.getBoundingClientRect();
-  const view = room.getBoundingClientRect();
-  const past = Math.min(at.bottom - view.bottom, at.top - view.top);
-  if (past > 1) room.scrollBy({ top: past, behavior: still ? "auto" : "smooth" });
 }

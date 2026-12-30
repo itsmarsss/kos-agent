@@ -78,11 +78,11 @@ export function Field({ label, required = false, hint, error, group = false, bad
     </>
   );
   return group ? (
-    <div className={cls} role="group" aria-labelledby={labelId} {...(note ? { "aria-describedby": noteId } : {})} data-field={label}>
+    <div className={cls} role="group" aria-labelledby={labelId} {...(note ? { "aria-describedby": noteId } : {})} data-field={label} {...(error ? { "data-fault": "" } : {})}>
       {body}
     </div>
   ) : (
-    <label className={cls} data-field={label}>
+    <label className={cls} data-field={label} {...(error ? { "data-fault": "" } : {})}>
       {body}
     </label>
   );

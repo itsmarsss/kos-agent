@@ -568,12 +568,14 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 
 /* —— a thing as rows, each its name and its value (ValueRows): flush, a hairline between two —— */
 .value-rows { display: flex; flex-direction: column; }
-/* Clipped only by its height as it moves: a ring inside has 4 px each side. */
-.value-row-comes { overflow: hidden; margin-inline: -4px; padding-inline: 4px; }
+/* Clipped only by its height as it moves: a ring round a row has 8 px each side. */
+.value-row-comes { overflow: hidden; margin-inline: -8px; padding-inline: 8px; }
 .value-rows > .kos-leaves + .kos-leaves > .value-row-comes > * { border-top: 1px solid var(--line); }
-.value-row-head { box-sizing: border-box; display: grid; grid-template-columns: 6.4rem minmax(0, 1fr) 14px; column-gap: 0.75rem; align-items: baseline; width: 100%; min-height: 48px; margin: 0; padding: 14px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--text-md); line-height: 1.35; text-align: left; }
+.value-row-head { position: relative; box-sizing: border-box; display: grid; grid-template-columns: 6.4rem minmax(0, 1fr) 14px; column-gap: 0.75rem; align-items: baseline; width: 100%; min-height: 48px; margin: 0; padding: 14px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--text-md); line-height: 1.35; text-align: left; }
 button.value-row-head { cursor: pointer; }
-button.value-row-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
+/* One ring for a row that opens and one that is a select: round all of it, clear of its words. */
+button.value-row-head:focus-visible, .value-row--control .sel-button.sel-button:focus-visible { outline: none; box-shadow: none; }
+button.value-row-head:focus-visible::after, .value-row--control > .value-row-head:has(.sel-button:focus-visible:not([data-focus-quiet]))::after { content: ""; position: absolute; inset: 2px -7px; border: 2px solid var(--accent); border-radius: var(--r-sm); pointer-events: none; }
 .value-row-name { color: var(--muted); overflow-wrap: anywhere; transition: color var(--hover); }
 button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-head > .value-row-name { color: var(--text); }
 .value-row.is-open > .value-row-head > .value-row-name { font-weight: 600; }
@@ -587,7 +589,8 @@ button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-h
 .value-row-detail { display: block; margin-top: 2px; color: var(--muted); font-size: var(--text-base); line-height: 1.35; overflow-wrap: anywhere; }
 .value-row .field-error { display: block; font-size: var(--text-base); line-height: 1.35; }
 .value-row-value .field-error { margin-top: 2px; }
-.value-row-chevron { display: grid; align-self: center; color: var(--faint); }
+/* By the first line of the value, however many it has. */
+.value-row-chevron { display: grid; align-self: start; align-items: center; height: 1.35em; color: var(--faint); }
 .value-row-chevron > svg { transition: rotate 0.2s ease-out; }
 .value-row.is-open > .value-row-head > .value-row-chevron > svg { rotate: 90deg; }
 .value-row-editor { overflow: hidden; margin-inline: -4px; padding-inline: 4px; }
@@ -599,8 +602,10 @@ button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-h
 .value-row--control .sel { display: flex; width: 100%; max-width: none; }
 .value-row--control .sel-button { width: 100%; max-width: none; height: auto; min-height: 48px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: inherit; font-size: var(--text-md); }
 .value-row--control .value-row-detail { margin: -8px 0 12px; }
+/* Nothing opens it, so it says all of what it says. */
+.value-row--plain .value-row-words { display: block; overflow: visible; }
 /* A switch at the row's end: 2 px in, so its 44 px box stays in the sheet. */
-.value-row--toggle > .value-row-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-right: 2px; }
+.value-row--toggle > .value-row-head { cursor: pointer; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-right: 2px; }
 .value-row--toggle > :is(.value-row-note, .field-error), .value-row--control > .field-error { margin: -6px 0 14px; }
 .value-row-note { color: var(--warn); font-size: var(--text-base); line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) { .value-row-value, .value-row-chevron > svg, .value-row-name { transition: none; } }

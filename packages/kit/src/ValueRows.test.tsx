@@ -2,8 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { useState, type ReactElement } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
+import { Switch } from "./kit.js";
 import { ValueRows, type ValueRowSpec } from "./ValueRows.js";
 
 afterEach(cleanup);
@@ -83,4 +84,30 @@ it("puts a choice or a switch on the row itself, with nothing to open", () => {
   screen.getByRole("combobox", { name: "Model" });
   screen.getByRole("switch", { name: "Run outside" });
   expect(screen.getByRole("note").textContent).toBe("Within its reach.");
+});
+
+it("turns a switch by a press on its row's words, and says with it what the row says of it", () => {
+  const turned = vi.fn();
+  const at = (over: Partial<ValueRowSpec>) => <Rows rows={[{ id: "s", label: "Run outside", toggle: <Switch label="Run outside" on onChange={turned} />, ...over }]} />;
+  const { rerender } = render(at({ changed: true, note: "Within its reach.", problem: "Refused." }));
+  fireEvent.click(screen.getByText("Run outside"));
+  expect(turned).toHaveBeenCalledTimes(1);
+  const said = (): string[] => (screen.getByRole("switch").getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)!.textContent!);
+  expect(said()).toEqual([", changed", "Within its reach.", "Refused."]);
+  rerender(at({}));
+  expect(said()).toEqual([]);
+});
+
+it("names what it opens only once that is in the page", () => {
+  render(<Rows rows={[WHAT]} />);
+  const what = row("What to do Read the page");
+  expect(what.hasAttribute("aria-controls")).toBe(false);
+  fireEvent.click(what);
+  expect(document.getElementById(what.getAttribute("aria-controls")!)).not.toBeNull();
+});
+
+it("only says a row that nothing opens", () => {
+  render(<Rows rows={[{ id: "about", label: "What it does", value: "Keeps the days." }]} />);
+  expect(screen.queryByRole("button")).toBeNull();
+  screen.getByText("Keeps the days.");
 });
