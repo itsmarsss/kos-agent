@@ -6756,12 +6756,12 @@ export class Kernel {
     return parsed;
   }
 
-  /** The caller's own tab, made the first time it browses, with its hands and a way to picture it. */
-  async browserTab(): Promise<Tab> {
+  /** The caller's own tab, made the first time it browses, with its hands and a way to picture it; for pages it is about to open, one they may be opened in. */
+  async browserTab(opening?: readonly string[]): Promise<Tab> {
     const conversationId = this.callerConversationId ?? "root";
     const away = this.away(conversationId);
     if (away) return away.tab(conversationId);
-    const tab = await this.browser.tabFor(conversationId);
+    const tab = await this.browser.tabFor(conversationId, opening);
     this.browser.touch(conversationId);
     return { page: await this.browser.page(tab), capture: (maxEdge) => this.browser.capture(tab, maxEdge) };
   }

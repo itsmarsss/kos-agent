@@ -107,7 +107,7 @@ export interface PageOptions {
   /** The documents (by loader) of this tab a script of KOS's ran in or could reach, kept by whoever outlives the Page. */
   scripted?: { has(loader: string): boolean; mark(loader: string): void };
   /** Whether the tab's document (by loader) is known to have loaded, frames and all, with no service worker in the way; without it, whoever runs the browser asks for itself. */
-  direct?: (loader: string) => boolean;
+  direct?: (loader: string) => Promise<boolean>;
   /**
    * Puts a secret into a field itself, where the browser is one that does
    * (KOS for Chrome's secret.fill): the value goes there and nowhere else,
@@ -513,7 +513,7 @@ export class Page {
   private readonly evalBlocked: (origin: string) => string | undefined;
   /** Documents a script of KOS's ran in: one may have left a hook for what is filled, so none is filled there. */
   private readonly scripted: { has(loader: string): boolean; mark(loader: string): void };
-  private readonly direct: (loader: string) => boolean;
+  private readonly direct: (loader: string) => Promise<boolean>;
   private readonly putSecret: ((put: SecretPut) => Promise<void>) | undefined;
   private readonly heldElsewhere: () => HeldElsewhere | undefined;
 
@@ -530,7 +530,7 @@ export class Page {
     this.evalBlocked = options.evalBlocked ?? (() => undefined);
     const scripted = new Set<string>();
     this.scripted = options.scripted ?? { has: (loader) => scripted.has(loader), mark: (loader) => void scripted.add(loader) };
-    this.direct = options.direct ?? (() => true);
+    this.direct = options.direct ?? (async () => true);
     this.putSecret = options.putSecret;
     this.heldElsewhere = options.heldElsewhere ?? (() => undefined);
     this.secrets = options.secrets ?? noSecrets();
@@ -737,7 +737,8 @@ export class Page {
   private async prepare(): Promise<void> {
     await this.send("Page.enable");
     await this.send("Page.setLifecycleEventsEnabled", { enabled: true });
-    await this.send("Network.enable");
+    // No body kept: KOS reads none.
+    await this.send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
     await this.send("Inspector.enable").catch(() => undefined);
     const tree = await this.send("Page.getFrameTree");
     const frame = (tree["frameTree"] as { frame?: { id?: string; loaderId?: string; url?: string } } | undefined)?.frame;
@@ -1106,9 +1107,11 @@ export class Page {
    */
   async fillSecret(ref: string, value: string, expect: FillExpect): Promise<void> {
     const spot = this.refNode(ref);
+    // Asked first, since it may wait: the page is then checked as it is after.
+    const direct = await this.direct(expect.doc);
     if (this.life.loader !== expect.doc) throw new SecretRefused("changed", "the page changed since you approved; look again and ask again");
-    if (this.scripted.has(this.life.loader)) throw new SecretRefused("scripted", "a script of yours ran in this page (browser.eval) and could catch what is filled; open the page afresh, look again and ask again");
-    if (!this.direct(this.life.loader)) throw new SecretRefused("worker", "KOS did not see this page load straight from its site, so a service worker or a page made by a script could catch what is filled; open its address afresh, look again and ask again");
+    if (this.scripted.has(this.life.loader)) throw new SecretRefused("scripted", "a script of yours ran in this page (browser.eval), or in one whose window can reach it, and could catch what is filled; open its address again with browser.visit, look again and ask again");
+    if (!direct) throw new SecretRefused("worker", "KOS did not see this page load straight from its site, so a service worker or a page made by a script could catch what is filled; open its address afresh, look again and ask again");
     const { main, frames, frame, sessions } = await this.spotOf(spot);
     // Every command of the fill goes to the sessions just read: a frame's session swapped for another meanwhile takes none of it.
     this.pinned = sessions;

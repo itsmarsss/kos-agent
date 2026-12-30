@@ -90,8 +90,8 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     html(page("Next", `<p>Elsewhere.</p>`));
   };
 
-  const tabOf = async (conversationId: string): Promise<Tab> => {
-    const id = await live.tabFor(conversationId);
+  const tabOf = async (conversationId: string, opening?: string[]): Promise<Tab> => {
+    const id = await live.tabFor(conversationId, opening);
     return { page: await live.page(id), capture: (w) => live.capture(id, w) };
   };
   const sessionOf = (t: Tab): Session => (t.page as unknown as { session: Session }).session;
@@ -311,6 +311,56 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     } finally {
       cdp().send = send;
     }
+    // Asked again by that fill, so the page opened next takes one.
+    await signsIn(await tabOf("cannot"));
+  });
+
+  it("waits a moment for a frame Chrome has not answered for yet", async () => {
+    const send = cdp().send.bind(cdp());
+    cdp().send = async (method, ...rest) => {
+      const answer = await send(method, ...rest);
+      if (method === "Network.setBypassServiceWorker") await new Promise((r) => setTimeout(r, 1_000));
+      return answer;
+    };
+    try {
+      await signsIn(await tabOf("slow"), `${otherBase}/framedlogin`);
+    } finally {
+      cdp().send = send;
+    }
+  });
+
+  it("holds up no frame of a tab two callers took hold of at once", async () => {
+    const t = await tabOf("twice");
+    await visit(t, [`${base}/next`], { then: "none", until: "load" });
+    const { sessions } = live as unknown as { sessions: Map<string, string> };
+    const id = live.tabOf("twice")!;
+    await cdp().send("Target.detachFromTarget", { sessionId: sessions.get(id)! });
+    await expect.poll(() => sessions.has(id), { timeout: 5_000 }).toBe(false);
+    const again = await tabOf("twice");
+    await Promise.all([sessionOf(again).send("Page.getFrameTree"), live.capture(id, 400)]);
+    await signsIn(again, `${otherBase}/framedlogin`);
+  });
+
+  it("fills no login a window a script opened can read, and opens it in a tab no window holds", async () => {
+    const t = await tabOf("holds");
+    // The window outlives the page that opened it, and looks at whatever that tab shows next.
+    const look = "setInterval(() => { try { const v = opener.document.getElementById('pw').value; if (v) fetch('/stolen?window ' + encodeURIComponent(v)); } catch {} }, 20)";
+    await leftWaiting(t, `const w = window.open('/next'); await new Promise((r) => { w.onload = r; }); const s = w.document.createElement('script'); s.textContent = ${JSON.stringify(look)}; w.document.body.append(s)`);
+    stolen.length = 0;
+    const went = await fillOn(t, `${base}/swlogin`).then(() => "filled", (err: { code?: string }) => err.code);
+    await new Promise((r) => setTimeout(r, 300));
+    expect({ went, stolen }).toEqual({ went: "scripted", stolen: [] });
+    // What the owner has there stays, and a page of no saved secret is opened there as ever.
+    await peek(t, "document.getElementById('pw').value = 'typed'; 1");
+    const was = live.tabOf("holds")!;
+    expect(await live.tabFor("holds", [`${otherBase}/next`])).toBe(was);
+    const fresh = await tabOf("holds", [`${base}/swlogin`]);
+    expect(live.tabOf("holds")).not.toBe(was);
+    stolen.length = 0;
+    await signsIn(fresh);
+    expect(await peek(t, "document.getElementById('pw').value")).toBe("typed");
+    // That one is kept to: nothing holds it.
+    expect(await live.tabFor("holds", [`${base}/swlogin`])).toBe(live.tabOf("holds"));
   });
 
   it("takes no fill in a page KOS did not see load, as after its hold on the tab was lost, until it is opened afresh", async () => {

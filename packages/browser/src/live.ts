@@ -300,6 +300,17 @@ const CLOSE_MS = 6_000;
 /** How long an agent waits for the owner to let go of a tab before it is told the owner still has it. */
 export const HOLD_WAIT_MS = 10 * 60_000;
 
+/** Chrome keeps no answer's body for KOS, which reads none. */
+const NO_BODIES = { maxTotalBufferSize: 0, maxResourceBufferSize: 0 };
+/** How long a fill waits for Chrome to say service workers are bypassed, on a tab or a frame that has just come. */
+const ASKED_MS = 2_000;
+
+/** Tabs that can reach one another through openers: whether a script of KOS's ran in any, and whether there was ever more than one. */
+interface Group {
+  scripted: boolean;
+  joined: boolean;
+}
+
 export class BrowserLive {
   private readonly cdp = new CdpClient();
   private dialing: Promise<void> | null = null;
@@ -313,10 +324,14 @@ export class BrowserLive {
   private readonly secrets = new Map<string, TabSecrets>();
   /** Tab -> its documents (by loader) a script of KOS's ran in, or loaded while one ran: none takes a fill. */
   private readonly scripted = new Map<string, Set<string>>();
-  /** Tabs a script of KOS's in a related tab (an opener or a popup) could reach: none of their documents takes a fill. */
-  private readonly reached = new Set<string>();
+  /** Tab -> the tabs it was opened by or opened, at any remove, as one: kept once a tab is closed, since those it joined stay joined. */
+  private readonly groups = new Map<string, Group>();
   /** Sessions on which Chrome has said service workers are bypassed. */
   private readonly bypassed = new Set<string>();
+  /** Sessions Chrome has been asked that on and has not answered yet. */
+  private readonly asking = new Map<string, Promise<void>>();
+  /** Tabs being attached now: whoever else wants one's session meanwhile waits for the same. */
+  private readonly attaching = new Map<string, Promise<string>>();
   /** Sessions attached to a tab or a frame before its first request. */
   private readonly early = new Set<string>();
   /** Tab -> its document (by loader) that was asked for from the web with no service worker in the way: only that one takes a fill. */
@@ -423,12 +438,26 @@ export class BrowserLive {
     return this.dialing;
   }
 
-  /** The tab a conversation works in, in a window of its own, made the first time and remembered. */
-  async tabFor(conversationId: string): Promise<string> {
+  /**
+   * The tab a conversation works in, in a window of its own, made the first
+   * time and remembered. To open a page a saved secret may be filled on
+   * (`opening`) where a script of KOS's could reach it from another window,
+   * it goes on to a tab of its own that no window holds; the one it was on
+   * stays as it is, and is the one kept where the owner has it.
+   */
+  async tabFor(conversationId: string, opening: readonly string[] = []): Promise<string> {
     await this.ensure();
     const known = this.tabOf(conversationId);
-    if (known) return known;
+    if (known && (this.held.has(known) || !this.reachable(known) || !opening.some((url) => this.takesSecrets(url)))) return known;
     return this.openTab("about:blank", conversationId);
+  }
+
+  private takesSecrets(address: string): boolean {
+    try {
+      return this.options.evalBlocked?.(new URL(urlFor(address)).origin) !== undefined;
+    } catch {
+      return false;
+    }
   }
 
   /** A tab's hands, ready to drive it. */
@@ -451,7 +480,7 @@ export class BrowserLive {
           ...(this.options.saved ? { saved: this.options.saved } : {}),
           ...(this.options.savedFor ? { savedFor: this.options.savedFor } : {}),
           ...(this.options.evalBlocked ? { evalBlocked: this.options.evalBlocked } : {}),
-          scripted: { has: (loader) => this.reached.has(tab) || this.scripted.get(tab)?.has(loader) === true, mark: (loader) => this.markScripted(tab, loader) },
+          scripted: { has: (loader) => this.reachable(tab) || this.scripted.get(tab)?.has(loader) === true, mark: (loader) => this.markScripted(tab, loader) },
           direct: (loader) => this.isDirect(tab, loader),
           secrets: this.secretsOf(tab),
         },
@@ -469,28 +498,33 @@ export class BrowserLive {
 
   /**
    * A script of KOS's ran in (or reached) a document of a tab: it takes no
-   * fill, and neither does any document of a tab joined to it by an opener,
-   * which the script can reach through window.opener or window.open.
+   * fill. Nor does any document, then or later, of a tab in one group with
+   * another: a window the script opened outlives its page, and reads
+   * whatever is opened next in the tab it came from.
    */
   private markScripted(tab: string, loader: string): void {
     this.scripted.set(tab, (this.scripted.get(tab) ?? new Set()).add(loader));
-    for (const other of this.relatives(tab)) if (other !== tab) this.reached.add(other);
+    this.groupOf(tab).scripted = true;
   }
 
-  /** A tab and every tab joined to it by openers, either way. */
-  private relatives(tab: string): Set<string> {
-    const out = new Set([tab]);
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const t of this.targets.values()) {
-        if (t.opener && out.has(t.opener) !== out.has(t.id)) {
-          out.add(t.opener);
-          out.add(t.id);
-          grew = true;
-        }
-      }
-    }
-    return out;
+  /** Whether a script of KOS's could reach any page of a tab from another window. */
+  private reachable(tab: string): boolean {
+    const group = this.groupOf(tab);
+    return group.scripted && group.joined;
+  }
+
+  private groupOf(tab: string): Group {
+    let group = this.groups.get(tab);
+    if (!group) this.groups.set(tab, (group = { scripted: false, joined: false }));
+    return group;
+  }
+
+  /** A tab opened by another: each may hold the other's window, and the windows of all either is joined to. */
+  private join(tab: string, opener: string): void {
+    const [a, b] = [this.groupOf(tab), this.groupOf(opener)];
+    if (a === b) return;
+    const both: Group = { scripted: a.scripted || b.scripted, joined: true };
+    for (const [id, group] of this.groups) if (group === a || group === b) this.groups.set(id, both);
   }
 
   /**
@@ -499,21 +533,35 @@ export class BrowserLive {
    * it is sent, or serve a page with code of its own. Set on every tab and
    * on every frame in a process of its own, for as long as its session is.
    */
-  private async bypassWorkers(sessionId: string): Promise<void> {
-    try {
-      await Promise.all([this.cdp.send("Network.enable", {}, sessionId), this.cdp.send("Network.setBypassServiceWorker", { bypass: true }, sessionId)]);
-      this.bypassed.add(sessionId);
-    } catch (err) {
-      this.report(`service workers not bypassed, so nothing is filled there: ${err instanceof Error ? err.message : String(err)}`);
-    }
+  private bypassWorkers(sessionId: string): Promise<void> {
+    const asked = Promise.all([this.cdp.send("Network.enable", NO_BODIES, sessionId), this.cdp.send("Network.setBypassServiceWorker", { bypass: true }, sessionId)]).then(
+      () => void this.bypassed.add(sessionId),
+      (err: unknown) => {
+        // What loaded meanwhile may have gone through one.
+        this.early.delete(sessionId);
+        for (const [tab, s] of this.sessions) if (s === sessionId) this.direct.delete(tab);
+        this.report(`service workers not bypassed, so nothing is filled there: ${err instanceof Error ? err.message : String(err)}`);
+      },
+    );
+    this.asking.set(sessionId, asked);
+    return asked.finally(() => this.asking.delete(sessionId));
   }
 
-  /** Whether a tab's document, and every frame of it in a process of its own, is known to have loaded with no service worker in the way. */
-  private isDirect(tab: string, loader: string): boolean {
+  /**
+   * Whether a tab's document, and every frame of it in a process of its own,
+   * is known to have loaded with no service worker in the way. A frame that
+   * has just come is waited for a moment; a tab where Chrome said no is asked
+   * again, for the page opened there next.
+   */
+  private async isDirect(tab: string, loader: string): Promise<boolean> {
     const session = this.sessions.get(tab);
-    if (!session || !this.bypassed.has(session) || !loader || this.direct.get(tab) !== loader) return false;
+    if (!session) return false;
     // A challenge's frame is let be, and holds nothing of the site's.
-    return [...this.frameSessions].every(([id, f]) => f.tab !== tab || isChallenge(this.targets.get(f.frame)?.url ?? "") || (this.early.has(id) && this.bypassed.has(id)));
+    const frames = (): string[] => [...this.frameSessions].filter(([, f]) => f.tab === tab && !isChallenge(this.targets.get(f.frame)?.url ?? "")).map(([id]) => id);
+    const waiting = [session, ...frames()].flatMap((id) => this.asking.get(id) ?? []);
+    if (waiting.length) await within(Promise.all(waiting), ASKED_MS);
+    if (!this.bypassed.has(session) && !this.asking.has(session)) await within(this.bypassWorkers(session), ASKED_MS);
+    return this.sessions.get(tab) === session && this.bypassed.has(session) && loader !== "" && this.direct.get(tab) === loader && frames().every((id) => this.early.has(id) && this.bypassed.has(id));
   }
 
   /** The tabs a tab shares its secrets with: its conversation's, popups among them. None for a tab of no one's. */
@@ -685,7 +733,6 @@ export class BrowserLive {
     this.moves.delete(target);
     this.waiters.delete(target);
     this.scripted.delete(target);
-    this.reached.delete(target);
     this.direct.delete(target);
     for (const [conversationId, b] of [...this.bindings]) {
       if (!b.tabs.has(target)) continue;
@@ -928,8 +975,9 @@ export class BrowserLive {
     this.pages.clear();
     this.secrets.clear();
     this.scripted.clear();
-    this.reached.clear();
+    this.groups.clear();
     this.bypassed.clear();
+    this.asking.clear();
     this.early.clear();
     this.direct.clear();
     this.targets.clear();
@@ -949,12 +997,11 @@ export class BrowserLive {
       type: typeof info["type"] === "string" ? info["type"] : "page",
       ...(opener ? { opener } : {}),
     });
+    if (opener) this.join(id, opener);
   }
 
   /** A popup is the tab of whoever's page opened it, beside the one they are on. */
   private adoptPopup(tab: string, opener: string): void {
-    // A popup of a page a script ran in, or could reach, is within that script's reach.
-    if (this.reached.has(opener) || (this.scripted.get(opener)?.size ?? 0) > 0) this.reached.add(tab);
     for (const b of this.bindings.values()) {
       if (b.tabs.has(opener)) {
         b.tabs.add(tab);
@@ -1184,10 +1231,22 @@ export class BrowserLive {
   private async sessionFor(tab: string): Promise<string> {
     const known = this.sessions.get(tab);
     if (known) return known;
+    let attaching = this.attaching.get(tab);
+    if (!attaching) this.attaching.set(tab, (attaching = this.attachTab(tab).finally(() => this.attaching.delete(tab))));
+    return attaching;
+  }
+
+  private async attachTab(tab: string): Promise<string> {
     await this.ensure();
     const result = await this.cdp.send("Target.attachToTarget", { targetId: tab, flatten: true });
     const sessionId = String(result["sessionId"] ?? "");
     if (!sessionId) throw new Error("Chrome gave no session for the tab");
+    // Attached as it opened, meanwhile: that session is the tab's.
+    const known = this.sessions.get(tab);
+    if (known) {
+      this.letGoOf(sessionId);
+      return known;
+    }
     this.sessions.set(tab, sessionId);
     await this.cdp.send("Target.setAutoAttach", FRAMES_ATTACHED, sessionId).catch((err: unknown) => this.report(`frames of other sites in ${tab} not attached: ${err instanceof Error ? err.message : String(err)}`));
     await this.bypassWorkers(sessionId);
@@ -1199,8 +1258,15 @@ export class BrowserLive {
     const sessionId = String(params["sessionId"] ?? "");
     const info = params["targetInfo"] as { type?: unknown; targetId?: unknown } | undefined;
     if (!sessionId || info?.type !== "page" || typeof info.targetId !== "string") return;
-    if (!this.sessions.has(info.targetId)) this.sessions.set(info.targetId, sessionId);
+    if (this.sessions.has(info.targetId)) return this.letGoOf(sessionId);
+    this.sessions.set(info.targetId, sessionId);
     this.setUp(sessionId, params["waitingForDebugger"] === true);
+  }
+
+  /** A session KOS does not keep: what it holds goes on, and it is dropped. Two sessions on one page each hold it. */
+  private letGoOf(sessionId: string): void {
+    void this.cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => undefined);
+    void this.cdp.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
   }
 
   /** A session's frames attached and its service workers bypassed, then what it holds let go on. */
@@ -1220,7 +1286,8 @@ export class BrowserLive {
     const sessionId = String(params["sessionId"] ?? "");
     const info = params["targetInfo"] as { type?: unknown; targetId?: unknown; url?: unknown } | undefined;
     const tab = [...this.sessions].find(([, s]) => s === parent)?.[0] ?? this.frameSessions.get(parent)?.tab;
-    if (!tab || !sessionId || info?.type !== "iframe" || typeof info.targetId !== "string") return;
+    if (!sessionId) return;
+    if (!tab || info?.type !== "iframe" || typeof info.targetId !== "string") return this.letGoOf(sessionId);
     this.frameSessions.set(sessionId, { tab, frame: info.targetId, heard: false, line: { send: (method, p, timeoutMs) => this.cdp.send(method, p, sessionId, timeoutMs) } });
     this.hearFrame(info.targetId, typeof info.url === "string" ? info.url : "");
     this.setUp(sessionId, params["waitingForDebugger"] === true);

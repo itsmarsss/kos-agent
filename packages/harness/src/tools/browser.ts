@@ -86,7 +86,7 @@ export interface BrowserElsewhere {
 
 export interface BrowserToolsDeps {
   /** The caller's own tab, made the first time it browses. */
-  tab: () => Promise<Tab>;
+  tab: (opening?: readonly string[]) => Promise<Tab>;
   /** The open tabs, each with whose it is. */
   tabs?: () => TabInfo[];
   /** The ids of the caller's tabs, so a tab a step opened can be named. */
@@ -351,8 +351,9 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         },
         async (input) => {
           const scope = str(input, "scope");
-          const tab = await deps.tab();
-          return placed(await leaveKos(tab, await visit(tab, urlsOf(input), { then: thenOf(input, "look"), ...(scope ? { scope } : {}), until: input["wait"] === "load" ? "load" : "dom", offLimits, ...always() })));
+          const urls = urlsOf(input);
+          const tab = await deps.tab(urls);
+          return placed(await leaveKos(tab, await visit(tab, urls, { then: thenOf(input, "look"), ...(scope ? { scope } : {}), until: input["wait"] === "load" ? "load" : "dom", offLimits, ...always() })));
         },
         NOT_KOS,
       );
