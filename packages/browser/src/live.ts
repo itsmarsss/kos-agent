@@ -1,12 +1,11 @@
-import { registrableDomain } from "@kos/shared";
-
 import { CdpClient, type CdpEvent } from "./cdp.js";
 import { within, type ChromeHost, type ChromeLaunch, type ChromeState } from "./chrome.js";
 import { keptSessionCookies, type CdpCookie } from "./cookies.js";
 import { PICTURE } from "./hands.js";
 import { Page, type PageLimits, type PageShot, type Session } from "./page.js";
 import { urlFor } from "./address.js";
-import { isChallenge } from "./frames.js";
+import { frameTrees, isChallenge, type FrameInfo } from "./frames.js";
+import { domainOf, Suspects } from "./suspects.js";
 import { noSecrets, type FilledValue, type Kin, type TabSecrets } from "./taint.js";
 
 /**
@@ -305,6 +304,8 @@ export const HOLD_WAIT_MS = 10 * 60_000;
 const WORKERS_QUIET_MS = 300;
 /** The most the list may take: a page that keeps registering workers keeps it from going quiet, and its sites then stay uncleared. */
 const WORKERS_LIST_MS = 3_000;
+/** How long a tab may take to say which frames it holds, before it is taken to hold any. */
+const FRAMES_MS = 3_000;
 /** The address of a tab KOS makes for its own work: never listed, never given to a conversation. */
 const INTERNAL_URL = "about:blank#kos-internal";
 
@@ -323,10 +324,14 @@ export class BrowserLive {
   private readonly scripted = new Map<string, Set<string>>();
   /** Tabs a script of KOS's in a related tab (an opener or a popup) could reach: none of their documents takes a fill. */
   private readonly reached = new Set<string>();
+  /** The open pages that could plant a service worker on their site: while one is open, clearing the site's is not the end of it. */
+  private readonly suspects = new Suspects();
   /** Service workers being cleared off credential sites: a fill waits for it. */
   private purging: Promise<void> = Promise.resolve();
   /** Credential sites (registrable domains) whose service workers are not known to be cleared: none takes a fill. */
   private readonly unpurged = new Set<string>();
+  /** Those of them that were cleared while a page that could plant one again was open. */
+  private readonly watched = new Set<string>();
   /** When each site's workers were last cleared, and when clearing one found there ended, by `tick`. */
   private readonly workersPurged = new Map<string, number>();
   private readonly workersFound = new Map<string, number>();
@@ -467,9 +472,10 @@ export class BrowserLive {
           ...(this.options.saved ? { saved: this.options.saved } : {}),
           ...(this.options.savedFor ? { savedFor: this.options.savedFor } : {}),
           ...(this.options.evalBlocked ? { evalBlocked: this.options.evalBlocked } : {}),
-          scripted: { has: (loader) => this.reached.has(tab) || this.scripted.get(tab)?.has(loader) === true, mark: (loader) => this.markScripted(tab, loader) },
+          scripted: { has: (loader) => this.reached.has(tab) || this.scripted.get(tab)?.has(loader) === true, mark: (loader, origin) => this.markScripted(tab, loader, origin) },
           settled: () => this.purging,
           workerBar: (origin, loadedAt, controlled) => this.workerBar(origin, loadedAt, controlled),
+          leaving: (url) => this.clearAhead(tab, url),
           tick: this.tick,
           secrets: this.secretsOf(tab),
         },
@@ -490,9 +496,16 @@ export class BrowserLive {
    * fill, and neither does any document of a tab joined to it by an opener,
    * which the script can reach through window.opener or window.open.
    */
-  private markScripted(tab: string, loader: string): void {
+  private markScripted(tab: string, loader: string, origin: string): void {
     this.scripted.set(tab, (this.scripted.get(tab) ?? new Set()).add(loader));
     for (const other of this.relatives(tab)) if (other !== tab) this.reached.add(other);
+    this.suspect(tab, loader, domainOf(origin));
+  }
+
+  /** A document that may plant a service worker on its site, and with it every tab it can reach. */
+  private suspect(tab: string, loader: string, domain: string): void {
+    this.suspects.mark(tab, loader, domain);
+    for (const other of this.relatives(tab)) if (other !== tab) this.suspects.reach(other, domain);
   }
 
   /** A tab and every tab joined to it by openers, either way. */
@@ -517,6 +530,10 @@ export class BrowserLive {
    * cookies and logins kept. One planted before a site was a credential
    * site could catch a fill as it is sent. Fills wait for it, and a site
    * whose clearing failed (or has not run) takes no fill until one works.
+   * Nor does one cleared while a page was open on it that may hold code the
+   * site did not write: that page can plant another worker later, so the
+   * site is cleared again once it has gone. No page is closed for this,
+   * since the owner may have typed in it.
    */
   purgeWorkers(domains: readonly string[]): Promise<void> {
     if (domains.length === 0) return this.purging;
@@ -529,6 +546,12 @@ export class BrowserLive {
   private async purgeNow(sites: ReadonlySet<string>): Promise<void> {
     // Chrome not attached: the sites stay uncleared, and the next attach clears every credential site's.
     if (!this.cdp.open) return;
+    // Read before the clearing: a page gone by now plants nothing after it.
+    const watched = new Set<string>();
+    for (const domain of sites) {
+      this.watched.delete(domain);
+      if (await this.suspectOpen(domain)) watched.add(domain);
+    }
     // The ServiceWorker and Storage domains live on a page: one of KOS's own, made and closed for this, kept out of the tab list.
     this.makingInternal++;
     let targetId: string;
@@ -541,9 +564,16 @@ export class BrowserLive {
     try {
       const { sessionId } = (await this.cdp.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
       const scopes = new Set<string>();
+      /** Each site's pages (by target) a worker ran as the clearing went, which it may have served. */
+      const served = new Map<string, Set<string>>();
       let heard = (): void => undefined;
       const off = this.cdp.on((event) => {
-        if (event.sessionId !== sessionId || event.method !== "ServiceWorker.workerRegistrationUpdated") return;
+        if (event.sessionId !== sessionId) return;
+        for (const v of event.method === "ServiceWorker.workerVersionUpdated" ? ((event.params["versions"] as { scriptURL?: string; controlledClients?: string[] }[] | undefined) ?? []) : []) {
+          const domain = domainOf(v.scriptURL ?? "");
+          served.set(domain, new Set([...(served.get(domain) ?? []), ...(v.controlledClients ?? [])]));
+        }
+        if (event.method !== "ServiceWorker.workerRegistrationUpdated") return;
         for (const r of (event.params["registrations"] as { scopeURL?: string; isDeleted?: boolean }[] | undefined) ?? []) if (r.scopeURL && !r.isDeleted) scopes.add(r.scopeURL);
         heard();
       });
@@ -563,7 +593,7 @@ export class BrowserLive {
         }
         for (const scope of scopes) {
           const url = new URL(scope);
-          const domain = registrableDomain(url.hostname);
+          const domain = domainOf(scope);
           if (!sites.has(domain)) continue;
           try {
             await this.cdp.send("ServiceWorker.unregister", { scopeURL: scope }, sessionId);
@@ -580,13 +610,75 @@ export class BrowserLive {
         off();
       }
       for (const domain of sites) {
+        if (await this.suspectServed(domain, served.get(domain))) watched.add(domain);
         if (failed.has(domain)) continue;
-        this.unpurged.delete(domain);
         this.workersPurged.set(domain, this.tick());
+        if (watched.has(domain)) {
+          this.watched.add(domain);
+          continue;
+        }
+        this.unpurged.delete(domain);
+        this.suspects.clean(domain);
       }
     } finally {
       await this.cdp.send("Target.closeTarget", { targetId }).catch(() => undefined);
     }
+  }
+
+  /** Every frame of a tab now, as the browser has them; undefined when it does not say in time. */
+  private async framesOf(tab: string): Promise<FrameInfo[] | undefined> {
+    try {
+      const sessionId = await this.sessionFor(tab);
+      const { frames } = await frameTrees({
+        send: (method, params) => this.cdp.send(method, params, sessionId, FRAMES_MS),
+        frame: (id) => {
+          const line = this.frameLine(tab, id);
+          return line && ((method, params) => line.send(method, params, FRAMES_MS));
+        },
+        frames: () => [...this.frameSessions.values()].flatMap((f) => (f.tab === tab ? [f.frame] : [])),
+      });
+      return [...frames.values()];
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Whether a page that could plant a worker on a site is open. A tab that does not answer is taken as one. */
+  private async suspectOpen(domain: string): Promise<boolean> {
+    for (const tab of this.suspects.on(domain)) {
+      const frames = this.targets.has(tab) ? await this.framesOf(tab) : [];
+      if (!frames || this.suspects.shows(tab, frames, domain)) return true;
+    }
+    return false;
+  }
+
+  /** The documents a site's cleared workers ran (by target) marked, since a worker can serve a page with code of its own; whether there are any. */
+  private async suspectServed(domain: string, clients: ReadonlySet<string> = new Set()): Promise<boolean> {
+    const tabs = new Set([...clients].map((id) => [...this.frameSessions.values()].find((f) => f.frame === id)?.tab ?? id));
+    for (const tab of tabs) {
+      if (!this.targets.has(tab)) continue;
+      const frames = await this.framesOf(tab);
+      if (!frames) this.suspects.reach(tab, domain);
+      for (const f of frames ?? []) if (domainOf(f.origin) === domain) this.suspect(tab, f.loader, domain);
+    }
+    return this.suspectOpen(domain);
+  }
+
+  /**
+   * An agent opens a page in a tab: where the page left or the one opened is
+   * on a site not known to be cleared, the old page goes first and the site
+   * is cleared then, before the new one loads. Cleared with either there, a
+   * worker of the site's own could not be told from one planted.
+   */
+  private async clearAhead(tab: string, url: string): Promise<void> {
+    const uncleared = (): string[] => [...new Set([domainOf(url), domainOf(this.targets.get(tab)?.url ?? "")])].filter((d) => this.unpurged.has(d));
+    if (uncleared().length === 0) return;
+    await this.purging;
+    const domains = uncleared();
+    if (domains.length === 0) return;
+    // One that will not go is still there to be found, and the site stays uncleared.
+    await this.cdp.send("Page.navigate", { url: "about:blank" }, await this.sessionFor(tab)).catch(() => undefined);
+    await this.purgeWorkers(domains);
   }
 
   /**
@@ -595,23 +687,24 @@ export class BrowserLive {
    * or the document is from before they were and may still run through one.
    */
   private async workerBar(origin: string, loadedAt: number, controlled: boolean): Promise<string | undefined> {
-    let domain: string;
-    try {
-      const url = new URL(origin);
-      if (!/^https?:$/.test(url.protocol)) return undefined;
-      domain = registrableDomain(url.hostname);
-    } catch {
-      return undefined;
-    }
-    // Not cleared yet (a clearing failed, or never ran): tried once more now.
+    const domain = domainOf(origin);
+    if (!domain) return undefined;
+    const stale = (): string | undefined => {
+      const found = this.workersFound.get(domain);
+      const purged = this.workersPurged.get(domain);
+      return (found !== undefined && loadedAt <= found) || (controlled && purged !== undefined && loadedAt <= purged)
+        ? `the page was loaded before a service worker on ${domain} was cleared, and may still run through it`
+        : undefined;
+    };
+    const before = stale();
+    if (before) return before;
+    // Not cleared yet (a clearing failed, never ran, or a page that could undo it was open): tried once more now.
     if (this.unpurged.has(domain)) await this.purgeWorkers([domain]);
-    if (this.unpurged.has(domain)) return `the service workers on ${domain} could not be cleared, and one could catch what is filled`;
-    const found = this.workersFound.get(domain);
-    const purged = this.workersPurged.get(domain);
-    if ((found !== undefined && loadedAt <= found) || (controlled && purged !== undefined && loadedAt <= purged)) {
-      return `the page was loaded before a service worker on ${domain} was cleared, and may still run through it`;
-    }
-    return undefined;
+    const now = stale();
+    if (now) return now;
+    if (!this.unpurged.has(domain)) return undefined;
+    if (this.watched.has(domain)) return `another tab has a page of ${domain} from before its service workers were cleared, which could plant one that catches what is filled; that tab must be closed or taken to another page first (the owner can)`;
+    return `the service workers on ${domain} could not be cleared, and one could catch what is filled`;
   }
 
   /** The tabs a tab shares its secrets with: its conversation's, popups among them. None for a tab of no one's. */
@@ -778,6 +871,7 @@ export class BrowserLive {
     this.waiters.delete(target);
     this.scripted.delete(target);
     this.reached.delete(target);
+    this.suspects.forget(target);
     this.internal.delete(target);
     for (const [conversationId, b] of [...this.bindings]) {
       if (!b.tabs.has(target)) continue;
@@ -1021,6 +1115,7 @@ export class BrowserLive {
     this.secrets.clear();
     this.scripted.clear();
     this.reached.clear();
+    this.suspects.clear();
     this.internal.clear();
     this.targets.clear();
     this.bindings.clear();
@@ -1045,6 +1140,7 @@ export class BrowserLive {
   private adoptPopup(tab: string, opener: string): void {
     // A popup of a page a script ran in, or could reach, is within that script's reach.
     if (this.reached.has(opener) || (this.scripted.get(opener)?.size ?? 0) > 0) this.reached.add(tab);
+    this.suspects.adopt(tab, opener);
     for (const b of this.bindings.values()) {
       if (b.tabs.has(opener)) {
         b.tabs.add(tab);

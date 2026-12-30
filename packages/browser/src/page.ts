@@ -105,7 +105,9 @@ export interface PageOptions {
   /** Why no script of KOS's runs on an origin, if none may: a site a saved secret may be filled on. */
   evalBlocked?: (origin: string) => string | undefined;
   /** The documents (by loader) of this tab a script of KOS's ran in or could reach, kept by whoever outlives the Page. */
-  scripted?: { has(loader: string): boolean; mark(loader: string): void };
+  scripted?: { has(loader: string): boolean; mark(loader: string, origin: string): void };
+  /** Waited on before a page is opened in the tab: a site's service workers cleared with no page of it there. */
+  leaving?: (url: string) => Promise<void>;
   /** Waited on before a fill: work that must be done first (a credential site's service workers cleared). */
   settled?: () => Promise<void>;
   /**
@@ -521,8 +523,9 @@ export class Page {
   private readonly savedFor: (origins: readonly string[]) => readonly FilledValue[];
   private readonly evalBlocked: (origin: string) => string | undefined;
   /** Documents a script of KOS's ran in: one may have left a hook for what is filled, so none is filled there. */
-  private readonly scripted: { has(loader: string): boolean; mark(loader: string): void };
+  private readonly scripted: { has(loader: string): boolean; mark(loader: string, origin: string): void };
   private readonly settled: () => Promise<void>;
+  private readonly leaving: (url: string) => Promise<void>;
   private readonly workerBar: (origin: string, loadedAt: number, controlled: boolean) => Promise<string | undefined>;
   private readonly tick: () => number;
   private readonly putSecret: ((put: SecretPut) => Promise<void>) | undefined;
@@ -542,6 +545,7 @@ export class Page {
     const scripted = new Set<string>();
     this.scripted = options.scripted ?? { has: (loader) => scripted.has(loader), mark: (loader) => void scripted.add(loader) };
     this.settled = options.settled ?? (async () => undefined);
+    this.leaving = options.leaving ?? (async () => undefined);
     this.workerBar = options.workerBar ?? (async () => undefined);
     this.tick = options.tick ?? (() => performance.now());
     this.putSecret = options.putSecret;
@@ -774,6 +778,7 @@ export class Page {
     // Every way here is the web's: a javascript: address would run in the page, a secret's among them.
     const url = urlFor(address);
     if (isDataUrl(url) && this.holding()) throw new Error(`a data: address is refused: ${TAINTED}`);
+    await this.leaving(url);
     let answer: Record<string, unknown>;
     try {
       answer = await this.send("Page.navigate", { url }, this.limits.domMs);
@@ -889,13 +894,13 @@ export class Page {
     const contexts = await this.mainWorlds();
     const main = contexts.get(before.frame);
     if (!main) throw new Error("browser.eval found no page to run in (it may be loading); look at the page again");
+    // Asked again of every frame, with nothing waited on before the document is marked: a site listed meanwhile runs none, or knows it did.
     for (const { id, origin } of before.frames) {
-      if (/^https?:/i.test(origin)) continue;
       const own = contexts.get(id)?.origin ?? origin;
       const why = this.evalBlocked(own) ?? this.evalBlocked(origin);
       if (why) refuse(own, why);
     }
-    this.scripted.mark(before.loader);
+    this.scripted.mark(before.loader, main.origin);
     // Run in the context checked, which no later page can host; and only while it is still on the origin checked.
     const guard = /^https?:/i.test(main.origin) ? `if (self.origin !== ${JSON.stringify(main.origin)}) throw new Error("the page moved to another site before the script ran");\n` : "";
     const run = (body: string): Promise<Record<string, unknown>> =>
@@ -910,7 +915,7 @@ export class Page {
     const after = await this.document();
     if (after.loader !== before.loader) {
       // The script may have run on the next document too, or reached it: that one takes no fill either, and what came back is not said.
-      this.scripted.mark(after.loader);
+      this.scripted.mark(after.loader, after.frames[0]?.origin ?? "");
       throw new Error("the page loaded another document while the script ran, so its answer is withheld; look at the page again");
     }
     if (answer["exceptionDetails"]) throw new Error(`the script threw: ${this.thrown(answer["exceptionDetails"])}`);

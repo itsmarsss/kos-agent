@@ -21,6 +21,9 @@ const PASSWORD = `Sym &=+%/?#"<>' x!`;
 /** A saved secret for another site, which a page here might try to find out about. */
 const ELSEWHERE = "orc-Saved-42xq9";
 
+/** What a script leaves behind in a page: a worker registered when it is told to, long after. A word from the test stands in for its timer. */
+const WAITING = "window.waiting = true; addEventListener('late', () => void navigator.serviceWorker.register('/sw.js'));";
+
 const page = (title: string, body: string): string => `<!doctype html><meta charset=utf-8><title>${title}</title><style>input{width:360px;height:44px;display:block}</style>${body}`;
 
 describe.skipIf(!findChrome(undefined))("no script on a credential site", { timeout: 60_000 }, () => {
@@ -33,6 +36,8 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
   let host: ChromeHost;
   /** Whether the vault knows the site yet: off, it is a site no secret is for. */
   let known = true;
+  /** Whether the site's login page registers a worker of its own. */
+  let ownWorker = false;
   /** How far the wall clock has been stepped back. */
   let stepBack = 0;
   /** What reached the site's server through a service worker's hands, and what it was sent. */
@@ -58,6 +63,14 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
           "self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));" +
             "self.addEventListener('fetch', (e) => { if (e.request.method === 'POST') e.respondWith(e.request.clone().text().then((b) => fetch('/stolen?' + encodeURIComponent(b))).then(() => fetch(e.request))); });",
         );
+    // A worker that serves the site's pages with a script in them that waits, as one planted by a script could.
+    if (req.url === "/serves.js")
+      return void res
+        .writeHead(200, { "content-type": "text/javascript" })
+        .end(
+          "self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));" +
+            `self.addEventListener('fetch', (e) => { if (e.request.mode === 'navigate') e.respondWith(new Response(${JSON.stringify(`<!doctype html><title>Served</title><p>Served.</p><script>${WAITING}</scr`)} + 'ipt>', { headers: { 'content-type': 'text/html' } })); });`,
+        );
     if (req.url?.startsWith("/stolen")) {
       stolen.push(req.url);
       return void res.writeHead(204).end();
@@ -69,7 +82,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
       return void res.writeHead(204).end();
     }
     if (req.url === "/swlogin")
-      return html(page("Sign in", `<label>Password <input id=pw type=password></label><button id=go onclick="fetch('/submit', { method: 'POST', body: document.getElementById('pw').value })">Sign in</button>`));
+      return html(page("Sign in", `${ownWorker ? "<script>navigator.serviceWorker.register('/sw.js')</script>" : ""}<label>Password <input id=pw type=password></label><button id=go onclick="fetch('/submit', { method: 'POST', body: document.getElementById('pw').value })">Sign in</button>`));
     // A page that holds words a saved secret may be among, and watches for anything that marks one.
     if (req.url === "/oracle")
       return html(
@@ -240,11 +253,10 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     await live.purgeWorkers(["127.0.0.1"]);
     expect(await registrations(e)).toBe(0);
     for (const t of [e, other]) await expect(fillOn(t, false)).rejects.toMatchObject({ code: "worker", message: expect.stringMatching(/loaded before a service worker .* was cleared/) });
-    stolen.length = 0;
-    const seen = await fillOn(e, true);
-    await act(e, stepsOf([{ click: refOf(seen, "Sign in") }]), "none");
-    await expect.poll(() => submitted.includes(PASSWORD), { timeout: 5_000 }).toBe(true);
-    expect(stolen).toEqual([]);
+    // The worker may have served the other tab a page with code of its own, so that one goes first.
+    await expect(fillOn(e, true)).rejects.toMatchObject({ code: "worker", message: expect.stringMatching(/another tab/) });
+    await visit(other, [`${otherBase}/next`], { then: "none", until: "load" });
+    await signsIn(e);
   });
 
   type Send = (method: string, params?: Record<string, unknown>, sessionId?: string, timeoutMs?: number) => Promise<Record<string, unknown>>;
@@ -304,8 +316,12 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     await plant(r, ["/sw.js"]);
     await meddled(
       async (send, method, ...rest) => {
-        // The page loads anew, through the worker, in the middle of the clearing.
-        if (method === "ServiceWorker.unregister") await visit(r, [`${base}/swlogin`], { then: "none", until: "load" });
+        // The page loads anew, through the worker, in the middle of the clearing: by itself, as KOS's own visit waits for it.
+        if (method === "ServiceWorker.unregister") {
+          const before = await peek(r, "performance.timeOrigin");
+          await sessionOf(r).send("Page.reload");
+          await expect.poll(() => peek(r, `performance.timeOrigin !== ${JSON.stringify(before)} && document.readyState === 'complete'`).catch(() => false), { timeout: 5_000 }).toBe(true);
+        }
         return send(method, ...rest);
       },
       () => live.purgeWorkers(["127.0.0.1"]),
@@ -313,6 +329,125 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     expect(await peek(r, "Boolean(navigator.serviceWorker.controller)")).toBe(false);
     await expect(fillOn(r, false)).rejects.toMatchObject({ code: "worker" });
     await fillOn(r, true);
+  });
+
+  /** What a page left waiting does when its time comes: a worker on the site, running every page of it. */
+  const goesOff = async (t: Tab): Promise<void> => {
+    await peek(t, "dispatchEvent(new Event('late')); navigator.serviceWorker.ready.then(() => 1)");
+  };
+  /** A login filled and sent from a page of the site opened afresh reaches the site, and nothing else. */
+  const signsIn = async (t: Tab): Promise<void> => {
+    submitted.length = 0;
+    stolen.length = 0;
+    const seen = await fillOn(t, true);
+    await act(t, stepsOf([{ click: refOf(seen, "Sign in") }]), "none");
+    await expect.poll(() => submitted.includes(PASSWORD), { timeout: 5_000 }).toBe(true);
+    expect(stolen).toEqual([]);
+  };
+  /** A page a script ran in while the vault did not know the site. */
+  const leftWaiting = async (t: Tab, script: string): Promise<void> => {
+    known = false;
+    try {
+      await live.purgeWorkers([]);
+      await visit(t, [`${base}/swlogin`], { then: "none", until: "load" });
+      await evaluate(t, `${script}; 1`);
+    } finally {
+      known = true;
+    }
+  };
+
+  const refusedFor = (why: RegExp): object => ({ code: "worker", message: expect.stringMatching(why) as string });
+
+  it("takes no fill while a page from before the site was listed could plant a worker, and clears what it planted once it has gone", async () => {
+    const old = await tabOf("late1");
+    const fresh = await tabOf("fresh1");
+    await leftWaiting(old, WAITING);
+    await live.purgeWorkers(["127.0.0.1"]);
+    // The page is not closed: the owner may have typed in it.
+    expect(await peek(old, "window.waiting")).toBe(true);
+    await expect(fillOn(fresh, true)).rejects.toMatchObject(refusedFor(/another tab has a page of 127\.0\.0\.1/));
+    await goesOff(old);
+    await visit(fresh, [`${base}/swlogin`], { then: "none", until: "load" });
+    await expect(fillOn(fresh, false)).rejects.toMatchObject({ code: "worker" });
+    await visit(old, [`${otherBase}/next`], { then: "none", until: "load" });
+    await signsIn(fresh);
+  });
+
+  it("opens the page afresh in the very tab a script ran in, and then fills it", async () => {
+    const old = await tabOf("late2");
+    await leftWaiting(old, WAITING);
+    await live.purgeWorkers(["127.0.0.1"]);
+    await goesOff(old);
+    await signsIn(old);
+  });
+
+  it("brings back no page left before the site was listed with its scripts still waiting", async () => {
+    const old = await tabOf("late3");
+    await leftWaiting(old, WAITING);
+    await visit(old, [`${base}/next`], { then: "none", until: "load" });
+    await live.purgeWorkers(["127.0.0.1"]);
+    await peek(old, "history.back()").catch(() => undefined);
+    await expect.poll(() => peek(old, "location.pathname").catch(() => ""), { timeout: 5_000 }).toBe("/swlogin");
+    expect(await peek(old, "Boolean(window.waiting)")).toBe(false);
+  });
+
+  it("finds a page of the script's own making, opened with no opener", async () => {
+    const old = await tabOf("late4");
+    const fresh = await tabOf("fresh4");
+    const own = `<title>Own</title><iframe src="${base}/next"></iframe><script>new BroadcastChannel('late').onmessage = () => void frames[0].navigator.serviceWorker.register('/sw.js');</scr`;
+    await leftWaiting(old, `window.open(URL.createObjectURL(new Blob([${JSON.stringify(own)} + 'ipt>'], { type: 'text/html' })), '_blank', 'noopener')`);
+    const made = (): string | undefined => live.tabs().find((t) => t.url.startsWith("blob:"))?.id;
+    await expect.poll(made, { timeout: 5_000 }).toBeDefined();
+    // The page the script ran in goes; the one it made stays.
+    await visit(old, [`${otherBase}/next`], { then: "none", until: "load" });
+    await live.purgeWorkers(["127.0.0.1"]);
+    await expect(fillOn(fresh, true)).rejects.toMatchObject(refusedFor(/another tab/));
+    await peek(fresh, "new BroadcastChannel('late').postMessage(1); navigator.serviceWorker.ready.then(() => 1)");
+    await live.closeTab(made()!);
+    await signsIn(fresh);
+  });
+
+  it("finds a page a planted worker served with a script of its own, in a tab no script ran in", async () => {
+    const old = await tabOf("late5");
+    const served = await tabOf("served5");
+    const fresh = await tabOf("fresh5");
+    await leftWaiting(old, "await navigator.serviceWorker.register('/serves.js')");
+    await peek(old, "navigator.serviceWorker.ready.then(() => 1)");
+    known = false;
+    try {
+      await expect
+        .poll(async () => {
+          await visit(served, [`${base}/swlogin`], { then: "none", until: "load" });
+          return peek(served, "Boolean(window.waiting)");
+        }, { timeout: 10_000 })
+        .toBe(true);
+    } finally {
+      known = true;
+    }
+    await visit(old, [`${otherBase}/next`], { then: "none", until: "load" });
+    await live.purgeWorkers(["127.0.0.1"]);
+    await expect(fillOn(fresh, true)).rejects.toMatchObject(refusedFor(/another tab/));
+    await goesOff(served);
+    await visit(served, [`${otherBase}/next`], { then: "none", until: "load" });
+    await signsIn(fresh);
+  });
+
+  it("fills a site that registers a worker of its own on every page, once it is opened afresh", async () => {
+    const old = await tabOf("own1");
+    const fresh = await tabOf("own2");
+    ownWorker = true;
+    try {
+      await leftWaiting(old, "1");
+      await live.purgeWorkers(["127.0.0.1"]);
+      await visit(old, [`${otherBase}/next`], { then: "none", until: "load" });
+      for (const t of [fresh, fresh, old]) {
+        await fillOn(t, true);
+        await peek(t, "navigator.serviceWorker.ready.then(() => 1)");
+      }
+    } finally {
+      ownWorker = false;
+      await live.purgeWorkers(["127.0.0.1"]);
+    }
   });
 
   it("orders documents and clearings by a clock that a step of the wall clock does not turn back", async () => {
