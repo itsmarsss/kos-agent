@@ -71,6 +71,8 @@ export interface NotifyPayload {
   notice?: string;
   /** A job's fixed post, its values already escaped for the surface: sent as it is, read for no markup of KOS's own, pinging nobody. */
   fixed?: boolean;
+  /** A notice of KOS's own (ops/notice.ts), shown character for character. */
+  literal?: boolean;
 }
 
 /** What a surface says it did with a message: the id of a post, and where it went when that was not where asked. */
@@ -541,6 +543,8 @@ export interface OwnerNotice {
   from?: string;
   /** The conversation it is about, for the notification to open. */
   place?: string;
+  /** The dashboard address its button opens ("#/usage"), opened before the conversation. */
+  open?: string;
   kind: "notice" | "reminder";
   /** Written by a turn that read text the owner did not write: said as its speaker's, never as KOS's own. */
   outside?: boolean;

@@ -27,5 +27,6 @@ export {
   type Snapshot,
   type SnapshotTaken,
 } from "./backup.js";
+export { few, inTitle, KosNotice, notice, noticeMessage, places, type NoticeFact, type NoticeInput, type NoticePlace, type NoticeTone } from "./notice.js";
 export { withRetry, type RetryPolicy } from "./policy.js";
 export { applyTidy, describeTidy, planTidy, type TidyMove, type TidyPlan, type TidyResult } from "./tidy.js";
