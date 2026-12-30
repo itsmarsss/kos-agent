@@ -44,6 +44,8 @@ export interface Tab {
   page: Page;
   /** The tab as it looks, base64 JPEG, its longer side at most `maxEdge`. */
   capture(maxEdge: number): Promise<string | undefined>;
+  /** Set where the caller was just moved on to this tab, a new one, to open a page a saved secret may be filled on. */
+  moved?: true;
 }
 
 /**

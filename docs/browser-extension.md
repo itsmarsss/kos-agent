@@ -597,8 +597,8 @@ session is on another Chrome is refused (`refused:changed`).
 
 Where it differs from KOS's own browser, it fails closed:
 
-- **Service workers.** KOS clears a credential site's workers in its own
-  profile; it never clears the owner's site data. So a page a service
+- **Service workers.** KOS's own Chrome sends nothing through one; the
+  owner's is left as it is. So a page a service
   worker runs takes no fill in the owner's Chrome at all (`worker`), a
   site's own worker included; the owner fills that one themselves.
 - **Scripts on credential sites.** KOS's script step does not run in the
@@ -619,9 +619,10 @@ Where it differs from KOS's own browser, it fails closed:
   whole; the owner fills it.
 - **Workers, checked once.** Whether a service worker runs the page is
   checked just before the value goes in. A page that registers one, or
-  has one claim it, between that check and the value going in is not
-  caught; the window is a few milliseconds, and the worker would have to
-  be one the site meant to catch its own login.
+  has one claim it, after that check is not caught, up to when the form is
+  sent. The worker would have to be one the site meant to catch its own
+  login: no script of KOS's runs in the owner's Chrome, so KOS can leave
+  none waiting in a page there, as it could in its own.
 
 What the owner's Chrome holds beyond KOS's reach: KOS's checks cover its
 own hands, not everything else in the browser. Other extensions the owner

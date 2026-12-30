@@ -657,7 +657,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     sitesModule,
     // The browser: a visit, or a run of gestures, in one call, on the caller's own tab.
     createBrowserModule({
-      tab: () => (kernelRef ? kernelRef.browserTab() : Promise.reject(new Error("not booted"))),
+      tab: (opening) => (kernelRef ? kernelRef.browserTab(opening) : Promise.reject(new Error("not booted"))),
       tabs: () => kernelRef?.browserTabs() ?? [],
       mine: () => kernelRef?.browserTabsOfCaller() ?? [],
       where: () => kernelRef?.browserWhere() ?? "KOS's own browser",

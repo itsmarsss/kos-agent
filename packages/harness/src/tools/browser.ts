@@ -87,7 +87,7 @@ export interface BrowserElsewhere {
 
 export interface BrowserToolsDeps {
   /** The caller's own tab, made the first time it browses. */
-  tab: () => Promise<Tab>;
+  tab: (opening?: readonly string[]) => Promise<Tab>;
   /** The open tabs, each with whose it is. */
   tabs?: () => TabInfo[];
   /** The ids of the caller's tabs, so a tab a step opened can be named. */
@@ -172,6 +172,9 @@ function grantRefusal(input: Record<string, unknown>, own: readonly string[]): s
   if (purpose.length > GRANT_PURPOSE_MAX) return `Not asked: the purpose is one line the owner reads whole, at most ${GRANT_PURPOSE_MAX} characters.`;
   return false;
 }
+
+/** Said by a visit that went on to a new tab. */
+const MOVED = "This is a new tab of yours: a script of yours could reach the old one from another window, and a saved secret may be filled here. The old tab is still open as it was.";
 
 /** Said to a step that would open KOS's own dashboard or API in a browser. */
 export const KOS_PAGE_REFUSED = "That address is KOS itself, on this machine: its dashboard is the owner's, and a browser step never opens it.";
@@ -352,8 +355,10 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         },
         async (input) => {
           const scope = str(input, "scope");
-          const tab = await deps.tab();
-          return placed(await leaveKos(tab, await visit(tab, urlsOf(input), { then: thenOf(input, "look"), ...(scope ? { scope } : {}), until: input["wait"] === "load" ? "load" : "dom", offLimits, ...always() })));
+          const urls = urlsOf(input);
+          const tab = await deps.tab(urls);
+          const seen = await leaveKos(tab, await visit(tab, urls, { then: thenOf(input, "look"), ...(scope ? { scope } : {}), until: input["wait"] === "load" ? "load" : "dom", offLimits, ...always() }));
+          return placed(tab.moved ? { ...seen, text: `${MOVED}\n${seen.text}` } : seen);
         },
         NOT_KOS,
       );

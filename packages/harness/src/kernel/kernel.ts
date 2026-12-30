@@ -1104,7 +1104,6 @@ export class Kernel {
         saved: () => args.secrets.browserValues(),
         savedFor: (origins) => args.secrets.pageValues(origins),
         evalBlocked: (origin) => args.secrets.evalBlocked(origin),
-        workerSites: () => [...args.secrets.listedDomains()],
         chrome: new ChromeHost({
           profileDir: this.workspace.resolve(".kos/browser-profile"),
           // Read at each launch, so what Settings > Browser says applies
@@ -1113,8 +1112,6 @@ export class Kernel {
           ...args.chrome,
         }),
       });
-      // A site newly listed for a secret may already have a worker planted on it: cleared before anything is filled there.
-      args.secrets.onSitesListed((domains) => void this.browser.purgeWorkers(domains));
       this.idleSweep = setInterval(() => this.sweepIdleTabs(), IDLE_SWEEP_MS);
       this.idleSweep.unref?.();
     }
@@ -6775,14 +6772,15 @@ export class Kernel {
     return parsed;
   }
 
-  /** The caller's own tab, made the first time it browses, with its hands and a way to picture it. */
-  async browserTab(): Promise<Tab> {
+  /** The caller's own tab, made the first time it browses, with its hands and a way to picture it; for pages it is about to open, one they may be opened in. */
+  async browserTab(opening?: readonly string[]): Promise<Tab> {
     const conversationId = this.callerConversationId ?? "root";
     const away = this.away(conversationId);
     if (away) return away.tab(conversationId);
-    const tab = await this.browser.tabFor(conversationId);
+    const before = this.browser.tabOf(conversationId);
+    const tab = await this.browser.tabFor(conversationId, opening);
     this.browser.touch(conversationId);
-    return { page: await this.browser.page(tab), capture: (maxEdge) => this.browser.capture(tab, maxEdge) };
+    return { page: await this.browser.page(tab), capture: (maxEdge) => this.browser.capture(tab, maxEdge), ...(before && before !== tab ? { moved: true as const } : {}) };
   }
 
   /**
