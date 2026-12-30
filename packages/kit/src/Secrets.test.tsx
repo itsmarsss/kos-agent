@@ -3,9 +3,24 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { checkOrigin, hintWords, OriginList, PassphraseField, PAYMENT_FRAMES, SecretField, takeSecretValues } from "./Secrets.js";
+import { checkOrigin, hintWords, OriginList, PassphraseField, PAYMENT_FRAMES, readSecretValues, SecretField, takeSecretValues } from "./Secrets.js";
 
 afterEach(cleanup);
+
+describe("what a form's secret fields hold", () => {
+  it("leaves out a field on its way out of the form", () => {
+    render(
+      <form aria-label="New">
+        <SecretField label="Password" name="password" />
+        <div data-leaving="">
+          <SecretField label="Token" name="token" />
+        </div>
+      </form>,
+    );
+    for (const name of ["Password", "Token"]) fireEvent.input(screen.getByLabelText(name), { target: { value: `made-up ${name}` } });
+    expect(readSecretValues(screen.getByRole("form") as HTMLFormElement)).toEqual({ password: "made-up Password" });
+  });
+});
 
 describe("the owner's passphrase", () => {
   it("is a password a manager may fill, filed under its account, read and cleared as a secret is", () => {

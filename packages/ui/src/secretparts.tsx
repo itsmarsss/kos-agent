@@ -44,6 +44,12 @@ export const REQUIRED: Record<SecretKind, SecretFieldName> = { login: "password"
 /** The field that carries a secret's hint. */
 export const MAIN = new Set<SecretFieldName>(["password", "number", "token", "text"]);
 
+/** The places a kind has, as `WhereFields` shows them: those picked while the sheet was another kind's are not this one's. */
+export function ownPlaces(kind: SecretKind, use: SecretUse): SecretUse {
+  const none = { web: { origins: [], frames: [] }, http: { hosts: [] } };
+  return kind === "apikey" ? { ...use, web: none.web } : { web: use.web, http: none.http, apps: use.apps };
+}
+
 /** An API key's hosts go with the way it is sent; the chips show bearer until another is chosen, so bearer is what is saved. */
 export function sentUse(kind: SecretKind, use: SecretUse): SecretUse {
   return kind === "apikey" && use.http.hosts.length && !use.http.as ? { ...use, http: { ...use.http, as: "bearer" } } : use;

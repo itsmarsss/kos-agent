@@ -9,9 +9,10 @@ import { EDITABLE, isFinger, passFocus } from "./useFocusTrap.js";
  * sheet. Back and refused, what is at fault comes into view, wherever the
  * sheet is scrolled to: a `Field` with an error, or a row of `ValueRows`
  * with a problem, which opens. The one place this is done, so no form does
- * it for itself.
+ * it for itself. `presses` counts the presses to send it: one the form
+ * itself refused, sending nothing, brings its fault into view as well.
  */
-export function useSending(form: RefObject<HTMLFormElement | null>, sending: boolean): void {
+export function useSending(form: RefObject<HTMLFormElement | null>, sending: boolean, presses = 0): void {
   const still = useReducedMotionConfig() === true;
   const was = useRef(sending);
   const at = useRef<Element | null>(null);
@@ -29,6 +30,12 @@ export function useSending(form: RefObject<HTMLFormElement | null>, sending: boo
     if (document.activeElement === document.body && at.current instanceof HTMLElement) passFocus(at.current);
     if (el) showFault(el, still);
   }, [form, sending, still]);
+  const pressed = useRef(presses);
+  useLayoutEffect(() => {
+    if (pressed.current === presses) return;
+    pressed.current = presses;
+    if (!sending && form.current) showFault(form.current, still);
+  }, [form, presses, sending, still]);
 }
 
 function showFault(form: HTMLElement, still: boolean): void {

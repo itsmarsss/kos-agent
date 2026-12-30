@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } fro
 import { fieldErrorOf } from "./api.js";
 import { DraftDrawer, useOpening } from "./DraftDrawer.js";
 import { Select } from "./Select.js";
-import { ASK_CHOICES, askOptions, BillingFields, ChatPicks, FEW, NO_HOST, REQUIRED, sentUse, SwitchLine, UNATTENDED, ValueFields, WhereFields, whereWords, type AskPolicy } from "./secretparts.js";
+import { ASK_CHOICES, askOptions, BillingFields, ChatPicks, FEW, NO_HOST, ownPlaces, REQUIRED, sentUse, SwitchLine, UNATTENDED, ValueFields, WhereFields, whereWords, type AskPolicy } from "./secretparts.js";
 import { defaultPolicy, emptyUse, FIELD_LABEL, KINDS, refusal, secretsApi, valuesOf } from "./secrets.js";
 
 /** What the owner typed elsewhere (the composer) to start a new secret with; held by the opener, never in a URL. */
@@ -89,7 +89,7 @@ function NewSecretSheet({ open, takeSeed, asked, conversations = [], taken = [],
     setSaving(true);
     setError(null);
     try {
-      const created = await secretsApi.create({ label: label.trim(), kind, values: valuesOf(held), use: sentUse(kind, use), policy: { ...policy, grants: [] } });
+      const created = await secretsApi.create({ label: label.trim(), kind, values: valuesOf(held), use: sentUse(kind, ownPlaces(kind, use)), policy: { ...policy, grants: [] } });
       clearSecretValues(at);
       setMade({ handle: created.handle, label: label.trim() });
     } catch (err) {

@@ -208,13 +208,55 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
         const small = await value<string[]>(`[...${SHEET}.querySelectorAll('button, [role="switch"], input')].filter((e) => !e.disabled && !e.closest("[inert]") && e.offsetHeight).map((e) => { const a = getComputedStyle(e, "::after"); const own = e.closest("label.value-row-head, label.origin-tick") ?? e; return [e.getAttribute("aria-label") || e.textContent || e.name, Math.max(own.getBoundingClientRect().height, a.content !== "none" && a.position === "absolute" ? parseFloat(a.height) || 0 : 0)]; }).filter(([, h]) => h < 42.5).map(([n, h]) => n + " " + h)`);
         expect(small, kind).toEqual([]);
       }
-      await tap(word("Login"));
-      await pause(300);
+      // Another kind's field, typed in and left: asked about and sent no more, its row on its way out or gone.
+      await tap(word("API key"));
+      await pause(600);
+      const username = `${SHEET}.querySelector('.value-row[data-field="Username"] input')`;
+      if (!(await value<boolean>(`!!${username}?.offsetHeight`))) await tap(`${SHEET}.querySelector('.value-row[data-field="Username"] button')`);
+      await pause(600);
+      const left = await value<{ typed: boolean; leaving: boolean; changed: boolean; body: string }>(`(async () => {
+        const sheet = ${SHEET}, was = window.fetch;
+        const put = (el, words) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, words); el.dispatchEvent(new Event("input", { bubbles: true })); };
+        const changed = () => !!sheet.querySelector("[data-changed]");
+        let body = "";
+        window.fetch = async (at, init) => String(at) === "/api/secrets" && init?.method === "POST" ? ((body = init.body), new Response(JSON.stringify({ error: "Not now." }), { status: 400, headers: { "content-type": "application/json" } })) : was(at, init);
+        put(${username}, "left-behind");
+        const typed = changed();
+        ${word("Login")}.click();
+        const out = { typed, leaving: [...sheet.querySelectorAll("[data-leaving] input")].some((e) => e.value === "left-behind"), changed: changed() };
+        put(sheet.querySelector(".secret-new input"), "Mill shop");
+        put(sheet.querySelector("[name=password]"), "made-up-0001");
+        ${word("Create")}.click();
+        await new Promise((r) => setTimeout(r, 600));
+        window.fetch = was;
+        put(sheet.querySelector(".secret-new input"), "");
+        put(sheet.querySelector("[name=password]"), "");
+        return { ...out, body };
+      })()`);
+      expect({ ...left, body: "" }).toEqual({ typed: true, leaving: true, changed: false, body: "" });
+      expect((JSON.parse(left.body) as { values: unknown }).values).toEqual({ password: "made-up-0001" });
+      // Pressed with nothing typed and the fields scrolled off: what is at fault comes into view, first of all the label.
+      const shown = (name: string): string => `(() => { const r = ${name}.getBoundingClientRect(), b = ${SHEET}.querySelector(".drawer-body").getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })()`;
+      const LABEL = `${SHEET}.querySelector(".secret-new input")`;
+      const down = `(${SHEET}.querySelector(".drawer-body").scrollTop = 9999, true)`;
+      await value(`(${SHEET}.querySelector(".drawer-body").style.maxHeight = "260px", true)`);
+      await value(down);
+      expect(await value<boolean>(shown(LABEL)), "scrolled off").toBe(false);
+      await value(`(${word("Create")}.click(), true)`);
+      await until(shown(LABEL), "the label in view");
+      await value(`(${LABEL}.focus(), true)`);
+      await raw("Input.insertText", { text: "Mill shop" });
+      await value(down);
+      expect(await value<boolean>(shown(`${SHEET}.querySelector("[name=password]")`)), "scrolled off").toBe(false);
+      await value(`(${word("Create")}.click(), true)`);
+      await until(shown(`${SHEET}.querySelector("[name=password]")`), "the password in view");
+      await value(`(${SHEET}.querySelector(".drawer-body").style.maxHeight = "", true)`);
+      expect(await value<string[]>(`window.sent`)).toEqual([]);
       await value(`(${SHEET}.querySelector("[name=password]").focus(), true)`);
       await raw("Input.insertText", { text: "made-up-not-real-7731" });
       await key("Escape");
       await until(`!!document.querySelector(".modal")`, "the question");
-      expect(await value<string>(`document.querySelector(".modal-body").textContent`)).toBe("Password");
+      expect(await value<string>(`document.querySelector(".modal-body").textContent`)).toBe("Label, Password");
       expect(await value<boolean>(`JSON.stringify([location.href, history.state, { ...localStorage }, { ...sessionStorage }, document.documentElement.outerHTML]).includes("made-up-not-real")`)).toBe(false);
       await tap(word("Discard changes", `document.querySelector(".modal")`));
       await until(`!${SHEET}`, "it goes");

@@ -1,6 +1,6 @@
 import { Collapse, ease, Leaves, Menu, MoreIcon, IconButton, SheetFoot, useSending } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 
 import { useBackCloses } from "./backcloses.js";
 import { Drawer } from "./Drawer.js";
@@ -59,11 +59,11 @@ export interface DraftDrawerProps {
   ready: boolean;
   /** Why it cannot yet, beside the button. */
   held?: string;
-  /** What a save would let it do that it may not now, said beside the button: that then reads Allow and save, and only a press on it saves. */
+  /** What a save would let it do that it may not now, said beside the button: that then reads Allow and save, and only a press of its own on it saves, not a key held since before. */
   allows?: string;
   /** The thing is new: Create, and Cancel beside it from the start. */
   isNew?: boolean;
-  /** The foot at rest: its verbs, or null for no foot. Left out, Cancel and Save are always there. */
+  /** The foot at rest: its verbs, or null for no foot but to say an error. Left out, Cancel and Save are always there. */
   verbs?: ReactNode;
   onSave: () => void;
   onClose: () => void;
@@ -102,7 +102,9 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
   const made = useId();
   const formId = named ?? made;
   const form = useRef<HTMLFormElement>(null);
-  useSending(form, saving);
+  /** How often a save was asked for: one refused before it was sent shows what is at fault too. */
+  const [presses, setPresses] = useState(0);
+  useSending(form, saving, presses);
   /** Whether what was refused is said where it is: a kind or a schedule changed meanwhile may have taken its row. */
   const [told, setTold] = useState(true);
   useLayoutEffect(() => setTold(!refused || [...(form.current?.querySelectorAll("[data-fault]") ?? [])].some((said) => !said.closest("[data-leaving]"))));
@@ -165,14 +167,16 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
   }, [there]);
 
   const save = (): void => {
-    if (ready && !saving && !after && !going && (isNew || dirty)) onSave();
+    if (!ready || saving || after || going || !(isNew || dirty)) return;
+    setPresses((n) => n + 1);
+    onSave();
   };
   const acts = (
     <SheetFoot
       onCancel={() => leave()}
       {...(held ? { held } : allows ? { note: allows } : {})}
       primary={
-        <button {...(allows ? { type: "button", onClick: save } : { type: "submit", form: formId, "aria-keyshortcuts": "Meta+Enter" })} className="btn btn--primary" disabled={saving || !ready || (!isNew && !dirty)}>
+        <button {...(allows ? { type: "button", onClick: save, onKeyDown: (e: KeyboardEvent) => void (e.repeat && e.preventDefault()) } : { type: "submit", form: formId, "aria-keyshortcuts": "Meta+Enter" })} className="btn btn--primary" disabled={saving || !ready || (!isNew && !dirty)}>
           {saving ? (isNew ? "Creating…" : "Saving…") : isNew ? "Create" : allows ? "Allow and save" : "Save"}
         </button>
       }
@@ -207,7 +211,7 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
         onClose={() => leave()}
         backCloses={false}
         className="draft-drawer"
-        footer={isNew || verbs === undefined ? foot : verbs === null ? <Collapse open={dirty}>{foot}</Collapse> : <FootSwap edits={dirty} verbs={<footer className="sheet-foot">{verbs}</footer>} foot={foot} />}
+        footer={isNew || verbs === undefined ? foot : verbs === null ? <Collapse open={dirty || Boolean(error)}>{foot}</Collapse> : <FootSwap edits={dirty} verbs={<footer className="sheet-foot">{verbs}</footer>} foot={foot} />}
       >
         <form
           ref={form}

@@ -141,6 +141,31 @@ describe("a new secret's sheet", () => {
     expect(kept()).not.toContain(VALUE);
   });
 
+  /** Adds a place to the open Used on row's list. */
+  const place = (list: string, value: string): void => {
+    const field = within(row("Used on")).getByLabelText(`Add to ${list}`);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.keyDown(field, { key: "Enter" });
+  };
+  it.each([
+    { from: "API key", list: "API hosts", at: "api.example.com", to: "Login", field: /^Password/, says: "Nowhere yet" },
+    { from: "Login", list: "Sites", at: "https://shop.example.com", to: "API key", field: /^Token/, says: "No host: the key can't be sent." },
+  ])("sends no place picked as another kind's: $from, then $to", async ({ from, list, at, to, field, says }) => {
+    render(<Sheet />);
+    label("Mill shop");
+    press(from);
+    press(/^Used on/);
+    place(list, at);
+    expect(row("Used on").querySelector(".value-row-value")!.textContent).toContain(at.replace("https://", ""));
+    press(to);
+    type(field, VALUE);
+    expect(row("Used on").querySelector(".value-row-value")!.textContent).toContain(says);
+    press("Create");
+    await screen.findByText("shut");
+    expect(JSON.stringify(sent)).not.toContain("example.com");
+    expect(sent[0]!["use"]).toEqual({ web: { origins: [], frames: [] }, http: { hosts: [] }, apps: [] });
+  });
+
   it("asks before what was typed is lost, naming the fields alone, and starts blank the next time", async () => {
     render(<Sheet />);
     label("Mill shop");
