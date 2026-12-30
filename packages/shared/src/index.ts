@@ -126,6 +126,7 @@ export {
   folded,
   askView,
   FULL_ACCESS,
+  HELD_IN_PART,
   UNHELD,
   cutAskElsewhere,
   unreadAskElsewhere,

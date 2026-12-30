@@ -290,7 +290,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
           const skill = named(input);
           if (!skill) return undefined;
           const { ws, rules } = skillsOf();
-          return checkGives(checkReach(ws, db, skill), containerWall(rules.jail?.contained)?.holds !== "none");
+          return checkGives(checkReach(ws, db, skill), containerWall(rules.jail?.contained));
         },
         untrusted: (input) => (typeof input.skill === "string" ? { kind: "program", where: `skill ${input.skill}` } : undefined),
         detached: "runs",

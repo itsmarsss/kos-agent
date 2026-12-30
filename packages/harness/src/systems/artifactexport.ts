@@ -22,7 +22,7 @@ import {
 
 import { writeZip } from "../files/zip.js";
 import { artifactFrame, defaultPageLib, hostDocument, loadAssets, type CheckBrowser, type FrameAssets, type Theme } from "./artifactcheck.js";
-import { ANSWER_MS, MALFORMED, NoFrame, lookAtFrame, startedFrame } from "./artifactframe.js";
+import { ANSWER_MS, MALFORMED, NoFrame, frameAfter, lookAtFrame, startedFrame, type StartedFrame } from "./artifactframe.js";
 import { docMarkdown } from "./docmarkdown.js";
 import { SNAPSHOT, SealedTab, type RelayedCall } from "./exportrender.js";
 import { printDocument, withoutExits } from "./printsafe.js";
@@ -115,7 +115,7 @@ const BROWSER_QUEUE_MAX = 3;
 export const DRAW_MS = 30_000;
 /** What the CDP client says when the Chrome it talked to is gone. */
 const BROWSER_GONE = /hung up|connection closed|not connected to the browser|Target closed|could not reach the browser/i;
-/** How long the frame must have been loaded with no read waiting or new before what it read is taken as all it reads. */
+/** How long, in the frame's own time, it must have been loaded with no read waiting or new before what it read is taken as all it reads. */
 const QUIET_MS = 1000;
 /** Past this the fonts stay out of an HTML file and their stacks fall back to the system's: four families are about half of it. */
 const FONT_BUDGET = 600_000;
@@ -455,10 +455,8 @@ export class ArtifactExporter {
     const kind = page.kind ?? "page";
     const answers: Answers = {};
     let size = 0;
-    /** Each read's key, once asked: whether it has had an answer (a refusal is one), and how many of it are out now. */
-    const reads = new Map<string, { answered: boolean; out: number }>();
-    /** When a key never asked before was first asked: what the quiet window counts from. */
-    let lastNew = Date.now();
+    /** Each read, by what it asks: the first call for it, and whether that has had an answer (a refusal is one). */
+    const reads = new Map<string, { first: number; answered: boolean }>();
     let left = false;
     const relay = (call: RelayedCall | "left"): void => {
       if (call === "left") {
@@ -467,12 +465,8 @@ export class ArtifactExporter {
       }
       const key = JSON.stringify([call.method, call.args]);
       const verb = call.method === "query" || call.method === "file" ? call.method : undefined;
-      const read = reads.get(key) ?? { answered: false, out: 0 };
-      if (!reads.has(key)) {
-        reads.set(key, read);
-        lastNew = Date.now();
-      }
-      read.out += 1;
+      const read = reads.get(key) ?? { first: call.id, answered: false };
+      reads.set(key, read);
       // Reads only: an export, like a check, never writes, asks or saves.
       const asked = verb ? this.options.call(id, verb, call.args) : Promise.reject(new Error("an export only reads"));
       void asked
@@ -488,15 +482,10 @@ export class ArtifactExporter {
             return tab.reply({ id: call.id, error });
           },
         )
-        .finally(() => {
-          read.out -= 1;
-          read.answered = true;
-        });
+        .finally(() => (read.answered ||= read.first === call.id));
     };
-    /** Reads out whose key has never been answered: what an export may not freeze without. */
-    const unanswered = (): number => [...reads.values()].filter((r) => !r.answered && r.out > 0).length;
-    /** Calls out that KOS has heard: a bridge holding no more than these holds nothing KOS has not seen. */
-    const heard = (): number => [...reads.values()].reduce((n, r) => n + r.out, 0);
+    /** Reads never answered: what an export may not freeze without. */
+    const unanswered = (): number => [...reads.values()].filter((r) => !r.answered).length;
     const tab = await SealedTab.open(cdp, { scripts: true, offline: true, track: job.track, ...(this.options.cpuThrottle ? { cpuThrottle: this.options.cpuThrottle } : {}) }, relay);
     try {
       const view = kind === "deck" ? VIEW.deck : VIEW.other;
@@ -504,16 +493,32 @@ export class ArtifactExporter {
       await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, tab.sessionId);
       await tab.navigate(hostDocument(artifactFrame({ ...page, html: withoutExits(page.html) }, theme, assets), assets.tokens[theme]["--bg"], theme));
       /*
-       * Drawn once the frame has loaded, its bridge holds no call KOS has not
-       * heard (so a read the frame made has reached KOS), KOS has none unanswered,
-       * and no read new to it has been asked for a quiet while. A poller's
-       * repeats of a read already answered are not new: they neither hold
-       * the export up nor make it half read. A slow machine is waited for,
+       * Drawn once the frame has loaded, its bridge holds nothing but repeats of
+       * reads it has had an answer to (so every read it made has reached KOS, and
+       * its answer the frame), and that still holds, with no read new to KOS,
+       * after a quiet while of the frame's own time: a timer the page set for
+       * sooner has run by then, where KOS's clock could run out before a slow
+       * page reached it.
+       * A poller's repeats of a read already answered are not new: they neither
+       * hold the export up nor make it half read. A slow machine is waited for,
        * up to the ceiling, never frozen half read.
        */
       const start = Date.now();
       const ceiling = this.options.drawMs ?? DRAW_MS;
-      let loadedAt: number | undefined;
+      const ceilingS = Math.round(ceiling / 1000);
+      let loaded = false;
+      /** Whether the frame has once come out of a quiet while with nothing KOS had not answered. */
+      let caughtUp = false;
+      /** Whether every read the frame has made is answered, and the frame has had each answer and given none up: what its bridge still holds only asks again. */
+      const upToDate = (frame: StartedFrame): boolean => frame.dropped === 0 && unanswered() === 0 && frame.pending.every(({ id: call, key }) => reads.get(key)?.answered === true && reads.get(key)?.first !== call);
+      /** Whether the frame can still say so now: one that has since got stuck may have more to read. */
+      const stillUpToDate = async (): Promise<boolean> => {
+        for (const end = Date.now() + ANSWER_MS; Date.now() < end; await sleep(100)) {
+          const look = await lookAtFrame(cdp, tab.contexts);
+          if (typeof look === "object" && upToDate(look)) return true;
+        }
+        return false;
+      };
       for (;;) {
         if (job.aborted) throw new Error("the export was given up");
         // The Chrome went: nothing more will be drawn, so the wait ends at once and is said in words (inChrome).
@@ -523,20 +528,23 @@ export class ArtifactExporter {
         const look = await lookAtFrame(cdp, tab.contexts);
         if (look === "malformed") throw new ExportRefusal(MALFORMED);
         const state = typeof look === "object" ? look : undefined;
-        if (state?.loaded) loadedAt ??= Date.now();
+        loaded ||= state?.loaded === true;
+        const asked = reads.size;
+        // The frame after a quiet while, when that came.
+        const after = state?.loaded && upToDate(state) ? await frameAfter(cdp, state.at, QUIET_MS, Math.max(1, start + ceiling - Date.now())) : undefined;
         // The frame gave a read up before KOS heard of it: whatever it froze now would be without that read.
-        if ((state?.dropped ?? 0) > 0) throw new ExportRefusal("the artifact gave up on a read before it reached KOS, as on a machine too busy to draw it, so KOS did not export it without its data; try again");
-        const quiet = loadedAt !== undefined && Date.now() - Math.max(loadedAt, lastNew) >= QUIET_MS;
-        // Every call the bridge holds is one KOS has heard (a poller's repeat on its way), and none of those is new.
-        if (quiet && state !== undefined && state.pending <= heard() && unanswered() === 0) break;
-        if (Date.now() - start > ceiling) {
+        if (((after ?? state)?.dropped ?? 0) > 0) throw new ExportRefusal("the artifact gave up on a read before it reached KOS, as on a machine too busy to draw it, so KOS did not export it without its data; try again");
+        const settled = after !== undefined && upToDate(after);
+        if (settled && reads.size === asked) break;
+        caughtUp ||= settled;
+        if (!left && !job.browserGone && Date.now() - start > ceiling) {
+          // It asks something new without end: what it has now is as whole as it gets.
+          if (caughtUp && (await stillUpToDate())) break;
           const waiting = unanswered();
-          if (waiting > 0) throw new ExportRefusal(`the artifact was still waiting on ${waiting} of its reads after ${Math.round(ceiling / 1000)} s, so KOS did not export it with its data half read; try again`);
-          if (loadedAt === undefined) throw new ExportRefusal(`the artifact's frame had not finished loading after ${Math.round(ceiling / 1000)} s, so there is nothing whole to export; try again`);
-          // Its bridge still holds calls KOS never heard of: they may be reads it has no answer for.
-          if ((state?.pending ?? 0) > 0 && reads.size === 0) throw new ExportRefusal(`the artifact's reads had not reached KOS after ${Math.round(ceiling / 1000)} s, so KOS did not export it without its data; try again`);
-          // Loaded, every read it made answered, and only repeating them: what it has read is whole.
-          break;
+          if (waiting > 0) throw new ExportRefusal(`the artifact was still waiting on ${waiting} of its reads after ${ceilingS} s, so KOS did not export it with its data half read; try again`);
+          if (!loaded) throw new ExportRefusal(`the artifact's frame had not finished loading after ${ceilingS} s, so there is nothing whole to export; try again`);
+          // Too busy to say, or its bridge holds calls KOS never heard of: there may be reads it has no answer for.
+          throw new ExportRefusal(`the artifact had not settled after ${ceilingS} s, so KOS did not export it without all its data; try again`);
         }
         await sleep(100);
       }

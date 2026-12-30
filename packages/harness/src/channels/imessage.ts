@@ -175,9 +175,10 @@ function whole(v: unknown): string {
  * An approval as plain lines, the whole call: who asks and what they said,
  * what the call does, then every step of a run of actions, or every field
  * of any other call, in full. Nothing is cut: a text that would be too long
- * is not offered for a yes at all (approvalText).
+ * is not offered for a yes at all (approvalText). `mark` leads a line that
+ * warns.
  */
-export function approvalLines(req: ApprovalRequest): string[] {
+export function approvalLines(req: ApprovalRequest, mark = "⚠"): string[] {
   const who = req.asker?.name ?? "KOS";
   const args = req.args ?? {};
   const view = req.tool !== undefined ? viewOf({ ...req, tool: req.tool }) : undefined;
@@ -196,15 +197,18 @@ export function approvalLines(req: ApprovalRequest): string[] {
     : blocks ?? Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
   // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
   const weigh = req.tool !== undefined && view ? barLineOf({ ...req, tool: req.tool }, view) : undefined;
+  // What warns is said before what it would run, and marked; the reason it was made from is not said twice.
+  const notice = view?.notice && (view.warns || req.tool === BROWSE_GRANT_TOOL) ? `${view.warns ? `${mark} ` : ""}${view.notice}` : undefined;
+  const told = !!req.reason && notice?.toLowerCase().includes(req.reason.toLowerCase()) === true;
   const lines = [
     ...(weigh ? [weigh.text] : []),
     ...(req.asker ? [`${who} needs your OK.`] : []),
     req.text,
-    ...(view ? [view.title, ...(view.place ? [view.place] : []), ...((req.heldByTaint || req.tool === BROWSE_GRANT_TOOL) && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
+    ...(view ? [view.title, ...(view.place ? [view.place] : []), ...(notice ? [notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
     ...body,
     ...(view?.said ? [`KOS says: "${view.said}"`] : []),
     ...(req.why?.trim() ? [`${who} said before asking: ${req.why.trim()}`] : []),
-    ...(req.reason ? [req.reason] : []),
+    ...(req.reason && !told ? [req.reason] : []),
   ];
   return lines.map(withoutLinks);
 }
@@ -241,8 +245,8 @@ export function notTaken(why: "too long" | "elsewhere", id: string): string {
  * The whole approval text, with how to answer it; or, past what a text
  * should carry, the call as far as it fits and no way to approve it here.
  */
-export function approvalText(req: ApprovalRequest): string {
-  const text = approvalLines(req).join("\n");
+export function approvalText(req: ApprovalRequest, mark?: string): string {
+  const text = approvalLines(req, mark).join("\n");
   if (req.fullAccess) return `${text.length > APPROVAL_TEXT_MAX ? `${text.slice(0, APPROVAL_TEXT_MAX)}\u2026` : text}\n${fullAccessElsewhere(req.id)}`;
   if (!textAsk(req).approvable) {
     return `${text.length > APPROVAL_TEXT_MAX ? `${text.slice(0, APPROVAL_TEXT_MAX)}…` : text}\nToo long to approve here: open the dashboard Inbox to see it whole. Reply "deny ${req.id}" to refuse it.`;
