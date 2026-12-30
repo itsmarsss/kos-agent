@@ -3097,9 +3097,6 @@ li:hover .chats-more,
 .artifact-step.is-trashed { border-style: dashed; }
 .artifact-step.is-trashed .artifact-step-thumb img { opacity: 0.45; filter: grayscale(1); }
 .artifact-step.is-trashed .artifact-step-title { color: var(--muted); }
-@media (max-width: 480px) {
-  .artifact-step-acts .btn--ghost { display: none; }
-}
 
 /* —— a sheet's draft (DraftDrawer.tsx) —— why a save failed over its foot, what changed elsewhere over its rows, and what a chat reads that is set elsewhere. */
 .chatcfg-foot { border-top: 1px solid var(--line); }
@@ -3506,7 +3503,7 @@ li:hover .chats-more,
    scrolls as one again. */
 /* Settings scrolls inside its rail and pane, so the page itself is a scroll box: its bar sits at its top, not pulled up into the padding. */
 .ops-page.ops-page--split { padding-top: 0; }
-.ops-page.ops-page--split .page-bar { margin: 0 0 0.75rem; }
+.ops-page.ops-page--split .page-bar { margin-block: 0 0.75rem; }
 .ops-page--split {
   height: var(--window-h);
   flex: none;
@@ -6799,18 +6796,9 @@ html.has-presenter { overflow: hidden; }
 
 /* —— a project's or a blob's artifacts (ArtifactRail.tsx), and one open in place of the thread —— */
 
-/* Under the chat when the panel beside it is folded away (a narrow window, a phone). */
+/* Under the chat when the panel beside it is folded away in a narrow window; a phone has them in the panel alone. */
 .artifact-strip { display: none; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem var(--foot-inset); }
 .artifact-strip .collapse-body { padding-top: 0.4rem; max-height: 40dvh; overflow-y: auto; }
-/* A phone: one line, a finger high, its title and the latest side by side, so the composer stays at the foot; open, it takes a third of the window at most. */
-@media (max-width: 640px) {
-  .artifact-strip { padding: 0 2px var(--foot-inset); }
-  .artifact-strip .drawer-row { min-height: var(--tap, 44px); gap: 8px; }
-  .artifact-strip .drawer-row .icon-tile { width: 24px; height: 24px; }
-  .artifact-strip .drawer-row .line-text { flex-direction: row; align-items: baseline; gap: 6px; }
-  .artifact-strip .drawer-row .line-text span { flex: 1; min-width: 0; }
-  .artifact-strip .collapse-body { max-height: 32dvh; }
-}
 
 .chats-view.has-inline > :not(.chats-inline) { display: none; }
 .chats-inline { flex: 1; min-height: 0; overflow-y: auto; padding: 0.25rem 0.75rem 3rem; }
@@ -7854,6 +7842,7 @@ img.ov-shape { object-fit: fill; }
 .project-panel .pane-head-top { min-height: 48px; align-items: center; }
 /* The phone's list of chats under its own bar, the bar at the page's gutter as on every page. */
 .chats-rail-bar { margin-left: -8px; }
+.chats-archive[hidden] { display: none; }
 
 
 /* —— the chats under a finger (docs/design.md, Touch and Chat) ——
@@ -7984,9 +7973,15 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   .chats.is-narrow > .chats-list.chats-list--root { padding-inline: var(--page-gutter); }
   .chats-list--root > .chats-scroll { margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--page-gutter); }
-  .chats-list--root > .chats-rail-bar { padding-inline: var(--fill-inset, 8px); }
-  /* A head's press reaches a little past its words; the words start where the rows do, and the foot's too. */
-  .chats-list--root :is(.rail-group-head, .chats-foot) { margin-inline: -8px; }
+  /* What was put away, a page pushed over the list and under a chat opened from it (phonestack.ts). */
+  .chats.is-narrow > .chats-list.chats-archive { position: absolute; inset: 0; z-index: 1; background: var(--bg); }
+  .chats-rail-bar { margin-left: calc(-1 * var(--bar-out)); }
+  .chats-list--root > .list-filter-bar { flex: none; margin: 0 0 4px; }
+  .phone-chats { position: relative; }
+  /* New chat's choice of where the words go, on the message box. */
+  .chats-composer > .chips { margin-bottom: 4px; }
+  /* What a turn wrote, clear of its chip's finger box. */
+  .steps > .artifact-rows { margin-top: 8px; }
   .chats-list .project-mark { width: 28px; height: 28px; border-radius: var(--r-sm); font-size: var(--text-md); }
 }
 

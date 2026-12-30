@@ -8,6 +8,8 @@ import { basename, extname, join, normalize, relative, resolve, sep } from "node
 
 import { parseHomeLayout,
   CHAT_COMMANDS,
+  needsChat,
+  NEEDS_CHAT,
   DASHBOARD_SENDER,
   messageIdOf,
   OTHER_WORDS,
@@ -2415,6 +2417,8 @@ export async function handleApiRequest(
     // and it has to be the same agent there as it is under cmd-K. Routing on
     // the id keeps one definition of what it can do instead of two doors with
     // different toolkits behind them.
+    // Typed on New chat, a command about a chat has none, whichever chat the page named: nothing runs. Heard words are never a command.
+    if (body.newChat === true && body.voice !== true && needsChat(text)) return { status: 409, body: { error: NEEDS_CHAT } };
     const id = messageIdOf(body.mid);
     if (body.mid !== undefined && id === undefined) return { status: 400, body: { error: "a message's id is 8 to 80 letters, digits, - or _" } };
     const mid = id === undefined ? undefined : messageKey(DASHBOARD_SENDER, id);

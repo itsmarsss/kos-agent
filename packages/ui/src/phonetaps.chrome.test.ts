@@ -39,7 +39,13 @@ const CONFIGURE = `async (then) => {
   });
   await wait(600);
   const body = document.querySelector(".draft-drawer .drawer-body");
-  body.scrollTop = 0;
+  // The row opened is brought into view by a smooth scroll, which the browser times itself and __pass does not put
+  // forward: still running, it left the body a pixel down from here. Held at the top until it has stayed there.
+  for (let since = document.timeline.currentTime; document.timeline.currentTime - since < 400; await new Promise(requestAnimationFrame)) {
+    if (body.scrollTop === 0) continue;
+    body.scrollTop = 0;
+    since = document.timeline.currentTime;
+  }
   for (let i = 0; i < 6; i++) {
     const { top, bottom } = body.getBoundingClientRect();
     const cut = [...body.querySelectorAll('button, [role="switch"]')].filter((e) => !e.closest("[inert]")).map((e) => e.getBoundingClientRect()).map((r) => ({ y: (r.top + r.bottom) / 2, half: Math.max(22, r.height / 2) })).find((r) => r.y - r.half < bottom - 1 && r.y + r.half > bottom + 1);

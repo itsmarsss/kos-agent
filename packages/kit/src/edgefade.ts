@@ -54,6 +54,8 @@ export function showChosen(row: HTMLElement | null, selector: string): void {
   const on = row?.querySelector<HTMLElement>(selector);
   if (!row || !on || row.scrollWidth <= row.clientWidth) return;
   const left = on.offsetLeft - row.offsetLeft;
-  if (left >= row.scrollLeft && left + on.offsetWidth <= row.scrollLeft + row.clientWidth) return;
+  // A row that runs under the window's edges has its gutter there, which is where it fades.
+  const gutter = parseFloat(getComputedStyle(row).paddingInlineEnd) || 0;
+  if (left >= row.scrollLeft + gutter && left + on.offsetWidth <= row.scrollLeft + row.clientWidth - gutter) return;
   row.scrollLeft = Math.max(0, left - (row.clientWidth - on.offsetWidth) / 2);
 }

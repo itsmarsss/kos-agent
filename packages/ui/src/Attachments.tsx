@@ -35,6 +35,8 @@ export type ChatFiles = Map<string, Attachment[]>;
 /** The files in the open chat's box: each chat keeps its own, so one attached here is never sent there. `all` outlives the page, as the words beside them do. */
 export function useAttachments(chat: string, all: ChatFiles): {
   files: Attachment[];
+  /** Once what was being read into this box is in it. */
+  ready: () => Promise<unknown>;
   add: (list: FileList | null) => Promise<void>;
   remove: (index: number) => void;
   clear: () => void;
@@ -46,15 +48,19 @@ export function useAttachments(chat: string, all: ChatFiles): {
   withdraw: (sent: Attachment[], from: string) => void;
 } {
   const [, draw] = useReducer((n: number) => n + 1, 0);
+  const reads = useRef(new Map<string, Promise<unknown>>());
   const setFiles = (next: (was: Attachment[]) => Attachment[], of = chat): void => {
     all.set(of, next(all.get(of) ?? []));
     draw();
   };
   return {
     files: all.get(chat) ?? [],
+    ready: () => reads.current.get(chat) ?? Promise.resolve(),
     add: async (list) => {
       if (!list?.length) return;
-      const read = await Promise.all(Array.from(list).map(readFile));
+      const reading = Promise.all(Array.from(list).map(readFile));
+      reads.current.set(chat, Promise.allSettled([reads.current.get(chat), reading]));
+      const read = await reading;
       // Past ten it is a folder, not an attachment, and every one of them is
       // inlined into the prompt.
       setFiles((f) => [...f, ...read].slice(0, MAX_ATTACHMENTS));

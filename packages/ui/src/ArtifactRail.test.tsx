@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type PageSummary } from "./api.js";
-import { ArtifactRail, ArtifactStrip, ownedBy, useOwnedArtifacts, type RailOwner } from "./ArtifactRail.js";
+import { ArtifactRail, ArtifactSheet, ArtifactStrip, ownedBy, useOwnedArtifacts, type RailOwner } from "./ArtifactRail.js";
 
 // The turn-end signal, held so a test can end a turn.
 const ends = vi.hoisted(() => new Set<(id: string) => void>());
@@ -88,5 +88,20 @@ describe("what an owner owns", () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     rerender({ owner: { project: "budget" } });
     await waitFor(() => expect(result.current.map((a) => a.id)).toEqual(["ledger"]));
+  });
+});
+
+describe("KOS's own artifacts, in a sheet", () => {
+  it("lists the newest first, none a project's or a blob's, and says none only once they are read", async () => {
+    let answer: (list: PageSummary[]) => void = () => undefined;
+    vi.spyOn(api, "artifacts").mockReturnValue(new Promise((done) => (answer = done)) as never);
+    const open = vi.fn();
+    render(<ArtifactSheet open onClose={vi.fn()} onOpen={open} />);
+    const sheet = screen.getByRole("dialog", { name: "Artifacts" });
+    expect(sheet.textContent).not.toContain("None yet");
+    await act(async () => answer([...items, { ...items[0]!, id: "old", projectSlug: null, title: "Old trip", updatedAt: at(500) }, { ...items[0]!, id: "trip", projectSlug: null, title: "Trip" }, { ...items[0]!, id: "digest", projectSlug: null, blob: "recap", title: "Digest" }]));
+    expect(within(sheet).getAllByRole("button", { name: /, Doc$/ }).map((r) => r.textContent)).toEqual(["Trip", "Old trip"]);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Trip, Doc" }));
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: "trip" }));
   });
 });

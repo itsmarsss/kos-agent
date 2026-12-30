@@ -306,4 +306,26 @@ describe("the Projects page", () => {
     fireEvent.keyDown(garden, { key: "e" });
     expect(await screen.findByRole("dialog", { name: "Edit Garden" })).toBeTruthy();
   });
+
+  it("opens the pane of the project its address names, and gives the name back as it shuts", async () => {
+    window.location.hash = "#/projects?details=garden";
+    show();
+    fireEvent.click(within(pane("Garden")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(noPane()).toBe(true));
+    expect(window.location.hash).toBe("#/projects");
+    window.location.hash = "";
+  });
+
+  it("stays on the page once another project's pane was opened after the one its address named", async () => {
+    window.location.hash = "#/projects?details=garden";
+    show();
+    fireEvent.click(details("Household budget"));
+    expect(pane("Household budget")).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe("#/projects"));
+    fireEvent.click(details("Garden"));
+    fireEvent.click(within(pane("Garden")).getByRole("button", { name: "Close" }));
+    expect(noPane()).toBe(true);
+    expect(window.location.hash).toBe("#/projects");
+    window.location.hash = "";
+  });
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatEvent } from "./api.js";
 import { ArtifactOpen, THUMB_RETRY_MS, writtenArtifact } from "./ArtifactStep.js";
@@ -79,5 +79,26 @@ describe("an artifact a turn wrote", () => {
     window.location.hash = "";
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(window.location.hash).toBe("#/artifacts/brief");
+  });
+});
+
+describe("on a phone", () => {
+  const at = window.matchMedia;
+  beforeEach(() => void (window.matchMedia = ((media: string) => ({ matches: media.includes("max-width: 640px"), media, addEventListener() {}, removeEventListener() {} })) as never));
+  afterEach(() => void (window.matchMedia = at));
+
+  it("is a row of one list with the others its turn wrote, its kind at the end, the whole of it opening it", () => {
+    const open = vi.fn();
+    const plan = write({ args: { id: "plan", kind: "sheet", title: "Beds", html: "" }, result: JSON.stringify({ ...record, id: "plan", title: "Beds", artifactKind: "sheet" }) });
+    const { container } = render(
+      <ArtifactOpen.Provider value={{ projects: [], open, beside: vi.fn() }}>
+        <TurnSteps items={[write(), plan]} place="art-phone" />
+      </ArtifactOpen.Provider>,
+    );
+    expect(container.querySelectorAll("ul.artifact-rows > .list-row")).toHaveLength(2);
+    expect(container.querySelector(".artifact-step, img")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open here" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Beds, Sheet" }));
+    expect(open).toHaveBeenCalledWith("plan");
   });
 });

@@ -2770,8 +2770,8 @@ export const api = {
   deny: (id: number) =>
     post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/deny", { id }),
   setKill: (halted: boolean) => post<Status>("/api/kill", { halted }),
-  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more; `quote`, what it was said about. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
-  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean; quote?: { text: string; from: string } }) =>
+  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more; `quote`, what it was said about; `newChat`, that it was typed where no chat is open, so KOS runs no command about one. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
+  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean; newChat?: true; quote?: { text: string; from: string } }) =>
     post<{
       reply: string;
       /** KOS is halted, and ran nothing. */

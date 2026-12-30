@@ -8,6 +8,8 @@
  * runs.
  */
 
+import { commandIn } from "./commands.js";
+
 /** Where the line to KOS stands. `off`: the owner disconnected it. `elsewhere`: what answers at its address is not KOS. `refused`: something answers that KOS cannot talk to (another version, a pairing gone, not the owner's KOS). `silent`: a KOS that never answers a chat here. */
 export type ChatLink = "on" | "connecting" | "away" | "elsewhere" | "off" | "refused" | "unpaired" | "silent";
 export const CHAT_LINKS: readonly ChatLink[] = ["on", "connecting", "away", "elsewhere", "off", "refused", "unpaired", "silent"];
@@ -67,13 +69,9 @@ export function chatEmpty(link: ChatLink, said: boolean): ChatEmptyRow {
   return link === "on" ? { face, line: null, tone, asks: true } : { face, line: said ? null : (under ?? line), tone, asks: false };
 }
 
-/** The command that starts a new chat, and its short form, as KOS reads them: in any case. */
-export const NEW_CHAT_COMMANDS: readonly string[] = ["new", "n"];
-
 /** Whether words are the command that starts a new chat. Its answer is that chat, empty: what KOS says beside it is not drawn there. */
 export function startsChat(words: string): boolean {
-  const word = /^\s*\/(\S*)/.exec(words)?.[1];
-  return word !== undefined && NEW_CHAT_COMMANDS.includes(word.toLowerCase());
+  return commandIn(words)?.name === "new";
 }
 
 export interface ChatHeadState {

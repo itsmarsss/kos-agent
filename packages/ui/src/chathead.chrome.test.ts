@@ -248,7 +248,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
       await shoot(`dash-380-card-${as}`);
       await show("outside", 380, as);
       await press(".chat-head-open", 700);
-      expect(await value<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent.trim())`)).toEqual(["Rename", "Configure…", "Duplicate", "Hand off…", "Archive", "Delete"]);
+      expect(await value<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent.trim())`)).toEqual(["Rename", "Artifacts", "Configure…", "Duplicate", "Hand off…", "Archive", "Delete"]);
       expect(await value<string>(`document.querySelector(".kos-menu-facts").textContent`)).toMatch(/Started.*Last active/);
       await shoot(`dash-380-held-${as}`);
       await show("rest", 380, as);
@@ -276,15 +276,15 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
           await show(at, width, as);
           const type = width < 700 ? look.ask.finger : look.ask.size;
           expect(await value(read), `${name} at ${width}`).toEqual({ words: [...CHAT_ASKS.dashboard], sizes: CHAT_ASKS.dashboard.map(() => [look.ask.height, type, look.ask.tap, true]), face: look.face, asleep: false, over: 0, tops: width < 700 ? 3 : 1 });
-          if (route) {
+          if (route && width >= 700) {
             // Start keeps the field's right edge, on the choices' line or under it; and no chat is open, so none is drawn so.
             expect(await value(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return Math.round(r(".chats-welcome-field").right - r(".chats-welcome-actions > .btn").right); })()`), `Start at ${width}`).toBe(9);
-            expect(await value(`document.querySelectorAll(":is(.chats-item.is-active, .chats-list .list-row.is-open)").length`)).toBe(0);
           }
+          if (route) expect(await value(`document.querySelectorAll(":is(.chats-item.is-active, .chats-list .list-row.is-open)").length`)).toBe(0);
           await shoot(`dash-${width}-${name}-${as}`);
           await show({ ...at, down: true }, width, as);
           expect(await value(read), `${name} at ${width}, out of reach`).toMatchObject({ words: [], sizes: [], face: look.face, asleep: true, over: 0 });
-          expect(await value(`[document.querySelector(${width < 700 ? '".chat-head"' : '".chats-view-head"'}).innerText.includes("Can't reach KOS"), ...((box) => [box.placeholder, document.getElementById(box.getAttribute("aria-describedby")).textContent])(document.querySelector(".chats-view textarea, .chats-composer textarea"))]`)).toEqual([true, route ? "Start a chat…" : "Message KOS", "Can't reach KOS"]);
+          expect(await value(`[document.querySelector(${width < 700 ? '".chat-head"' : '".chats-view-head"'}).innerText.includes("Can't reach KOS"), ...((box) => [box.placeholder, document.getElementById(box.getAttribute("aria-describedby")).textContent])(document.querySelector(".chats-view textarea, .chats-composer textarea"))]`)).toEqual([true, route && width >= 700 ? "Start a chat…" : "Message KOS", "Can't reach KOS"]);
           await shoot(`dash-${width}-${name}-away-${as}`);
         }
     // In a narrow pane they wrap in it, whole: the smallest desk, and one a little wider, the list as it is and as wide as it goes.
@@ -313,6 +313,8 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     // A phone's are the kit's own rows, those a long press holds the menu of.
     const phone = rowsAs(".chats-sheet .list-row[data-row-hold]", ".list-row-title", ".list-row-time");
     const ages = ["6m", "1h", "3h", "2d"];
+    // One list there: KOS over the chats, the project at its own chat's time.
+    const all = ["2m", ...ages, "1w"];
     await show("rest", 1280);
     expect(await value(desk)).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.side.height, CHAT_ROW_LOOK.side.name, CHAT_ROW_LOOK.age.size]));
     for (const width of [380, 320])
@@ -321,9 +323,9 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
         await shoot(`dash-${width}-list-${as}`);
         await show("rest", width, as);
         await press(".chat-head-open");
-        expect(await value(phone)).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.finger.height, CHAT_ROW_LOOK.finger.name, CHAT_ROW_LOOK.age.finger]));
+        expect(await value(phone)).toEqual(all.map((a) => [a, CHAT_ROW_LOOK.finger.height, CHAT_ROW_LOOK.finger.name, CHAT_ROW_LOOK.age.finger]));
         // The page's own rows: one hairline between two, drawn from the words, and no box round them.
-        expect(await value(`[...document.querySelectorAll(".chats-sheet .list-row[data-row-hold]")].map((r) => getComputedStyle(r).borderTopWidth + " " + /gradient/.test(getComputedStyle(r).backgroundImage))`)).toEqual(["0px false", "0px true", "0px true", "0px true"]);
+        expect(await value(`[...document.querySelectorAll(".chats-sheet .list-row[data-row-hold]")].map((r) => getComputedStyle(r).borderTopWidth + " " + /gradient/.test(getComputedStyle(r).backgroundImage))`)).toEqual(all.map((_, i) => `0px ${i > 0}`));
         expect(await value(`getComputedStyle(document.querySelector(".chats-sheet .list-rows")).borderLeftWidth`)).toBe("0px");
       }
   }, 120_000);

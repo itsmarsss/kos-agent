@@ -162,10 +162,31 @@ describe("what New chat's page sends", () => {
     };
     await type("/New Trip");
     expect([made.mock.calls, sent.mock.calls]).toEqual([[["Trip"]], []]);
-    await type("/tools");
-    expect([made.mock.calls.length, sent.mock.calls.map(([words, to]) => [words, to])]).toEqual([1, [["/tools", "primary:owner"]]]);
+    await type("/status");
+    expect([made.mock.calls.length, sent.mock.calls.map(([words, to]) => [words, to])]).toEqual([1, [["/status", "primary:owner"]]]);
     await type("/etc/hosts is broken");
     expect([made.mock.calls.length, sent.mock.calls.at(-1)?.slice(0, 2)]).toEqual([2, ["/etc/hosts is broken", "c-new"]]);
+  });
+
+  it("takes /mode as its own, for the chat it makes, and refuses a command about a chat there is none of", async () => {
+    vi.spyOn(api, "newConversation").mockResolvedValue(chats[1]!);
+    const moded = vi.spyOn(api, "setChatMode").mockResolvedValue({} as never);
+    const sent = vi.spyOn(api, "message").mockReturnValue(new Promise(() => undefined));
+    stage(true);
+    const field = screen.getByPlaceholderText<HTMLTextAreaElement>("Start a chat…");
+    const start = async (words: string): Promise<void> => {
+      fireEvent.change(field, { target: { value: words } });
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Start" })));
+    };
+    await start("/clear");
+    expect([screen.getByText("Needs an open chat") !== null, field.value]).toEqual([true, "/clear"]);
+    await start("/mode auto");
+    expect([screen.queryByText("Needs an open chat"), field.value]).toEqual([null, ""]);
+    expect(within(screen.getByRole("group", { name: "Mode" })).getByRole("button").getAttribute("aria-pressed")).toBe("true");
+    expect([sent.mock.calls.length, moded.mock.calls.length]).toEqual([0, 0]);
+    await start("sort the photos");
+    await waitFor(() => expect(sent.mock.calls.map(([words, to]) => [words, to])).toEqual([["sort the photos", "c-new"]]));
+    expect(moded.mock.calls.map(([id, to]) => [id, to.mode])).toEqual([["c-new", "auto"]]);
   });
 
   it("keeps words that did not go with the chat made for them, though the owner is in another by then", async () => {
