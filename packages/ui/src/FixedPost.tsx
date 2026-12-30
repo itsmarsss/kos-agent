@@ -94,7 +94,7 @@ export function FixedPost({ jobId, stored, draft, onChange }: FixedPostProps): R
   const state = postState(draft);
   return (
     <>
-      <p className="hint cron-post-rule">Posts without asking, even after reading what guests wrote. Where others read, other words or another place ask first.</p>
+      <p className="hint cron-post-rule">Posts without asking, even after reading what guests wrote.</p>
       <Field label="Words">
         <textarea className="kos-input" rows={4} value={draft.text} placeholder={"**Daily {day}**\n{title} · {difficulty}\n{url}"} onChange={(e) => set({ text: e.target.value })} />
       </Field>

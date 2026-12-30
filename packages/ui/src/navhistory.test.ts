@@ -488,6 +488,29 @@ describe("an overlay opened as a step off another's entry is on its way", () => 
     vi.restoreAllMocks();
   });
 
+  it("gives up on a step after 5 s, and one that lands later opens the sheet again rather than lose the tab's place", async () => {
+    await link("#/schedule");
+    await link("#/schedule/31");
+    const sheet = pushLayer();
+    await settle();
+    const question = pushLayer(true);
+    await settle();
+    const real = history.back.bind(history);
+    vi.spyOn(history, "back").mockImplementationOnce(() => void setTimeout(real, 5600));
+    dropLayer(question);
+    dropLayer(sheet);
+    closeTo("#/schedule");
+    await new Promise((r) => setTimeout(r, 5300));
+    expect(window.location.hash).toBe("#/schedule");
+    await new Promise((r) => setTimeout(r, 600));
+    expect(window.location.hash).toBe("#/schedule/31");
+    // Nothing is stuck: its × goes to the list from there.
+    closeTo("#/schedule");
+    await settle();
+    expect(window.location.hash).toBe("#/schedule");
+    vi.restoreAllMocks();
+  }, 10_000);
+
   it("asks an open draft before an address typed is heard, and goes there once told to", async () => {
     await link("#/schedule/31");
     const start = position();
