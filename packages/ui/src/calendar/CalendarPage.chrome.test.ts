@@ -351,7 +351,7 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     await mouse("mouseReleased", (fri.l + fri.r) / 2, (fri.t + fri.b) / 2);
     await until(`document.querySelectorAll(".cal-week-day")[4].getAttribute("aria-pressed") === "true"`, "the day picked");
     await until(`!![...document.querySelectorAll(".list-rows-section")].find((g) => g.textContent.includes("Fri, Dec 4"))`, "the list from Friday");
-    expect(await value<boolean>(`[...document.querySelectorAll(".list-rows-section")].some((g) => g.textContent.includes("Thu, Dec 3"))`)).toBe(false);
+    expect(await value<boolean>(`[...document.querySelectorAll(".list-rows-section")].some((g) => /Thu, Dec 3(?!\\d)/.test(g.textContent))`)).toBe(false);
   }, 60_000);
 
   it("opens a list row's hover card from anywhere on the row where there is a pointer that hovers", async () => {
