@@ -1,5 +1,5 @@
 import { NOTHING_NEW, outlookEventUrl, stateOfRun, type State } from "@kos/shared";
-import { addDays, clockOf, daysBetween, daysOf, dayWords, foldWords, isFold, todayIn, wallOf, titleWords, type AccountProvider, type CalendarFeed, type CalendarItem, type CalendarSource } from "@kos/shared/calendar";
+import { addDays, clockOf, daysBetween, daysOf, dayWords, foldWords, isFold, todayIn, wallOf, titleWords, type AccountProvider, type CalendarFeed, type CalendarItem, type CalendarSource, type Day } from "@kos/shared/calendar";
 
 import type { CalendarScope } from "../api.js";
 
@@ -58,6 +58,13 @@ export function whenWords(item: CalendarItem, zone: string, withDay = false): st
   // A moment, or a span shorter than the clock reads (a run of 40 seconds), is one time: never "1:07 AM to 1:07 AM".
   if (end <= start || (sameDay && clockOf(end, zone) === from)) return `${lead}${from}`;
   return sameDay ? `${lead}${from} to ${clockOf(end, zone)}` : `${lead}${from} to ${dayWords(endDay)}, ${clockOf(end, zone)}`;
+}
+
+/** When it starts, as a phone's row ends: the clock, and for another day (`withDay`) its weekday before it, or its date a week on, where the weekday would read as today's. */
+export function startWords(item: CalendarItem, zone: string, today: Day, withDay = false): string {
+  const { first } = daysOf(item, zone);
+  const day = withDay ? dayWords(first, daysBetween(today, first) < 7 ? "weekday" : "short") : "";
+  return [day, item.allDay ? (withDay ? "" : "All day") : clockOf(Date.parse(item.start), zone)].filter(Boolean).join(" ");
 }
 
 export type WorkKind = "blob" | "project" | "chat";

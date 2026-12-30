@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { HomeLayout, HomePanel, PanelKind } from "@kos/shared";
 
 import { AnimatePresence, m } from "motion/react";
-import { Unconfirmed, ChartLoading, ease, EmptyState, PageBar, RowsLoading, Skeleton, Waiting } from "@kos/kit";
+import { Unconfirmed, ChartLoading, ease, EmptyState, IconButton, NavIcon, PageBar, RowsLoading, Skeleton, useSheetMode, Waiting } from "@kos/kit";
 
 import { api, type FailingJob, type HomeData } from "./api.js";
 import { HomeStrip } from "./calendar/HomeStrip.js";
 import { HomeGrid } from "./HomeGrid.js";
-import { Panel } from "./HomePanels.js";
+import { Panel, panelQuiet } from "./HomePanels.js";
 import { peek, useResource } from "./resource.js";
 
 /** The Overview's read, as the dashboard keeps it between visits. */
@@ -101,6 +101,7 @@ export function HomePage({
   const data = home.data ?? null;
   const [layout, setLayout] = useState<HomeLayout | null>(() => peek<HomeData>(HOME_KEY)?.layout ?? null);
   const [editing, setEditing] = useState(false);
+  const phone = useSheetMode();
   const [saveError, setSaveError] = useState<string | null>(null);
   /**
    * Arrangements in flight: a panel being carried, and saves not yet
@@ -183,6 +184,9 @@ export function HomePage({
     );
   }
 
+  const unread = home.error !== undefined;
+  // A phone's one column has only what says something; Arrange has them all.
+  const drawn = phone && !editing ? layout.panels.filter((p) => !panelQuiet(p, data, unread)) : layout.panels;
   const used = new Set(layout.panels.map((p) => p.kind));
 
   return (
@@ -190,7 +194,11 @@ export function HomePage({
       <PageBar
         title="Overview"
         actions={
-          <button
+          phone && !editing ? (
+            <IconButton label="Arrange" onClick={() => setEditing(true)}>
+              <NavIcon name="home" />
+            </IconButton>
+          ) : <button
             type="button"
             className={`btn ${editing ? "btn--primary" : ""}`}
             onClick={() => setEditing((v) => !v)}
@@ -208,9 +216,9 @@ export function HomePage({
 
       <HomeStrip />
 
-      {layout.panels.length === 0 && (
+      {drawn.length === 0 && (
         <EmptyState
-          title="Nothing here"
+          title={layout.panels.length === 0 ? "Nothing here" : "All quiet"}
           action={
             <button type="button" className="btn btn--sm" onClick={() => setEditing(true)}>
               Arrange
@@ -222,7 +230,8 @@ export function HomePage({
       {/* Drawn from what was kept, the panels wait for KOS's answer before anything on them decides. */}
       <Unconfirmed when={home.stale} failed={home.error !== undefined} onRetry={home.reload}>
         <HomeGrid
-          panels={layout.panels}
+          panels={drawn}
+          still={phone}
           editing={editing}
           onChange={arrange}
           onRemove={remove}
@@ -230,6 +239,7 @@ export function HomePage({
             <Panel
               panel={panel}
               data={data}
+              unread={unread}
               editing={editing}
               onChange={(change) => update(panel.id, change)}
               onOpenChat={onOpenChat}

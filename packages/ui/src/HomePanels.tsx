@@ -1,15 +1,16 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { HomePanel } from "@kos/shared";
 import { errorWords, momentWords, SERIES_TOKENS, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
 import { CloseIcon, ease, EmptyState, Face, GroupHead, heldItems, IconButton, moodOf, RefChip, rise, Row, RowGroup, StatusDot, useHeldMenu, useSheetMode, useUnconfirmed, When } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
-import type { AgentInfo, FailingJob, HomeData, ModelSpend, RunRecord } from "./api.js";
+import type { AgentInfo, FailingJob, HomeData, ModelSpend, ModuleInfo, RunRecord } from "./api.js";
 import { dayLabel, hourLabel, padHours } from "./chartdata.js";
 import { runKind } from "./runview.js";
 import { Bars, DayLine, ProjectMap, Share, Ticks, type SeriesSlot, type Slice, type Tick } from "./charts.js";
 import { PendingAsk } from "./PendingAsk.js";
+import { goTo } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { ActivityDot, buildDot, fixLabel } from "./StatusDot.js";
 import { jobTitle } from "./schedulewords.js";
@@ -102,12 +103,125 @@ function modelShares(models: ModelSpend[]): Slice[] {
   ];
 }
 
+/** A line of a panel's list: what it is, what it is about in a quieter tone, and at its end when or how it stands. */
+interface PanelLine {
+  id: string;
+  title: string;
+  about?: ReactNode;
+  /** Its state's dot, or its blob's face. */
+  mark?: ReactElement;
+  /** A face on a phone's row, at a face's size there. */
+  face?: ReactElement;
+  side: ReactNode;
+  href?: string;
+  open?: () => void;
+  failed?: boolean;
+}
+
+/** A panel's list: small lines in a desk's card, the kit's rows on a phone, where a finger presses them. */
+function PanelLines({ label, lines, phone }: { label: string; lines: readonly PanelLine[]; phone: boolean }): ReactElement {
+  if (phone)
+    return (
+      <RowGroup label={label}>
+        {lines.map((l) => (
+          <Row
+            key={l.id}
+            id={l.id}
+            size="one"
+            title={
+              <span className={`list-row-title-text${l.failed ? " panel-line-failed" : ""}`}>
+                {!l.face && l.mark}
+                {l.title}
+                {l.about && <span className="panel-row-project"> {l.about}</span>}
+              </span>
+            }
+            {...(l.face ? { lead: l.face, bareLead: true } : {})}
+            time={l.side}
+            {...(l.href !== undefined ? { href: l.href, onOpen: () => goTo(l.href!) } : l.open ? { onOpen: l.open } : {})}
+          />
+        ))}
+      </RowGroup>
+    );
+  return (
+    <ul className="panel-list">
+      {lines.map((l) => {
+        const words = (
+          <>
+            {l.mark}
+            <span className="panel-row-main">
+              {l.title}
+              {l.about && <span className="panel-row-project"> {l.about}</span>}
+            </span>
+            <span className="panel-row-side">{l.side}</span>
+          </>
+        );
+        return (
+          <li key={l.id}>
+            {l.href !== undefined ? (
+              <a className="panel-row panel-row--agent" href={l.href}>
+                {words}
+              </a>
+            ) : l.open ? (
+              <button type="button" className="panel-row" onClick={l.open}>
+                {words}
+              </button>
+            ) : (
+              <span className={`panel-row${l.failed ? " is-error" : ""}`}>{words}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * Whether a panel has nothing to say now: a phone's Overview, one column,
+ * leaves it out until it has (a desk's grid keeps its card, and Arrange
+ * keeps it everywhere). What failed is never left out while anything did, or
+ * while it is not known (`unread`: the last read failed).
+ */
+export function panelQuiet(panel: HomePanel, data: HomeData, unread: boolean): boolean {
+  switch (panel.kind) {
+    case "approvals":
+      return data.approvals.length === 0 && data.memory.decisions === 0;
+    case "agents":
+      return !data.agents.some((b) => b.status === "running" || b.status === "waiting");
+    case "standing":
+      return (data.standing ?? []).length === 0;
+    case "failures":
+      return !unread && data.health.failing.length === 0 && data.health.recent.errors === 0 && !padHours(data.pulse, 24).some((h) => h.errors > 0);
+    case "pulse":
+      return !padHours(data.pulse, 24).some((h) => h.calls > 0);
+    case "activity":
+      return data.activity.length === 0;
+    case "projects":
+      return !data.projects.some((p) => p.status === "active");
+    case "chats":
+      return data.chats.length === 0;
+    case "schedule":
+      return !data.crons.some((c) => c.enabled);
+    case "spend":
+      return data.spend.models.length === 0;
+    case "modules":
+      return data.modules.modules.length === 0;
+    case "note":
+      return !panel.text;
+    // A desk's picture: a phone draws none (styles.css).
+    case "map":
+      return true;
+    default:
+      return false;
+  }
+}
+
 /** How many asks a phone's Overview draws whole before "N more". */
 const PHONE_ASKS = 2;
 
 export function Panel({
   panel,
   data,
+  unread = false,
   editing,
   onChange,
   onOpenChat,
@@ -120,6 +234,8 @@ export function Panel({
 }: {
   panel: HomePanel;
   data: HomeData;
+  /** The last read failed: what is drawn is from before it. */
+  unread?: boolean;
   editing: boolean;
   onChange: (change: Partial<HomePanel>) => void;
   onOpenChat: (id: string) => void;
@@ -197,27 +313,17 @@ export function Panel({
           ) : live.length === 0 ? (
             <EmptyState variant="inline">Nothing running now.</EmptyState>
           ) : (
-            <ul className="panel-list">
-              {live.slice(0, limit).map((b) => (
-                <li key={b.id}>
-                  <button
-                    type="button"
-                    className="panel-row"
-                    onClick={() => onGo("builds")}
-                  >
-                    <StatusDot state={buildDot(b.status)} label={b.status} />
-                    <span className="panel-row-main">{b.dir}</span>
-                    <span className="panel-row-side">
-                      {b.quietFor
-                        ? "quiet"
-                        : b.status === "waiting"
-                          ? "waiting on you"
-                          : "working"}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <PanelLines
+              label={title ?? "Builds"}
+              phone={phone}
+              lines={live.slice(0, limit).map((b) => ({
+                id: String(b.id),
+                title: b.dir,
+                mark: <StatusDot state={buildDot(b.status)} label={b.status} />,
+                side: b.quietFor ? "quiet" : b.status === "waiting" ? "waiting on you" : "working",
+                open: () => onGo("builds"),
+              }))}
+            />
           )}
         </div>
       );
@@ -232,23 +338,15 @@ export function Panel({
           {rows.length === 0 ? (
             <EmptyState variant="inline">No blobs yet.</EmptyState>
           ) : (
-            <ul className="panel-list">
-              {rows.slice(0, limit).map((a) => {
-                const paused = Boolean(a.job && !a.job.enabled);
-                return (
-                  <li key={a.name}>
-                    <a className="panel-row panel-row--agent" href={hrefFor({ name: "blobs", blob: a.name })}>
-                      <Face seed={a.name} look={a.face ?? {}} size={18} mood={moodOf(a.thread?.activity, { paused })} />
-                      <span className="panel-row-main">
-                        {titleOf(a.name)}
-                        <span className="panel-row-project"> {a.description}</span>
-                      </span>
-                      <span className="panel-row-side">{agentSide(a)}</span>
-                    </a>
-                  </li>
-                );
+            <PanelLines
+              label={title ?? "Blobs"}
+              phone={phone}
+              lines={rows.slice(0, limit).map((a) => {
+                const face = (size: number): ReactElement => <Face seed={a.name} look={a.face ?? {}} size={size} mood={moodOf(a.thread?.activity, { paused: Boolean(a.job && !a.job.enabled) })} />;
+                // A phone's row is its name's: what it does is on its own page.
+                return { id: a.name, title: titleOf(a.name), ...(phone ? { face: face(28) } : { mark: face(18), about: a.description }), side: agentSide(a), href: hrefFor({ name: "blobs", blob: a.name }) };
               })}
-            </ul>
+            />
           )}
         </div>
       );
@@ -274,7 +372,9 @@ export function Panel({
           />
           {rows.length === 0 ? (
             <EmptyState variant="inline">
-              {report.recent.total === 0 && steps === 0
+              {phone && unread
+                ? "Could not be read."
+                : report.recent.total === 0 && steps === 0
                 ? "Nothing has run yet."
                 : stepsFailed > 0 || report.recent.errors > 0
                   ? "Nothing failing now."
@@ -358,16 +458,14 @@ export function Panel({
           {rows.length === 0 ? (
             <EmptyState variant="inline">Nothing yet.</EmptyState>
           ) : (
-            <ul className="panel-list">
-              {rows.map((t) => (
-                <li key={t.id}>
-                  <span className={`panel-row ${t.isError ? "is-error" : ""}`}>
-                    <StepRow tool={t.tool} args={t.args} />
-                    <span className="panel-row-side"><When at={t.createdAt} /></span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <PanelLines
+              label={title ?? "Activity"}
+              phone={phone}
+              lines={rows.map((t) => {
+                const line = stepLine(t.tool, t.args);
+                return { id: String(t.id), title: line.title, about: line.detail, side: <When at={t.createdAt} />, failed: t.isError };
+              })}
+            />
           )}
         </div>
       );
@@ -405,29 +503,21 @@ export function Panel({
           {rows.length === 0 ? (
             <EmptyState variant="inline">No conversations yet.</EmptyState>
           ) : (
-            <ul className="panel-list">
-              {rows.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    className="panel-row"
-                    onClick={() => onOpenChat(c.id)}
-                  >
-                    <span className="panel-row-main">{c.title}</span>
-                    <span className="panel-row-side">
-                      <ActivityDot activity={c.activity} error={c.lastError} quiet />
-                      {c.activity === "working"
-                        ? "working"
-                        : c.activity === "needs-you"
-                          ? "needs you"
-                          : c.activity === "error"
-                            ? "failed"
-                            : <When at={c.updatedAt} />}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <PanelLines
+              label={title ?? "Chats"}
+              phone={phone}
+              lines={rows.map((c) => ({
+                id: c.id,
+                title: c.title,
+                side: (
+                  <>
+                    <ActivityDot activity={c.activity} error={c.lastError} quiet />
+                    {c.activity === "working" ? "working" : c.activity === "needs-you" ? "needs you" : c.activity === "error" ? "failed" : <When at={c.updatedAt} />}
+                  </>
+                ),
+                open: () => onOpenChat(c.id),
+              }))}
+            />
           )}
         </div>
       );
@@ -446,23 +536,16 @@ export function Panel({
           ) : (
             <>
               <DayLine runs={data.upcoming} />
-              <ul className="panel-list">
-                {rows.map((c) => (
-                  <li key={c.id}>
-                    <span className="panel-row">
-                      <span className="panel-row-main">
-                        {jobTitle(c.name)}
-                        {c.projectSlug && (
-                          <span className="panel-row-project"> {data.projects.find((p) => p.slug === c.projectSlug)?.name ?? c.projectSlug}</span>
-                        )}
-                      </span>
-                      <span className="panel-row-side">
-                        {next.has(c.id) ? <When at={next.get(c.id)!} say="moment" /> : scheduleWords(c.schedule)}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <PanelLines
+                label={title ?? "Schedule"}
+                phone={phone}
+                lines={rows.map((c) => ({
+                  id: String(c.id),
+                  title: jobTitle(c.name),
+                  about: c.projectSlug && (data.projects.find((p) => p.slug === c.projectSlug)?.name ?? c.projectSlug),
+                  side: next.has(c.id) ? <When at={next.get(c.id)!} say="moment" /> : scheduleWords(c.schedule),
+                }))}
+              />
             </>
           )}
         </div>
@@ -567,27 +650,14 @@ export function Panel({
           {mods.length === 0 ? (
             <EmptyState variant="inline">{`No workspace modules. Built in: ${builtinsOn.map((b) => b.name).join(", ") || "none"}.`}</EmptyState>
           ) : (
-            <ul className="panel-list">
-              {mods.slice(0, limit).map((mod) => (
-                <li key={mod.name}>
-                  <span className={`panel-row${mod.enabled && mod.error ? " is-error" : ""}`}>
-                    <StatusDot state={mod.blueprint ? "needs-you" : !mod.enabled ? "off" : mod.error ? "error" : mod.connected ? "on" : "needs-you"} label={mod.blueprint ? "blueprint" : !mod.enabled ? "off" : mod.error ? "failing" : mod.connected ? "connected" : "starting"} />
-                    <span className="panel-row-main">{mod.name}</span>
-                    <span className="panel-row-side">
-                      {mod.blueprint
-                        ? `blueprint · ${mod.blueprint.instances.length} ${mod.blueprint.instances.length === 1 ? "instance" : "instances"}`
-                        : !mod.enabled
-                          ? "off"
-                          : mod.error
-                            ? "not connected"
-                            : mod.tools
-                              ? `${mod.tools.length} tools`
-                              : "starting"}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <PanelLines
+              label={title ?? "Modules"}
+              phone={phone}
+              lines={mods.slice(0, limit).map((mod) => {
+                const state = moduleState(mod);
+                return { id: mod.name, title: mod.name, mark: <StatusDot state={state.dot} label={state.label} />, side: state.side, failed: Boolean(mod.enabled && mod.error) };
+              })}
+            />
           )}
         </div>
       );
@@ -622,7 +692,6 @@ export function Panel({
   }
 }
 
-/** A step in a panel's row: what it did, then what to in a quieter tone. */
 /**
  * The Failed card's rows, the kit's: the name over the reason opens the
  * job; at the row's end how long, then the one thing to do, on the card's
@@ -645,6 +714,7 @@ function FailureRows({
   onDismissFailure: (key: string) => void;
   onOpenChat: (id: string) => void;
 }): ReactElement {
+  const phone = useSheetMode();
   // Rows kept from an earlier visit wait for KOS's answer before one is dismissed or looked into.
   const unconfirmed = useUnconfirmed();
   const name = (f: FailingJob): string => (f.key.startsWith("cron:") ? jobTitle(f.label) : f.label);
@@ -660,7 +730,7 @@ function FailureRows({
   });
   return (
     <>
-      <RowGroup bare label={label}>
+      <RowGroup bare={!phone} label={label}>
         {rows.map((f) => (
           <Row
             key={f.key}
@@ -708,12 +778,10 @@ function FailureRows({
   );
 }
 
-function StepRow({ tool, args }: { tool: string; args: unknown }): ReactElement {
-  const line = stepLine(tool, args);
-  return (
-    <span className="panel-row-main">
-      {line.title}
-      {line.detail && <span className="panel-row-project"> {line.detail}</span>}
-    </span>
-  );
+/** How a module stands: its dot, the dot's word, and the row's. */
+function moduleState(mod: ModuleInfo): { dot: "needs-you" | "off" | "error" | "on"; label: string; side: string } {
+  if (mod.blueprint) return { dot: "needs-you", label: "blueprint", side: `blueprint · ${mod.blueprint.instances.length} ${mod.blueprint.instances.length === 1 ? "instance" : "instances"}` };
+  if (!mod.enabled) return { dot: "off", label: "off", side: "off" };
+  if (mod.error) return { dot: "error", label: "failing", side: "not connected" };
+  return { dot: mod.connected ? "on" : "needs-you", label: mod.connected ? "connected" : "starting", side: mod.tools ? `${mod.tools.length} tools` : "starting" };
 }
