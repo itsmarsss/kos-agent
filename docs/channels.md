@@ -508,8 +508,8 @@ told again only after a call on that model went through. A run that met
 the account's limit before it did anything is owed one run once it is over, at
 the reset or at the first call that goes through, one after another
 (`cron/scheduler.ts`). Its own next time takes its place if that comes first;
-a schedule every few hours just goes on, and one paused, edited or run since is
-owed none. Runs says "Waiting for the usage limit" meanwhile.
+one whose next time is within three hours of the reset just goes on, and one
+paused, edited or run since is owed none. Runs says "Waiting for the usage limit" meanwhile.
 
 ## Where a message goes
 

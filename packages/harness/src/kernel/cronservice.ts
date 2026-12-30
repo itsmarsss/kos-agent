@@ -150,7 +150,12 @@ export class CronService {
     this.pruneHealth();
   }
 
-  /** A call on the account went through: runs owed with no reset named may start. */
+  /** A run of the job is about to make a call. */
+  acted(id: number): void {
+    this.scheduler?.acted(id);
+  }
+
+  /** A call on the account went through: runs owed may start. */
   limitLifted(): void {
     this.scheduler?.limitLifted();
   }
@@ -352,7 +357,7 @@ export class CronService {
       else if (work && endedWell(result)) this.deps.crons.setLooks(job.id, { things: look.after(work, Date.now()) });
     }
     const limit = this.limitMet(result);
-    const owed = limit !== null && scheduled && this.scheduler?.owes(job) === true;
+    const owed = limit !== null && scheduled && this.scheduler?.owes(job, limit.until) === true;
     this.deps.runs.finish(runId, outcome.status, owed ? `${LIMIT_WAITING}${limit.until === undefined ? "" : `, ${noticeMoment(limit.until, Date.now(), this.deps.timezone())}`}` : limit ? LIMIT_MET : outcome.error);
     // The model was out of reach: the machine's state, not the job's. It is tried again, and health hears nothing.
     const unreachable = cronDeferred(result);

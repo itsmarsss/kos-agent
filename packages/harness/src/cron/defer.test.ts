@@ -215,6 +215,8 @@ describe("a run owed for a usage limit", () => {
   let store: CronStore;
   let ran: { name: string; at: string }[];
   let limited: boolean;
+  let dropped: boolean;
+  let during: (id: number) => Promise<void>;
   let until: number | undefined;
   let gone: number[];
   let sched: CronScheduler;
@@ -224,9 +226,10 @@ describe("a run owed for a usage limit", () => {
       store,
       async (j) => {
         ran.push({ name: j.name, at: new Date().toISOString().slice(5, 16) });
-        return limited ? "limit" : "ran";
+        await during(j.id);
+        return dropped ? "dropped" : limited ? "limit" : "ran";
       },
-      { timezone: () => "UTC", catchUpGapMs: 5_000, ready: async () => null, deferredBy: (r) => (r === "limit" ? "the limit" : null), limitOf: (r) => (r === "limit" ? { ...(until === undefined ? {} : { until }) } : null), onLetGo: (id) => gone.push(id), ...options },
+      { timezone: () => "UTC", catchUpGapMs: 5_000, ready: async () => null, deferredBy: (r) => (r === "ran" ? null : String(r)), limitOf: (r) => (r === "limit" ? { ...(until === undefined ? {} : { until }) } : null), onLetGo: (id) => gone.push(id), ...options },
     );
     sched.start();
     sched.catchUp();
@@ -243,6 +246,8 @@ describe("a run owed for a usage limit", () => {
     ran = [];
     gone = [];
     limited = true;
+    dropped = false;
+    during = async () => undefined;
     until = at("2026-12-01T18:00:00Z");
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], now: START });
   });
@@ -323,6 +328,64 @@ describe("a run owed for a usage limit", () => {
     expect(runsOf("brief").slice(4)).toEqual(["12-04T09:00", "12-05T09:00"]);
   });
 
+  it("stays owed when the connection drops as it runs, tried again in an hour", async () => {
+    make("brief", "0 9 * * *");
+    open();
+    await goTo("2026-12-01T17:59:00Z");
+    limited = false;
+    dropped = true;
+    await goTo("2026-12-01T18:55:00Z");
+    expect(ran).toHaveLength(2);
+    dropped = false;
+    await goTo("2026-12-01T20:00:00Z");
+    expect(ran).toHaveLength(3);
+    expect(sched.owedRuns()).toEqual([]);
+  });
+
+  it("ends early when a call goes through before the reset", async () => {
+    make("brief", "0 9 * * *");
+    open();
+    await goTo("2026-12-01T11:00:00Z");
+    limited = false;
+    sched.limitLifted();
+    await vi.advanceTimersByTimeAsync(3 * MINUTE_MS);
+    expect(ran).toHaveLength(2);
+    await goTo("2026-12-01T20:00:00Z");
+    expect(ran).toHaveLength(2);
+  });
+
+  it("goes by how soon its next time is after the reset: a job at 9 and 10 is owed one", async () => {
+    make("twice", "0 9,10 * * *");
+    make("soon", "0 9,20 * * *");
+    open();
+    await goTo("2026-12-01T12:00:00Z");
+    expect(runsOf("twice")).toHaveLength(2);
+    expect(sched.owedRuns()).toHaveLength(1);
+    limited = false;
+    await goTo("2026-12-01T19:00:00Z");
+    expect(runsOf("twice")).toHaveLength(3);
+    expect(runsOf("soon")).toHaveLength(1);
+  });
+
+  it.each([[false, 1], [true, 0]] as const)("cut by a restart, having made a call %s, runs %i more", async (calls, more) => {
+    const id = make("brief", "0 9 * * *");
+    open();
+    await goTo("2026-12-01T17:59:00Z");
+    limited = false;
+    during = async (job) => {
+      if (calls) sched.acted(job);
+      await new Promise(() => undefined);
+    };
+    await goTo("2026-12-01T18:05:00Z");
+    expect(ran).toHaveLength(2);
+    sched.stop();
+    during = async () => undefined;
+    open({ catchUpLimitHours: () => 3 });
+    await goTo("2026-12-01T20:00:00Z");
+    expect(ran).toHaveLength(2 + more);
+    expect(store.owed(id)).toBeUndefined();
+  });
+
   it("owes nothing to a schedule every few hours, or where nothing is caught up", async () => {
     make("often", "0 */3 * * *");
     make("brief", "0 9 * * *");
@@ -337,24 +400,25 @@ describe("a run owed for a usage limit", () => {
     expect(sched.owedRuns()).toEqual([]);
   });
 
-  it("owes nothing to a job paused, edited, deleted or run by hand since", async () => {
-    const [paused, edited, deleted, byHand] = ["paused", "edited", "deleted", "byHand"].map((name) => make(name, "0 9 * * *")) as [number, number, number, number];
+  it("owes nothing to a job paused, edited, deleted or run by hand since, and keeps it for one renamed", async () => {
+    const [paused, edited, deleted, byHand, renamed] = ["paused", "edited", "deleted", "byHand", "renamed"].map((name) => make(name, "0 9 * * *")) as [number, number, number, number, number];
     open();
     await goTo("2026-12-01T10:00:00Z");
-    expect(sched.owedRuns()).toHaveLength(4);
+    expect(sched.owedRuns()).toHaveLength(5);
     limited = false;
     store.setEnabled(paused, false);
     sched.reload();
     store.setEnabled(paused, true);
-    store.rename(edited, "renamed");
+    store.rename(renamed, "another");
+    store.update(edited, { name: "edited", schedule: "0 9 * * *", type: "self_prompt", prompt: "something else" });
     store.delete(deleted);
     sched.reload();
     await sched.fire(store.get(byHand)!);
-    expect(sched.owedRuns()).toEqual([]);
+    expect(sched.owedRuns()).toEqual([renamed]);
     ran = [];
     await goTo("2026-12-01T20:00:00Z");
-    expect(ran).toEqual([]);
-    expect([...gone].sort()).toEqual([paused, edited, deleted, byHand].sort());
+    expect(ran.map((r) => r.name)).toEqual(["another"]);
+    expect([...gone].sort()).toEqual([paused, edited, deleted, byHand, renamed].sort());
   });
 
   it("keeps a one-off, never run before, and what is owed over a restart", async () => {

@@ -46,8 +46,8 @@ const YEAR_TURN_MS = 180 * 24 * HOUR_MS;
 /**
  * The usage limit of the whole account an error says was reached, and when
  * it is over where that can be read: null for any other error, and for a
- * limit another model may not have. A time just past is none: the limit is
- * about to lift.
+ * limit another model may not have. A time just past is an hour from now, as
+ * the limit lifts late.
  */
 export function accountLimit(error: string, now: number, timezone: string): { until?: number } | null {
   const limit = usageLimit(error, timezone);
@@ -62,5 +62,6 @@ export function accountLimit(error: string, now: number, timezone: string): { un
   if (month && now - until > YEAR_TURN_MS) until = instantOf({ year: today.year + 1, month: months, day: Number(day), ...time }, zone);
   // A clock time well past is tomorrow's.
   if (!month && now - until >= HOUR_MS) until = instantOf({ ...addDays(today, 1), ...time }, zone);
-  return until > now ? { until } : {};
+  if (until > now) return { until };
+  return now - until < HOUR_MS ? { until: now + HOUR_MS } : {};
 }

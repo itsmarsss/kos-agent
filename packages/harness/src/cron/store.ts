@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { isReadOnlyQuery } from "@kos/shared";
 
 import { keptScope } from "../agent/toolscope.js";
@@ -17,10 +19,15 @@ import type {
 export interface LimitHold {
   /** When the limit resets, or was seen to be over. */
   until?: number;
-  /** With no reset named: no call before this ends the wait, so a limit met again is not tried over and over. */
+  /** No call before this ends the wait, so a limit met again is not tried over and over. */
   notBefore: number;
-  /** The job as it was: one edited or paused since is owed nothing. */
-  updatedAt: number;
+  /** The job as it was: one edited since is owed nothing. */
+  shape: string;
+}
+
+/** What a job does and when, as one short word: the same after a new name, not after an edit. */
+export function shapeOf({ schedule, type, query, condition, actions, prompt, projectSlug, task, agent, toolAllow, postTemplate, check }: CronJob): string {
+  return createHash("sha256").update(JSON.stringify([schedule, type, query, condition, actions, prompt, projectSlug, task, agent, toolAllow, postTemplate ?? null, check ?? null])).digest("hex").slice(0, 16);
 }
 
 /** A run owed when the usage limit it met is over. */

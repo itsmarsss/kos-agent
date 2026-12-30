@@ -2,7 +2,7 @@ import cron, { type ScheduledTask } from "node-cron";
 
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { lastOccurrence, shortestGap } from "./occurrence.js";
-import type { CronStore, LimitHold } from "./store.js";
+import { type CronStore, type LimitHold, shapeOf } from "./store.js";
 import type { CronJob } from "./types.js";
 
 /** Shared halt flag. When halted, no cron or self-prompt fires. */
@@ -71,7 +71,7 @@ export interface SchedulerOptions {
 
 /** How long a usage limit is waited for. */
 export interface LimitWait {
-  /** When the engine says it resets; without it, the first call that goes through ends the wait. */
+  /** When the engine says it resets; a call that goes through ends the wait too. */
   until?: number;
 }
 
@@ -86,8 +86,8 @@ const DEFAULT_RETRY_EVERY_MS = 60_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
-/** A schedule this frequent goes on with its next time after a usage limit, and is owed no run. */
-const FREQUENT_MS = 3 * HOUR_MS;
+/** A schedule whose next time is this soon after a usage limit is over goes on with that, and is owed no run. */
+const SOON_MS = 3 * HOUR_MS;
 /** How long after a reset an owed run starts, as clocks differ. */
 const AFTER_RESET_MS = MINUTE_MS;
 /** Runs looked ahead at to read a schedule's period. */
@@ -298,7 +298,7 @@ export class CronScheduler {
     this.catching = this.catching.then(async () => {
       // As it is now, not as it was when queued: turned off, or run by its own tick while this waited.
       const current = this.store.get(id);
-      const due = current?.enabled === true && (current.lastRunAt ?? 0) < missedAt && (!limit || current.updatedAt === limit.updatedAt);
+      const due = current?.enabled === true && (current.lastRunAt ?? 0) < missedAt && (!limit || shapeOf(current) === limit.shape);
       if (limit && due && (this.options.killSwitch?.halted || this.rateLimited())) {
         // Not its turn yet: still owed.
         this.queued.delete(id);
@@ -349,26 +349,37 @@ export class CronScheduler {
       this.defer(job, slot, false);
       return { fired: false, reason: "deferred", error: wait };
     }
-    // This run is the one that was owed, or takes its place.
-    this.letGo(job.id);
+    // This run is the one that was owed, or takes its place. Kept until it acts or ends, so a restart in the middle neither loses nor doubles it.
+    if (this.deferred.get(job.id)?.limit) this.deferred.delete(job.id);
+    if (this.store.owed(job.id)) this.options.onLetGo?.(job.id);
     const outcome = await this.fire(job, true);
-    if (outcome.fired && outcome.deferred) {
-      const met = this.options.limitOf?.(outcome.result);
-      if (!met) this.defer(job, slot, retry);
-      else if (this.owes(job)) this.owe(job.id, slot, { ...met, notBefore: this.now() + (limit ? HOUR_MS : 0), updatedAt: job.updatedAt });
-    } else if (limit && !outcome.fired && outcome.reason !== "error") this.owe(job.id, slot, limit);
+    const met = outcome.fired && outcome.deferred ? this.options.limitOf?.(outcome.result) : undefined;
+    const later = this.now() + HOUR_MS;
+    if (met && this.owes(job, met.until)) this.owe(job.id, slot, { ...met, notBefore: limit ? later : this.now(), shape: shapeOf(job) });
+    // It met something else on the way: still owed, tried again in an hour.
+    else if (limit && outcome.fired && outcome.deferred && !met) this.owe(job.id, slot, { ...limit, until: later, notBefore: later });
+    else if (limit && !outcome.fired && outcome.reason !== "error") this.owe(job.id, slot, limit);
+    else {
+      this.store.setOwed(job.id, null);
+      if (outcome.fired && outcome.deferred && !met) this.defer(job, slot, retry);
+    }
     return outcome;
   }
 
   /**
    * Whether a run of this job that met the account's usage limit is owed
-   * one when the limit is over: not a schedule that comes round every few
-   * hours anyway, nor where the owner never catches up.
+   * one when the limit is over: not where its own next time comes soon
+   * after that, nor where the owner never catches up.
    */
-  owes(job: CronJob): boolean {
+  owes(job: CronJob, over: number = this.now()): boolean {
     const task = this.tasks.get(job.id);
     if (!task || (this.options.catchUpLimitHours?.() ?? DEFAULT_CATCH_UP_LIMIT_HOURS) === 0) return false;
-    return shortestGap(task.getNextRuns(PERIOD_RUNS).map((d) => d.getTime()), this.timezone()) > FREQUENT_MS;
+    return lastOccurrence(task, job.schedule, this.timezone(), over + SOON_MS, over) === null;
+  }
+
+  /** A run of the job is about to make a call: what it was owed is this run, whatever comes of it. */
+  acted(id: number): void {
+    if (this.store.owed(id)) this.letGo(id);
   }
 
   /** Runs owed for a usage limit, by job id. */
@@ -376,17 +387,17 @@ export class CronScheduler {
     return [...this.deferred.entries()].filter(([id, held]) => held.limit && this.stands(this.store.get(id), held.slot, held.limit)).map(([id]) => id);
   }
 
-  /** A call went through: the limit is over for the runs owed with no reset named. */
+  /** A call went through: the limit is over for the runs owed, before the reset named too. */
   limitLifted(): void {
     const now = this.now();
     for (const [id, { slot, limit }] of [...this.deferred.entries()]) {
-      if (limit && limit.until === undefined && now >= limit.notBefore) this.owe(id, slot, { ...limit, until: now });
+      if (limit && now >= limit.notBefore && (limit.until === undefined || now < limit.until)) this.owe(id, slot, { ...limit, until: now });
     }
   }
 
   /** Whether an owed run is still to be run: the job on, as it was, and not run since. */
   private stands(job: CronJob | undefined, slot: number, limit: LimitHold): boolean {
-    return job?.enabled === true && job.updatedAt === limit.updatedAt && (job.lastRunAt ?? 0) < slot;
+    return job?.enabled === true && shapeOf(job) === limit.shape && (job.lastRunAt ?? 0) < slot;
   }
 
   /** Keep a run owed, across a restart too. One per job, the latest. */
@@ -408,7 +419,7 @@ export class CronScheduler {
   private checkOwed(): void {
     for (const id of new Set([...this.deferred.keys(), ...this.store.list().map((job) => job.id)])) {
       const owed = this.deferred.get(id) ?? this.store.owed(id);
-      if (!owed?.limit || this.queued.has(id)) continue;
+      if (!owed?.limit || this.queued.has(id) || this.firing.has(id)) continue;
       if (this.stands(this.store.get(id), owed.slot, owed.limit)) this.deferred.set(id, { slot: owed.slot, tried: false, limit: owed.limit });
       else this.letGo(id);
     }
