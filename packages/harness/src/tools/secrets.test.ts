@@ -16,6 +16,7 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
 import { Workspace } from "../store/workspace.js";
 import { createSecretsModule, type SecretPlace, type SecretsBrowser } from "./secrets.js";
+import { linesOf } from "../ops/notice.fixture.js";
 
 /**
  * The secrets tools over a real vault and the guarded path, with a stand-in
@@ -81,7 +82,7 @@ describe("the secrets tools", () => {
     };
     registry = new ToolRegistry();
     await new ModuleLoader(toolRegistryContext(registry)).load([
-      createSecretsModule({ vault: () => secrets.attached(), uses, browser: { unready: () => browser.unready(), where: () => browser.where(), url: () => browser.url(), spots: (r) => browser.spots(r), fill: (f, t) => browser.fill(f, t) }, onDecided: (l) => approvals.onDecided(l), tellOwner: (text) => void told.push(text) }),
+      createSecretsModule({ vault: () => secrets.attached(), uses, browser: { unready: () => browser.unready(), where: () => browser.where(), url: () => browser.url(), spots: (r) => browser.spots(r), fill: (f, t) => browser.fill(f, t) }, onDecided: (l) => approvals.onDecided(l), tellOwner: (said) => void told.push(linesOf(said).join("\n")) }),
     ]);
   });
 
@@ -368,7 +369,7 @@ describe("the secrets tools", () => {
       page.url = "https://elsewhere.example/";
       for (let i = 0; i < 4; i++) await guarded().execute("secrets.fill", { ...loginFill(), intent: `try ${i}` });
       expect(told).toHaveLength(1);
-      expect(told[0]).toMatch(/refused GitHub .* 3 times in one turn/);
+      expect(told[0]).toMatch(/^Secret refused 3 times\nSecret: GitHub \(.*\)\nLast: /);
     });
 
     it("lets a turn ask to allow new sites three times at most", async () => {
@@ -380,7 +381,7 @@ describe("the secrets tools", () => {
       }
       expect(asked.slice(0, 3).every((a) => a.startsWith("Queued for approval"))).toBe(true);
       expect(asked[3]).toMatch(/asked to allow secrets on new sites 3 times already/);
-      expect(told).toEqual([expect.stringMatching(/asked to allow GitHub .* more than 3 times in one turn, the last on https:\/\/d\.example/)]);
+      expect(told).toEqual([expect.stringMatching(/^Secret asked for on 4 new sites\nSecret: GitHub .*\nLast: https:\/\/d\.example/)]);
     });
   });
 });

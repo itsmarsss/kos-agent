@@ -4,6 +4,7 @@ import { connect } from "node:net";
 
 import type { Task } from "../models/router.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
+import { type KosNotice, notice, places } from "./notice.js";
 
 /**
  * Whether a scheduled run can reach its model now, and telling the owner,
@@ -23,6 +24,7 @@ import { UNREACHABLE_REASON } from "../models/unreachable.js";
 /** Why a run waits while the machine is in a dark wake. */
 export const DARK_WAKE_REASON = "the Mac is in a dark wake, not fully awake";
 
+const OUT = "Can't reach the model";
 const PROBE_TIMEOUT_MS = 4_000;
 const DEFAULT_OUTAGE_AFTER_MS = 30 * 60_000;
 const DEFAULT_POLL_MS = 60_000;
@@ -37,7 +39,7 @@ export interface ReachDeps {
   /** The base URL of the model route a task takes; nothing to check without one. */
   endpoint: (task: Task) => string | undefined;
   /** Tell the owner: pinged for the outage, silent for its end. */
-  tell: (text: string, how: { ping?: true; silent?: true }) => void;
+  tell: (said: KosNotice, how: { ping?: true; silent?: true }) => void;
   probe?: Probe;
   /** Whether the machine is in a dark (maintenance) wake now. */
   darkWake?: () => Promise<boolean>;
@@ -101,7 +103,7 @@ export class ModelReach {
     outage.lastError = error;
     if (!outage.told && (outage.runs >= RUNS_BEFORE_TOLD || now - outage.runsSince >= RUNS_OUTAGE_AFTER_MS)) {
       outage.told = true;
-      this.deps.tell(`Runs can't reach the model: ${error.replace(/\s+/g, " ").slice(0, 300)}`, { ping: true });
+      this.deps.tell(notice({ title: OUT, tone: "failed", facts: [{ name: "Failed", value: `${outage.runs} ${outage.runs === 1 ? "run" : "runs"}` }, { name: "Error", value: error, long: true }], open: places.models() }), { ping: true });
     }
   }
 
@@ -135,7 +137,7 @@ export class ModelReach {
     }
     if (!outage.told && outage.awakeMs >= (this.deps.outageAfterMs ?? DEFAULT_OUTAGE_AFTER_MS)) {
       outage.told = true;
-      this.deps.tell(`KOS can't reach the model since ${this.when(outage.since)}. Scheduled runs wait until it can, and run then if still worth it.`, { ping: true });
+      this.deps.tell(notice({ title: OUT, tone: "failed", facts: [{ name: "Since", value: this.when(outage.since) }, { name: "Schedules", value: "Waiting" }], open: places.models() }), { ping: true });
     }
     this.watch();
     return outage;
@@ -148,7 +150,7 @@ export class ModelReach {
   }
 
   private clear(route: string): void {
-    if (this.outages.get(route)?.told) this.deps.tell("KOS reaches the model again.", { silent: true });
+    if (this.outages.get(route)?.told) this.deps.tell(notice({ title: "KOS reaches the model again" }), { silent: true });
     this.outages.delete(route);
     if (![...this.outages.values()].some((o) => o.runs === 0)) this.stop();
   }

@@ -7,6 +7,7 @@ import { JailError } from "../jail/resolvePath.js";
 import { readyJail, WallUnsure } from "../sandbox/jail.js";
 import { CODE_CHANGED, DaemonSupervisor, daemonCodeHash } from "./supervisor.js";
 import type { Daemon } from "./types.js";
+import { linesOf } from "../ops/notice.fixture.js";
 
 /**
  * The supervisor runs real child processes, because what these are checking is
@@ -250,7 +251,7 @@ describe("DaemonSupervisor", () => {
     const entry = join(root, "projects", "app", "server.js");
     writeFileSync(entry, "console.log('run'); process.exit(1);");
     const told: string[] = [];
-    const watched = new DaemonSupervisor({ workspaceRoot: root, contained, onCrash: (_d, reason) => told.push(reason) });
+    const watched = new DaemonSupervisor({ workspaceRoot: root, contained, onCrash: (_d, said) => told.push(linesOf(said).join("\n")) });
     try {
       const approved = daemonFor();
       watched.start(approved);
@@ -258,7 +259,8 @@ describe("DaemonSupervisor", () => {
       writeFileSync(entry, "console.log('rewritten'); setInterval(() => {}, 1000);");
       await until(() => watched.statusOf(1).state === "crashed", 4000);
       expect(watched.statusOf(1).lastError).toContain(CODE_CHANGED);
-      expect(told.some((t) => t.includes(CODE_CHANGED))).toBe(true);
+      expect(told).toEqual([expect.stringMatching(/^app\/\S+ stopped\nError: /)]);
+      expect(told[0]).toContain(CODE_CHANGED.slice(0, 40));
       expect(watched.logs(1)).not.toContain("rewritten");
       expect(() => watched.start(approved)).toThrow(CODE_CHANGED);
       // A daemon never approved since hashes were kept waits for its yes too.

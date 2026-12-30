@@ -2,8 +2,10 @@ import { isTransient, writeRef, type TaintSource } from "@kos/shared";
 
 import type { Sender } from "../channels/types.js";
 import type { MessageFrom, MessageOrigin, ModelMessage, Quote } from "../models/types.js";
+import { literalNote } from "../channels/literal.js";
 import type { NotifyPayload, NotifySent, OwnerNotice } from "../tools/notify.js";
 import type { HealthNotice } from "../ops/health.js";
+import { type KosNotice, type NoticeMessage, noticeMessage } from "../ops/notice.js";
 import { guestOrigin, type GuestOrigin } from "./caller.js";
 import { writeMention } from "./mentions.js";
 import { LOG_QUOTE_FROM, quoteText } from "./origin.js";
@@ -57,6 +59,10 @@ export interface CaretakerDeps {
   notify?: (payload: NotifyPayload) => Promise<NotifySent | void>;
   /** The owner's devices are told too, however the surface fares. */
   onNotice?: (notice: OwnerNotice) => void;
+  /** The dashboard's own address, for a notice's button; without one a phone could open, the notice names the place. */
+  dashboardUrl?: string;
+  /** Masks every secret KOS knows in a notice's words. */
+  scrub?: (text: string) => string;
   sessions: { get: (id: string) => ModelMessage[]; record: (id: string, messages: ModelMessage[]) => unknown };
   conversations: {
     create: (input: { userId: string; title: string; projectSlug?: string }) => { id: string };
@@ -156,6 +162,9 @@ export function adoptFixes(
   return moved;
 }
 
+/** Whose words `say` passes on: never KOS's own, which are a notice. */
+type SpokenBy = { from: Sender | undefined; origin?: MessageOrigin } | { from?: Sender | undefined; origin: MessageOrigin };
+
 export class Caretaker {
   constructor(private readonly deps: CaretakerDeps) {}
 
@@ -172,15 +181,13 @@ export class Caretaker {
     const notice = this.deps.health.observe(key, label, ok, error);
     if (!notice) return;
     const failing = notice.kind === "failing";
-    const transient = failing && isTransient(error);
-    const text = transient && notice.streak === 1 ? `${notice.text} That reads as a connection blip; the next run will tell.` : notice.text;
     /*
      * A failure pings once a day per job at most; news of it in between is
      * said silently, over the same notice where the surface can edit one,
      * so a job failing every morning is one ping, not one a run.
      */
-    this.tell(text, { ...(place ? { place } : {}), ...(notice.ping ? { ping: true } : { silent: true }), ...(failing && notice.standing ? { notice: `health:${key}` } : {}) });
-    if (notice.kind === "failing" && notice.streak === 1 && !transient && this.deps.behaviour().autoFix && !this.deps.isHalted()) {
+    this.tell(notice.said, { ...(place ? { place } : {}), ...(notice.ping ? { ping: true } : { silent: true }), ...(failing && notice.standing ? { notice: `health:${key}` } : {}) });
+    if (notice.kind === "failing" && notice.streak === 1 && !isTransient(error) && this.deps.behaviour().autoFix && !this.deps.isHalted()) {
       void this.startFix({ label, error: error ?? "no error given", what: "scheduled job", ref: key }).catch(() => undefined);
     }
   }
@@ -210,20 +217,51 @@ export class Caretaker {
   }
 
   /**
-   * Tell the owner on the surface they use, or leave a note where they will
-   * look. With a place, it is said there instead (a job's thread), where
-   * the surface has one, pinging the owner when asked to. Silent, it makes
-   * no sound and pings nobody. On a surface, it goes there; without
-   * previews, nothing in it is fetched. Kept with an origin when it falls
-   * back to a note, so another chat's words stay theirs.
+   * Tell the owner something in KOS's own words, as a notice (ops/notice.ts),
+   * on the surface they use, or in a note where they will look. With a
+   * place, it is said there instead (a job's thread), where the surface has
+   * one, pinging the owner when asked to. Silent, it makes no sound and
+   * pings nobody. Words a model wrote are not KOS's: `say` them.
    */
-  tell(
-    text: string,
-    opts: { from?: Sender | undefined; place?: string; ping?: boolean; silent?: boolean; notice?: string; surface?: string; noPreviews?: boolean; origin?: MessageOrigin } = {},
-  ): void {
-    const { from, place, ping, silent, notice, surface, noPreviews, origin } = opts;
+  tell(said: KosNotice, opts: { place?: string; ping?: boolean; silent?: boolean; notice?: string } = {}): void {
+    const { place, ping, silent, notice } = opts;
+    const shown = this.masked(said);
+    if (!silent) this.deps.onNotice?.({ text: shown.title, kind: "notice", ...(shown.open ? { open: shown.open.route } : {}), ...(place ? { place } : {}) });
+    if (!this.deps.notify) return this.record(said);
+    void this.deps
+      .notify({
+        ...this.message(said),
+        target: { kind: "owner" },
+        ...(place ? { place } : {}),
+        ...(silent ? { silent: true } : place && ping ? { ping: true } : {}),
+        ...(notice ? { notice } : {}),
+      })
+      .catch(() => this.record(said));
+  }
+
+  /** Leave a notice in the primary chat, where the owner will look. */
+  record(said: KosNotice): void {
+    this.keep(literalNote(this.message(said)));
+  }
+
+  /** A notice as a surface is sent it: its secrets masked, its button to this dashboard. */
+  message(said: KosNotice): NoticeMessage {
+    return noticeMessage(this.masked(said), this.deps.dashboardUrl);
+  }
+
+  private masked(said: KosNotice): KosNotice {
+    return this.deps.scrub ? said.masked(this.deps.scrub) : said;
+  }
+
+  /**
+   * Pass on what a blob or another chat wrote, under its name. On a surface,
+   * it goes there; without previews, nothing in it is fetched. Kept with an
+   * origin when it falls back to a note, so another chat's words stay theirs.
+   */
+  say(text: string, opts: SpokenBy & { place?: string; surface?: string; noPreviews?: boolean }): void {
+    const { from, place, surface, noPreviews, origin } = opts;
     const speaker = from?.name ?? origin?.from?.name;
-    if (!silent) this.deps.onNotice?.({ text, kind: "notice", ...(speaker ? { from: speaker } : {}), ...(place ? { place } : origin?.from?.kind === "chat" ? { place: origin.from.id } : {}), ...(noPreviews ? { outside: true } : {}) });
+    this.deps.onNotice?.({ text, kind: "notice", ...(speaker ? { from: speaker } : {}), ...(place ? { place } : origin?.from?.kind === "chat" ? { place: origin.from.id } : {}), ...(noPreviews ? { outside: true } : {}) });
     if (this.deps.notify) {
       void this.deps
         .notify({
@@ -231,18 +269,16 @@ export class Caretaker {
           target: { kind: "owner", ...(surface ? { surface } : {}) },
           ...(from ? { from } : {}),
           ...(place ? { place } : {}),
-          ...(silent ? { silent: true } : place && ping ? { ping: true } : {}),
-          ...(notice ? { notice } : {}),
           ...(noPreviews ? { noPreviews: true } : {}),
         })
-        .catch(() => this.record(text, origin));
+        .catch(() => this.keep(text, origin));
       return;
     }
-    this.record(text, origin);
+    this.keep(text, origin);
   }
 
-  /** Leave a note in the primary chat, where the owner will look. */
-  record(text: string, origin?: MessageOrigin): void {
+  /** Leave a message that reached no surface in the primary chat, as it was written. */
+  keep(text: string, origin?: MessageOrigin): void {
     if (this.deps.isClosed()) return;
     const sessionId = primarySessionId(this.deps.ownerId);
     this.deps.sessions.record(sessionId, [...this.deps.sessions.get(sessionId), { role: "assistant", content: [{ type: "text", text }], ...(origin ? { origin } : {}) }]);

@@ -3,6 +3,8 @@ import { runBuild, type BuildEvent } from "../builds/runner.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import type { ApprovalQueue } from "../ops/approvals.js";
+import { few, inTitle, type KosNotice, notice, type NoticeFact, places } from "../ops/notice.js";
+import type { LimitNews } from "../ops/usagelimit.js";
 import { RISKY } from "../risk/tiers.js";
 import type { Workspace } from "../store/workspace.js";
 
@@ -29,9 +31,12 @@ export interface BuildsModuleOptions {
   onEvent?: (event: BuildEvent) => void;
   /**
    * Told when a build the owner is not watching finishes, so the chat that
-   * dispatched it can say so.
+   * dispatched it can say so: `note` for that chat, with what the agent
+   * said of its work, and `said` for the owner, which has none of it.
    */
-  onFinished?: (summary: string, conversationId?: string) => void;
+  onFinished?: (end: { note: string; said: KosNotice }, conversationId?: string) => void;
+  /** Told what the engine says of the account's usage limits as a build runs. */
+  onLimit?: (news: LimitNews) => void;
   /** Which model builds, read fresh so a settings change applies at once. */
   model?: () => string | undefined;
   /** Opens and closes a live turn around the build, so a reader sees it work. */
@@ -50,11 +55,20 @@ function str(input: Record<string, unknown>, key: string): string {
   return v.trim();
 }
 
+/** What a build is of, by its folder: its project's name, or the folder's own. */
+export function buildName(dir: string, projectName: (slug: string) => string | undefined): string {
+  const parts = dir.split("/").filter((p) => p && p !== ".");
+  const slug = parts[0] === "projects" ? parts[1] : undefined;
+  const words = (slug && projectName(slug)) || (slug ?? parts.at(-1) ?? dir).replace(/[-_]+/g, " ");
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
 function defineBuildTools(
   ws: Workspace,
   ctx: ModuleContext,
   options: BuildsModuleOptions,
 ): void {
+  const services = requireServices(ctx);
   ctx.registerTool(
     {
       name: "builds.run",
@@ -91,6 +105,13 @@ function defineBuildTools(
       const task = str(input, "task");
       const conversationId = options.currentConversationId?.();
       let id = 0;
+      const told = (how: "finished" | "did not finish" | "failed", facts: NoticeFact[]): KosNotice =>
+        notice({
+          title: `${inTitle(buildName(dir, (slug) => services.manifest?.get(slug)?.name))} build ${how}`,
+          ...(how === "finished" ? {} : { tone: "failed" as const }),
+          facts: [{ name: "In", value: dir, code: true }, ...facts],
+          ...(id ? { open: places.build(id) } : {}),
+        });
 
       options.frame?.("start");
       const limits = options.limits?.();
@@ -130,6 +151,7 @@ function defineBuildTools(
           onPhase: (phase) => {
             if (id) options.registry.doing(id, phase);
           },
+          ...(options.onLimit ? { onLimit: options.onLimit } : {}),
           onUsage: (usage) => {
             if (id) options.registry.spent(id, usage);
           },
@@ -150,8 +172,12 @@ function defineBuildTools(
               result.filesTouched.length > 0
                 ? ` Files: ${result.filesTouched.slice(0, 10).join(", ")}.`
                 : "";
+            const facts: NoticeFact[] = result.filesTouched.length > 0 ? [{ name: "Files", value: few(result.filesTouched), code: true }] : [];
             options.onFinished?.(
-              `Agent in ${dir} ${result.ok ? "finished" : "did not finish"}. ${result.summary}${files}`,
+              {
+                note: `Agent in ${dir} ${result.ok ? "finished" : "did not finish"}. ${result.summary}${files}`,
+                said: told(result.ok ? "finished" : "did not finish", facts),
+              },
               conversationId,
             );
           })
@@ -160,7 +186,7 @@ function defineBuildTools(
             if (id) {
               options.registry.finish(id, { ok: false, summary: why, files: [] });
             }
-            options.onFinished?.(`Agent in ${dir} failed: ${why}`, conversationId);
+            options.onFinished?.({ note: `Agent in ${dir} failed: ${why}`, said: told("failed", [{ name: "Error", value: why, long: true }]) }, conversationId);
           })
           // Resolve regardless, so a build that dies before it starts does
           // not leave the dispatching turn waiting forever.

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { openDatabase } from "../store/db.js";
 import { HealthMonitor } from "./health.js";
 import { RunsLog } from "./runs.js";
+import { linesOf } from "./notice.fixture.js";
 
 function monitor(): { health: HealthMonitor; runs: RunsLog; tick: () => void } {
   const db = openDatabase(":memory:");
@@ -22,8 +23,15 @@ describe("HealthMonitor notices", () => {
     const { health } = monitor();
     const notice = health.observe("cron:7", "nightly digest", false, "boom");
     expect(notice?.kind).toBe("failing");
-    expect(notice?.text).toContain("nightly digest");
-    expect(notice?.text).toContain("boom");
+    expect(linesOf(notice!.said)).toEqual(["nightly digest failed", "Error: boom", "Open the schedule #/schedule/nightly%20digest"]);
+  });
+
+  it("names KOS's own backup and a step of KOS's as the owner knows them, and says how often a job failed", () => {
+    const { health, tick } = monitor();
+    expect(linesOf(health.observe("cron:1", "kos.backup", false, "disk full")!.said)[0]).toBe("Backup failed");
+    expect(linesOf(health.observe("marks", "Marking what came from outside", false, null)!.said)).toEqual(["Marking what came from outside failed", "Error: None given", "Open the Inbox #/inbox"]);
+    const said = [1, 2, 3].map(() => (tick(), health.observe("cron:7", "Digest", false, "boom")));
+    expect(linesOf(said[2]!.said)[1]).toBe("Failed: 3 times in 2m");
   });
 
   it("stays quiet while a job keeps failing the same way", () => {
@@ -54,7 +62,7 @@ describe("HealthMonitor notices", () => {
     health.observe("cron:7", "nightly digest", false, "boom");
     const notice = health.observe("cron:7", "nightly digest", true, null);
     expect(notice?.kind).toBe("recovered");
-    expect(notice?.text).toContain("nightly digest");
+    expect(linesOf(notice!.said)).toEqual(["nightly digest works again", "Failed: Once", "Open the schedule #/schedule/nightly%20digest"]);
   });
 
   it("does not announce a recovery it never reported broken", () => {
@@ -69,7 +77,7 @@ describe("HealthMonitor notices", () => {
     // The owner acted on the first message; the failure is now a different
     // one, and reporting it as more of the same would be wrong.
     expect(changed?.kind).toBe("failing");
-    expect(changed?.text).toContain("no such table");
+    expect(linesOf(changed!.said)).toContain("Error: no such table");
   });
 
   it("keeps its record across a restart", () => {

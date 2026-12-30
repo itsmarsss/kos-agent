@@ -263,7 +263,7 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
         secrets: {
           vault: () => secrets.attached(),
           uses: (secretUses ??= new SecretUses(requireServices(ctx).db)),
-          tellOwner: (text) => void requireServices(ctx).notify?.({ text, target: { kind: "owner" } }).catch(() => undefined),
+          tellOwner: (said) => requireServices(ctx).tellOwner?.(said),
           ...(options.ownHosts ? { ownHosts: options.ownHosts } : {}),
           codes: () => requireServices(ctx).secrets.codes,
         },

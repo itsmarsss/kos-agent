@@ -2,11 +2,12 @@ import { createServer, type Server } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DARK_WAKE_REASON, isDarkWake, ModelReach, probeEndpoint, proxyFor, type ReachDeps } from "./reach.js";
+import { linesOf } from "./notice.fixture.js";
 
 const MINUTE_MS = 60_000;
 
-function reach(over: Partial<ReachDeps> & { up?: () => boolean; dark?: () => boolean } = {}): { reach: ModelReach; told: { text: string; how: object }[]; probed: string[]; clock: { now: number } } {
-  const told: { text: string; how: object }[] = [];
+function reach(over: Partial<ReachDeps> & { up?: () => boolean; dark?: () => boolean } = {}): { reach: ModelReach; told: { said: string[]; how: object }[]; probed: string[]; clock: { now: number } } {
+  const told: { said: string[]; how: object }[] = [];
   const probed: string[] = [];
   const clock = { now: Date.parse("2026-12-01T14:00:00Z") };
   const { up = () => false, dark = () => false, ...rest } = over;
@@ -16,7 +17,7 @@ function reach(over: Partial<ReachDeps> & { up?: () => boolean; dark?: () => boo
     clock,
     reach: new ModelReach({
       endpoint: (task) => (task === "cheap" ? "http://127.0.0.1:11434/v1" : "https://models.example.test/v1"),
-      tell: (text, how) => told.push({ text, how }),
+      tell: (said, how) => told.push({ said: linesOf(said), how }),
       probe: async (url) => {
         probed.push(url.host);
         return up() ? null : "getaddrinfo ENOTFOUND models.example.test";
@@ -58,10 +59,10 @@ describe("ModelReach", () => {
       await r.ready();
       clock.now += MINUTE_MS;
     }
-    expect(told).toEqual([{ text: "KOS can't reach the model since Tue 2:00 PM. Scheduled runs wait until it can, and run then if still worth it.", how: { ping: true } }]);
+    expect(told).toEqual([{ said: ["Can't reach the model", "Since: Tue 2:00 PM", "Schedules: Waiting", "Open Models #/settings/models"], how: { ping: true } }]);
     up = true;
     await r.ready();
-    expect(told.slice(1)).toEqual([{ text: "KOS reaches the model again.", how: { silent: true } }]);
+    expect(told.slice(1)).toEqual([{ said: ["KOS reaches the model again"], how: { silent: true } }]);
   });
 
   it("does not count time asleep, or in dark wakes, toward the outage", async () => {
@@ -105,11 +106,11 @@ describe("ModelReach", () => {
     expect(await r.ready()).toBeNull();
     r.unreachable("reasoning", "529 Overloaded");
     r.unreachable("reasoning", "529 Overloaded");
-    expect(told).toEqual([{ text: "Runs can't reach the model: 529 Overloaded", how: { ping: true } }]);
+    expect(told).toEqual([{ said: ["Can't reach the model", "Failed: 3 runs", "Error: 529 Overloaded", "Open Models #/settings/models"], how: { ping: true } }]);
     await r.ready();
     expect(told).toHaveLength(1);
     r.reached("reasoning");
-    expect(told.slice(1)).toEqual([{ text: "KOS reaches the model again.", how: { silent: true } }]);
+    expect(told.slice(1)).toEqual([{ said: ["KOS reaches the model again"], how: { silent: true } }]);
     r.stop();
   });
 
@@ -118,7 +119,7 @@ describe("ModelReach", () => {
     r.unreachable("reasoning", "proxy refused CONNECT");
     clock.now += 6 * 60 * MINUTE_MS;
     r.unreachable("reasoning", "proxy refused CONNECT");
-    expect(told.map((t) => t.text)).toEqual(["Runs can't reach the model: proxy refused CONNECT"]);
+    expect(told.map((t) => t.said[2])).toEqual(["Error: proxy refused CONNECT"]);
     r.stop();
   });
 
@@ -128,7 +129,7 @@ describe("ModelReach", () => {
     r.unreachable("cheap", "connect ECONNREFUSED 127.0.0.1:11434");
     r.reached("cheap");
     r.unreachable("reasoning", "529 Overloaded");
-    expect(told.map((t) => t.text)).toEqual(["Runs can't reach the model: 529 Overloaded"]);
+    expect(told.map((t) => t.said[2])).toEqual(["Error: 529 Overloaded"]);
     r.stop();
   });
 

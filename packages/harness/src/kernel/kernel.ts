@@ -163,6 +163,8 @@ import { turnUsed, type TurnUsed } from "../chat/turnused.js";
 import type { StepTime } from "../chat/steptimes.js";
 import { HealthMonitor, type HealthNotice } from "../ops/health.js";
 import { ModelReach } from "../ops/reach.js";
+import { few, inTitle, notice, places } from "../ops/notice.js";
+import { UsageLimits } from "../ops/usagelimit.js";
 import { reclassifyUnreachableRuns } from "../ops/reclassify.js";
 import { anthropicEndpoint } from "../models/providers/anthropic.js";
 import { RunsLog } from "../ops/runs.js";
@@ -250,6 +252,9 @@ import {
 } from "./chatcommands.js";
 import { COMPACTED_PREFIX, compactHistory } from "./compact.js";
 
+/** The usage limits last told, kept across restarts. */
+const USAGE_LIMITS_KEY = "usageLimits";
+
 /** Whose choice a model the engine could not run was: a route the owner set, a chat's own, or nobody's. */
 type UnavailableLabel = "reasoning" | "cheap" | "default" | { chat: string } | undefined;
 
@@ -262,6 +267,8 @@ export interface KernelOptions {
   notify?: (payload: NotifyPayload) => Promise<NotifySent | void>;
   /** Each thing the owner is told and not silently, for their devices' notifications; called beside `notify`, never instead of it. */
   onOwnerNotice?: (notice: OwnerNotice) => void;
+  /** The dashboard's own address, for the button on what KOS tells the owner. */
+  dashboardUrl?: string;
   /** Additional (e.g. agent-promoted or third-party) modules to load. */
   extraModules?: KosModule[];
   /** Extra modules that switch off in Settings beside the built-in features, by module name. */
@@ -876,6 +883,8 @@ export class Kernel {
   private readonly cron: CronService;
   /** Whether scheduled runs can reach their model now; tells the owner once of a long outage. */
   private readonly reach: ModelReach;
+  /** The usage limits of the account the subscription engine runs on, as it tells of them. */
+  readonly limits: UsageLimits;
   /** Reads new conversation in the background and proposes claims. Off until the owner turns it on. */
   readonly extractor: MemoryExtractor;
 
@@ -1067,6 +1076,7 @@ export class Kernel {
     features: BuiltinFeature[];
     notify?: (payload: NotifyPayload) => Promise<NotifySent | void>;
     onOwnerNotice?: (notice: OwnerNotice) => void;
+    dashboardUrl?: string;
     onApprovalRequested?: (action: PendingAction) => void;
     restart?: () => Promise<void>;
     discord?: DiscordServices;
@@ -1311,6 +1321,8 @@ export class Kernel {
       health: args.health,
       ...(args.notify ? { notify: args.notify } : {}),
       ...(args.onOwnerNotice ? { onNotice: args.onOwnerNotice } : {}),
+      ...(args.dashboardUrl ? { dashboardUrl: args.dashboardUrl } : {}),
+      scrub: (text) => args.secrets.scrub(text),
       sessions: args.sessions,
       conversations: args.conversations,
       crons: args.crons,
@@ -1322,6 +1334,11 @@ export class Kernel {
       // The route scheduled runs take: the subscription engine runs Claude whatever the routing says.
       endpoint: (task) => (this.behaviour().engine === "sdk" ? anthropicEndpoint() : this.inference.endpointFor?.(task)),
       tell: (text, how) => this.caretaker.tell(text, how),
+      timezone: () => this.profile.timezone,
+    });
+    this.limits = new UsageLimits({
+      tell: (said, how) => this.caretaker.tell(said, how),
+      kept: { read: () => this.settings.get(USAGE_LIMITS_KEY), write: (limits) => this.settings.set(USAGE_LIMITS_KEY, limits) },
       timezone: () => this.profile.timezone,
     });
     this.cron = new CronService({
@@ -1354,9 +1371,10 @@ export class Kernel {
         },
       },
       place: (job) => this.jobPlace(job),
-      ready: (job) => this.reach.ready(job.task),
+      ready: async (job) => (this.behaviour().engine === "sdk" ? this.limits.holds() : null) ?? this.reach.ready(job.task),
       work: args.upkeepWork,
-      unreachable: (job, detail) => this.reach.unreachable(job.task, detail),
+      // A run that met the usage limit is not the model out of reach: the owner is told of the limit.
+      unreachable: (job, detail) => void (this.limits.holds() ?? this.reach.unreachable(job.task, detail)),
       reached: (job) => this.reach.reached(job.task),
     });
     this.extractor = new MemoryExtractor({
@@ -1367,7 +1385,9 @@ export class Kernel {
       settings: args.settings,
       // One bad event is passed over after a few runs rather than stopping memory; the owner hears which.
       onSkipped: (ids) =>
-        this.caretaker.tell(`Memory extraction passed over ${ids.length === 1 ? "an event" : `${ids.length} events`} (${ids.map((id) => `#${id}`).join(", ")}) after ${STUCK_TRIES} runs found no reply it could read. Nothing from ${ids.length === 1 ? "it" : "them"} is remembered; say it again if it matters.`),
+        this.caretaker.tell(
+          notice({ title: ids.length === 1 ? "Memory skipped an event" : `Memory skipped ${ids.length} events`, facts: [{ name: ids.length === 1 ? "Event" : "Events", value: few(ids.map((id) => `#${id}`), 5) }, { name: "Tried", value: `${STUCK_TRIES} times` }], open: places.memory() }),
+        ),
     });
     this.afterTurn = new AfterTurn({
       ownerId: args.profile.ownerId,
@@ -2294,6 +2314,7 @@ export class Kernel {
           };
           const runOn = async (pick: { model?: string; effort?: Effort }): Promise<SdkChatResult> => runSdkChat({
             signal: stop.signal,
+            onLimit: (news) => this.limits.heard(news),
             onUsed: (used) => {
               seenUsed = used;
               this.tokens.used(sessionId, runId, SDK_PROVIDER, used);
@@ -3004,7 +3025,7 @@ export class Kernel {
       // its own.
       const role = job.agent ? this.roles.get(job.agent) : undefined;
       const reported = role?.report === "always" && reply.trim() !== "";
-      if (reported) this.caretaker.tell(reply, { from: this.senderFor(id) });
+      if (reported) this.caretaker.say(reply, { from: this.senderFor(id) });
       const ran: JobTurn = { reply, ...this.jobTurnCalls(id, mark, since, res.turnId), ...("stopped" in end ? { stopped: end.stopped } : end.cut ? { cut: end.cut } : {}) };
       this.tellRun(job, id, ran, reported);
       return ran;
@@ -3093,10 +3114,18 @@ export class Kernel {
     if (typeof label === "object") this.setChatModel(label.chat, { ...this.modelPicks.of(label.chat), model: undefined });
     if (label && !this.unavailableTold.has(model)) {
       this.unavailableTold.add(model);
+      const chat = typeof label === "object" ? label.chat : undefined;
       this.caretaker.tell(
-        typeof label === "object"
-          ? `${model}, the model ${this.nameOf(label.chat)} was set to, is not available on the login KOS's chat engine uses, so the chat is back on the default model, which answered.`
-          : `The ${label === "default" ? `default model for ${SDK_ENGINE_NAME}` : `${label} model`} you chose, ${model}, is not available on the login KOS's chat engine uses, so its own default model answered. Pick another in Settings, Models, or sign in with a plan that has it.`,
+        notice({
+          title: "Chosen model not available",
+          tone: "needs-you",
+          facts: [
+            { name: "Model", value: model, code: true },
+            { name: "Chosen for", value: chat ? this.nameOf(chat) : label === "reasoning" ? "Thinking" : label === "cheap" ? "Small jobs" : SDK_ENGINE_NAME },
+            { name: "Answering", value: "The default model" },
+          ],
+          open: chat ? places.chat(chat) : places.models(),
+        }),
       );
     }
     return retry();
@@ -3567,7 +3596,7 @@ export class Kernel {
       if (!final || !asking?.owner || readsAnswerIn(asking, (id) => this.conversations.get(id))) return;
       // A Discord ask is answered in the asking chat's place there (its channel or thread), else the DM; another surface, on it.
       const where = asking.surface && TOLD_ON_SURFACE.has(asking.surface) ? { surface: asking.surface } : { place: asking.conversationId };
-      this.caretaker.tell(this.secrets.scrub(answerNote(to, outcome).slice(0, 600)), { ...where, ...(read.length ? { noPreviews: true } : {}), origin });
+      this.caretaker.say(this.secrets.scrub(answerNote(to, outcome).slice(0, 600)), { ...where, ...(read.length ? { noPreviews: true } : {}), origin });
     } finally {
       if (final && opts.key) this.closeHandOver(opts.key);
     }
@@ -3774,7 +3803,7 @@ export class Kernel {
 
   /** One short answer from the Agent SDK, its spend logged as a cheap call on the chat it was for, answered or not. */
   private async askSdk(ask: Parameters<EngineAsk>[0] & { model: string }): Promise<string> {
-    const answer = await this.oneShot.ask({ ...ask, spent: (spent) => this.recordCheapSpend(ask.conversationId, spent) });
+    const answer = await this.oneShot.ask({ ...ask, spent: (spent) => this.recordCheapSpend(ask.conversationId, spent), onLimit: (news) => this.limits.heard(news) });
     return answer.text;
   }
 
@@ -5511,7 +5540,7 @@ export class Kernel {
 
   /** Marks the settings could not be written with, by key: read in their place, and tried again after each call. */
   private readonly unsavedMarks = new Map<string, readonly unknown[]>();
-  private readonly tellHealth = (notice: HealthNotice): void => this.caretaker.tell(notice.text, notice.ping ? { ping: true } : { silent: true });
+  private readonly tellHealth = (notice: HealthNotice): void => this.caretaker.tell(notice.said, notice.ping ? { ping: true } : { silent: true });
   private readonly marksHealth: CallHealth;
   private readonly recordHealth: CallHealth;
 
@@ -7182,7 +7211,7 @@ export class Kernel {
     if (job.agent && !this.roles.exists(job.agent)) {
       this.crons.setEnabled(job.id, false);
       this.reloadCron();
-      this.caretaker.record(`The schedule for the blob "${job.agent}" is switched off: blobs/${job.agent}/blob.md is gone. Make the blob again to bring it back.`);
+      this.caretaker.record(notice({ title: `${inTitle(job.agent)} schedule off`, tone: "needs-you", facts: [{ name: "Missing", value: `blobs/${job.agent}/blob.md`, code: true }], open: places.schedule(job.name) }));
       return { ran: false, reason: "no-agent" };
     }
     // Why the run was woken, as its first step in Runs.

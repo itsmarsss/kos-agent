@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { resolvePath } from "../jail/resolvePath.js";
+import { inTitle, type KosNotice, notice, type NoticeFact, places } from "../ops/notice.js";
 import { RESERVED } from "../kernel/files.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
 import { isContained, jailedProgram, LOOK_AGAIN_MS, WallUnsure, type JailedCommand } from "../sandbox/jail.js";
@@ -80,7 +81,7 @@ export interface SupervisorOptions {
   /** Where a daemon's output is appended, workspace-relative. */
   logPathFor?: (daemon: Daemon) => string;
   /** Told when a daemon dies for good, so the owner can hear about it. */
-  onCrash?: (daemon: Daemon, reason: string) => void;
+  onCrash?: (daemon: Daemon, said: KosNotice) => void;
   /**
    * The daemon's row as it is now, read before every start: a restart that
    * comes due after a stop or a removal finds it off or gone and does nothing.
@@ -95,6 +96,10 @@ export interface SupervisorOptions {
 function defaultLogPath(daemon: Daemon): string {
   return `projects/${daemon.project}/daemons/${daemon.name}.log`;
 }
+
+/** What the owner is told of a daemon KOS no longer starts again. */
+const leftStopped = (daemon: Daemon, facts: NoticeFact[]): KosNotice =>
+  notice({ title: `${inTitle(`${daemon.project}/${daemon.name}`)} stopped`, tone: "failed", facts, open: places.project(daemon.project) });
 
 export class DaemonSupervisor {
   private readonly running = new Map<number, Running>();
@@ -346,7 +351,10 @@ export class DaemonSupervisor {
       });
       this.options.onCrash?.(
         daemon,
-        `${daemon.project}/${daemon.name} ${reason} ${CRASH_LIMIT} times in a row and has been left stopped${refused ? `: ${refused}` : ""}`,
+        leftStopped(daemon, [
+          { name: "Crashed", value: `${CRASH_LIMIT} times in a row` },
+          { name: "Error", value: refused ? `${reason}: ${refused}` : reason, long: true },
+        ]),
       );
       return;
     }
@@ -392,7 +400,7 @@ export class DaemonSupervisor {
         const now = this.statusOf(daemon.id);
         this.status.set(daemon.id, { ...now, state: "crashed", lastError: reason });
         // Left down unattended, it is news, as a crash loop is.
-        this.options.onCrash?.(daemon, reason);
+        this.options.onCrash?.(daemon, leftStopped(daemon, [{ name: "Error", value: reason, long: true }]));
       }
     }, wait);
     this.pending.set(daemon.id, timer);

@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, write
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { few, type KosNotice, notice, type NoticeFact, places } from "../ops/notice.js";
 import type { KosVersion } from "./version.js";
 
 /**
@@ -209,13 +210,34 @@ export function availableUpdate(version: KosVersion | null, status: UpdateStatus
   return { sha: avail.sha, count: avail.count, held: avail.held };
 }
 
+const versionFact = (sha: string): NoticeFact => ({ name: "Version", value: sha.slice(0, 7), code: true });
+const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+
+/** The updater's sentence on a failure (scripts/vm/update.sh), as facts: the step where it names one, else its own words. */
+function failure(said: string, from: string | null): NoticeFact[] {
+  const words = said
+    .replace(/\s*\(journalctl[^)]*\)|;? ?see journalctl .*$/g, "")
+    .replace(/; (KOS runs as it was|Update now tries again)$/, "")
+    .replace(/\.$/, "");
+  const running: NoticeFact[] = from && /KOS runs as it was/.test(said) ? [{ name: "Running", value: from.slice(0, 7), code: true }] : [];
+  const stopped = (step: string): NoticeFact => ({ name: "Stopped at", value: sentence(step) });
+  if (/^the build of \w+ failed$/.test(words)) return [stopped("the build"), ...running];
+  const start = /^the new build does not start: (.+)$/.exec(words);
+  if (start) return [stopped("the start check"), ...running, { name: "Error", value: sentence(start[1]!), long: true }];
+  const row = /^not tried: (\d+) updates in a row failed while (.+)$/.exec(words);
+  if (row) return [stopped(row[2]!), { name: "Failed", value: `${row[1]} in a row` }];
+  const step = /^the updater stopped while (.+?)(?: \(exit \d+\))?$/.exec(words);
+  if (step) return [stopped(step[1]!), ...running];
+  return [...running, { name: "Error", value: sentence(words) || "None given", long: true }];
+}
+
 /**
  * What the owner is told when an update waits for their hand: a newer
  * commit whose checks passed changes what the host runs as root, or the
- * host refused its Compose project. Once a commit; Settings, System has
- * the steps.
+ * host refused its Compose project. Once a commit; its button opens the
+ * steps.
  */
-export function heldNotice(status: UpdateStatus | null, dir: string): string | null {
+export function heldNotice(status: UpdateStatus | null, dir: string): KosNotice | null {
   const last = status?.last;
   const avail = status?.available;
   const sha = last?.result === "held" && last.to ? last.to : avail && avail.ci === "success" && avail.held.length > 0 ? avail.sha : null;
@@ -226,17 +248,22 @@ export function heldNotice(status: UpdateStatus | null, dir: string): string | n
   } catch {
     return null;
   }
-  const what = avail?.sha === sha && avail.held.length > 0 ? `it changes ${avail.held.slice(0, 5).join(", ")}${avail.held.length > 5 ? ", and more" : ""}` : (last?.error ?? "it needs a hand update");
-  return `KOS's update to ${sha.slice(0, 7)} waits for you: ${what.replace(/^needs a hand update: /, "")}. Settings, System has the steps.`;
+  const why: NoticeFact[] =
+    avail?.sha === sha && avail.held.length > 0
+      ? [{ name: "Changes", value: few(avail.held), code: true }]
+      : last?.error
+        ? [{ name: "Reason", value: sentence(last.error.replace(/^needs a hand update: /, "")), long: true }]
+        : [];
+  return notice({ title: "Update needs you", tone: "needs-you", facts: [versionFact(sha), ...why], open: places.updates("Open the steps") });
 }
 
 /**
  * What the owner is told when an update failed, or the nightly update
  * stopped trying after failing the same way: once a failure (the same words
  * night after night are one failure), and again after anything else
- * happened in between. The host's own words, as Settings shows them.
+ * happened in between.
  */
-export function failedNotice(status: UpdateStatus | null, dir: string): string | null {
+export function failedNotice(status: UpdateStatus | null, dir: string): KosNotice | null {
   const last = status?.last;
   if (!status || last?.result !== "failed") {
     // Only once the host said something else: a status that cannot be read forgets nothing.
@@ -258,7 +285,7 @@ export function failedNotice(status: UpdateStatus | null, dir: string): string |
   } catch {
     return null;
   }
-  return `KOS's update${last.to ? ` to ${last.to.slice(0, 7)}` : ""} failed: ${what.replace(/\.$/, "")}. Settings, System has it.`;
+  return notice({ title: "Update failed", tone: "failed", facts: [...(last.to ? [versionFact(last.to)] : []), ...failure(what, last.from)], open: places.updates() });
 }
 
 /**
@@ -266,7 +293,7 @@ export function failedNotice(status: UpdateStatus | null, dir: string): string |
  * KOS to: once, by the commit, and only while it is news. Every restart
  * locks a passphrase vault, so it says so when it is.
  */
-export function updateNotice(version: KosVersion | null, status: UpdateStatus | null, dir: string, vaultLocked: boolean, now: number = Date.now()): string | null {
+export function updateNotice(version: KosVersion | null, status: UpdateStatus | null, dir: string, vaultLocked: boolean, now: number = Date.now()): KosNotice | null {
   const last = status?.last;
   if (!version || !last || last.result !== "updated" || last.to !== version.sha) return null;
   if (last.finished === null || now - last.finished > ANNOUNCE_WITHIN_MS) return null;
@@ -276,7 +303,10 @@ export function updateNotice(version: KosVersion | null, status: UpdateStatus | 
   } catch {
     // Not kept: the next restart may say it again, which is better than never.
   }
-  return `KOS updated to ${version.short}.${vaultLocked ? " Unlock the vault." : ""}`;
+  const facts = [{ name: "Version", value: version.short, code: true as const }];
+  return vaultLocked
+    ? notice({ title: "KOS updated, vault locked", tone: "needs-you", facts, open: places.secrets("Unlock the vault") })
+    : notice({ title: "KOS updated", facts, open: places.updates() });
 }
 
 /** What Settings, System shows of updates. */
