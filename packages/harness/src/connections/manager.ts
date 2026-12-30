@@ -165,6 +165,11 @@ export class Connections {
     }
   }
 
+  /** Let go of, at shutdown. */
+  get closed(): boolean {
+    return this.stopping.signal.aborted;
+  }
+
   registry(): Registry {
     return readRegistry(this.dir);
   }
