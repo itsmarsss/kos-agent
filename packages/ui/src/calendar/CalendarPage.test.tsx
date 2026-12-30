@@ -390,6 +390,14 @@ describe("the calendar on a phone", () => {
     await waitFor(() => expect(document.querySelector('[aria-label^="Lecture"]')).toBeNull());
   });
 
+  it("calls a blob's schedule by one name, in the list and in the hours", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([{ ...run, id: "cron:17@x", title: "blob.price-watch", jobId: 17, blob: "price-watch", start: at("2026-12-03T17:00") }]));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    await waitFor(() => expect(document.querySelector(".cal-agenda-title")?.textContent).toBe("Price watch"));
+    fireEvent.click(screen.getByRole("button", { name: "Show 3 days" }));
+    await waitFor(() => expect(document.querySelector(".cal-block .chip-ref--blob")?.textContent).toBe("Price watch"));
+  });
+
   it("opens Home's strip on the list, a phone's calendar", async () => {
     vi.spyOn(api, "calendar").mockResolvedValue(feed([standup]));
     render(<HomeStrip />);
