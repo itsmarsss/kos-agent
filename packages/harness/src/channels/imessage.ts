@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { askIsCut, askMustOpen, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
 
 import { barLineOf, viewOf } from "./askview.js";
+import { literalText } from "./literal.js";
 import { offersAlways } from "./offers.js";
 import { ThreadReader, type ThreadMessage } from "./imessagedb.js";
 import type {
@@ -107,16 +108,18 @@ end run`;
 /**
  * What an outbound message looks like with no rich surface to put it on.
  *
- * A card is a title, a body and its fields laid out as lines. Buttons are
- * listed rather than dropped: the owner cannot press one, but they can see
- * what was on offer and say it back, and a silent omission would make the
- * agent look like it had said less than it did. A blob's message starts
+ * A card is a title, a body and its fields laid out as lines. A button that
+ * opens an address is the address. The rest are listed rather than dropped:
+ * the owner cannot press one, but they can see what was on offer and say it
+ * back, and a silent omission would make the agent look like it had said
+ * less than it did. A blob's message starts
  * with its name, the one tag plain text can carry. A time token is said in
  * words on the owner's clock, a typed block in plain words, and the "-# "
  * that makes a line small on surfaces that can is dropped here, where
  * nothing is small.
  */
 export function renderForText(msg: OutboundMessage, timezone?: string): string {
+  if (msg.literal) return literalText(msg);
   const said = timesInWords(blocksToText(renderBody(msg)), timezone).replace(/^[ \t]*-#[ \t]+/gm, "");
   // Messages fetches a preview of any link it finds, from this Mac: a tainted chat's words carry none; the owner's own links stay tappable elsewhere.
   const body = msg.noPreviews ? withoutLinks(said) : said;
@@ -153,11 +156,10 @@ function renderBody(msg: OutboundMessage): string {
     if (card.footer) block.push(card.footer);
     if (block.length) parts.push(block.join("\n"));
   }
-  if (msg.buttons?.length) {
-    parts.push(
-      `Reply with: ${msg.buttons.map((b) => `"${b.label}"`).join(", ")}`,
-    );
-  }
+  const links = (msg.buttons ?? []).filter((b) => b.url);
+  const presses = (msg.buttons ?? []).filter((b) => !b.url);
+  if (links.length) parts.push(links.map((b) => `${b.label}: ${b.url}`).join("\n"));
+  if (presses.length) parts.push(`Reply with: ${presses.map((b) => `"${b.label}"`).join(", ")}`);
   // A text thread carries no file; the names say what was sent.
   if (msg.files?.length) parts.push(`Files: ${msg.files.map((f) => f.name).join(", ")}`);
   return parts.join("\n\n").trim();

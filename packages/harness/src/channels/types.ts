@@ -214,7 +214,8 @@ export interface MessageCard {
   url?: string;
   /** Accent colour as 0xRRGGBB, where the surface has one. */
   color?: number;
-  fields?: { name: string; value: string; inline?: boolean }[];
+  /** `code` draws a literal message's value (a path, a hash) as code. */
+  fields?: { name: string; value: string; inline?: boolean; code?: boolean }[];
   footer?: string;
   imageUrl?: string;
   thumbnailUrl?: string;
@@ -338,6 +339,10 @@ export interface OutboundMessage {
   noPreviews?: boolean;
   /** A job's fixed post, its values escaped for this surface already: sent as written, with no markup of KOS's own read into it and no one pinged. */
   fixed?: boolean;
+  /** A notice of KOS's own (ops/notice.ts): a title and its facts, text from outside among them, shown character for character with nothing read as markup, a mention or a link. */
+  literal?: boolean;
+  /** A literal message mentions the owner in front of its title. */
+  ping?: boolean;
   /** The chat it was said in, for a surface whose buttons act back on it. */
   conversationId?: string;
   /**
