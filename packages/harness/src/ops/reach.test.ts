@@ -60,7 +60,7 @@ describe("ModelReach", () => {
       await r.ready();
       clock.now += MINUTE_MS;
     }
-    expect(told).toEqual([{ said: ["Can't reach the model", "Since: Tue 2:00 PM", "Schedules: Waiting", "Open Models #/settings/models"], how: { ping: true } }]);
+    expect(told).toEqual([{ said: ["Can't reach the model", "Since: 2:00 PM", "Schedules: Waiting", "Open Models #/settings/models"], how: { ping: true } }]);
     up = true;
     await r.ready();
     expect(told.slice(1)).toEqual([{ said: ["KOS reaches the model again"], how: { silent: true } }]);
@@ -123,7 +123,7 @@ describe("ModelReach", () => {
       expect(await r.ready()).toBeNull();
       clock.now += MINUTE_MS;
     }
-    expect(told).toEqual([{ said: ["Usage limit reached", "Limit: Weekly", "Resets: Dec 8, 2pm", "Open Usage #/usage"], how: { ping: true } }]);
+    expect(told).toEqual([{ said: ["Usage limit reached", "Limit: Weekly", "Resets: Dec 8, 2:00 PM", "Open Usage #/usage"], how: { ping: true } }]);
     r.reached("reasoning");
     expect(told.slice(1)).toEqual([{ said: ["Usage limit over", "Limit: Weekly", "Open Usage #/usage"], how: { silent: true } }]);
     // Met again before its reset: the same time of it, and neither it nor its end is said again.

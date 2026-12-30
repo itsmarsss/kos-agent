@@ -1,10 +1,10 @@
-import { type KosNotice, notice, type NoticeFact, places } from "../ops/notice.js";
+import { type KosNotice, notice, noticeClock, type NoticeFact, places } from "../ops/notice.js";
 import { withoutQueries } from "../secrets/scrub.js";
 import type { Db } from "../store/db.js";
 import type { Calendar } from "./feed.js";
 import { REMINDER_LEAD_MAX } from "./local.js";
 import { type CalendarItem, fromAccount } from "./types.js";
-import { dateAt, daysBetween, wallAt } from "./zone.js";
+import { dateAt, daysBetween } from "./zone.js";
 
 /**
  * Reminders before events, posted to the owner and nowhere else.
@@ -65,18 +65,13 @@ export interface DueReminder {
   minutes: number;
 }
 
-function clock(at: number, zone: string): string {
-  const w = wallAt(at, zone);
-  return `${String(w.hour).padStart(2, "0")}:${String(w.minute).padStart(2, "0")}`;
-}
-
-/** When, in the owner's words: "at 15:00", "tomorrow at 09:00", "today, all day". */
+/** When, in the owner's words: "at 3:00 PM", "tomorrow at 9:00 AM", "today, all day". */
 function whenWords(item: CalendarItem, now: number, zone: string): string {
   const start = Date.parse(item.start);
   const days = daysBetween(dateAt(now, zone), dateAt(start, zone));
   const dayWord = days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
   if (item.allDay) return `${dayWord}, all day`;
-  return days === 0 ? `at ${clock(start, zone)}` : `${dayWord} at ${clock(start, zone)}`;
+  return days === 0 ? `at ${noticeClock(start, zone)}` : `${dayWord} at ${noticeClock(start, zone)}`;
 }
 
 /** Where an outside text's item came from, said by KOS. */

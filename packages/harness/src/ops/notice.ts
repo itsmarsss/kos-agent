@@ -1,3 +1,5 @@
+import { clockWords, momentWords } from "@kos/shared";
+
 import { MESSAGE_LIMITS, type MessageButton, type MessageCard } from "../channels/types.js";
 import { reachableUrl } from "../channels/discordtext.js";
 import { escapeValue } from "../cron/posttemplate.js";
@@ -141,6 +143,18 @@ export class KosNotice {
 }
 
 export const notice = (input: NoticeInput): KosNotice => KosNotice.of(input);
+
+/** A notice's clock time on the owner's clock, as the dashboard writes one: "3:10 PM". */
+export const noticeClock = (at: number, timezone?: string): string => clockWords(at, "en-US", timezone);
+
+/** A moment, as the dashboard's lists write one: "3:10 PM" today, "Tue 3:10 PM", "Dec 8, 2:00 PM". */
+export const noticeMoment = (at: number, now: number, timezone?: string): string => momentWords(at, now, "en-US", timezone);
+
+/** Someone else's words for a time, its clock written as a notice writes one: "Dec 8, 2pm" is "Dec 8, 2:00 PM". */
+export const noticeTimeIn = (words: string): string =>
+  words.replace(/\b(1[0-2]|0?[1-9])(?::([0-5]\d))? ?([ap])m\b/gi, (_, hour: string, minute: string | undefined, half: string) =>
+    noticeClock(Date.UTC(2000, 0, 1, (Number(hour) % 12) + (half.toLowerCase() === "p" ? 12 : 0), Number(minute ?? 0)), "UTC"),
+  );
 
 /** The first few of a list, and how many more. */
 export function few(items: readonly string[], max = 3): string {

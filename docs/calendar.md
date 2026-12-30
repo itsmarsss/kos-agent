@@ -383,7 +383,7 @@ the owner's messages go), as a notice no model writes
 ([channels.md](channels.md#what-kos-tells-you)). Its title:
 
 ```
-Reminder: “Dentist” at 15:00
+Reminder: “Dentist” at 3:00 PM
 Deadline: “Taxes” today, all day
 ```
 

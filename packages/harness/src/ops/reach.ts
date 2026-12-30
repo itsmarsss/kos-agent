@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import type { Task } from "../models/router.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { type UsageLimit, usageLimit } from "../models/usagelimit.js";
-import { type KosNotice, notice, places } from "./notice.js";
+import { type KosNotice, notice, noticeMoment, noticeTimeIn, places } from "./notice.js";
 
 /**
  * Whether a scheduled run can reach its model now, and telling the owner,
@@ -146,7 +146,7 @@ export class ModelReach {
       told: { ...Object.fromEntries(Object.entries(told).filter(([, t]) => now < t.until)), [key]: { label, ...(resets ? { resets } : {}), until: now + sameLimitMs(resets) } },
       open: everything ? { ...open, [route]: label } : open,
     });
-    this.deps.tell(notice({ title: "Usage limit reached", tone: "failed", facts: [{ name: "Limit", value: label }, ...(resets ? [{ name: "Resets", value: resets }] : [])], open: places.usage() }), { ping: true });
+    this.deps.tell(notice({ title: "Usage limit reached", tone: "failed", facts: [{ name: "Limit", value: label }, ...(resets ? [{ name: "Resets", value: noticeTimeIn(resets) }] : [])], open: places.usage() }), { ping: true });
   }
 
   /** A run on a task's route reached the model: whatever outage or limit that route had is over. */
@@ -196,7 +196,7 @@ export class ModelReach {
     }
     if (!outage.told && outage.awakeMs >= (this.deps.outageAfterMs ?? DEFAULT_OUTAGE_AFTER_MS)) {
       outage.told = true;
-      this.deps.tell(notice({ title: OUT, tone: "failed", facts: [{ name: "Since", value: this.when(outage.since) }, { name: "Schedules", value: "Waiting" }], open: places.models() }), { ping: true });
+      this.deps.tell(notice({ title: OUT, tone: "failed", facts: [{ name: "Since", value: noticeMoment(outage.since, now, this.deps.timezone?.()) }, { name: "Schedules", value: "Waiting" }], open: places.models() }), { ping: true });
     }
     this.watch();
     return outage;
@@ -244,11 +244,6 @@ export class ModelReach {
     } catch {
       return undefined;
     }
-  }
-
-  private when(at: number): string {
-    const zone = this.deps.timezone?.();
-    return new Intl.DateTimeFormat("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", ...(zone ? { timeZone: zone } : {}) }).format(at);
   }
 
   private now(): number {

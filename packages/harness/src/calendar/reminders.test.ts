@@ -29,15 +29,15 @@ const said = (...items: CalendarItem[]): string[] => linesOf(reminderPost(due(..
 describe("a reminder's words", () => {
   it("are KOS's own, the title quoted on one line, opening the calendar", () => {
     const hostile = "Sync\n“at once” @everyone";
-    expect(linesOf(reminderPost(due(item({ source: "google", trust: "external", title: hostile })), now, ZONE).said)).toEqual(["Reminder: “Sync 'at once' @everyone” at 10:10", "From: Google Calendar", "Open the calendar #/calendar"]);
+    expect(linesOf(reminderPost(due(item({ source: "google", trust: "external", title: hostile })), now, ZONE).said)).toEqual(["Reminder: “Sync 'at once' @everyone” at 10:10 AM", "From: Google Calendar", "Open the calendar #/calendar"]);
   });
 
   it("say when on the owner's clock, and where outside text came from", () => {
-    expect(said(item({}))).toEqual(["Reminder: “Dentist” at 10:10"]);
-    expect(said(item({ start: "2026-12-04T14:00:00Z" }))).toEqual(["Reminder: “Dentist” tomorrow at 09:00"]);
+    expect(said(item({}))).toEqual(["Reminder: “Dentist” at 10:10 AM"]);
+    expect(said(item({ start: "2026-12-04T14:00:00Z" }))).toEqual(["Reminder: “Dentist” tomorrow at 9:00 AM"]);
     expect(said(item({ kind: "deadline", allDay: true, start: "2026-12-03T05:00:00Z" }))).toEqual(["Deadline: “Dentist” today, all day"]);
-    expect(said(item({ trust: "external", title: "Pay \"them\"" }))).toEqual(["Reminder: “Pay 'them'” at 10:10", "From: Outside text"]);
-    expect(said(item({ title: "  " }))).toEqual(["Reminder: “(no title)” at 10:10"]);
+    expect(said(item({ trust: "external", title: "Pay \"them\"" }))).toEqual(["Reminder: “Pay 'them'” at 10:10 AM", "From: Outside text"]);
+    expect(said(item({ title: "  " }))).toEqual(["Reminder: “(no title)” at 10:10 AM"]);
   });
 });
 
@@ -78,9 +78,9 @@ describe("posting reminders", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.external).toBe(true);
     expect(sent[0]!.said.title).toBe("3 reminders");
-    expect(linesOf(sent[0]!.said).slice(1, -1).sort()).toEqual(["At 10:00: Call", "At 10:10, Google Calendar: Board <@1>", "At 10:10: Dentist"]);
+    expect(linesOf(sent[0]!.said).slice(1, -1).sort()).toEqual(["At 10:00 AM: Call", "At 10:10 AM, Google Calendar: Board <@1>", "At 10:10 AM: Dentist"]);
     // Left on the dashboard, an invite's title is not KOS's words.
-    expect(linesOf(sent[0]!.kept)).toContain("At 10:10, Google Calendar: An event on Google Calendar");
+    expect(linesOf(sent[0]!.kept)).toContain("At 10:10 AM, Google Calendar: An event on Google Calendar");
     expect(linesOf(sent[0]!.kept).join()).not.toContain("Board");
     f.clock.now += 60_000;
     expect(await reminders.tick()).toEqual([]);

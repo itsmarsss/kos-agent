@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Caretaker } from "../kernel/caretaker.js";
 import { safeRoute } from "../webpush/push.js";
-import { few, KosNotice, notice, noticeMessage, places } from "./notice.js";
+import { few, KosNotice, notice, noticeClock, noticeMessage, noticeMoment, noticeTimeIn, places } from "./notice.js";
 import { linesOf, NASTY } from "./notice.fixture.js";
 
 const HOME = "https://kos.example";
@@ -75,6 +75,14 @@ describe("a notice", () => {
     const { own, outside } = notice({ title: "Morning brief failed", facts: [{ name: "Failed", value: "Once" }, { name: "Error", value: "one\ntwo", long: true, outside: true }] }).apart();
     expect(linesOf(own)).toEqual(["Morning brief failed", "Failed: Once"]);
     expect(outside).toBe("Error: one\ntwo");
+  });
+
+  it("writes a time one way, whoever's words it came in", () => {
+    const at = Date.parse("2026-12-08T19:00:00Z");
+    expect(noticeClock(at, "America/Toronto")).toBe("2:00 PM");
+    expect(noticeMoment(at, at + 60_000, "America/Toronto")).toBe("2:00 PM");
+    expect(noticeMoment(at, at - 14 * 86_400_000, "America/Toronto")).toBe("Dec 8, 2:00 PM");
+    expect(["Dec 8, 2pm (UTC)", "10:30am", "12am", "12 PM", "Dec 8"].map(noticeTimeIn)).toEqual(["Dec 8, 2:00 PM (UTC)", "10:30 AM", "12:00 AM", "12:00 PM", "Dec 8"]);
   });
 
   it("says a list short", () => {
