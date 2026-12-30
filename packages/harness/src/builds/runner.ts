@@ -2,6 +2,8 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { limitNews } from "../chat/sdklimit.js";
+import type { LimitNews } from "../ops/usagelimit.js";
 import { childEnv } from "../sandbox/env.js";
 import { resolvePath } from "../jail/resolvePath.js";
 import type { ApprovalQueue } from "../ops/approvals.js";
@@ -100,6 +102,8 @@ export interface BuildOptions {
   onEvent?: (event: BuildEvent) => void;
   /** Told after every turn what it has cost so far. */
   onUsage?: (usage: BuildUsage) => void;
+  /** Told what the engine says of the account's usage limits as it answers. */
+  onLimit?: (news: LimitNews) => void;
   /** Told, often, what it is doing right now. */
   onPhase?: (phase: BuildPhase) => void;
   /** Told which queued action is this build's, and when it is settled. */
@@ -548,6 +552,8 @@ export async function runBuild(options: BuildOptions): Promise<BuildResult> {
     });
 
     for await (const message of stream) {
+      const limit = limitNews(message);
+      if (limit) options.onLimit?.(limit);
       if (message.type === "stream_event") {
         /*
          * Frames of the turn in progress. Deliberately not pushed into the

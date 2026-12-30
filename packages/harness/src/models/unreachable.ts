@@ -9,7 +9,7 @@
  * morning for jobs that had nothing wrong with them.
  *
  * Transport failures (no DNS, refused, reset, timed out), the provider being
- * overloaded or down (5xx, 529), and its rate limit all mean the same thing
+ * overloaded or down (5xx, 529), its rate limit and the account's usage limit all mean the same thing
  * here: the model was not there to answer. Whatever the provider: the
  * Anthropic and OpenAI clients and the subscription engine word these
  * differently, so the words are matched, not one client's error class.
@@ -25,6 +25,9 @@ const UNREACHABLE = new RegExp(
     String.raw`\boverloaded`,
     String.raw`rate[ _-]?limit`,
     "too many requests",
+    // As the subscription engine words the account's own limit.
+    String.raw`you'?ve hit your ((5-hour|session|weekly|usage|opus|sonnet|monthly spend) )?limit\b`,
+    "usage limit reached",
     String.raw`(api error|status( code)?|http)\W{0,3}(429|5\d\d)\b`,
     String.raw`^(429|5\d\d)\b`,
   ].join("|"),

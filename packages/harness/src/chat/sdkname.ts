@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { effectivePick, type ModelPick } from "@kos/shared";
 
+import type { LimitNews } from "../ops/usagelimit.js";
+import { limitNews } from "./sdklimit.js";
 import { claudeProgram } from "../builds/claudecode.js";
 import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 import type { Effort } from "../models/provider.js";
@@ -88,6 +90,8 @@ export interface SdkAsk {
   model: string;
   /** Told once what the ask spent, when anything is known of it, whether it answered or not. */
   spent?: (spent: SdkSpent) => void;
+  /** Told what the engine says of the account's usage limits as it answers. */
+  onLimit?: (news: LimitNews) => void;
 }
 
 /** The answer, and what it cost by model, as the spend log keeps it. */
@@ -174,6 +178,8 @@ export class SdkOneShot {
     let models: SdkModelUsage[] = [];
     try {
       for await (const message of this.run({ prompt: ask.text, options: oneShotOptions(ask, this.folder(), ac, this.source) })) {
+        const limit = limitNews(message);
+        if (limit) ask.onLimit?.(limit);
         const streamed = streamedUsage(message);
         if (streamed) models = [...models.filter((m) => m.model !== streamed.model), streamed];
         if (message.type !== "result") continue;
