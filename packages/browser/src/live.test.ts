@@ -209,10 +209,15 @@ describe("the live view of the one Chrome", () => {
     const tab = await live.tabFor("c1");
     const page = await live.page(tab);
     await page.ready();
-    expect(chrome.calls("Target.setAutoAttach")[0]).toMatchObject({ sessionId: "S-T1", params: { autoAttach: true, flatten: true, waitForDebuggerOnStart: false } });
+    // Tabs and frames both are held as they come, until service workers are bypassed on them.
+    expect(chrome.calls("Target.setAutoAttach").map((c) => [c.sessionId, c.params["waitForDebuggerOnStart"]])).toEqual([[undefined, true], ["S-T1", true]]);
     const attach = (targetId: string, url: string): void => {
-      chrome.event("Target.targetCreated", { targetInfo: { targetId, type: "iframe", url } });
-      chrome.event("Target.attachedToTarget", { sessionId: `S-${targetId}`, targetInfo: { targetId, type: "iframe", url } }, "S-T1");
+      // Held before its first request, a frame has no address yet.
+      chrome.event("Target.targetCreated", { targetInfo: { targetId, type: "iframe", url: "" } });
+      chrome.event("Target.attachedToTarget", { sessionId: `S-${targetId}`, waitingForDebugger: true, targetInfo: { targetId, type: "iframe", url: "" } }, "S-T1");
+      const sent = chrome.sent.filter((c) => c.sessionId === `S-${targetId}`).map((c) => c.method);
+      expect(sent).toEqual(["Target.setAutoAttach", "Network.enable", "Network.setBypassServiceWorker", "Runtime.runIfWaitingForDebugger"]);
+      chrome.event("Target.targetInfoChanged", { targetInfo: { targetId, type: "iframe", url } });
     };
     attach("PAY", "https://js.stripe.com/v3/elements-inner-card.html");
     attach("GATE", "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/turnstile/if/x");
@@ -221,6 +226,7 @@ describe("the live view of the one Chrome", () => {
     expect(session.frames()).toEqual(["PAY"]);
     expect(session.frame("PAY")).toBeDefined();
     expect(session.frame("GATE")).toBeUndefined();
+    expect(chrome.calls("Page.enable").filter((c) => c.sessionId === "S-PAY")).toHaveLength(1);
     // Kept attached, its Page domain left off: nothing of KOS's reaches it.
     expect(chrome.calls("Page.enable").some((c) => c.sessionId === "S-GATE")).toBe(false);
     // A frame gone to another site detaches: it is reached no more.
@@ -377,12 +383,14 @@ describe("the owner's tabs, and an agent's second one", () => {
     live.subscribe((e) => seen.push(e));
     await flush();
     const tab = await live.openTab("https://example.com");
-    expect(chrome.calls("Target.createTarget")[0]?.params).toEqual({ url: "https://example.com", newWindow: true });
+    // Made blank, so its first request goes out only once the tab is set up.
+    expect(chrome.calls("Target.createTarget")[0]?.params).toEqual({ url: "about:blank", newWindow: true });
+    expect(chrome.calls("Page.navigate")[0]).toMatchObject({ params: { url: "https://example.com" }, sessionId: `S-${tab}` });
     expect(live.tabs().find((t) => t.id === tab)).toEqual({ id: tab, title: "", url: "https://example.com" });
     expect(seen.filter((e) => e.type === "tabs").length).toBeGreaterThan(1);
 
     await live.navigate(tab, "https://example.org/a");
-    expect(chrome.calls("Page.navigate")[0]).toMatchObject({ params: { url: "https://example.org/a" }, sessionId: `S-${tab}` });
+    expect(chrome.calls("Page.navigate").at(-1)).toMatchObject({ params: { url: "https://example.org/a" }, sessionId: `S-${tab}` });
     await expect(live.navigate(tab, "https://bad.example/")).rejects.toThrow(/ERR_NAME_NOT_RESOLVED/);
     // The web only, as for an agent: a tab sent to a file would show it to whoever works in the tab next.
     for (const url of ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings"]) await expect(live.navigate(tab, url)).rejects.toThrow(/addresses are not opened/);
@@ -658,45 +666,6 @@ describe("idle tabs the owner is in", () => {
     expect(await live.closeIdle(20 * 60_000)).toEqual([watched]);
     tick(25 * 60_000);
     expect(await live.closeIdle(20 * 60_000)).toEqual([held]);
-  });
-});
-
-describe("clearing credential sites' service workers", () => {
-  it("gives up on a list that never goes quiet, leaving the sites uncleared, and attaches meanwhile", async () => {
-    vi.useFakeTimers();
-    try {
-      const chrome = new FakeChrome();
-      const reports: string[] = [];
-      let stream: ReturnType<typeof setInterval> | undefined;
-      const send = chrome.send.bind(chrome);
-      chrome.send = (data: string): void => {
-        const m = JSON.parse(data) as { method: string; sessionId?: string };
-        // A page somewhere registering a worker every 100 ms keeps the list from going quiet.
-        if (m.method === "ServiceWorker.enable") stream = setInterval(() => chrome.event("ServiceWorker.workerRegistrationUpdated", { registrations: [{ scopeURL: "https://shop.example/s/", isDeleted: false }] }, m.sessionId), 100);
-        send(data);
-      };
-      const live = new BrowserLive({
-        config: () => DEFAULT_CONFIG,
-        chrome: fakeHost(chrome),
-        report: (m) => reports.push(m),
-        workerSites: () => ["shop.example"],
-      });
-      await live.ensure();
-      expect(live.status().attached).toBe(true);
-      let done = false;
-      void live.purgeWorkers([]).then(() => (done = true));
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(done).toBe(false);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(done).toBe(true);
-      expect(reports.join("\n")).toMatch(/never went quiet/);
-      // Its own tab is closed, and nothing about the sites says they were cleared.
-      expect(chrome.calls("Target.closeTarget")).toHaveLength(1);
-      expect(chrome.calls("ServiceWorker.unregister")).toHaveLength(0);
-      clearInterval(stream);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 

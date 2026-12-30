@@ -1100,7 +1100,6 @@ export class Kernel {
         saved: () => args.secrets.browserValues(),
         savedFor: (origins) => args.secrets.pageValues(origins),
         evalBlocked: (origin) => args.secrets.evalBlocked(origin),
-        workerSites: () => [...args.secrets.listedDomains()],
         chrome: new ChromeHost({
           profileDir: this.workspace.resolve(".kos/browser-profile"),
           // Read at each launch, so what Settings > Browser says applies
@@ -1109,8 +1108,6 @@ export class Kernel {
           ...args.chrome,
         }),
       });
-      // A site newly listed for a secret may already have a worker planted on it: cleared before anything is filled there.
-      args.secrets.onSitesListed((domains) => void this.browser.purgeWorkers(domains));
       this.idleSweep = setInterval(() => this.sweepIdleTabs(), IDLE_SWEEP_MS);
       this.idleSweep.unref?.();
     }

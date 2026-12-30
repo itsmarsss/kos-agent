@@ -116,9 +116,6 @@ export class SecretsRegistry {
   private former: Watched[] = [];
   /** The scrubber's values as the browser masks them, made with the scrubber from the same values: every one, and the vault's by the sites each may be filled on. */
   private masked: { all: BrowserValue[]; bySite: Map<string, BrowserValue[]> } = { all: [], bySite: new Map() };
-  /** The registrable domains the vault's secrets may be filled on, as last seen. */
-  private listed = new Set<string>();
-  private readonly siteListeners = new Set<(domains: string[]) => void>();
   /** The vault's state as last seen, and who is told when it moves. */
   private readonly vaultListeners = new Set<() => void>();
   private hits = 0;
@@ -174,11 +171,9 @@ export class SecretsRegistry {
     this.unwatchVault = vault.onChange(() => {
       this.scrubber = undefined;
       if (vault.status().state !== "ready") this.vaulted = this.former = [];
-      this.noteSites();
       this.noteVault();
     });
     this.scrubber = undefined;
-    this.noteSites();
   }
 
   /**
@@ -387,15 +382,9 @@ export class SecretsRegistry {
   }
 
   /** The registrable domains a vault secret may be filled on now. */
-  listedDomains(): Set<string> {
+  private listedDomains(): Set<string> {
     if (this.vault?.status().state !== "ready") return new Set();
     return new Set(this.vault.list().flatMap((meta) => [...meta.use.web.origins, ...meta.use.web.frames].map(siteDomain).filter(Boolean)));
-  }
-
-  /** Told the domains newly listed for a secret, each time the vault lists one (an edit, allow_site, the CLI, an unlock). */
-  onSitesListed(listener: (domains: string[]) => void): () => void {
-    this.siteListeners.add(listener);
-    return () => this.siteListeners.delete(listener);
   }
 
   private maskedOf(scanned: Watched[], vaulted: Set<Watched>, codeSites: Map<Watched, string>): { all: BrowserValue[]; bySite: Map<string, BrowserValue[]> } {
@@ -412,13 +401,6 @@ export class SecretsRegistry {
       }
     }
     return { all, bySite };
-  }
-
-  private noteSites(): void {
-    const now = this.listedDomains();
-    const fresh = [...now].filter((d) => !this.listed.has(d));
-    this.listed = now;
-    if (fresh.length) for (const listener of this.siteListeners) listener(fresh);
   }
 
   private scrubberNow(): Scrubber {

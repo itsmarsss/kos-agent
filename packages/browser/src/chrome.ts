@@ -121,7 +121,7 @@ export function chromeArgs(options: Pick<ChromeOptions, "profileDir"> & ChromeLa
     "--disable-background-timer-throttling",
     "--disable-renderer-backgrounding",
     "--disable-backgrounding-occluded-windows",
-    // A page left is gone, never kept to be come back to with its scripts still waiting (BrowserLive.purgeWorkers).
+    // A page left is gone, never kept to be come back to with its scripts still waiting.
     "--disable-features=TranslateUI,BackForwardCache",
     // Lets KOS load the extensions over CDP (Extensions.loadUnpacked).
     ...(extensions.length ? ["--enable-unsafe-extension-debugging"] : []),
