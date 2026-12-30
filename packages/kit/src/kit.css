@@ -575,7 +575,7 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 button.value-row-head { cursor: pointer; }
 /* One ring for a row that opens and one that is a select: round all of it, clear of its words. */
 button.value-row-head:focus-visible, .value-row--control .sel-button.sel-button:focus-visible { outline: none; box-shadow: none; }
-button.value-row-head:focus-visible::after, .value-row--control > .value-row-head:has(.sel-button:focus-visible:not([data-focus-quiet]))::after { content: ""; position: absolute; inset: 2px -7px; border: 2px solid var(--accent); border-radius: var(--r-sm); pointer-events: none; }
+button.value-row-head:focus-visible:not([data-focus-quiet])::after, .value-row--control > .value-row-head:has(.sel-button:focus-visible:not([data-focus-quiet]))::after { content: ""; position: absolute; inset: 2px -7px; border: 2px solid var(--accent); border-radius: var(--r-sm); pointer-events: none; }
 .value-row-name { color: var(--muted); overflow-wrap: anywhere; transition: color var(--hover); }
 button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-head > .value-row-name { color: var(--text); }
 .value-row.is-open > .value-row-head > .value-row-name { font-weight: 600; }

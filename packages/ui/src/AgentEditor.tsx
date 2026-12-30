@@ -140,6 +140,7 @@ function EditBlob({ open, agent, actions, onSaved, onClose }: Omit<BlobSheetProp
       saving={sheet.saving}
       ready={sheet.held === null}
       {...(sheet.held ? { held: sheet.held } : {})}
+      refused={Object.values(sheet.refused)[0] ?? null}
       error={sheet.error}
       onSave={() => sheet.save(onSaved)}
       onClose={onClose}
@@ -173,6 +174,7 @@ function NewBlob({ open, onMade, onClose }: NewBlobSheetProps): ReactElement {
       saving={sheet.saving}
       ready={filled && !nameError && sheet.held === null}
       {...(filled && sheet.held ? { held: sheet.held } : {})}
+      refused={Object.values(sheet.refused)[0] ?? null}
       error={sheet.error}
       onSave={() => sheet.save(setMade)}
       byAddress
@@ -226,8 +228,7 @@ function useBlobDraft(draft: Draft, change: (next: Partial<Draft>) => void, chan
       .saveAgent(fromDraft(draft), { create: isNew })
       .then((r) => done(r.agent))
       .catch((err: unknown) => {
-        // The name of one there is has no field to say it under.
-        const at = (isNew ? (["name", "schedule"] as const) : (["schedule"] as const)).find((part) => fieldErrorOf(err, part) !== null);
+        const at = (["name", "schedule"] as const).find((part) => fieldErrorOf(err, part) !== null);
         if (!at) return setError(err instanceof Error ? err.message : String(err));
         setRefused({ [at]: fieldErrorOf(err, at)! });
       })

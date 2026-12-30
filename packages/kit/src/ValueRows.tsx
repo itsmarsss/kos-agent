@@ -5,7 +5,7 @@ import { ChevronRight } from "./icons.js";
 import { Leaves } from "./Leaves.js";
 import { inPlace, spring } from "./motion.js";
 import { bringIn } from "./sending.js";
-import { EDITABLE, isFinger } from "./useFocusTrap.js";
+import { EDITABLE, isFinger, passFocus } from "./useFocusTrap.js";
 
 /**
  * A thing as rows, each its name and its value, that a sheet opens on in
@@ -71,7 +71,7 @@ export function ValueRows({ rows, open, onOpen }: ValueRowsProps): ReactElement 
   useLayoutEffect(() => {
     if (!all || !pressed.current) return;
     pressed.current = false;
-    box.current?.querySelector<HTMLElement>(`[data-value-row="${first}"] button`)?.focus({ preventScroll: true });
+    passFocus(box.current?.querySelector<HTMLElement>(`[data-value-row="${first}"] button`));
   }, [all, first]);
   return (
     <div className="value-rows" ref={box}>
@@ -231,7 +231,7 @@ function Editor({ id, label, born, open, types, children }: { id: string; label:
     const el = box.current;
     if (!el) return;
     // What had the focus in it hands it to its row, which a press gives it in some browsers and not in others.
-    if (!open && el.contains(document.activeElement)) el.parentElement?.querySelector<HTMLElement>(".value-row-head")?.focus({ preventScroll: true });
+    if (!open && el.contains(document.activeElement)) passFocus(el.parentElement?.querySelector<HTMLElement>(".value-row-head"));
     // Shut, it takes no key and is read by nobody from this moment, not from the end of its move.
     el.toggleAttribute("inert", !open);
     if (!open || !types || isFinger()) return;

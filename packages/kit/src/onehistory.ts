@@ -53,8 +53,53 @@ function read(w: Window): { entries: Entry[]; at: number } | undefined {
  * a new entry. Every place that would write `location.hash` asks here.
  */
 export function goTo(href: string): void {
-  if (kept) kept(href);
-  else window.location.hash = href;
+  // The address there is already leaves nothing.
+  if (new URL(href.startsWith("#") ? href : `#${href}`, window.location.href).href === window.location.href) return;
+  leaving(() => {
+    if (kept) kept(href);
+    else window.location.hash = href;
+  });
+}
+
+/** Asks the owner before `go` where a change would be lost, and runs it itself once told to; false where there is nothing to ask. */
+export type AsksLeaving = (go: () => void) => boolean;
+
+/** Every changed draft in the page, the last opened on top. */
+const drafts: AsksLeaving[] = [];
+
+/** Whether an open draft took `go` to ask about it first. */
+export const askedFirst = (go: () => void): boolean => drafts.at(-1)?.(go) ?? false;
+
+/** Runs `go`, which leaves the page as it is: at once, or once the open draft was asked about. */
+export function leaving(go: () => void): void {
+  if (!askedFirst(go)) go();
+}
+
+/**
+ * Holds the page while a draft is open: `goTo`, a link pressed and an
+ * address typed (the app's own hashchange, by `askedFirst` and `takeBack`)
+ * all ask it first. Returns what lets go. The one place this is done, so no
+ * sheet, list or palette does it for itself.
+ */
+export function holdPage(ask: AsksLeaving): () => void {
+  if (drafts.length === 0) document.addEventListener("click", onLink, true);
+  drafts.push(ask);
+  return () => {
+    drafts.splice(drafts.indexOf(ask), 1);
+    if (drafts.length === 0) document.removeEventListener("click", onLink, true);
+  };
+}
+
+/** A press on a link to another of KOS's pages, before anything hears it: pressed again once the draft is let go of. */
+function onLink(e: MouseEvent): void {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
+  if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.href === window.location.href) return;
+  const [page, hash = ""] = a.href.split(/(?=#)/);
+  if (page !== window.location.href.split("#")[0] || !hash.startsWith("#/")) return;
+  if (!askedFirst(() => (a.isConnected ? a.click() : goTo(hash)))) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
 }
 
 /**

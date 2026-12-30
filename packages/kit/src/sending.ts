@@ -1,7 +1,7 @@
 import { useReducedMotionConfig } from "motion/react";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
-import { EDITABLE, isFinger } from "./useFocusTrap.js";
+import { EDITABLE, isFinger, passFocus } from "./useFocusTrap.js";
 
 /**
  * A form while it is sent, and after (docs/components.md, Rows first). On
@@ -26,7 +26,7 @@ export function useSending(form: RefObject<HTMLFormElement | null>, sending: boo
     }
     el?.removeAttribute("inert");
     // A field in an inert form, or a button off meanwhile, was let go of.
-    if (document.activeElement === document.body && at.current instanceof HTMLElement) at.current.focus({ preventScroll: true });
+    if (document.activeElement === document.body && at.current instanceof HTMLElement) passFocus(at.current);
     if (el) showFault(el, still);
   }, [form, sending, still]);
 }
@@ -36,7 +36,7 @@ function showFault(form: HTMLElement, still: boolean): void {
   if (!fault) return;
   const head = fault.querySelector<HTMLElement>(":scope > button.value-row-head");
   const shut = head?.getAttribute("aria-expanded") === "false";
-  if (!isFinger()) (shut ? head : (fault.querySelector<HTMLElement>(EDITABLE) ?? fault.querySelector<HTMLElement>("button")))?.focus({ preventScroll: true });
+  if (!isFinger()) passFocus(shut ? head : (fault.querySelector<HTMLElement>(EDITABLE) ?? fault.querySelector<HTMLElement>("button")));
   // Its row comes into view again once it is as tall as it gets.
   if (shut) head?.click();
   bringIn(fault, still);

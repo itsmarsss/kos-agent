@@ -26,7 +26,7 @@
  * then read as a new page.
  */
 
-import { goTo } from "./onehistory.js";
+import { goTo, leaving as leavingPage } from "./onehistory.js";
 
 interface Stamp {
   kosPos: number;
@@ -62,6 +62,8 @@ let run = "";
 let pos = 0;
 let arrival = 0;
 let traversed = false;
+/** How many entries back the page before this one is, by the way it was left. */
+let cameBy = 0;
 /**
  * The entry shown: its run and address, whether it is an overlay's, and the
  * entry of its page. An overlay's entry is no place of its own: coming and
@@ -196,6 +198,7 @@ function arrive(a: Arrival): void {
   if (!still) {
     arrival += 1;
     traversed = a.traversed;
+    cameBy = a.from - a.pos;
   }
   shown = { run, hash: w.location.hash, layer, page: still ? shown.page : pos };
   for (const fn of [...entryListeners]) guarded(() => fn(still));
@@ -466,10 +469,21 @@ export function goBack(parent: string): void {
 
 /** `href`, as a page nothing sent you to: one chosen from the sidebar, or a parent. */
 export function openRoot(href: string): void {
+  leavingPage(() => {
+    // The page shown already is not opened again, and makes no entry to mark.
+    rootNext = (win ?? window).location.hash !== href;
+    goTo(href);
+  });
+}
+
+/** Undoes the move that brought the tab here, for one that has to be asked about first: back to the entry it left, which was at `href`. */
+export function takeBack(href: string): void {
   const w = win ?? window;
-  // The page shown already is not opened again, and makes no entry to mark.
-  rootNext = w.location.hash !== href;
-  goTo(href);
+  if (cameBy === 0) return w.history.replaceState(w.history.state, "", href);
+  // What opens meanwhile (the question) waits for it to land.
+  passing = true;
+  awaitStep();
+  w.history.go(cameBy);
 }
 
 /** The entry's name, for what is kept of a page by the entry it was left on (`at`: this one). */

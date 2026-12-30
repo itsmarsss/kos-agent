@@ -1,17 +1,18 @@
 import { Collapse, ease, Leaves, Menu, MoreIcon, IconButton, SheetFoot, useSending } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { useBackCloses } from "./backcloses.js";
 import { Drawer } from "./Drawer.js";
 import { Modal } from "./Modal.js";
+import { useHoldsPage } from "./holdspage.js";
 import { atRest, offOwnLayer } from "./navhistory.js";
 
 /**
  * A drawer that holds a draft of something (docs/components.md, Rows
  * first): a schedule, a blob, a server, a project. Its caller keeps the
  * draft; this keeps it from being lost. Every way out (the ×, Cancel, Back,
- * Escape, a pull) asks first while anything differs, naming what does, and
+ * Escape, a pull, a link, ⌘K) asks first while anything differs, naming what does, and
  * a save on its way is waited for. Until something differs, its foot holds
  * the thing's own verbs, or is not there.
  */
@@ -70,6 +71,8 @@ export interface DraftDrawerProps {
   after?: (() => void) | null;
   /** Of what differs, what also became another thing elsewhere since the sheet opened: said before a Save, which writes the owner's. */
   elsewhere?: readonly string[];
+  /** What a save was refused with, by a row or a field of the form: over the buttons while none that is drawn says it, so a refusal is never unseen. */
+  refused?: string | null;
   /** Why a save was refused, where no one row is at fault: over the buttons, in sight wherever the sheet is scrolled to. */
   error?: string | null;
   /** Under the form and outside it, being a form itself: a vault to open. */
@@ -79,7 +82,7 @@ export interface DraftDrawerProps {
   children: ReactNode;
 }
 
-export function DraftDrawer({ open, title, subtitle, lead, actions, changed, saving, ready, held, isNew = false, verbs, onSave, onClose, byAddress = false, after = null, elsewhere = [], error = null, under, formId: named, formClass, children }: DraftDrawerProps): ReactElement {
+export function DraftDrawer({ open, title, subtitle, lead, actions, changed, saving, ready, held, isNew = false, verbs, onSave, onClose, byAddress = false, after = null, elsewhere = [], refused = null, error: general = null, under, formId: named, formClass, children }: DraftDrawerProps): ReactElement {
   /** What was asked for with a changed draft open, done once it is discarded. */
   const [leaving, setLeaving] = useState<{ then: () => void } | null>(null);
   const [backArmed, setBackArmed] = useState(true);
@@ -91,6 +94,10 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
   const formId = named ?? made;
   const form = useRef<HTMLFormElement>(null);
   useSending(form, saving);
+  /** Whether what was refused is said where it is: a kind or a schedule changed meanwhile may have taken its row. */
+  const [told, setTold] = useState(true);
+  useLayoutEffect(() => setTold(!refused || [...(form.current?.querySelectorAll("[data-fault]") ?? [])].some((said) => !said.closest("[data-leaving]"))));
+  const error = general ?? (told ? null : refused);
   // Shut, it asks nothing more, and opens next with nothing under way.
   if (!open && leaving) setLeaving(null);
   if (!open && going) setGoing(null);
@@ -102,6 +109,14 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
     return true;
   };
   const elsewhereTo = (to: () => void): void => void leave(() => setGoing({ then: to }));
+  // The page left under it: it goes too, by the address where that opened it.
+  useHoldsPage(open, (go) => {
+    if (going || after) return false;
+    if (saving) return true;
+    if (dirty) return leave(() => setGoing({ then: () => (byAddress || onClose(), go()) }));
+    if (!byAddress) onClose();
+    return false;
+  });
   const latest = useRef(leave);
   latest.current = leave;
   const out = open && going === null && after === null;
@@ -178,13 +193,13 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
           {...(dirty ? { "data-changed": "" } : {})}
           onKeyDown={(e) => {
             // From a box of many lines too, where Enter alone is a new line.
-            if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
+            if (e.defaultPrevented || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
             e.preventDefault();
             e.currentTarget.requestSubmit();
           }}
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && !saving && (isNew || dirty)) onSave();
+            if (ready && !saving && !after && !going && (isNew || dirty)) onSave();
           }}
         >
           {elsewhere.length > 0 && (

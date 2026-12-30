@@ -44,6 +44,13 @@ function quiet(el: HTMLElement): () => void {
   return clear;
 }
 
+/** Moves the focus on to `el`, nothing scrolled: with its ring after a key, without one after a press. */
+export function passFocus(el: HTMLElement | null | undefined): void {
+  if (!el) return;
+  if (!byKeys) quiet(el);
+  el.focus({ preventScroll: true, focusVisible: byKeys } as FocusOptions);
+}
+
 /** The tab stops inside `box`, in order, leaving out what is hidden or inert. */
 export function tabStops(box: HTMLElement | null): HTMLElement[] {
   return [...(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.closest("[hidden], [inert]"));
