@@ -31,8 +31,8 @@ export function SecretMark({ kind }: { kind: SecretKind }): ReactElement {
   );
 }
 
-/** When KOS asks before using it, as the owner would choose: the chip, and what it means. */
-const ASK_CHOICES: Record<AskPolicy["ask"], readonly [string, string]> = {
+/** When KOS asks before using it, as the owner would choose: the choice, and what it means. */
+export const ASK_CHOICES: Record<AskPolicy["ask"], readonly [string, string]> = {
   always: [ASK_WORDS.always, "KOS asks you before each use."],
   turn: ["Once per request", "One yes covers the rest of what you asked KOS to do."],
   site: ["Once per site", "One yes on a site is remembered for that site."],
@@ -44,6 +44,12 @@ export const REQUIRED: Record<SecretKind, SecretFieldName> = { login: "password"
 /** The field that carries a secret's hint. */
 export const MAIN = new Set<SecretFieldName>(["password", "number", "token", "text"]);
 
+/** The places a kind has, as `WhereFields` shows them: those picked while the sheet was another kind's are not this one's. */
+export function ownPlaces(kind: SecretKind, use: SecretUse): SecretUse {
+  const none = { web: { origins: [], frames: [] }, http: { hosts: [] } };
+  return kind === "apikey" ? { ...use, web: none.web } : { web: use.web, http: none.http, apps: use.apps };
+}
+
 /** An API key's hosts go with the way it is sent; the chips show bearer until another is chosen, so bearer is what is saved. */
 export function sentUse(kind: SecretKind, use: SecretUse): SecretUse {
   return kind === "apikey" && use.http.hosts.length && !use.http.as ? { ...use, http: { ...use.http, as: "bearer" } } : use;
@@ -52,8 +58,9 @@ export function sentUse(kind: SecretKind, use: SecretUse): SecretUse {
 /**
  * A secret's value fields, by its kind: blank, never drawn back. For one
  * kept already a blank field keeps its value, and the main one says its hint.
+ * `few`, those a new one has rows for (FEW) are left to them.
  */
-export function ValueFields({ kind, kept, missing, seedFor }: { kind: SecretKind; kept: SecretSummary | null; missing: boolean; seedFor?: (field: SecretFieldName) => string | undefined }): ReactElement {
+export function ValueFields({ kind, kept, missing, few = false, seedFor }: { kind: SecretKind; kept: SecretSummary | null; missing: boolean; few?: boolean; seedFor?: (field: SecretFieldName) => string | undefined }): ReactElement {
   const set = (field: SecretFieldName): boolean => kept?.fields.includes(field) ?? false;
   const field = (name: SecretFieldName, extra: { plain?: boolean; multiline?: boolean; required?: boolean; inputMode?: "numeric"; placeholder?: string } = {}): ReactElement => {
     const seed = seedFor?.(name);
@@ -76,25 +83,47 @@ export function ValueFields({ kind, kept, missing, seedFor }: { kind: SecretKind
             {field("expiry", { plain: true, placeholder: set("expiry") ? "Unchanged" : "MM/YY" })}
             {field("cvc", { inputMode: "numeric" })}
           </div>
-          {field("name", { plain: true })}
-          <Field label={FIELD_LABEL.billing} group {...(set("billing") ? { hint: "Blank keeps the address; parts you type replace those parts." } : {})}>
-            <div className="secret-billing">
-              {BILLING_PARTS.map((p) => (
-                <SecretField key={p.key} label={p.label} name={`billing.${p.key}`} plain {...(kept ? { placeholder: "Unchanged" } : {})} />
-              ))}
-            </div>
-          </Field>
+          {!few && field("name", { plain: true })}
+          {!few && (
+            <Field label={FIELD_LABEL.billing} group {...(set("billing") ? { hint: "Blank keeps the address; parts you type replace those parts." } : {})}>
+              <BillingFields {...(kept ? { placeholder: "Unchanged" } : {})} />
+            </Field>
+          )}
         </>
       )}
       {kind === "apikey" && (
         <>
           {field("token", { required: true })}
-          {field("username", { plain: true, placeholder: set("username") ? "Unchanged" : "Only for basic auth" })}
+          {!few && field("username", { plain: true, placeholder: set("username") ? "Unchanged" : "Only for basic auth" })}
         </>
       )}
       {kind === "note" && field("text", { required: true, multiline: true })}
     </div>
   );
+}
+
+/** The parts of a kind few secrets need: rows of their own in the sheet that adds one. */
+export const FEW: Record<SecretKind, readonly SecretFieldName[]> = { login: [], card: ["name", "billing"], apikey: ["username"], note: [] };
+
+/** A billing address, part by part. */
+export function BillingFields({ placeholder }: { placeholder?: string }): ReactElement {
+  return (
+    <div className="secret-billing">
+      {BILLING_PARTS.map((p) => (
+        <SecretField key={p.key} label={p.label} name={`billing.${p.key}`} plain {...(placeholder ? { placeholder } : {})} />
+      ))}
+    </div>
+  );
+}
+
+/** An API key with nowhere to go, and a secret used with nobody there. */
+export const NO_HOST = "No host: the key can't be sent.";
+export const UNATTENDED = "Nobody is there to say no.";
+
+/** Where it may be used, as a row says it: each place by its short name. */
+export function whereWords(kind: SecretKind, use: SecretUse): string[] {
+  const web = kind === "apikey" ? [...use.http.hosts, ...(use.mcp?.servers ?? []).map((s) => s.name)] : [...use.web.origins, ...use.web.frames].map(bareOrigin);
+  return [...new Set([...web, ...use.apps])];
 }
 
 /** Where it may be used: an API key's hosts and how it is sent, or the sites and payment boxes a form is filled on; then the Mac's apps. */
@@ -106,7 +135,7 @@ export function WhereFields({ kind, use, disabled = false, onChange }: { kind: S
           <OriginList label="API hosts" mode="host" value={use.http.hosts} disabled={disabled} onChange={(hosts) => onChange({ ...use, http: { ...use.http, hosts } })} />
           {use.http.hosts.length === 0 && !use.mcp?.servers.length && !disabled && (
             <p className="secret-warn" role="note">
-              No host: the key can't be sent.
+              {NO_HOST}
             </p>
           )}
           {use.http.hosts.length > 0 && (
@@ -173,7 +202,7 @@ function ServerPicks({ bound, disabled, onChange }: { bound: SecretServer[]; dis
 }
 
 /** The asks a kind is offered: an API key goes to hosts, not sites, so Once per site is only for the rest, unless it is already set. */
-function askOptions(kind: SecretKind, current: AskPolicy["ask"]): AskPolicy["ask"][] {
+export function askOptions(kind: SecretKind, current: AskPolicy["ask"]): AskPolicy["ask"][] {
   return kind === "apikey" && current !== "site" ? ["always", "turn"] : ["always", "turn", "site"];
 }
 
@@ -185,7 +214,7 @@ export function AskFields({ kind, policy, conversations, disabled = false, onCha
         <Chips small options={askOptions(kind, policy.ask).map((a) => [a, ASK_CHOICES[a][0], ASK_CHOICES[a][1]] as const)} selected={policy.ask} onChoose={(ask) => !disabled && onChange({ ...policy, ask })} label="Ask" />
       </Field>
       <SwitchLine label="Use it when you're not there" hint="For schedules" on={policy.unattended} disabled={disabled} onChange={(unattended) => onChange({ ...policy, unattended })} />
-      {policy.unattended && <p className="secret-warn" role="note">Nobody is there to say no.</p>}
+      {policy.unattended && <p className="secret-warn" role="note">{UNATTENDED}</p>}
       <SwitchLine label="Only in some chats" on={policy.chats !== null} disabled={disabled} onChange={(on) => onChange({ ...policy, chats: on ? [] : null })} />
       {policy.chats !== null && <ChatPicks chosen={policy.chats} conversations={conversations} disabled={disabled} onChange={(chats) => onChange({ ...policy, chats })} />}
     </div>
@@ -205,7 +234,7 @@ export function SwitchLine({ label, hint, on, disabled, onChange }: { label: str
   );
 }
 
-function ChatPicks({ chosen, conversations, disabled, onChange }: { chosen: string[]; conversations: readonly { id: string; title: string }[]; disabled: boolean; onChange: (chats: string[]) => void }): ReactElement {
+export function ChatPicks({ chosen, conversations, disabled, onChange }: { chosen: string[]; conversations: readonly { id: string; title: string }[]; disabled: boolean; onChange: (chats: string[]) => void }): ReactElement {
   const known = new Set(conversations.map((c) => c.id));
   const others = chosen.filter((id) => !known.has(id));
   if (conversations.length === 0 && others.length === 0) return <EmptyState variant="inline">No chats yet.</EmptyState>;

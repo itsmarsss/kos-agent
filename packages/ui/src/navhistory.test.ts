@@ -534,6 +534,58 @@ describe("an overlay opened as a step off another's entry is on its way", () => 
     free();
   });
 
+  it("asks an open draft before a step over several entries is heard, and lands where that was going", async () => {
+    await link("#/inbox");
+    await link("#/schedule");
+    await link("#/schedule/31");
+    const start = position();
+    const sheet = pushLayer();
+    await settle();
+    const heard = vi.fn();
+    window.addEventListener("hashchange", heard);
+    const arrived = vi.fn();
+    const off = onArrive(arrived);
+    let go: (() => void) | undefined;
+    const free = holdPage((then) => {
+      if (go) return false;
+      go = then;
+      return true;
+    });
+    history.go(-3);
+    await settle();
+    await settle();
+    expect(window.location.hash).toBe("#/schedule/31");
+    expect(position()).toBe(sheet);
+    expect(arrived).not.toHaveBeenCalled();
+    expect(heard.mock.calls.filter(([e]) => (e as HashChangeEvent).newURL.endsWith("#/inbox"))).toEqual([]);
+    // Told to: the sheet's own entry goes first, and the step ends where it was asked to.
+    dropLayer(sheet);
+    atRest(() => go!());
+    await settle();
+    await settle();
+    expect(window.location.hash).toBe("#/inbox");
+    expect(position()).toBe(start - 2);
+    window.removeEventListener("hashchange", heard);
+    off();
+    free();
+  });
+
+  it("asks nothing of the page's draft where a step only shuts what is over it", async () => {
+    await link("#/schedule/31");
+    const start = position();
+    pushLayer();
+    await settle();
+    pushLayer(true);
+    await settle();
+    const ask = vi.fn(() => true);
+    const free = holdPage(ask);
+    history.go(-2);
+    await settle();
+    expect(position()).toBe(start);
+    expect(ask).not.toHaveBeenCalled();
+    free();
+  });
+
   it("asks every open draft, the last opened first, until one has something to lose", async () => {
     const asked: string[] = [];
     const under = holdPage(() => asked.push("under") > 0);

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Conversation } from "./api.js";
 import { ChatConfig } from "./ChatConfig.js";
+import { leaving } from "./navhistory.js";
 
 const TOOLS = ["files.read", "search.grep", "http.fetch", "memory.recall", "shell.run", "danger.wipe"].map((name) => ({ name, description: "" }));
 const ENGINE = { engine: "sdk", name: "Engine One", fallback: { model: "atlas-large", effort: "medium" }, models: [{ value: "atlas-large", label: "Atlas Large", efforts: ["low", "medium", "high"] }, { value: "swift-mini", label: "Swift Mini" }] };
@@ -58,26 +59,45 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function Sheet({ chat = CHAT, current = true, onSaved = () => undefined }: { chat?: Conversation; current?: boolean; onSaved?: () => void }): ReactElement {
+function Sheet({ chat = CHAT, onSaved = () => undefined }: { chat?: Conversation; onSaved?: () => void }): ReactElement {
   const [open, setOpen] = useState(true);
   return (
     <>
-      <ChatConfig open={open} conversation={chat} current={current} onSaved={onSaved} onClose={() => setOpen(false)} />
+      <ChatConfig open={open} conversation={chat} onSaved={onSaved} onClose={() => setOpen(false)} />
       <p>{open ? "open" : "shut"}</p>
     </>
   );
 }
 
-const sheet = (): HTMLElement => screen.getByRole("dialog", { name: "Configure" });
-const section = (name: string): HTMLElement => within(sheet()).getByRole("region", { name });
-const save = (): HTMLButtonElement => within(sheet()).getByRole("button", { name: /^(Save|Allow and save|Saving…)$/ });
-const ready = (): Promise<HTMLElement> => within(sheet()).findByRole("switch", { name: "Files and folders" });
-const note = (): string => sheet().querySelector(".sheet-foot-note")?.textContent ?? "";
-const name = (): HTMLInputElement => within(sheet()).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
-const brief = (): HTMLTextAreaElement => within(sheet()).getByRole("textbox", { name: "Brief" }) as HTMLTextAreaElement;
-const families = (): void => {
-  fireEvent.click(within(sheet()).getByRole("button", { name: "Tool families" }));
+const sheet = (): HTMLElement => document.querySelector<HTMLElement>(".draft-drawer")!;
+const row = (name: string): HTMLElement => sheet().querySelector<HTMLElement>(`.value-row[data-field="${name}"]`)!;
+const rowNames = (): string[] => [...sheet().querySelectorAll(".value-row-name")].map((e) => e.textContent ?? "");
+/** Opens a row where it is shut. */
+const open = (name: string): HTMLElement => {
+  const head = row(name).querySelector<HTMLElement>("button.value-row-head")!;
+  if (head.getAttribute("aria-expanded") === "false") fireEvent.click(head);
+  return row(name);
 };
+const foot = (): HTMLElement | null => sheet().querySelector<HTMLElement>(".sheet-foot");
+const save = (): HTMLButtonElement => within(foot()!).getByRole("button", { name: /^(Save|Allow and save|Saving…)$/ });
+const allows = (): string => foot()?.querySelector(".sheet-foot-note")?.textContent ?? "";
+const press = (name: string, box: HTMLElement = sheet()): void => void fireEvent.click(within(box).getByRole("button", { name }));
+const flip = (name: string): void => void fireEvent.click(within(sheet()).getByRole("switch", { name }));
+/** The sheet once its tools and its model are read. */
+const ready = (): Promise<void> => waitFor(() => (expect(row("Model")).not.toBeNull(), expect(row("Model").querySelector(".skeleton")).toBeNull()));
+/** The tools' row open, its groups read. */
+const tools = async (): Promise<void> => {
+  await ready();
+  open("Tools");
+  await within(row("Tools")).findByRole("switch", { name: "Files and folders" });
+};
+const brief = (): HTMLTextAreaElement => within(open("Brief")).getByRole("textbox", { name: "Brief" }) as HTMLTextAreaElement;
+const name = (): HTMLInputElement => within(sheet()).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+const menu = async (item: string): Promise<HTMLButtonElement> => {
+  fireEvent.click(within(sheet()).getByRole("button", { name: /'s actions$/ }));
+  return (await screen.findByRole("menuitem", { name: item })) as HTMLButtonElement;
+};
+const pick = async (item: string): Promise<void> => void fireEvent.click(await menu(item));
 /** Past the moment after a rebase in which a press does not count. */
 const settle = (): Promise<void> =>
   act(async () => {
@@ -85,35 +105,49 @@ const settle = (): Promise<void> =>
   });
 
 describe("a chat's Configure sheet", () => {
-  it("shows what is in force in each section's head, with nothing to save", async () => {
+  it("is the chat's rows, each saying what is in force, with no foot until something is changed", async () => {
     render(<Sheet />);
     await ready();
-    await waitFor(() => expect(section("Model").textContent).toContain("Atlas Large · Medium"));
-    expect(name().value).toBe("Flour order");
-    expect(section("Mode").textContent).toContain("Ask");
-    expect(section("Brief").textContent).toContain("4 words");
-    expect(section("Tools").textContent).toContain("2 of 4 groups");
-    expect(section("Defaults").textContent).toContain("Set here: Brief, Tools");
-    expect(save().disabled).toBe(true);
-    expect(within(sheet()).queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(sheet().querySelector(".sheet-title")!.textContent).toBe("Flour order");
+    expect(rowNames()).toEqual(["Model", "Mode", "Brief", "Tools", "More"]);
+    expect(row("Model").textContent).toContain("Default: Atlas Large");
+    expect(row("Mode").textContent).toContain("Ask");
+    expect(row("Brief").textContent).toContain("Say the delivery date.");
+    await waitFor(() => expect(row("Tools").textContent).toContain("2 of 4 groups"));
+    expect(row("Tools").textContent).toContain("Files and folders, the web");
+    expect(foot()).toBeNull();
     expect(sheet().querySelector("[data-changed]")).toBeNull();
-    expect(within(sheet()).queryByText("Changed")).toBeNull();
-    // Ask needs no line under it; Auto says what it does.
-    expect(sheet().querySelector(".chatcfg-hint")).toBeNull();
+    // One row is open at a time.
+    open("Mode");
+    open("Brief");
+    expect(sheet().querySelectorAll(".value-row.is-open")).toHaveLength(1);
   });
 
-  it("keeps a change as a draft, says it at the foot, and writes it as one change over the version it was read at", async () => {
+  it("keeps thinking and the full toolkit behind More, and gives them a row where they are set", async () => {
+    render(<Sheet chat={{ ...CHAT, toolAllow: null }} />);
+    await ready();
+    expect(rowNames()).toEqual(["Model", "Mode", "Brief", "More"]);
+    cleanup();
+    render(<Sheet chat={{ ...CHAT, modelPick: { effort: "high" } }} />);
+    await ready();
+    expect(rowNames()).toEqual(["Model", "Thinking", "Mode", "Brief", "Tools"]);
+    expect(row("Thinking").textContent).toContain("High");
+  });
+
+  it("keeps a change as a draft, marks its row, and writes it as one change over the version it was read at", async () => {
     const onSaved = vi.fn();
     render(<Sheet onSaved={onSaved} />);
-    await ready();
+    await tools();
+    flip("The web");
     fireEvent.change(brief(), { target: { value: "Say the date first." } });
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "The web" }));
     expect(sent).toEqual([]);
     expect(sheet().querySelector("form[data-changed]")).not.toBeNull();
-    expect(within(section("Brief")).getByText("Changed")).toBeTruthy();
-    expect(note()).toBe("Brief changed; Tools: 1 of 4 groups");
+    expect(row("Brief").querySelector(".value-row-dot")).not.toBeNull();
+    expect(row("Tools").querySelector(".value-row-dot")).not.toBeNull();
+    expect(row("Mode").querySelector(".value-row-dot")).toBeNull();
     // Narrower: a plain Save.
     expect(save().textContent).toBe("Save");
+    expect(allows()).toBe("");
     fireEvent.click(save());
     await screen.findByText("shut");
     expect(sent).toEqual([{ id: "c:flour", expected: 4, change: { brief: "Say the date first.", toolAllow: ["files", "search"] } }]);
@@ -122,58 +156,52 @@ describe("a chat's Configure sheet", () => {
 
   it("reads Allow and save for every road to more tools, and names what is added", async () => {
     render(<Sheet />);
-    await ready();
+    await tools();
     // A group that was off.
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Memory" }));
+    flip("Memory");
     expect(save().textContent).toBe("Allow and save");
-    expect(note()).toBe("Tools: 3 of 4 groups, adds Memory");
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Memory" }));
-    expect(save().disabled).toBe(true);
-    // The Everything chip.
-    fireEvent.click(within(section("Tools")).getByRole("button", { name: "Everything" }));
+    expect(allows()).toBe("Adds Memory");
+    flip("Memory");
+    expect(sheet().querySelector("[data-changed]")).toBeNull();
+    press("Everything", row("Tools"));
     expect(save().textContent).toBe("Allow and save");
-    expect(note()).toBe("Tools: Everything, adds Memory, Run code");
-    fireEvent.click(within(section("Tools")).getByRole("button", { name: "None" }));
+    expect(allows()).toBe("Adds Memory, Run code and what is added later");
+    press("None", row("Tools"));
     expect(save().textContent).toBe("Save");
-    // Reset the tools, and Reset all, are the full toolkit.
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Reset the tools" }));
+    // The defaults are the full toolkit.
+    await pick("Reset to defaults");
+    expect(row("Tools").textContent).toContain("Everything");
+    expect(brief().value).toBe("");
     expect(save().textContent).toBe("Allow and save");
-    expect(within(sheet()).queryByRole("button", { name: "Reset the tools" })).toBeNull();
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Reset all" }));
-    expect(section("Defaults").textContent).toContain("All defaults");
-    expect(save().textContent).toBe("Allow and save");
-    expect(note()).toBe("Brief removed; Tools: Everything, adds Memory, Run code");
+    expect(allows()).toBe("Adds Memory, Run code and what is added later");
+    expect((await menu("Reset to defaults")).disabled).toBe(true);
     expect(sent).toEqual([]);
   });
 
   it("says a family added inside a group that is already on, though the count of groups does not move", async () => {
     render(<Sheet chat={{ ...CHAT, toolAllow: ["files", "shell"] }} />);
-    await ready();
-    expect(section("Tools").textContent).toContain("2 of 4 groups");
-    families();
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "danger" }));
-    expect(section("Tools").textContent).toContain("2 of 4 groups");
+    await tools();
+    press("Tool families");
+    flip("danger");
     expect(save().textContent).toBe("Allow and save");
-    expect(note()).toBe("Tools: 2 of 4 groups, adds danger in Run code");
+    expect(allows()).toBe("Adds danger in Run code");
     // A partly-on group's own switch, off then on, brings its other family in.
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "danger" }));
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Files and folders" }));
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Files and folders" }));
-    expect(note()).toBe("Tools: 2 of 4 groups, adds search in Files and folders");
+    flip("danger");
+    flip("Files and folders");
+    flip("Files and folders");
+    expect(allows()).toBe("Adds search in Files and folders");
     expect(save().textContent).toBe("Allow and save");
   });
 
-  it("asks to be allowed for Auto, a longer Auto and sessions, each said, and not for a shorter one", async () => {
+  it("asks to be allowed for Auto, a longer Auto and sessions, says what Auto does, and not for a shorter one", async () => {
     render(<Sheet />);
     await ready();
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
-    expect(section("Mode").textContent).toContain("Goes ahead without asking");
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "1 hour" }));
-    expect(section("Mode").textContent).toContain("Auto · 1 hour");
+    press("Auto", open("Mode"));
+    expect(allows()).toBe("Goes ahead without asking");
+    press("1 hour", row("Mode"));
     expect(save().textContent).toBe("Allow and save");
-    expect(note()).toBe("Mode: Auto · 1 hour");
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Start sessions too" }));
-    expect(note()).toBe("Mode: Auto · 1 hour, Start sessions too");
+    flip("Start sessions too");
+    expect(allows()).toBe("Goes ahead without asking, Start sessions too");
     fireEvent.click(save());
     await screen.findByText("shut");
     expect(sent).toHaveLength(1);
@@ -185,73 +213,72 @@ describe("a chat's Configure sheet", () => {
     // Over Auto until off: sessions alone is a widening and is said; a shorter span is not one.
     render(<Sheet chat={{ ...CHAT, mode: { mode: "auto" } }} />);
     await ready();
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Start sessions too" }));
+    open("Mode");
+    flip("Start sessions too");
     expect(save().textContent).toBe("Allow and save");
-    expect(note()).toBe("Mode: Auto · until off, Start sessions too");
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Start sessions too" }));
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "This task" }));
+    expect(allows()).toBe("Start sessions too");
+    flip("Start sessions too");
+    press("This task", row("Mode"));
     expect(save().textContent).toBe("Save");
-    expect(note()).toBe("Mode: Auto · this task");
+    expect(allows()).toBe("");
   });
 
   it("saves a plain draft on Enter in the name, and never one that lets the chat do more", async () => {
     render(<Sheet />);
     await ready();
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
+    press("Auto", open("Mode"));
+    await pick("Rename");
     fireEvent.change(name(), { target: { value: "Flour" } });
     expect(save().textContent).toBe("Allow and save");
-    fireEvent.submit(name().closest("form")!);
+    const form = name().closest("form")!;
+    fireEvent.submit(form);
+    fireEvent.keyDown(name(), { key: "Enter", metaKey: true });
     await act(async () => Promise.resolve());
     expect(sent).toEqual([]);
     expect(screen.getByText("open")).toBeTruthy();
     // The button is not the form's own: only a press on it allows.
     expect(save().getAttribute("type")).toBe("button");
     // Back to Ask, the name alone is a plain change: Enter saves it.
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Ask" }));
+    press("Ask", open("Mode"));
     expect(save().textContent).toBe("Save");
-    fireEvent.submit(name().closest("form")!);
+    fireEvent.submit(form);
     await screen.findByText("shut");
     expect(sent).toEqual([{ id: "c:flour", expected: 4, change: { title: "Flour" } }]);
   });
 
-  it("holds Save while the name is empty, and says why on the field", async () => {
+  it("holds Save while the name is empty, and says why on its row", async () => {
     render(<Sheet />);
     await ready();
+    await pick("Rename");
     fireEvent.change(name(), { target: { value: " " } });
     expect(save().disabled).toBe(true);
-    const why = within(section("Name")).getByText("Give it a name first.");
-    expect(name().getAttribute("aria-invalid")).toBe("true");
-    expect(name().getAttribute("aria-describedby")).toBe(why.id);
-    expect(save().getAttribute("aria-describedby")).toBe(why.id);
+    expect(row("Name").textContent).toContain("Give it a name first.");
+    expect(document.getElementById(save().getAttribute("aria-describedby")!)!.textContent).toBe("Give it a name first.");
   });
 
-  it("shows the name read-only where the host will not rename the thread, and still saves the rest", async () => {
+  it("offers no Rename where the host will not rename the thread, and still saves the rest", async () => {
     render(<Sheet chat={{ ...CHAT, id: "project:bakery", title: "Bakery", kind: "project", renamable: false }} />);
     await ready();
-    expect(name().readOnly).toBe(true);
-    expect(section("Name").textContent).toContain("Fixed");
-    expect(brief().readOnly).toBe(false);
     fireEvent.change(brief(), { target: { value: "Keep the orders." } });
+    await menu("Model settings");
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
     fireEvent.click(save());
     await screen.findByText("shut");
     expect(sent).toEqual([{ id: "project:bakery", expected: 4, change: { brief: "Keep the orders." } }]);
   });
 
   it("holds the brief of KOS's own chat as KOS's own, with nowhere to send the owner, and leaves its tools the owner's", async () => {
-    render(<Sheet chat={{ ...CHAT, id: "orchestrator:owner", title: "KOS", kind: "orchestrator", brief: "You are KOS.", toolAllow: null, renamable: false, setBy: { by: "kos", parts: ["brief"] } }} />);
-    await ready();
-    expect(section("Brief").textContent).toContain("KOS's own");
-    expect(brief().readOnly).toBe(true);
-    expect(within(sheet()).queryByRole("button", { name: "Reset the brief" })).toBeNull();
-    expect(within(section("Brief")).queryByRole("button")).toBeNull();
-    expect(section("Defaults").textContent).toContain("All defaults");
-    // Its tools are not KOS's to set: switched here, and saved.
-    expect((within(sheet()).getByRole("switch", { name: "Run code" }) as HTMLButtonElement).closest("fieldset:disabled")).toBeNull();
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Run code" }));
-    expect(section("Defaults").textContent).toContain("Set here: Tools");
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Reset all" }));
-    expect(brief().value).toBe("You are KOS.");
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Run code" }));
+    render(<Sheet chat={{ ...CHAT, id: "orchestrator:owner", title: "KOS", kind: "orchestrator", brief: "You are KOS.", toolAllow: ["files"], renamable: false, setBy: { by: "kos", parts: ["brief"] } }} />);
+    await tools();
+    expect(row("Brief").textContent).toContain("KOS's own");
+    flip("Memory");
+    expect(within(open("Brief")).queryByRole("textbox")).toBeNull();
+    expect(within(row("Brief")).getAllByRole("button")).toHaveLength(1);
+    // The defaults leave what is KOS's as it is.
+    await pick("Reset to defaults");
+    expect(row("Brief").textContent).toContain("You are KOS.");
+    open("Tools");
+    flip("Run code");
     fireEvent.click(save());
     await screen.findByText("shut");
     expect(sent).toEqual([{ id: "orchestrator:owner", expected: 4, change: { toolAllow: ["files", "http", "memory", "search"] } }]);
@@ -261,71 +288,71 @@ describe("a chat's Configure sheet", () => {
     const room = { ...CHAT, id: "room:9001", title: "#orders room", renamable: false };
     render(<Sheet chat={{ ...room, setBy: { by: "room", parts: ["brief", "tools"], home: "c:home" } }} />);
     await ready();
-    expect(section("Brief").textContent).toContain("Set by its room");
-    expect(section("Tools").textContent).toContain("Set by its room");
-    expect(brief().readOnly).toBe(true);
-    expect((within(sheet()).getByRole("switch", { name: "The web" }) as HTMLButtonElement).closest("fieldset:disabled")).not.toBeNull();
-    expect(within(sheet()).getAllByRole("button", { name: "Its home chat" })).toHaveLength(2);
-    fireEvent.click(within(sheet()).getAllByRole("button", { name: "Its home chat" })[0]!);
-    expect(window.location.hash).toBe("#/chats/c%3Ahome");
+    expect(row("Brief").textContent).toContain("Set by its room");
+    expect(row("Tools").textContent).toContain("Set by its room");
+    // Read here and not changed: a row with nothing to open.
+    expect(within(row("Tools")).queryByRole("button")).toBeNull();
+    expect(within(open("Brief")).queryByRole("textbox")).toBeNull();
+    press("Its home chat", row("Brief"));
+    await waitFor(() => expect(window.location.hash).toBe("#/chats/c%3Ahome"));
     // Its home gone: held all the same, with no link to nowhere.
     cleanup();
     render(<Sheet chat={{ ...room, setBy: { by: "room", parts: ["brief", "tools"] } }} />);
     await ready();
-    expect(within(sheet()).queryByRole("button", { name: "Its home chat" })).toBeNull();
-    expect(brief().readOnly).toBe(true);
+    expect(within(open("Brief")).queryByRole("button", { name: "Its home chat" })).toBeNull();
+    await menu("Model settings");
+    expect(screen.queryByRole("menuitem", { name: "Its home chat" })).toBeNull();
   });
 
-  it("shows a blob thread's brief and tools as its blob's: held, no Reset, the way to the blob, and the rest still saved", async () => {
-    const onEditBlob = vi.fn();
-    render(
-      <ChatConfig open conversation={{ ...CHAT, id: "agent:price-watch", title: "Price watch", kind: "agent", role: "price-watch", brief: "You watch one listing.", toolAllow: ["http"], renamable: false, setBy: { by: "blob", parts: ["brief", "tools"], blob: "price-watch" } }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />,
-    );
+  it("holds a blob thread's brief and tools as its blob's, nothing of them for the defaults to put back, and the rest still saved", async () => {
+    render(<Sheet chat={{ ...CHAT, id: "agent:price-watch", title: "Price watch", kind: "agent", role: "price-watch", brief: "You watch one listing.", toolAllow: ["http"], renamable: false, setBy: { by: "blob", parts: ["brief", "tools"], blob: "price-watch" } }} />);
     await ready();
-    expect(section("Brief").textContent).toContain("Set by its blob");
-    expect(section("Tools").textContent).toContain("Set by its blob");
-    expect(brief().readOnly).toBe(true);
-    expect((within(sheet()).getByRole("switch", { name: "The web" }) as HTMLButtonElement).closest("fieldset:disabled")).not.toBeNull();
-    expect(within(sheet()).queryByRole("button", { name: "Reset the brief" })).toBeNull();
-    expect(within(sheet()).queryByRole("button", { name: "Reset the tools" })).toBeNull();
-    // Neither is this chat's setting: not counted as set here, nothing for Reset all to put back.
-    expect(section("Defaults").textContent).toContain("All defaults");
-    expect((within(sheet()).getByRole("button", { name: "Reset all" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(row("Brief").textContent).toContain("Set by its blob");
+    expect(row("Tools").textContent).toContain("Set by its blob");
+    // Neither is this chat's setting.
+    expect((await menu("Reset to defaults")).disabled).toBe(true);
     // Its mode is its own, and a save sends that alone.
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Reset all" }));
-    expect(save().disabled).toBe(true);
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
+    press("Auto", open("Mode"));
     fireEvent.click(save());
     await waitFor(() => expect(sent).toEqual([{ id: "agent:price-watch", expected: 4, change: { mode: { mode: "auto" } } }]));
   });
 
-  it("opens the blob's editor from a blob thread's sheet, by both of its links", async () => {
+  it("opens the blob's editor from a blob thread's brief and from its actions, asking first about a changed draft", async () => {
     const onEditBlob = vi.fn();
-    render(<ChatConfig open conversation={{ ...CHAT, setBy: { by: "blob", parts: ["brief", "tools"], blob: "price-watch" } }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />);
+    const blob = <ChatConfig open conversation={{ ...CHAT, setBy: { by: "blob", parts: ["brief", "tools"], blob: "price-watch" } }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />;
+    render(blob);
     await ready();
-    const links = within(sheet()).getAllByRole("button", { name: "Edit Price watch" });
-    expect(links).toHaveLength(2);
-    fireEvent.click(links[0]!);
-    expect(onEditBlob).toHaveBeenCalledWith("price-watch");
+    press("Edit Price watch", open("Brief"));
+    await waitFor(() => expect(onEditBlob).toHaveBeenCalledWith("price-watch"));
+    cleanup();
+    onEditBlob.mockClear();
+    render(blob);
+    await ready();
+    press("Auto", open("Mode"));
+    await pick("Edit Price watch");
+    const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+    expect(onEditBlob).not.toHaveBeenCalled();
+    press("Discard changes", ask);
+    await waitFor(() => expect(onEditBlob).toHaveBeenCalledWith("price-watch"));
   });
 
-  it("says a refused change wrote nothing and which part it was about, keeps the draft, and still reads Allow for the retry", async () => {
+  it("says a refused change on the row it was about, keeps the draft, and still reads Allow for the retry", async () => {
     const onSaved = vi.fn();
     answers.push({ status: 400, body: { error: "a blob's own thread cannot be renamed.", reason: "refused", part: "title" } });
     render(<Sheet onSaved={onSaved} />);
-    await ready();
+    await tools();
+    flip("Run code");
+    await pick("Rename");
     fireEvent.change(name(), { target: { value: "Flour" } });
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Run code" }));
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
-    expect(save().textContent).toBe("Allow and save");
+    press("Auto", open("Mode"));
     fireEvent.click(save());
-    const said = await within(sheet()).findByRole("alert");
-    expect(said.textContent).toBe("Nothing was saved. Name: A blob's own thread cannot be renamed.");
+    await waitFor(() => expect(row("Name").textContent).toContain("A blob's own thread cannot be renamed."));
+    // Said once: it is on its row, so not over the buttons too.
+    expect(sheet().querySelector(".chatcfg-error")).toBeNull();
     expect(screen.getByText("open")).toBeTruthy();
     expect(onSaved).not.toHaveBeenCalled();
     // The whole draft is still to save, and still a widening.
-    expect(note()).toBe("Name: Flour; Mode: Auto · until off; Tools: 3 of 4 groups, adds Run code");
+    expect(allows()).toBe("Adds Run code, goes ahead without asking");
     expect(save().textContent).toBe("Allow and save");
     fireEvent.click(save());
     await screen.findByText("shut");
@@ -333,23 +360,70 @@ describe("a chat's Configure sheet", () => {
     expect(sent[1]).toEqual(sent[0]);
   });
 
+  it("says a refused model on its row", async () => {
+    answers.push({ status: 400, body: { error: "That model is not listed.", reason: "refused", part: "model" } });
+    render(<Sheet chat={{ ...CHAT, modelPick: { model: "swift-mini" } }} />);
+    await ready();
+    fireEvent.change(brief(), { target: { value: "Other" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(row("Model").textContent).toContain("That model is not listed."));
+    expect(sheet().querySelector(".chatcfg-error")).toBeNull();
+  });
+
+  it("names what lets it do more by the time of the press, though it did not when it was drawn, and waits for another", async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    // Auto ends in seven hours: an hour from now is sooner.
+    render(<Sheet chat={{ ...CHAT, mode: { mode: "auto", until: start + 7 * 3_600_000 } }} />);
+    await ready();
+    press("1 hour", open("Mode"));
+    expect(save().textContent).toBe("Save");
+    clock.mockReturnValue(start + 6.5 * 3_600_000);
+    fireEvent.click(save());
+    expect(sent).toEqual([]);
+    expect(save().textContent).toBe("Allow and save");
+    expect(allows()).toBe("Auto may last longer");
+    expect(document.getElementById(save().getAttribute("aria-describedby")!)!.textContent).toBe("Auto may last longer");
+    // Not by the same press, nor by a key held since: by the next.
+    fireEvent.click(save());
+    expect(sent).toEqual([]);
+    clock.mockReturnValue(start + 6.5 * 3_600_000 + ASK_SETTLE_MS);
+    expect(fireEvent.keyDown(save(), { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(save(), { key: "Enter" })).toBe(true);
+    fireEvent.click(save());
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.change).toEqual({ mode: { mode: "auto", until: start + 7.5 * 3_600_000 + ASK_SETTLE_MS } });
+    clock.mockRestore();
+  });
+
+  it("says a save was not made though what was wanted is so already, written elsewhere", async () => {
+    answers.push({ status: 409, body: { error: "stale", reason: "stale", settings: settings({ version: 6, brief: "Other" }) } });
+    render(<Sheet />);
+    await ready();
+    fireEvent.change(brief(), { target: { value: "Other" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(sheet().querySelector(".chatcfg-error")?.textContent).toMatch(/^Not saved\. /));
+    expect(sheet().querySelector("[data-changed]")).toBeNull();
+    expect(save().disabled).toBe(true);
+  });
+
   it("on a save made over settings written elsewhere, writes nothing, takes them in under the draft, and waits for another press", async () => {
     const onSaved = vi.fn();
     // Elsewhere the scope was cut to files alone and the chat renamed.
-    answers.push({ status: 409, body: { error: "This chat's settings changed since they were read.", reason: "stale", settings: settings({ version: 7, title: "Flour, renamed", toolAllow: ["files"] }) } });
+    answers.push({ status: 409, body: { error: "This chat's settings changed since they were read.", reason: "stale", settings: settings({ version: 7, brief: "Theirs", toolAllow: ["files"] }) } });
     render(<Sheet onSaved={onSaved} />);
-    await ready();
+    await tools();
     // The owner only takes The web away: a plain Save over what the sheet shows.
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "The web" }));
+    flip("The web");
     expect(save().textContent).toBe("Save");
     fireEvent.click(save());
-    const told = await within(sheet()).findByRole("status");
-    expect(told.textContent).toBe("Not saved. Changed elsewhere: Name, Tools. Your changes are kept.");
+    await waitFor(() => expect(sheet().querySelector(".chatcfg-error")?.textContent).toBe("Not saved. Changed elsewhere: Brief, Tools. Your changes are kept."));
+    expect(sheet().querySelector(".chatcfg-elsewhere")).toBeNull();
     expect(screen.getByText("open")).toBeTruthy();
     expect(onSaved).toHaveBeenCalledOnce();
     // What was not touched follows; the draft's scope now adds search back, and says so.
-    expect(name().value).toBe("Flour, renamed");
-    expect(note()).toBe("Tools: 1 of 4 groups, adds search in Files and folders");
+    expect(row("Brief").textContent).toContain("Theirs");
+    expect(allows()).toBe("Adds search in Files and folders");
     expect(save().textContent).toBe("Allow and save");
     // A press in the same moment was aimed at the button as it read before.
     fireEvent.click(save());
@@ -366,25 +440,26 @@ describe("a chat's Configure sheet", () => {
     await ready();
     fireEvent.change(brief(), { target: { value: "Other" } });
     fireEvent.click(save());
-    expect((await within(sheet()).findByRole("status")).textContent).toBe("Not saved. Written elsewhere meanwhile.");
+    await waitFor(() => expect(sheet().querySelector(".chatcfg-error")?.textContent).toBe("Not saved. Written elsewhere meanwhile."));
     await settle();
     fireEvent.click(save());
     await screen.findByText("shut");
     expect(sent.map((s) => s.expected)).toEqual([4, 6]);
   });
 
-  it("takes in what the page reads while it is open: untouched parts follow, a narrowing that became a widening flips the button with a note", async () => {
+  it("takes in what the page reads while it is open: untouched rows follow, a narrowing that became a widening flips the button with a note", async () => {
     const { rerender } = render(<Sheet />);
-    await ready();
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "The web" }));
+    await tools();
+    flip("The web");
     fireEvent.change(brief(), { target: { value: "Mine" } });
     expect(save().textContent).toBe("Save");
     await act(async () => rerender(<Sheet chat={{ ...CHAT, title: "Renamed elsewhere", brief: "Theirs", toolAllow: ["files"], mode: { mode: "auto" }, settingsVersion: 6 }} />));
-    expect(name().value).toBe("Renamed elsewhere");
+    expect(sheet().querySelector(".sheet-title")!.textContent).toBe("Renamed elsewhere");
     expect(brief().value).toBe("Mine");
-    expect(section("Mode").textContent).toContain("Auto · until off");
-    expect(within(sheet()).getByRole("status").textContent).toBe("Changed elsewhere: Name, Mode, Brief, Tools. Your changes are kept.");
-    expect(note()).toBe("Brief changed; Tools: 1 of 4 groups, adds search in Files and folders");
+    expect(row("Mode").textContent).toContain("Auto · until off");
+    // Of what changed elsewhere, what a save would write over.
+    expect(sheet().querySelector(".chatcfg-elsewhere")!.textContent).toBe("Changed elsewhere: Brief, Tools. Save keeps yours.");
+    expect(allows()).toBe("Adds search in Files and folders");
     expect(save().textContent).toBe("Allow and save");
     // The flip does not land under a press already on its way.
     fireEvent.click(save());
@@ -398,25 +473,21 @@ describe("a chat's Configure sheet", () => {
   it("holds a schedule thread's tools as its schedule's, with the way to the schedule, and leaves its brief the owner's", async () => {
     render(<Sheet chat={{ ...CHAT, id: "cron:7", title: "Invoice check", kind: "schedule", renamable: false, setBy: { by: "schedule", parts: ["tools"], schedule: "Invoice check" } }} />);
     await ready();
-    expect(section("Tools").textContent).toContain("Set by its schedule");
-    expect((within(sheet()).getByRole("switch", { name: "The web" }) as HTMLButtonElement).closest("fieldset:disabled")).not.toBeNull();
-    expect(within(sheet()).queryByRole("button", { name: "Reset the tools" })).toBeNull();
+    expect(row("Tools").textContent).toContain("Set by its schedule");
+    expect(within(row("Tools")).queryByRole("button")).toBeNull();
     expect(brief().readOnly).toBe(false);
-    expect(section("Defaults").textContent).toContain("Set here: Brief");
-    expect(within(sheet()).getAllByRole("button", { name: "Its schedule" })).toHaveLength(1);
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Its schedule" }));
-    expect(window.location.hash).toBe("#/schedule/Invoice%20check");
+    await pick("Its schedule");
+    await waitFor(() => expect(window.location.hash).toBe("#/schedule/Invoice%20check"));
   });
 
   it("says KOS is halted when Auto is refused for it, and keeps the draft", async () => {
     answers.push({ status: 409, body: { error: "KOS is halted. Resume it, then set Auto.", reason: "refused", part: "mode" } });
     render(<Sheet />);
     await ready();
-    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
+    press("Auto", open("Mode"));
     fireEvent.click(save());
-    expect((await within(sheet()).findByRole("alert")).textContent).toBe("Nothing was saved. Mode: KOS is halted. Resume it, then set Auto.");
+    await waitFor(() => expect(row("Mode").textContent).toContain("KOS is halted. Resume it, then set Auto."));
     expect(screen.getByText("open")).toBeTruthy();
-    expect(note()).toBe("Mode: Auto · until off");
     expect(save().textContent).toBe("Allow and save");
   });
 
@@ -425,15 +496,15 @@ describe("a chat's Configure sheet", () => {
     const on = { ...CHAT, mode: { mode: "auto" as const, sessions: true } };
     const { rerender } = render(<Sheet chat={on} />);
     await ready();
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "Start sessions too" }));
-    expect(note()).toBe("Mode: Auto · until off, no sessions");
+    open("Mode");
+    flip("Start sessions too");
     expect(save().textContent).toBe("Save");
     // The list now says Ask, at the count the sheet already holds (a host that did not move it).
     const { mode: _ended, ...ask } = on;
     await act(async () => rerender(<Sheet chat={ask} />));
-    expect(within(sheet()).getByRole("status").textContent).toBe("Changed elsewhere: Mode. Your changes are kept.");
+    expect(sheet().querySelector(".chatcfg-elsewhere")!.textContent).toBe("Changed elsewhere: Mode. Save keeps yours.");
     // The same draft now sets Auto over Ask: it says so, and asks.
-    expect(note()).toBe("Mode: Auto · until off");
+    expect(allows()).toBe("Goes ahead without asking");
     expect(save().textContent).toBe("Allow and save");
     fireEvent.click(save());
     expect(sent).toEqual([]);
@@ -445,14 +516,14 @@ describe("a chat's Configure sheet", () => {
     const fresh = { title: "Flour, renamed", toolAllow: ["files"] };
     answers.push({ status: 409, body: { error: "stale", reason: "stale", settings: settings({ version: 7, ...fresh }) } });
     const { rerender } = render(<Sheet />);
-    await ready();
-    fireEvent.click(within(sheet()).getByRole("switch", { name: "The web" }));
+    await tools();
+    flip("The web");
     fireEvent.click(save());
     await waitFor(() => expect(save().textContent).toBe("Saving…"));
     // The page's own read lands first, with the same settings the refusal will carry.
     await act(async () => rerender(<Sheet chat={{ ...CHAT, ...fresh, settingsVersion: 7 }} />));
     await act(async () => land());
-    await waitFor(() => expect(within(sheet()).getByRole("status").textContent).toBe("Not saved. Written elsewhere meanwhile."));
+    await waitFor(() => expect(sheet().querySelector(".chatcfg-error")?.textContent).toBe("Not saved. Written elsewhere meanwhile."));
     expect(save().textContent).toBe("Allow and save");
     // The button came back reading Allow: a press right then does not count.
     fireEvent.click(save());
@@ -463,7 +534,7 @@ describe("a chat's Configure sheet", () => {
     expect(sent[1]).toEqual({ id: "c:flour", expected: 7, change: { toolAllow: ["files", "search"] } });
   });
 
-  it("holds its fields and stays open while a save is on its way, and shuts when it lands", async () => {
+  it("stays open while a save is on its way, and shuts when it lands", async () => {
     let land!: () => void;
     hold = new Promise<void>((r) => (land = r));
     render(<Sheet />);
@@ -471,10 +542,9 @@ describe("a chat's Configure sheet", () => {
     fireEvent.change(brief(), { target: { value: "Other" } });
     fireEvent.click(save());
     await waitFor(() => expect(save().textContent).toBe("Saving…"));
-    expect((sheet().querySelector("fieldset.chatcfg-fields") as HTMLFieldSetElement).disabled).toBe(true);
     // The ×, Cancel and Escape wait for the answer: no question, no shut.
-    fireEvent.click(within(sheet()).getAllByRole("button", { name: "Close" })[0]!);
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Cancel" }));
+    press("Close");
+    press("Cancel");
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
     expect(screen.getByText("open")).toBeTruthy();
@@ -483,53 +553,53 @@ describe("a chat's Configure sheet", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("asks before a changed draft is left, by the ×, Cancel or another chat opening under it", async () => {
-    const { rerender } = render(<Sheet />);
+  it("asks before a changed draft is left, by Cancel or for another page", async () => {
+    render(<Sheet />);
     await ready();
     fireEvent.change(brief(), { target: { value: "Other" } });
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Cancel" }));
+    press("Cancel");
     const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
-    expect(ask.textContent).toContain("Brief changed");
-    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    expect(ask.querySelector(".modal-body")!.textContent).toBe("Brief");
+    press("Keep editing", ask);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
     expect(screen.getByText("open")).toBeTruthy();
-    // The page moved to another chat (a notification, a command): the draft is not dropped unasked.
-    await act(async () => rerender(<Sheet current={false} />));
-    expect(await screen.findByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
+    // On to another chat (a notification, a command): the draft is not dropped unasked.
+    const gone = vi.fn();
+    act(() => leaving(gone));
+    const again = await screen.findByRole("dialog", { name: "Discard changes?" });
     expect(brief().value).toBe("Other");
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Discard changes?" })).getByRole("button", { name: "Discard changes" }));
+    expect(gone).not.toHaveBeenCalled();
+    press("Discard changes", again);
     await screen.findByText("shut");
+    await waitFor(() => expect(gone).toHaveBeenCalledOnce());
     expect(sent).toEqual([]);
   });
 
-  it("shuts at once when nothing changed, by its Close or its chat no longer being the one shown", async () => {
-    const { rerender } = render(<Sheet />);
+  it("shuts at once when nothing changed, by its Close or as the page is left", async () => {
+    render(<Sheet />);
     await ready();
-    await act(async () => rerender(<Sheet current={false} />));
+    const gone = vi.fn();
+    act(() => leaving(gone));
     await screen.findByText("shut");
+    expect(gone).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
     cleanup();
     render(<Sheet />);
     await ready();
-    // The foot's Close: with nothing to save there is no Cancel.
-    fireEvent.click(within(sheet()).getAllByRole("button", { name: "Close" }).at(-1)!);
+    press("Close");
     await screen.findByText("shut");
   });
 
-  it("on the API loop shows the one model every chat runs on, and clears a pick the chat still carries, alone or with Reset all", async () => {
+  it("on the API loop shows the one model every chat runs on, and clears a pick the chat still carries, alone or with the defaults", async () => {
     engine = "api";
     render(<Sheet chat={{ ...CHAT, modelPick: { model: "left-over", effort: "high" } }} />);
-    await ready();
-    await waitFor(() => expect(section("Model").textContent).toContain("Route One"));
-    expect(within(section("Model")).queryByRole("combobox")).toBeNull();
-    expect(within(section("Model")).getByRole("button", { name: "Model settings" })).toBeTruthy();
-    expect(section("Model").textContent).toContain("left-over · High");
-    expect(section("Defaults").textContent).toContain("Set here: Model, Brief, Tools");
-    fireEvent.click(within(section("Model")).getByRole("button", { name: "Clear" }));
-    // Said as what is written, not as the route's model.
-    expect(note()).toBe("Model: own pick cleared");
+    await waitFor(() => expect(row("Model").textContent).toContain("Route One"));
+    expect(within(sheet()).queryByRole("combobox")).toBeNull();
+    expect(row("Model").textContent).toContain("Unused pick: left-over · High");
+    press("Clear the pick", open("Model"));
+    expect(row("Model").textContent).toContain("For every chat");
     expect(save().textContent).toBe("Save");
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Reset all" }));
+    await pick("Reset to defaults");
     fireEvent.click(save());
     await screen.findByText("shut");
     // One change the host takes whole: the pick cleared with the rest, nothing left behind it.
@@ -539,13 +609,11 @@ describe("a chat's Configure sheet", () => {
   it("says the models could not be read, never the API loop's one model, and reads them again on Retry", async () => {
     modelsFail = true;
     render(<Sheet />);
-    await ready();
-    const said = await within(section("Model")).findByRole("alert");
-    expect(said.textContent).toContain("The models could not be read.");
-    expect(section("Model").textContent).not.toContain("One model for every chat");
+    await waitFor(() => expect(row("Model").textContent).toContain("Couldn't load"));
+    expect(row("Model").textContent).not.toContain("For every chat");
     modelsFail = false;
-    fireEvent.click(within(said).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(section("Model").textContent).toContain("Atlas Large · Medium"));
+    press("Retry", open("Model"));
+    await waitFor(() => expect(row("Model").textContent).toContain("Default: Atlas Large"));
   });
 
   it("says the tools could not be read, and reads them again on Retry", async () => {
@@ -553,22 +621,24 @@ describe("a chat's Configure sheet", () => {
     let fail = true;
     vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => (path === "/api/tools" && fail ? new Response("{}", { status: 500 }) : real(path, init))));
     render(<Sheet />);
+    await ready();
+    open("Tools");
     const said = await within(sheet()).findByText(/The tools could not be read/);
     fail = false;
-    fireEvent.click(within(said.closest("p")!).getByRole("button", { name: "Retry" }));
-    await ready();
+    press("Retry", said.closest("p")!);
+    await tools();
   });
 
-  it("reads Auto's kept time as Ask once it runs out under an open draft: no Allow beside a line that says Ask", async () => {
+  it("reads Auto's kept time as Ask once it runs out under an open draft: no Allow beside a row that says Ask", async () => {
     const until = Date.now() + 60_000;
     const { rerender } = render(<Sheet chat={{ ...CHAT, mode: { mode: "auto", until } }} />);
     await ready();
     fireEvent.change(brief(), { target: { value: "Other" } });
-    expect(section("Mode").textContent).toContain("Auto");
+    expect(row("Mode").textContent).toContain("Auto");
     vi.useFakeTimers({ now: until + 1000, toFake: ["Date"] });
     await act(async () => rerender(<Sheet chat={{ ...CHAT, mode: { mode: "auto", until } }} />));
-    expect(section("Mode").textContent).toContain("Ask");
-    expect(note()).toBe("Brief changed");
+    expect(row("Mode").textContent).toContain("Ask");
+    expect(allows()).toBe("");
     expect(save().textContent).toBe("Save");
   });
 });

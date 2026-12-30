@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, chromeDriver, needsChrome, startHost, type Driver, type Host } from "./harness.js";
-import { DESKTOP, HOME } from "./pages.js";
+import { DESKTOP, HOME, PHONE } from "./pages.js";
 import type { PageFacts } from "./probe.js";
 import { measure } from "./scan.js";
 
@@ -45,6 +45,24 @@ describe.skipIf(!CHROME)("the probe, in a real Chrome", () => {
     const soon = await seen(host.base);
     expect(soon).toContain("Map");
     expect(await seen(`${host.base}/late`)).toEqual(soon);
+  }, 60_000);
+
+  it("waits for a place kept for a read where it is drawn, and not where it is shut away", async () => {
+    await driver.open(`${host.base}/#/usage`);
+    const read = (style: string): Promise<string> => driver.evaluate(`(async () => { while (!window.phoneProbe) await new Promise((r) => setTimeout(r, 40)); document.body.innerHTML = '<main><section class="files" style="${style}"><i class="skeleton">.</i></section></main>'; window.READING = 0; return window.phoneProbe.reading(); })()`);
+    expect(await read("")).toBe("files");
+    expect(await read("display: none")).toBe("");
+  }, 30_000);
+
+  it("finds the words a blob's page hides on a phone in its shut panel, each of them in sight once that is opened", async () => {
+    const WORDS = ["Everything KOS can do", "Reports each run", "Shared memory", "Thinking model"];
+    const hidden = (await measure(driver, host.base, ["/blobs/recap"], PHONE))["/blobs/recap"]!.texts;
+    for (const word of WORDS) expect(hidden.filter((t) => t.text === word).map((t) => t.hidden), word).toEqual(["display-none"]);
+    const where = (): Promise<{ word: string; panel: boolean; seen: boolean }[]> => driver.evaluate(`${JSON.stringify(WORDS)}.flatMap((word) => [...document.querySelectorAll("main *")].filter((e) => !e.childElementCount && e.textContent.trim() === word).map((e) => { e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { word, panel: !!e.closest(".project-panel"), seen: r.width > 0 && !!at && (at === e || e.contains(at) || at.contains(e)) }; }))`);
+    expect(await where()).toEqual(WORDS.map((word) => ({ word, panel: true, seen: false })));
+    await driver.evaluate(`new Promise((r) => { document.querySelector(".chats-panel-toggle").click(); setTimeout(r, 1200); })`);
+    expect(await where()).toEqual(WORDS.map((word) => ({ word, panel: true, seen: true })));
+    await driver.viewport(DESKTOP);
   }, 60_000);
 
   it("tells what slides in from what its reads lay out again as they land", async () => {

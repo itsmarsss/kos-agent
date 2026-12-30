@@ -84,21 +84,21 @@ describe("what lets a chat do more", () => {
     const some = { ...base, tools: ["files", "http", "shell"] };
     expect(widenings(some, { ...some, tools: ["files", "http", "shell", "danger"] }, say, NOW)).toEqual(["adds danger in Run code"]);
     expect(widenings(base, { ...base, tools: ["files", "search", "http", "memory"] }, say, NOW)).toEqual(["adds search in Files and folders, Memory"]);
-    expect(widenings(base, { ...base, tools: null }, say, NOW)).toEqual(["adds search in Files and folders, browser in The web, Memory, Run code"]);
+    expect(widenings(base, { ...base, tools: null }, say, NOW)).toEqual(["adds search in Files and folders, browser in The web, Memory, Run code and what is added later"]);
     // The toolkit not read yet: widening all the same, said without names.
-    expect(widenings(base, { ...base, tools: null }, { adds: () => [] }, NOW)).toEqual(["adds tools"]);
+    expect(widenings(base, { ...base, tools: null }, { adds: () => [] }, NOW)).toEqual(["adds tools and what is added later"]);
   });
 
   it("is Auto set, lasting longer, or given sessions; a shorter span or sessions off is not", () => {
-    expect(widenings(base, inAuto(auto("task")), say, NOW)).toEqual(["Auto"]);
-    expect(widenings(base, inAuto(auto("1h", true)), say, NOW)).toEqual(["Auto", "Start sessions too"]);
+    expect(widenings(base, inAuto(auto("task")), say, NOW)).toEqual(["goes ahead without asking"]);
+    expect(widenings(base, inAuto(auto("1h", true)), say, NOW)).toEqual(["goes ahead without asking", "Start sessions too"]);
     const hour = inAuto(auto("kept", false, NOW + HOUR));
-    expect(widenings(hour, inAuto(auto("8h")), say, NOW)).toEqual(["may last longer"]);
-    expect(widenings(hour, inAuto(auto("off")), say, NOW)).toEqual(["may last longer"]);
+    expect(widenings(hour, inAuto(auto("8h")), say, NOW)).toEqual(["Auto may last longer"]);
+    expect(widenings(hour, inAuto(auto("off")), say, NOW)).toEqual(["Auto may last longer"]);
     expect(widenings(hour, inAuto(auto("kept", true, NOW + HOUR)), say, NOW)).toEqual(["Start sessions too"]);
     // This task against a clock time cannot be told apart: a task may outlast the hour. Either way round asks.
-    expect(widenings(hour, inAuto(auto("task")), say, NOW)).toEqual(["may last longer"]);
-    expect(widenings(inAuto(auto("task")), inAuto(auto("1h")), say, NOW)).toEqual(["may last longer"]);
+    expect(widenings(hour, inAuto(auto("task")), say, NOW)).toEqual(["Auto may last longer"]);
+    expect(widenings(inAuto(auto("task")), inAuto(auto("1h")), say, NOW)).toEqual(["Auto may last longer"]);
     expect(widens(inAuto(auto("kept", false, NOW + 600_000)), inAuto(auto("task")), NOW)).toBe(true);
     expect(widens(inAuto(auto("task")), inAuto(auto("off")), NOW)).toBe(true);
     expect(widens(inAuto(auto("task")), inAuto(auto("task")), NOW)).toBe(false);
@@ -115,7 +115,7 @@ describe("what lets a chat do more", () => {
 
   it("says in the line beside Save what is being allowed, not only where the chat ends up", () => {
     expect(changeWords(base, base, say, NOW)).toBe("");
-    expect(changeWords(base, { title: "Flour", brief: "", tools: null, model: {}, mode: auto("1h") }, say, NOW)).toBe("Name: Flour; Model: Default; Mode: Auto · 1 hour; Brief removed; Tools: Everything, adds search in Files and folders, browser in The web, Memory, Run code");
+    expect(changeWords(base, { title: "Flour", brief: "", tools: null, model: {}, mode: auto("1h") }, say, NOW)).toBe("Name: Flour; Model: Default; Mode: Auto · 1 hour; Brief removed; Tools: Everything, adds search in Files and folders, browser in The web, Memory, Run code and what is added later");
     expect(changeWords({ ...base, brief: "" }, { ...base, brief: "New" }, say, NOW)).toBe("Brief added");
     expect(changeWords(base, { ...base, brief: "Other" }, say, NOW)).toBe("Brief changed");
     // A name emptied on the way to another is not said as "Name: ".

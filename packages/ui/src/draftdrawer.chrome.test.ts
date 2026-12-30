@@ -322,6 +322,45 @@ describe.skipIf(!CHROME)("a sheet of rows, at 390 px in a real Chrome", () => {
       }
     }, 60_000);
 
+  it("asks before a step back over the list, and goes the whole way once told to", async () => {
+    await go("/home");
+    await until(`!!document.querySelector("main")`, "the page");
+    await value(`(location.hash = "#/schedule", true)`);
+    await until(`!!document.querySelector(".list-row")`, "the list");
+    await settle(300);
+    await value(`([...document.querySelectorAll(".list-row")].find((r) => r.textContent.includes("${OPEN}")).querySelector(".list-row-main, button").click(), true)`);
+    await press(ROW("What to do"));
+    await type(`document.querySelector(".drawer textarea")`, "Mine.");
+    await settle(300);
+    // To the entry the tab opened on, over the draft's own, the sheet's and the list's; a question asked since has left entries of its own.
+    await value(`(history.go(-history.state.kosPos), true)`);
+    await settle();
+    expect(await asked()).toBe("What to do");
+    await press(word("Keep editing"));
+    expect(await value(`${at("#/schedule/31", OPEN)} && document.querySelector(".drawer textarea").value`)).toBe("Mine.");
+    await value(`(history.go(-history.state.kosPos), true)`);
+    await settle();
+    await press(word("Discard changes"));
+    await until(at("#/home", null), "where the step went");
+  }, 60_000);
+
+  it.each(["#/schedule/Weekend%20menu%20post", "#/schedule/31?x=1"])("starts the same schedule afresh where %s was typed over a changed draft and it was let go", async (typed) => {
+    await go("/schedule/31");
+    await press(ROW("What to do"));
+    await type(`document.querySelector(".drawer textarea")`, "Mine.");
+    await settle(300);
+    await value(`(location.hash = ${JSON.stringify(typed)}, true)`);
+    await settle();
+    await press(word("Discard changes"));
+    await until(`(${title}).includes("${OPEN}") && !document.querySelector(".drawer [data-changed], .drawer form[data-changed]")`, "open, with nothing changed");
+    await settle();
+    // It is a sheet as any: it opens a row, and shuts.
+    await press(ROW("What to do"));
+    expect(await value(`document.querySelector(".drawer textarea").value === "Mine."`)).toBe(false);
+    await press(`document.querySelector('.drawer [aria-label="Close"]')`);
+    await until(`!document.querySelector(".drawer")`, "and shuts");
+  }, 60_000);
+
   it("takes a schedule linked by its name to its one address", async () => {
     await go("/schedule/Weekend%20menu%20post");
     await until(at("#/schedule/31", OPEN), "by its id");

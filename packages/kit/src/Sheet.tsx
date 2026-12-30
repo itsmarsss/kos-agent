@@ -57,6 +57,8 @@ export interface SheetFootProps {
    * rather than sitting grey.
    */
   held?: string;
+  /** What the primary lets KOS do, said and tied to it the same way. */
+  allows?: string;
   /**
    * Drawn at the end of the sheet's body by a form that keeps its own state
    * (a blob's file, a schedule): the same foot, stuck to the bottom
@@ -65,14 +67,15 @@ export interface SheetFootProps {
   inline?: boolean;
 }
 
-export function SheetFoot({ primary, onCancel, cancelLabel = "Cancel", danger, note, held, inline = false }: SheetFootProps): ReactElement {
-  const heldId = useId();
-  const action = held && isValidElement<{ "aria-describedby"?: string }>(primary) ? cloneElement(primary, { "aria-describedby": heldId }) : primary;
+export function SheetFoot({ primary, onCancel, cancelLabel = "Cancel", danger, note, held, allows, inline = false }: SheetFootProps): ReactElement {
+  const saidId = useId();
+  const said = held ?? allows;
+  const action = said && isValidElement<{ "aria-describedby"?: string }>(primary) ? cloneElement(primary, { "aria-describedby": saidId }) : primary;
   return (
     <footer className={inline ? "sheet-foot sheet-foot--inline" : "sheet-foot"}>
       {danger && <span className="sheet-foot-danger">{danger}</span>}
-      <span className="sheet-foot-note" {...(held ? { id: heldId } : {})}>
-        {held ?? note}
+      <span className="sheet-foot-note" {...(said ? { id: saidId } : {})}>
+        {said ?? note}
       </span>
       {onCancel && (
         <button type="button" className="btn" onClick={onCancel}>

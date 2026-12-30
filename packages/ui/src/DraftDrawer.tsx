@@ -1,12 +1,12 @@
 import { Collapse, ease, Leaves, Menu, MoreIcon, IconButton, SheetFoot, useSending } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 
 import { useBackCloses } from "./backcloses.js";
 import { Drawer } from "./Drawer.js";
 import { Modal } from "./Modal.js";
 import { useHoldsPage } from "./holdspage.js";
-import { atRest, offOwnLayer } from "./navhistory.js";
+import { atRest, offOwnLayer, onArrive } from "./navhistory.js";
 
 /**
  * A drawer that holds a draft of something (docs/components.md, Rows
@@ -59,14 +59,21 @@ export interface DraftDrawerProps {
   ready: boolean;
   /** Why it cannot yet, beside the button. */
   held?: string;
+  /** What a save would let it do that it may not now, said beside the button: that then reads Allow and save, and only a press of its own on it saves, not a key held since before. */
+  allows?: string;
   /** The thing is new: Create, and Cancel beside it from the start. */
   isNew?: boolean;
-  /** The foot at rest: its verbs, or null for no foot. Left out, Cancel and Save are always there. */
+  /** The foot at rest: its verbs, or null for no foot but to say an error. Left out, Cancel and Save are always there. */
   verbs?: ReactNode;
   onSave: () => void;
   onClose: () => void;
-  /** Opened by its address, whose entry Back leaves: it has one of its own only while there is something to ask about. */
-  byAddress?: boolean;
+  /**
+   * Opened by its address, whose entry Back leaves: it has one of its own
+   * only while there is something to ask about. An address left for another
+   * of the same thing's leaves it open: `byAddress` then starts it afresh
+   * (`useOpening`'s `again`), as the draft was let go.
+   */
+  byAddress?: (() => void) | undefined;
   /** What follows a save that goes to another address: run once no entry of the sheet's is left in the way. */
   after?: (() => void) | null;
   /** Of what differs, what also became another thing elsewhere since the sheet opened: said before a Save, which writes the owner's. */
@@ -82,18 +89,22 @@ export interface DraftDrawerProps {
   children: ReactNode;
 }
 
-export function DraftDrawer({ open, title, subtitle, lead, actions, changed, saving, ready, held, isNew = false, verbs, onSave, onClose, byAddress = false, after = null, elsewhere = [], refused = null, error: general = null, under, formId: named, formClass, children }: DraftDrawerProps): ReactElement {
+export function DraftDrawer({ open, title, subtitle, lead, actions, changed, saving, ready, held, allows, isNew = false, verbs, onSave, onClose, byAddress, after = null, elsewhere = [], refused = null, error: general = null, under, formId: named, formClass, children }: DraftDrawerProps): ReactElement {
   /** What was asked for with a changed draft open, done once it is discarded. */
   const [leaving, setLeaving] = useState<{ then: () => void } | null>(null);
   const [backArmed, setBackArmed] = useState(true);
   /** What closes it, once its own entries are gone from the history. */
   const [going, setGoing] = useState<{ then: () => void } | null>(null);
+  /** The tab is where `going` took it. */
+  const [there, setThere] = useState(false);
   const dirty = changed.length > 0;
   // One of its own: two of these can be in the page, one on its way out.
   const made = useId();
   const formId = named ?? made;
   const form = useRef<HTMLFormElement>(null);
-  useSending(form, saving);
+  /** How often a save was asked for: one refused before it was sent shows what is at fault too. */
+  const [presses, setPresses] = useState(0);
+  useSending(form, saving, presses);
   /** Whether what was refused is said where it is: a kind or a schedule changed meanwhile may have taken its row. */
   const [told, setTold] = useState(true);
   useLayoutEffect(() => setTold(!refused || [...(form.current?.querySelectorAll("[data-fault]") ?? [])].some((said) => !said.closest("[data-leaving]"))));
@@ -133,21 +144,40 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
   useEffect(() => {
     if (!leaves) return;
     let stop = (): void => undefined;
-    const t = setTimeout(() => void (stop = atRest(next!)), 0);
+    let heard = (): void => undefined;
+    let t = setTimeout(() => {
+      stop = atRest(() => {
+        // A task after it, when the address is heard and what it shows is asked for.
+        if (going) heard = onArrive(() => void (t = setTimeout(() => setThere(true), 0)));
+        next!();
+      });
+    }, 0);
     return () => {
       clearTimeout(t);
       stop();
+      heard();
     };
     // Once for each way out, by whichever was asked for.
   }, [leaves]);
 
+  // Still open there: the same thing by another of its addresses.
+  useEffect(() => {
+    if (there && open) byAddress?.();
+    // Once, as the tab gets there.
+  }, [there]);
+
+  const save = (): void => {
+    if (!ready || saving || after || going || !(isNew || dirty)) return;
+    setPresses((n) => n + 1);
+    onSave();
+  };
   const acts = (
     <SheetFoot
       onCancel={() => leave()}
-      {...(held ? { held } : {})}
+      {...(held ? { held } : allows ? { allows } : {})}
       primary={
-        <button type="submit" form={formId} className="btn btn--primary" aria-keyshortcuts="Meta+Enter" disabled={saving || !ready || (!isNew && !dirty)}>
-          {saving ? (isNew ? "Creating…" : "Saving…") : isNew ? "Create" : "Save"}
+        <button {...(allows ? { type: "button", onClick: save, onKeyDown: (e: KeyboardEvent) => void (e.repeat && e.preventDefault()) } : { type: "submit", form: formId, "aria-keyshortcuts": "Meta+Enter" })} className="btn btn--primary" disabled={saving || !ready || (!isNew && !dirty)}>
+          {saving ? (isNew ? "Creating…" : "Saving…") : isNew ? "Create" : allows ? "Allow and save" : "Save"}
         </button>
       }
     />
@@ -181,7 +211,7 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
         onClose={() => leave()}
         backCloses={false}
         className="draft-drawer"
-        footer={isNew || verbs === undefined ? foot : verbs === null ? <Collapse open={dirty}>{foot}</Collapse> : <FootSwap edits={dirty} verbs={<footer className="sheet-foot">{verbs}</footer>} foot={foot} />}
+        footer={isNew || verbs === undefined ? foot : verbs === null ? <Collapse open={dirty || Boolean(error)}>{foot}</Collapse> : <FootSwap edits={dirty} verbs={<footer className="sheet-foot">{verbs}</footer>} foot={foot} />}
       >
         <form
           ref={form}
@@ -199,7 +229,7 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
           }}
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && !saving && !after && !going && (isNew || dirty)) onSave();
+            if (!allows) save();
           }}
         >
           {elsewhere.length > 0 && (
@@ -317,12 +347,14 @@ function SheetMenu({ name, actions }: { name: string; actions: readonly SheetAct
 
 /**
  * The thing a sheet is open on, kept for as long as the sheet takes to go,
- * and which opening this is: the key its draft starts afresh by.
+ * and which opening this is: the key its draft starts afresh by. `again`
+ * makes it another opening of the same thing.
  */
-export function useOpening<T>(now: T | null | undefined, id: string | undefined): { thing: T | null; open: boolean; opening: number } {
+export function useOpening<T>(now: T | null | undefined, id: string | undefined): { thing: T | null; open: boolean; opening: number; again: () => void } {
   const [was, setWas] = useState<{ id: string | undefined; opening: number }>({ id, opening: 0 });
   const kept = useRef<T | null>(null);
+  const again = useCallback(() => setWas((w) => ({ ...w, opening: w.opening + 1 })), []);
   if (now) kept.current = now;
   if (was.id !== id) setWas({ id, opening: id === undefined ? was.opening : was.opening + 1 });
-  return { thing: kept.current, open: Boolean(now), opening: was.opening };
+  return { thing: kept.current, open: Boolean(now), opening: was.opening, again };
 }

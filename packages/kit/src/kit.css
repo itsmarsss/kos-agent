@@ -595,6 +595,8 @@ button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-h
 .value-row.is-open > .value-row-head > .value-row-chevron > svg { rotate: 90deg; }
 .value-row-editor { overflow: hidden; margin-inline: -4px; padding-inline: 4px; }
 .value-row-body { display: flex; flex-direction: column; gap: 0.75rem; padding: 2px 0 18px; }
+/* A finger's box round a pill at its top is not cut by the editor's. */
+@media (pointer: coarse) { .value-row-body { padding-top: 6px; } }
 .value-row-body textarea.kos-input { width: 100%; box-sizing: border-box; resize: vertical; }
 /* Its value is the control, which fills its column to the row's edges and draws no box there. */
 .value-row--control > .value-row-head { grid-template-columns: 6.4rem minmax(0, 1fr); align-items: start; padding: 0; }
@@ -602,6 +604,8 @@ button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-h
 .value-row--control .value-row-value > span { overflow: visible; }
 .value-row--control .sel { display: flex; width: 100%; max-width: none; }
 .value-row--control .sel-button { width: 100%; max-width: none; height: auto; min-height: max(48px, calc(28px + 1.35em)); padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: inherit; font-size: var(--text-md); }
+/* What is picked is read whole, as every row's value: it wraps where the text is large. */
+.value-row--control .sel-value { padding-block: 14px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .value-row--control .value-row-detail { margin: -8px 0 12px; }
 /* Nothing opens it, so it says all of what it says. */
 .value-row--plain .value-row-words { display: block; overflow: visible; }

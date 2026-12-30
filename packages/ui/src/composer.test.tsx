@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -157,7 +157,11 @@ describe("a secret in a draft", () => {
     fireEvent.change(await screen.findByLabelText("Label", { exact: false }), { target: { value: "OpenAI" } });
     fireEvent.click(screen.getAllByText("Create").find((b) => b.closest(".sheet-foot"))!);
     expect(await screen.findByText("The vault is locked")).toBeTruthy();
+    // The label was typed here, so it is asked about; what came from the draft is not, and never named.
     fireEvent.click(screen.getByText("Cancel"));
+    const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+    expect(ask.querySelector(".modal-body")!.textContent).toBe("Label");
+    fireEvent.click(within(ask).getByRole("button", { name: "Discard changes" }));
     fireEvent.click(await screen.findByText("Put it back in the draft"));
     expect(onDraft).toHaveBeenLastCalledWith(draft);
     expect(screen.queryByText("Put it back in the draft")).toBeNull();

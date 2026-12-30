@@ -133,9 +133,9 @@ export interface ScheduleSheetProps {
 }
 
 export function ScheduleSheet({ editing, ...rest }: ScheduleSheetProps): ReactElement | null {
-  const { thing, open, opening } = useOpening(editing, editing ? String(editing.job?.id ?? "new") : undefined);
+  const { thing, open, opening, again } = useOpening(editing, editing ? String(editing.job?.id ?? "new") : undefined);
   if (!thing) return null;
-  return thing.job ? <EditSchedule key={opening} open={open} job={thing.job} byAddress={thing.fromRoute === true} {...rest} /> : <NewSchedule key={opening} open={open} project={thing.projectSlug ?? ""} {...rest} />;
+  return thing.job ? <EditSchedule key={opening} open={open} job={thing.job} {...(thing.fromRoute ? { byAddress: again } : {})} {...rest} /> : <NewSchedule key={opening} open={open} project={thing.projectSlug ?? ""} {...rest} />;
 }
 
 /** The scripts a job may run without asking: promoted and on. None known until they are read. */
@@ -334,7 +334,7 @@ function lastRunRow(job: CronJob, running: boolean, onOpenChat: ScheduleSheetPro
 
 type SheetProps<More> = Omit<ScheduleSheetProps, "editing"> & { open: boolean } & More;
 
-function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, onClose, onChanged, onRunNow, onToggle, onDelete, onOpenChat }: SheetProps<{ job: CronJob; byAddress: boolean }>): ReactElement {
+function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, onClose, onChanged, onRunNow, onToggle, onDelete, onOpenChat }: SheetProps<{ job: CronJob; byAddress?: () => void }>): ReactElement {
   // KOS's own is read, not changed: its brief is KOS's. A blob's is named by its blob.
   const system = job.name.startsWith("kos.");
   const named = !system && !job.name.startsWith("blob.");

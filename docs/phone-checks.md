@@ -90,7 +90,8 @@ the dashboard and measures from inside the page. The pages are split over
 Chrome shards share them; they run when those shards do.
 
 A page is measured once it has settled: no read on its way, no place kept
-for one (`.skeleton`), and the same twice running. One that never does fails
+for one in sight (`.skeleton`; a panel shut on a phone reads nothing until it
+is opened), and the same twice running. One that never does fails
 the scan and names what it still reads.
 
 Each check has a file, `baseline/<check>.json`: page, to its violations.

@@ -598,10 +598,6 @@ body::before {
 .ops-page.ops-page--files:not(:has(.finder--phone)) {
   padding-bottom: var(--safe-bottom);
 }
-.modal-wrap {
-  padding-top: max(1rem, var(--safe-top));
-  padding-bottom: max(1rem, var(--safe-bottom));
-}
 @media (max-width: 860px) {
   /* A phone's page never pans or rubber-bands sideways: nothing of it is wider than the window, and what moves across it (the menu, a pushed page) is moved by its own gesture and stops at its ends. clip, not hidden: no scroller is made, so what sticks still sticks to the window. Only here: at a desk a trackpad's swipe across is the browser's Back and Forward, which the root's overscroll would take away. */
   html, body { overflow-x: clip; overscroll-behavior-x: none; }

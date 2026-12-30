@@ -495,6 +495,7 @@ describe("the Secrets page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "API key" }));
     fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "Example" } });
     fireEvent.change(screen.getByLabelText(/^Token/), { target: { value: "test-not-real-token-0003" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Used on/ }));
     const host = screen.getByLabelText("Add to API hosts");
     fireEvent.change(host, { target: { value: "api.example.com" } });
     fireEvent.keyDown(host, { key: "Enter" });

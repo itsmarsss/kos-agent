@@ -253,9 +253,19 @@ export function startHistory(w: Window = window): () => void {
     shown.hash = w.location.hash;
   };
 
-  /** An address typed over a changed draft, on its way back off: nobody hears of it. */
+  /** An address come to over a changed draft, on its way back off: nobody hears of it. */
   let refused: string | undefined;
   let landing = false;
+  /** Takes the tab `by` entries back to where the draft is asked about. */
+  const refuse = (e: Event, by: number): void => {
+    if (e.type === "hashchange") e.stopImmediatePropagation();
+    else if (w.location.hash !== shown.hash) refused = w.location.href;
+    // The question's own entry waits for this one to be gone.
+    landing = true;
+    passing = true;
+    awaitStep(STEP_LANDS_MS);
+    h.go(by);
+  };
   const onStep = (e: Event): void => {
     if (refused !== undefined && e instanceof HashChangeEvent && e.newURL === refused) {
       refused = undefined;
@@ -265,16 +275,7 @@ export function startHistory(w: Window = window): () => void {
     const from = pos;
     if (stamp.kosPos === undefined || stamp.kosRun === undefined) {
       const to = w.location.hash;
-      if (unasked(w.location.href) && to !== shown.hash && askedFirst(() => send(to))) {
-        if (e.type === "hashchange") e.stopImmediatePropagation();
-        else refused = w.location.href;
-        // The question's own entry waits for this one to be gone.
-        landing = true;
-        passing = true;
-        awaitStep(STEP_LANDS_MS);
-        h.back();
-        return;
-      }
+      if (unasked(w.location.href) && to !== shown.hash && askedFirst(() => send(to))) return refuse(e, -1);
       // A new entry, by a link or the address: the next place.
       pos = from + 1;
       replace(stamped(h.state, pos, rootNext), "");
@@ -294,6 +295,9 @@ export function startHistory(w: Window = window): () => void {
       }
       return;
     }
+    // A step of several entries, past the page a changed draft is over: the draft's own entry was not the one it left by. Told to go, it goes to the same entry from wherever the tab is by then.
+    const to = stamp.kosPos;
+    if (stamp.kosRun === run && to < shown.page && askedFirst(() => h.go(to - pos))) return refuse(e, from - to);
     run = stamp.kosRun;
     pos = stamp.kosPos;
     if (stamp.kosLayer !== undefined && !layers.has(stamp.kosLayer)) {

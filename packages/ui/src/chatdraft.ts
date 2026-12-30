@@ -149,15 +149,19 @@ export function widenings(base: ConfigDraft, draft: ConfigDraft, say: Pick<Confi
   if (more) {
     const named = say.adds(base.tools, draft.tools);
     // Named where the toolkit is read; widening all the same where it is not.
-    out.push(`adds ${named.length ? named.join(", ") : "tools"}`);
+    const names = named.length ? named.join(", ") : "tools";
+    // Everything is not a list of today's: a tool that comes later is in it too.
+    out.push(`adds ${draft.tools === null ? `${names} and ${LATER}` : names}`);
   }
   if (draft.mode.mode === "auto") {
-    if (base.mode.mode === "ask") out.push("Auto");
-    else if (lastsLonger(base.mode, draft.mode, now)) out.push("may last longer");
+    if (base.mode.mode === "ask") out.push("goes ahead without asking");
+    else if (lastsLonger(base.mode, draft.mode, now)) out.push("Auto may last longer");
     if (draft.mode.sessions && !(base.mode.mode === "auto" && base.mode.sessions)) out.push(AUTO_SESSIONS.label);
   }
   return out;
 }
+
+const LATER = "what is added later";
 
 /** Whether saving lets the chat do more than it may now. */
 export function widens(base: ConfigDraft, draft: ConfigDraft, now: number): boolean {

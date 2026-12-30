@@ -132,7 +132,7 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
     const over = await value<{ foot: number; sheet: number }>(`({ foot: document.querySelector(".kos-toast").getBoundingClientRect().bottom, sheet: document.querySelector(".drawer.kos-sheet").getBoundingClientRect().top })`);
     expect(over.foot).toBeLessThanOrEqual(over.sheet);
     await shoot("sheet-390");
-    await value(`(document.querySelector(".drawer .sheet-head button").click(), true)`);
+    await value(`(document.querySelector(".drawer .sheet-head [aria-label=Close]").click(), true)`);
     await until(`!!document.querySelector("[data-leaving] > .drawer-backdrop")`);
     const { top, covered } = await value<Lies>(LIES);
     expect([top, covered]).toEqual([64, []]);

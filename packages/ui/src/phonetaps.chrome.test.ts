@@ -18,23 +18,36 @@ import { go, page, PAGES, startPhone } from "./phone.fixture.js";
 const { raw, value, pass, until } = page;
 
 /**
- * Opens a chat's Configure sheet from its name, held, and does `then` in it. A sheet
+ * Opens a chat's Configure sheet from its name, held, and does `then` in it,
+ * given what opens a row of its by the row's name. A sheet
  * scrolls, and a control its foot cuts through is a box under 44 by where
- * the scroll happens to stop, not by how it is drawn: the body is moved
- * (`way` 1 down, -1 up) until the foot cuts through none.
+ * the scroll happens to stop, not by how it is drawn: the body is made
+ * shorter until its foot cuts through none.
  */
-const CONFIGURE = `async (then, way) => {
+const CONFIGURE = `async (then) => {
   const wait = (ms) => window.__pass(ms);
   document.querySelector('.chat-head .hold-more')?.click();
   await wait(300);
   [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click();
-  await wait(150);
-  then();
-  await wait(100);
-  const body = document.querySelector(".chatcfg-drawer .drawer-body");
-  const foot = body.getBoundingClientRect().bottom;
-  const cut = [...body.querySelectorAll('button, [role="switch"]')].map((e) => e.getBoundingClientRect()).find((r) => r.top - 6 < foot && r.bottom + 6 > foot);
-  if (cut) body.scrollTop += way > 0 ? cut.bottom + 8 - foot : cut.top - 8 - foot;
+  await wait(600);
+  const head = (name) => [...document.querySelectorAll(".draft-drawer button.value-row-head")].find((e) => e.querySelector(".value-row-name").textContent === name);
+  await then(async (name) => {
+    if (!head(name)) head("More")?.click();
+    await wait(600);
+    head(name).click();
+    await wait(600);
+  });
+  await wait(600);
+  const body = document.querySelector(".draft-drawer .drawer-body");
+  body.scrollTop = 0;
+  for (let i = 0; i < 6; i++) {
+    const { top, bottom } = body.getBoundingClientRect();
+    const cut = [...body.querySelectorAll('button, [role="switch"]')].filter((e) => !e.closest("[inert]")).map((e) => e.getBoundingClientRect()).map((r) => ({ y: (r.top + r.bottom) / 2, half: Math.max(22, r.height / 2) })).find((r) => r.y - r.half < bottom - 1 && r.y + r.half > bottom + 1);
+    if (!cut) break;
+    body.style.flex = "none";
+    body.style.height = cut.y - cut.half - top + "px";
+    await wait(100);
+  }
 }`;
 
 /**
@@ -73,8 +86,9 @@ const ROUTES: Array<[string, string, string?]> = [
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the message box's plus", "/chats/primary%3Aowner", `document.querySelector(".composer-plus")?.click()`],
   ["the message box's menu", "/chats/primary%3Aowner", `(async () => { document.querySelector(".composer-plus")?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Model and mode"))?.click(); })()`],
-  ["a chat's Configure sheet", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .chips button")].find((e) => e.textContent === "Auto")?.click(), 1)`],
-  ["the sheet's tools", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .list-pane-section")].find((e) => e.getAttribute("aria-label") === "Tools")?.scrollIntoView({ block: "start" }), -1)`],
+  ["a chat's Configure sheet", "/chats/primary%3Aowner", `(${CONFIGURE})(async (open) => { await open("Mode"); [...document.querySelectorAll(".draft-drawer .chips button")].find((e) => e.textContent === "Auto").click(); })`],
+  ["the sheet's tools", "/chats/primary%3Aowner", `(${CONFIGURE})((open) => open("Tools"))`],
+  ["a new secret's sheet", "/secrets", `(async () => { document.querySelector(".page-bar-acts > .icon-btn:last-child").click(); await window.__pass(600); [...document.querySelectorAll(".draft-drawer button.value-row-head")].at(-1).click(); await window.__pass(600); })()`],
   ["a panel's All over its first row", "/home", `document.querySelector('[aria-label="All of Chats"]')?.scrollIntoView({ block: "center" })`],
   ["the Overview's rows", "/home", `[...document.querySelectorAll(".panel-row")].at(-1)?.scrollIntoView({ block: "center" })`],
   ["a schedule's drawer", "/schedule/kos.backup"],

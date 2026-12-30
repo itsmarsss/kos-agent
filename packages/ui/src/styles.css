@@ -3101,47 +3101,14 @@ li:hover .chats-more,
   .artifact-step-acts .btn--ghost { display: none; }
 }
 
-/* —— a chat's Configure sheet (ChatConfig.tsx) ——
-   A drawer of sections, each the pane's (a small caps label, what is in
-   force at its right), hairlines between them and none round them. */
-.drawer.chatcfg-drawer { width: min(30rem, 100vw); }
-.chatcfg-drawer > .drawer-body { padding: 0; }
-/* Its fields as one set, held while a save is on its way: a fieldset drawn as nothing. */
-.chatcfg-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
-.chatcfg-fields:disabled { opacity: 0.6; }
-.chatcfg .list-pane-section:last-child { border-bottom: 0; }
-.chatcfg .list-pane-section-head { justify-content: flex-start; min-height: var(--control-h-sm); }
-.chatcfg .list-pane-section-head > .label { flex: none; }
-/* What is in force, cut before it crowds the label; Reset keeps its width. */
-.chatcfg-now { display: flex; align-items: center; justify-content: flex-end; gap: 0.35rem; flex: 1; min-width: 0; }
-.chatcfg-now-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
-.chatcfg-now > .btn { flex: none; margin-right: -0.5rem; }
-/* A setting's row inside a section, which is its inset already. */
-.chatcfg .setting-row { padding-inline: 0; padding-block: 0.15rem; min-height: var(--control-h); }
-.chatcfg .setting-row + .setting-row { border-top: 0; }
-.chatcfg-hint { margin: 0; }
-.chatcfg-link { align-self: flex-start; font-size: var(--text-sm); }
-.chatcfg-brief { resize: vertical; min-height: 5rem; line-height: 1.45; }
-/* A name the host will not change: read, not typed into. */
-.chatcfg .kos-input:read-only { color: var(--muted); background: var(--panel-2); }
-.chatcfg .kos-input:read-only:focus { border-color: var(--line-strong); box-shadow: none; outline: 2px solid var(--accent); outline-offset: 1px; }
-.chatcfg-defaults { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--control-h); }
-.chatcfg-defaults-words { min-width: 0; color: var(--muted); font-size: var(--text-base); overflow-wrap: anywhere; }
-/* The foot: why a save failed over it, and what a save will change beside its buttons. */
+/* —— a sheet's draft (DraftDrawer.tsx) —— why a save failed over its foot, what changed elsewhere over its rows, and what a chat reads that is set elsewhere. */
 .chatcfg-foot { border-top: 1px solid var(--line); }
 .chatcfg-foot > .sheet-foot { border-top: 0; }
 .chatcfg-error { margin: 0; padding: 0.6rem var(--sheet-x, 1.1rem) 0; }
 /* What changed elsewhere under the draft: a warning to read before the next press, on the warn's tint. */
 .chatcfg-elsewhere { margin: 0.6rem var(--sheet-x, 1.1rem) 0; padding: 0.45rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--text); font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere; }
-/* What a save will change on a line of its own over the buttons, which keep their row: it names each thing added, and runs long. */
-.chatcfg-foot .sheet-foot { flex-wrap: wrap; }
-.chatcfg-foot .sheet-foot-note { overflow-wrap: anywhere; }
-.chatcfg-foot .sheet-foot-note:not(:empty) { flex-basis: 100%; }
+.chatcfg-read { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-base); line-height: 1.45; }
 .chatcfg-leave { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
-@media (max-width: 640px) {
-  .chatcfg .setting-row { min-height: var(--tap, 2.75rem); }
-  .chatcfg .setting-row:has(.switch) { padding-right: 2px; }
-}
 
 /* —— modal —— */
 .modal-backdrop {
@@ -3156,7 +3123,7 @@ li:hover .chats-more,
   z-index: var(--over, 60);
   display: grid;
   place-items: center;
-  padding: 1rem;
+  padding: max(1rem, var(--safe-top, 0px)) 1rem max(1rem, var(--safe-bottom, 0px));
   pointer-events: none;
 }
 
@@ -4652,9 +4619,17 @@ a.health {
   .drawer.kos-sheet > .drawer-body { min-height: 0; }
 }
 /* A drawer on something as rows (DraftDrawer, ValueRows): they run from its head to its foot. */
-.draft-drawer > .drawer-body:has(> form > .value-rows:last-child) { padding-block: 0; }
+.draft-drawer > .drawer-body:has(> form > .value-rows:last-child, > form > .secret-new) { padding-block: 0; }
 .draft-drawer > .collapse { flex: none; margin-top: 0; }
 .draft-drawer > .collapse > .collapse-body { gap: 0; padding-top: 0; }
+/* What a save waits for or allows: beside the buttons at a desk, over them on a phone, where the two buttons keep one row. */
+.draft-drawer .sheet-foot-note { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .draft-drawer .sheet-foot { flex-wrap: wrap; }
+  .draft-drawer .sheet-foot-note:not(:empty) { flex-basis: 100%; }
+  /* Narrower only where the text is large for the window, to keep both on the row at 320. */
+  .draft-drawer .sheet-foot > .btn { padding-inline: clamp(6px, 100vw - 17rem, 0.75rem); }
+}
 .foot-swap { display: grid; }
 .foot-swap > .kos-leaves > * { grid-area: 1 / 1; }
 .draft-new { display: flex; flex-direction: column; gap: 0.9rem; padding: 16px 0 18px; border-bottom: 1px solid var(--line); }

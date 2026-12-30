@@ -175,10 +175,10 @@ function secretInputs(form: HTMLFormElement): (HTMLInputElement | HTMLTextAreaEl
   return Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(`[${SECRET_ATTR}]`));
 }
 
-/** The values typed into a form's SecretFields, by name, the blank ones left out, left in the fields. */
+/** The values typed into a form's SecretFields, by name, the blank ones left out, left in the fields. A field on its way out (another kind's, `Leaves`) is no longer the form's. */
 export function readSecretValues(form: HTMLFormElement): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const el of secretInputs(form)) if (el.value !== "") out[el.name] = el.value;
+  for (const el of secretInputs(form)) if (el.value !== "" && !el.closest("[data-leaving]")) out[el.name] = el.value;
   return out;
 }
 
