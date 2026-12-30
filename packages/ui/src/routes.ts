@@ -2,6 +2,10 @@
 
 import { settingsPlace } from "./settingsindex.js";
 
+/** What a phone's list of chats shows: everything, or one kind. */
+export type ChatShow = "all" | "projects" | "chats" | "schedules";
+const CHAT_KINDS: readonly string[] = ["projects", "chats", "schedules"] satisfies ChatShow[];
+
 export type Route =
   | { name: "home" }
   | { name: "inbox"; id?: number; view?: "decided" }
@@ -17,8 +21,13 @@ export type Route =
   | { name: "crons"; job?: string }
   | { name: "memory" }
   | { name: "history"; /** A run to open in the pane: a link to it from a chat. */ run?: number }
-  /** `compose`: the landing, to start a new chat; on a phone, where the list is the page until a chat is open, it is shown in the list's place. */
-  | { name: "chats"; id?: string; compose?: true }
+  /**
+   * `compose`: the landing, to start a new chat; on a phone, where the list is
+   * the page until a chat is open, it is shown in the list's place. `show` is
+   * the kind the phone's list is cut to and `archived` its page of archived
+   * chats, in the address so Back and a reload land there.
+   */
+  | { name: "chats"; id?: string; compose?: true; show?: Exclude<ChatShow, "all">; archived?: true }
   | { name: "files"; path?: string }
   /** A tab of Settings, and the tab inside it (Connections' Channels). */
   | { name: "settings"; section?: string; sub?: string }
@@ -89,7 +98,12 @@ export function parseRoute(hash: string): Route {
     const slug = decodeURIComponent(project[1]);
     return project[2] ? { name: "project", slug, id: decodeURIComponent(project[2]) } : { name: "project", slug };
   }
-  if (path === "/chats") return { name: "chats" };
+  if (path === "/chats") {
+    const query = new URLSearchParams(hash.split("?")[1] ?? "");
+    if (query.get("view") === "archived") return { name: "chats", archived: true };
+    const show = query.get("show") ?? "";
+    return CHAT_KINDS.includes(show) ? { name: "chats", show: show as Exclude<ChatShow, "all"> } : { name: "chats" };
+  }
   if (path === "/files") return { name: "files" };
   if (path === "/settings") return { name: "settings" };
   if (path === "/secrets") return { name: "secrets" };
@@ -164,7 +178,8 @@ export function hrefFor(route: Route): string {
         ? `#/project/${encodeURIComponent(route.slug)}/${encodeURIComponent(route.id)}`
         : `#/project/${encodeURIComponent(route.slug)}`;
     case "chats":
-      return route.id ? `#/chats/${encodeURIComponent(route.id)}` : route.compose ? "#/chats/new" : "#/chats";
+      if (route.id) return `#/chats/${encodeURIComponent(route.id)}`;
+      return route.compose ? "#/chats/new" : route.archived ? "#/chats?view=archived" : route.show ? `#/chats?show=${route.show}` : "#/chats";
     case "files":
       return route.path ? `#/files/${encodeURIComponent(route.path)}` : "#/files";
     case "blobs":
@@ -321,6 +336,7 @@ export function pageName(route: Route, named?: string): string {
 /** A page as a place to go back to, for "Back to …": the chat, the project, the folder by its name, else the page's name. */
 export function placeWords(route: Route): string {
   if (route.name === "chats" && route.id) return "the chat";
+  if (route.name === "chats" && route.archived) return "Archived";
   if (route.name === "project") return route.id ? "the chat" : "the project";
   if (route.name === "blobs" && route.blob && route.blob !== "new") return route.blob;
   if (route.name === "artifacts" && route.id) return "the artifact";

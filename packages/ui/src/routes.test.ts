@@ -199,3 +199,17 @@ describe("the artifacts' trash", () => {
     expect(parseRoute(hrefFor({ name: "artifacts", id: "trash" }))).toEqual({ name: "artifacts", id: "trash" });
   });
 });
+
+describe("the phone's list of chats", () => {
+  it("has its kind and its archive in the address, and what it does not know is the whole list", () => {
+    expect(parseRoute("#/chats?show=projects")).toEqual({ name: "chats", show: "projects" });
+    expect(hrefFor({ name: "chats", show: "schedules" })).toBe("#/chats?show=schedules");
+    expect(parseRoute("#/chats?show=everything")).toEqual({ name: "chats" });
+    expect(parseRoute("#/chats?view=archived")).toEqual({ name: "chats", archived: true });
+    expect(hrefFor({ name: "chats", archived: true })).toBe("#/chats?view=archived");
+    expect(placeWords({ name: "chats", archived: true })).toBe("Archived");
+    // One page, whatever is on it: the archive is pushed over the list, not swapped for it.
+    expect(pageKeyOf({ name: "chats", archived: true })).toBe(pageKeyOf({ name: "chats", show: "chats" }));
+    expect(parseRoute("#/chats/archived")).toEqual({ name: "chats", id: "archived" });
+  });
+});
