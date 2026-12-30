@@ -125,5 +125,7 @@ describe("posting reminders", () => {
     const lines = said(...Array.from({ length: 13 }, (_, i) => item({ id: `local:evt_${i}`, title: `T${i}` })));
     expect(lines[0]).toBe("13 reminders");
     expect(lines).toHaveLength(11);
+    expect(lines.at(-1)).toBe("And: 4 more");
+    expect(said(item({}), item({ kind: "deadline", allDay: true, title: "Taxes", start: "2026-12-03T05:00:00Z" }))).toContain("Deadline today, all day: Taxes");
   });
 });

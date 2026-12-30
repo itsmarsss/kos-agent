@@ -163,8 +163,7 @@ import { turnUsed, type TurnUsed } from "../chat/turnused.js";
 import type { StepTime } from "../chat/steptimes.js";
 import { HealthMonitor, type HealthNotice } from "../ops/health.js";
 import { ModelReach } from "../ops/reach.js";
-import { few, inTitle, notice, places } from "../ops/notice.js";
-import { UsageLimits } from "../ops/usagelimit.js";
+import { few, notice, places } from "../ops/notice.js";
 import { reclassifyUnreachableRuns } from "../ops/reclassify.js";
 import { anthropicEndpoint } from "../models/providers/anthropic.js";
 import { RunsLog } from "../ops/runs.js";
@@ -251,9 +250,6 @@ import {
   type CommandResult,
 } from "./chatcommands.js";
 import { COMPACTED_PREFIX, compactHistory } from "./compact.js";
-
-/** The usage limits last told, kept across restarts. */
-const USAGE_LIMITS_KEY = "usageLimits";
 
 /** Whose choice a model the engine could not run was: a route the owner set, a chat's own, or nobody's. */
 type UnavailableLabel = "reasoning" | "cheap" | "default" | { chat: string } | undefined;
@@ -883,8 +879,6 @@ export class Kernel {
   private readonly cron: CronService;
   /** Whether scheduled runs can reach their model now; tells the owner once of a long outage. */
   private readonly reach: ModelReach;
-  /** The usage limits of the account the subscription engine runs on, as it tells of them. */
-  readonly limits: UsageLimits;
   /** Reads new conversation in the background and proposes claims. Off until the owner turns it on. */
   readonly extractor: MemoryExtractor;
 
@@ -1366,10 +1360,9 @@ export class Kernel {
         },
       },
       place: (job) => this.jobPlace(job),
-      ready: async (job) => (this.behaviour().engine === "sdk" ? this.limits.holds() : null) ?? this.reach.ready(job.task),
+      ready: (job) => this.reach.ready(job.task),
       work: args.upkeepWork,
-      // A run that met the usage limit is not the model out of reach: the owner is told of the limit.
-      unreachable: (job, detail) => void (this.limits.holds() ?? this.reach.unreachable(job.task, detail)),
+      unreachable: (job, detail) => this.reach.unreachable(job.task, detail),
       reached: (job) => this.reach.reached(job.task),
     });
     this.extractor = new MemoryExtractor({
@@ -1404,11 +1397,6 @@ export class Kernel {
       warn: (message) => console.warn(`[kernel] ${message}`),
     });
     this.settings = args.settings;
-    this.limits = new UsageLimits({
-      tell: (said, how) => this.caretaker.tell(said, how),
-      kept: { read: () => this.settings.get(USAGE_LIMITS_KEY), write: (limits) => this.settings.set(USAGE_LIMITS_KEY, limits) },
-      timezone: () => this.profile.timezone,
-    });
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
     // Every write to a chat's mode, the ones ChatModes makes on its own included, moves the chat's settings version.
     this.modes = new ChatModes(args.settings, () => Date.now(), () => this.killSwitch.halted, {
@@ -2314,7 +2302,6 @@ export class Kernel {
           };
           const runOn = async (pick: { model?: string; effort?: Effort }): Promise<SdkChatResult> => runSdkChat({
             signal: stop.signal,
-            onLimit: (news) => this.limits.heard(news),
             onUsed: (used) => {
               seenUsed = used;
               this.tokens.used(sessionId, runId, SDK_PROVIDER, used);
@@ -3803,7 +3790,7 @@ export class Kernel {
 
   /** One short answer from the Agent SDK, its spend logged as a cheap call on the chat it was for, answered or not. */
   private async askSdk(ask: Parameters<EngineAsk>[0] & { model: string }): Promise<string> {
-    const answer = await this.oneShot.ask({ ...ask, spent: (spent) => this.recordCheapSpend(ask.conversationId, spent), onLimit: (news) => this.limits.heard(news) });
+    const answer = await this.oneShot.ask({ ...ask, spent: (spent) => this.recordCheapSpend(ask.conversationId, spent) });
     return answer.text;
   }
 
@@ -7211,7 +7198,7 @@ export class Kernel {
     if (job.agent && !this.roles.exists(job.agent)) {
       this.crons.setEnabled(job.id, false);
       this.reloadCron();
-      this.caretaker.record(notice({ title: `${inTitle(job.agent)} schedule off`, tone: "needs-you", facts: [{ name: "Missing", value: `blobs/${job.agent}/blob.md`, code: true }], open: places.schedule(job.name) }));
+      this.caretaker.record(notice({ title: { name: job.agent, after: " schedule off" }, tone: "needs-you", facts: [{ name: "Missing", value: `blobs/${job.agent}/blob.md`, code: true }], open: places.schedule(job.name) }));
       return { ran: false, reason: "no-agent" };
     }
     // Why the run was woken, as its first step in Runs.

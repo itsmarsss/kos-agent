@@ -29,6 +29,8 @@ export interface NoticeFact {
   code?: true;
   /** An error or a page's words: a line of its own, longer, its line breaks kept. */
   long?: true;
+  /** Words nobody vouches for (a tool's, a page's, a program's): left in a chat, they are quoted there and not said by KOS. */
+  outside?: true;
 }
 
 /** A place on the dashboard: its address, what the owner calls it, and what a button to it says. */
@@ -88,8 +90,15 @@ export const places = {
   project: (slug: string): NoticePlace => at("project", slug, "Projects", "Open the project"),
 } as const;
 
+/** A title around a name, which is cut so that what happened to it is still read. */
+export interface TitleOf {
+  before?: string;
+  name: string;
+  after: string;
+}
+
 export interface NoticeInput {
-  title: string;
+  title: string | TitleOf;
   tone?: NoticeTone;
   facts?: readonly NoticeFact[];
   open?: NoticePlace;
@@ -105,7 +114,7 @@ export class KosNotice {
 
   private constructor(input: NoticeInput) {
     this.#input = input;
-    this.title = plain(input.title, TITLE_MAX);
+    this.title = plain(typeof input.title === "string" ? input.title : `${input.title.before ?? ""}${plain(input.title.name, NAME_MAX)}${input.title.after}`, TITLE_MAX);
     this.facts = (input.facts ?? [])
       .map((f) => ({ ...f, value: f.long ? lines(f.value) : plain(f.value, VALUE_MAX) }))
       .filter((f) => f.value)
@@ -121,14 +130,17 @@ export class KosNotice {
   /** The same notice with every secret in its words masked, before it is cut or a surface escapes it: either would hide a value from the mask. */
   masked(scrub: (text: string) => string): KosNotice {
     const { title, facts, ...rest } = this.#input;
-    return new KosNotice({ ...rest, title: scrub(title), ...(facts ? { facts: facts.map((f) => ({ ...f, value: scrub(f.value) })) } : {}) });
+    return new KosNotice({ ...rest, title: typeof title === "string" ? scrub(title) : { ...title, name: scrub(title.name) }, ...(facts ? { facts: facts.map((f) => ({ ...f, value: scrub(f.value) })) } : {}) });
+  }
+
+  /** The notice in KOS's own words alone, and the outside ones as lines. */
+  apart(): { own: KosNotice; outside: string } {
+    const outside = this.facts.filter((f) => f.outside).map((f) => `${f.name}: ${f.value}`);
+    return { own: new KosNotice({ ...this.#input, facts: (this.#input.facts ?? []).filter((f) => !f.outside) }), outside: outside.join("\n") };
   }
 }
 
 export const notice = (input: NoticeInput): KosNotice => KosNotice.of(input);
-
-/** A name as a title holds it: one line, cut short. */
-export const inTitle = (name: string): string => plain(name, NAME_MAX);
 
 /** The first few of a list, and how many more. */
 export function few(items: readonly string[], max = 3): string {

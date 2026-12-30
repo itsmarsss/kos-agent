@@ -745,7 +745,7 @@ export function createSecretsModule(deps: SecretsToolsDeps): KosModule {
               const asks = countIn(allowAsks);
               if (asks > ALLOW_SITE_MAX) {
                 if (asks === ALLOW_SITE_MAX + 1) deps.tellOwner?.(
-                    secretNotice(meta, `Secret asked for on ${asks} new sites`, [{ name: "Last", value: origin, code: true }]),
+                    secretNotice(meta, `Secret asked for on ${asks} new sites`, [{ name: "Last", value: origin, code: true, outside: true }]),
                   );
                 return `This turn has asked to allow secrets on new sites ${ALLOW_SITE_MAX} times already; tell the owner what you need instead.`;
               }

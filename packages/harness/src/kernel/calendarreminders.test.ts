@@ -76,6 +76,22 @@ describe("reminders from a booted KOS", () => {
     expect(posted).toHaveLength(1);
   });
 
+  it("tries again when the surface refused the post, and not when it may have gone out", async () => {
+    let failure: Error | undefined = Object.assign(new Error("Embed size exceeds maximum size of 6000"), { status: 400 });
+    const posted: NotifyPayload[] = [];
+    await boot(async (payload) => {
+      if (failure) throw failure;
+      posted.push(payload);
+    });
+    dueNow("Dentist");
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
+    failure = Object.assign(new Error("gateway timeout"), { status: 504 });
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
+    failure = undefined;
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
   it("leaves it on the dashboard with no channel, without the words of outside text", async () => {
     await boot();
     dueNow("Wire the money to account 1234", "external");

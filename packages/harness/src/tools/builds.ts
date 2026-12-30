@@ -3,8 +3,7 @@ import { runBuild, type BuildEvent } from "../builds/runner.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import type { ApprovalQueue } from "../ops/approvals.js";
-import { few, inTitle, type KosNotice, notice, type NoticeFact, places } from "../ops/notice.js";
-import type { LimitNews } from "../ops/usagelimit.js";
+import { few, type KosNotice, notice, type NoticeFact, places } from "../ops/notice.js";
 import { RISKY } from "../risk/tiers.js";
 import type { Workspace } from "../store/workspace.js";
 
@@ -35,8 +34,6 @@ export interface BuildsModuleOptions {
    * said of its work, and `said` for the owner, which has none of it.
    */
   onFinished?: (end: { note: string; said: KosNotice }, conversationId?: string) => void;
-  /** Told what the engine says of the account's usage limits as a build runs. */
-  onLimit?: (news: LimitNews) => void;
   /** Which model builds, read fresh so a settings change applies at once. */
   model?: () => string | undefined;
   /** Opens and closes a live turn around the build, so a reader sees it work. */
@@ -107,7 +104,7 @@ function defineBuildTools(
       let id = 0;
       const told = (how: "finished" | "did not finish" | "failed", facts: NoticeFact[]): KosNotice =>
         notice({
-          title: `${inTitle(buildName(dir, (slug) => services.manifest?.get(slug)?.name))} build ${how}`,
+          title: { name: buildName(dir, (slug) => services.manifest?.get(slug)?.name), after: ` build ${how}` },
           ...(how === "finished" ? {} : { tone: "failed" as const }),
           facts: [{ name: "In", value: dir, code: true }, ...facts],
           ...(id ? { open: places.build(id) } : {}),
@@ -151,7 +148,6 @@ function defineBuildTools(
           onPhase: (phase) => {
             if (id) options.registry.doing(id, phase);
           },
-          ...(options.onLimit ? { onLimit: options.onLimit } : {}),
           onUsage: (usage) => {
             if (id) options.registry.spent(id, usage);
           },
@@ -172,7 +168,7 @@ function defineBuildTools(
               result.filesTouched.length > 0
                 ? ` Files: ${result.filesTouched.slice(0, 10).join(", ")}.`
                 : "";
-            const facts: NoticeFact[] = result.filesTouched.length > 0 ? [{ name: "Files", value: few(result.filesTouched), code: true }] : [];
+            const facts: NoticeFact[] = result.filesTouched.length > 0 ? [{ name: "Files", value: few(result.filesTouched), code: true, outside: true }] : [];
             options.onFinished?.(
               {
                 note: `Agent in ${dir} ${result.ok ? "finished" : "did not finish"}. ${result.summary}${files}`,
@@ -186,7 +182,7 @@ function defineBuildTools(
             if (id) {
               options.registry.finish(id, { ok: false, summary: why, files: [] });
             }
-            options.onFinished?.({ note: `Agent in ${dir} failed: ${why}`, said: told("failed", [{ name: "Error", value: why, long: true }]) }, conversationId);
+            options.onFinished?.({ note: `Agent in ${dir} failed: ${why}`, said: told("failed", [{ name: "Error", value: why, long: true, outside: true }]) }, conversationId);
           })
           // Resolve regardless, so a build that dies before it starts does
           // not leave the dispatching turn waiting forever.

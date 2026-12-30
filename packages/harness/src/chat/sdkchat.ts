@@ -10,8 +10,6 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 
-import type { LimitNews } from "../ops/usagelimit.js";
-import { limitNews } from "./sdklimit.js";
 import type { ToolBox } from "../agent/loop.js";
 import { SCREEN_HANDOFF, SCREEN_PROMPT, forScreenAgent, isScreenTool } from "../agent/screen.js";
 import { fenced, isShelved } from "../context/shelf.js";
@@ -212,8 +210,6 @@ export interface SdkChatOptions {
   screen?: { model: string; effort?: Effort };
   /** Each model call as it ends, with where its time went: for a host that logs them. */
   onStep?: (step: StepTime) => void;
-  /** Told what the engine says of the account's usage limits as it answers. */
-  onLimit?: (news: LimitNews) => void;
   /** What the turn has used so far, whole, as each of its model messages starts and ends. */
   onUsed?: (used: TurnUsed) => void;
 }
@@ -749,8 +745,6 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
     try {
       for await (const message of untilStopped(stream as AsyncIterable<SDKMessage>, leave.signal)) {
         const m = message as unknown as Record<string, unknown>;
-        const limit = limitNews(m);
-        if (limit) options.onLimit?.(limit);
 
         /** Whose message it is: the turn's own, or the call's that started a subagent. */
         const lane = typeof m["parent_tool_use_id"] === "string" ? m["parent_tool_use_id"] : "";

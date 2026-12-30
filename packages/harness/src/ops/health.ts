@@ -1,6 +1,6 @@
 import type { Db } from "../store/db.js";
 import { BACKUP_JOB } from "./backup.js";
-import { inTitle, type KosNotice, notice, type NoticePlace, places } from "./notice.js";
+import { type KosNotice, notice, type NoticePlace, places } from "./notice.js";
 import { FAILED_RUNS } from "./runs.js";
 
 /**
@@ -127,7 +127,7 @@ function howLong(ms: number): string {
 const failedTimes = (streak: number, ms: number): string => (streak === 1 ? "Once" : `${streak} times in ${howLong(ms)}`);
 
 /** A job by the name the owner knows it by: KOS's own backup has none of theirs. */
-const nameOf = (label: string): string => (label === BACKUP_JOB ? "Backup" : inTitle(label));
+const nameOf = (label: string): string => (label === BACKUP_JOB ? "Backup" : label);
 
 /** Where the owner sees to it: a job's schedule, else the Inbox, which lists what fails. */
 const placeOf = (key: string, label: string): NoticePlace => (key.startsWith("cron:") ? places.schedule(label) : places.inbox());
@@ -171,7 +171,7 @@ export class HealthMonitor {
         ping: false,
         standing: false,
         said: notice({
-          title: `${nameOf(label)} works again`,
+          title: { name: nameOf(label), after: " works again" },
           facts: [{ name: "Failed", value: failedTimes(previous.streak, at - previous.since) }],
           open: placeOf(key, label),
         }),
@@ -217,9 +217,9 @@ export class HealthMonitor {
       streak,
       ...this.pings(key, at, message ?? ""),
       said: notice({
-        title: `${nameOf(label)} failed`,
+        title: { name: nameOf(label), after: " failed" },
         tone: "failed",
-        facts: [...(streak > 1 ? [{ name: "Failed", value: failedTimes(streak, age) }] : []), { name: "Error", value: message ?? "None given", long: true }],
+        facts: [...(streak > 1 ? [{ name: "Failed", value: failedTimes(streak, age) }] : []), { name: "Error", value: error?.trim() || "None given", long: true, outside: true }],
         open: placeOf(key, label),
       }),
     };

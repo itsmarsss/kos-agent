@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Caretaker } from "../kernel/caretaker.js";
 import { safeRoute } from "../webpush/push.js";
-import { few, inTitle, KosNotice, notice, noticeMessage, places } from "./notice.js";
+import { few, KosNotice, notice, noticeMessage, places } from "./notice.js";
 import { linesOf, NASTY } from "./notice.fixture.js";
 
 const HOME = "https://kos.example";
@@ -32,7 +32,7 @@ describe("a notice", () => {
 
   it("cuts and cleans text from outside, one line for a name and a few for an error", () => {
     for (const nasty of NASTY) {
-      const n = notice({ title: `${inTitle(nasty)} failed`, facts: [{ name: "Name", value: nasty }, { name: "Error", value: nasty, long: true }] });
+      const n = notice({ title: { name: nasty, after: " failed" }, facts: [{ name: "Name", value: nasty }, { name: "Error", value: nasty, long: true }] });
       expect(n.title).toMatch(/ failed$/);
       expect(Array.from(n.title).length).toBeLessThanOrEqual(68);
       expect(n.title + n.facts[0]!.value).not.toMatch(/[\p{Cc}\p{Cf}]/u);
@@ -63,9 +63,18 @@ describe("a notice", () => {
 
   it("masks a secret whole, before it is cut", () => {
     const secret = "s3cr3t-value-of-a-key";
-    const masked = notice({ title: `${secret} failed`, facts: [{ name: "Error", value: `${"x".repeat(490)}${secret}`, long: true }] }).masked((t) => t.split(secret).join("***"));
+    const masked = notice({ title: { name: secret, after: " failed" }, facts: [{ name: "Error", value: `${"x".repeat(490)}${secret}`, long: true }] }).masked((t) => t.split(secret).join("***"));
     expect(linesOf(masked).join("\n")).not.toContain("s3cr");
     expect(masked.title).toBe("*** failed");
+    // Across the cut of a name in a title too.
+    const long = notice({ title: { name: `${"x".repeat(50)}${secret}`, after: " failed" } }).masked((t) => t.split(secret).join("***"));
+    expect(long.title).toBe(`${"x".repeat(50)}*** failed`);
+  });
+
+  it("holds its outside words apart from KOS's", () => {
+    const { own, outside } = notice({ title: "Morning brief failed", facts: [{ name: "Failed", value: "Once" }, { name: "Error", value: "one\ntwo", long: true, outside: true }] }).apart();
+    expect(linesOf(own)).toEqual(["Morning brief failed", "Failed: Once"]);
+    expect(outside).toBe("Error: one\ntwo");
   });
 
   it("says a list short", () => {

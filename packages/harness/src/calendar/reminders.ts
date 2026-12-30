@@ -1,4 +1,4 @@
-import { inTitle, type KosNotice, notice, places } from "../ops/notice.js";
+import { type KosNotice, notice, type NoticeFact, places } from "../ops/notice.js";
 import { withoutQueries } from "../secrets/scrub.js";
 import type { Db } from "../store/db.js";
 import type { Calendar } from "./feed.js";
@@ -84,6 +84,9 @@ function provenance(item: CalendarItem): string | undefined {
   return item.trust === "external" ? "Outside text" : undefined;
 }
 
+/** Facts one card holds. */
+const LISTED_MAX = 10;
+
 const kindOf = (item: CalendarItem): string => (item.kind === "deadline" ? "Deadline" : "Reminder");
 
 /** A title that is someone else's words, withheld: where the item is from instead. */
@@ -96,12 +99,15 @@ export function reminderPost(due: readonly DueReminder[], now: number, zone: str
     const [only] = due;
     if (only && due.length === 1) {
       const from = provenance(only.item);
-      return notice({ title: `${kindOf(only.item)}: “${inTitle(words(only.item).replace(/[“”"]/g, "'"))}” ${whenWords(only.item, now, zone)}`, facts: from ? [{ name: "From", value: from }] : [], open: places.calendar() });
+      return notice({ title: { before: `${kindOf(only.item)}: “`, name: words(only.item).replace(/[“”"]/g, "'"), after: `” ${whenWords(only.item, now, zone)}` }, facts: from ? [{ name: "From", value: from }] : [], open: places.calendar() });
     }
-    const facts = due.map(({ item }) => {
+    const listed = due.length > LISTED_MAX ? due.slice(0, LISTED_MAX - 1) : due;
+    const facts: NoticeFact[] = listed.map(({ item }) => {
       const from = provenance(item);
-      return { name: `${sentence(whenWords(item, now, zone))}${from ? `, ${from}` : ""}`, value: words(item), long: true as const };
+      const when = item.kind === "deadline" ? `Deadline ${whenWords(item, now, zone)}` : sentence(whenWords(item, now, zone));
+      return { name: `${when}${from ? `, ${from}` : ""}`, value: words(item), long: true };
     });
+    if (listed.length < due.length) facts.push({ name: "And", value: `${due.length - listed.length} more` });
     return notice({ title: `${due.length} reminders`, facts, open: places.calendar() });
   };
   return { said: post(titled), kept: post((item) => (item.trust === "owner" ? titled(item) : withheld(item))), external: due.some((d) => d.item.trust === "external") };
@@ -167,7 +173,7 @@ export class Reminders {
       try {
         await this.deps.send(reminderPost(due, now, calendar.timezone()));
       } catch (err) {
-        // Surely not sent (the surface is down): given back, to be tried again within the grace.
+        // Surely not sent (the surface is down, or refused it): given back, to be tried again within the grace.
         if (err instanceof ReminderNotSent) {
           const unclaim = db.prepare(`DELETE FROM calendar_reminders_sent WHERE key = ?`);
           db.transaction(() => {

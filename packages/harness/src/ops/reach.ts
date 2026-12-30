@@ -4,6 +4,7 @@ import { connect } from "node:net";
 
 import type { Task } from "../models/router.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
+import { type UsageLimit, usageLimit } from "../models/usagelimit.js";
 import { type KosNotice, notice, places } from "./notice.js";
 
 /**
@@ -31,6 +32,8 @@ const DEFAULT_POLL_MS = 60_000;
 /** Runs in a row that fired and still did not reach the model, or how long they have, before the owner is told. */
 const RUNS_BEFORE_TOLD = 3;
 const RUNS_OUTAGE_AFTER_MS = 6 * 60 * 60_000;
+/** A limit worded the same within this long is the same time of it: a clock time alone comes round each day. */
+const LIMIT_TOLD_MS = 20 * 60 * 60_000;
 
 /** Why an endpoint cannot be reached, or null when it takes a connection. */
 export type Probe = (url: URL, timeoutMs: number) => Promise<string | null>;
@@ -69,10 +72,16 @@ interface Outage {
   runs: number;
   runsSince?: number;
   lastError?: string;
+  /** The usage limit it was told as. */
+  limit?: string;
+  /** Met again in the time of it already told: its end is not said again. */
+  quiet?: true;
 }
 
 export class ModelReach {
   private readonly outages = new Map<string, Outage>();
+  /** Usage limits told, by which and when it resets, and when. */
+  private readonly limits = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly deps: ReachDeps) {}
@@ -96,15 +105,34 @@ export class ModelReach {
   unreachable(task: Task, error: string): void {
     const url = this.endpoint(task);
     if (!url) return;
+    const limit = usageLimit(error, this.deps.timezone?.());
+    // One model's limit: others answer on the same route, so it is told and is no outage.
+    if (limit && !limit.everything) return void this.limited(limit);
     const outage = this.missed(url.href);
+    if (limit && !outage.told) {
+      outage.told = true;
+      outage.limit = limit.label;
+      if (!this.limited(limit)) outage.quiet = true;
+    }
     const now = this.now();
     outage.runs += 1;
     outage.runsSince ??= now;
     outage.lastError = error;
     if (!outage.told && (outage.runs >= RUNS_BEFORE_TOLD || now - outage.runsSince >= RUNS_OUTAGE_AFTER_MS)) {
       outage.told = true;
-      this.deps.tell(notice({ title: OUT, tone: "failed", facts: [{ name: "Failed", value: `${outage.runs} ${outage.runs === 1 ? "run" : "runs"}` }, { name: "Error", value: error, long: true }], open: places.models() }), { ping: true });
+      this.deps.tell(notice({ title: OUT, tone: "failed", facts: [{ name: "Failed", value: `${outage.runs} ${outage.runs === 1 ? "run" : "runs"}` }, { name: "Error", value: error, long: true, outside: true }], open: places.models() }), { ping: true });
     }
+  }
+
+  /** Tell of a usage limit, sure from the first run that meets it, once each time it is reached; whether it was news. */
+  private limited({ label, resets }: UsageLimit): boolean {
+    const key = `${label} ${resets ?? ""}`;
+    const now = this.now();
+    const told = this.limits.get(key);
+    if (told !== undefined && now - told < LIMIT_TOLD_MS) return false;
+    this.limits.set(key, now);
+    this.deps.tell(notice({ title: "Usage limit reached", tone: "failed", facts: [{ name: "Limit", value: label }, ...(resets ? [{ name: "Resets", value: resets }] : [])], open: places.usage() }), { ping: true });
+    return true;
   }
 
   /** A run on a task's route reached the model: whatever outage that route had is over. */
@@ -150,7 +178,10 @@ export class ModelReach {
   }
 
   private clear(route: string): void {
-    if (this.outages.get(route)?.told) this.deps.tell(notice({ title: "KOS reaches the model again" }), { silent: true });
+    const outage = this.outages.get(route);
+    if (outage?.told && !outage.quiet) {
+      this.deps.tell(outage.limit ? notice({ title: "Usage limit over", facts: [{ name: "Limit", value: outage.limit }], open: places.usage() }) : notice({ title: "KOS reaches the model again" }), { silent: true });
+    }
     this.outages.delete(route);
     if (![...this.outages.values()].some((o) => o.runs === 0)) this.stop();
   }

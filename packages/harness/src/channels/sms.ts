@@ -167,7 +167,7 @@ export class SmsAdapter implements ChannelAdapter {
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      throw new Error(`twilio: ${res.status} ${detail.slice(0, 200)}`);
+      throw Object.assign(new Error(`twilio: ${res.status} ${detail.slice(0, 200)}`), { status: res.status });
     }
   }
 }

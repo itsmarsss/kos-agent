@@ -669,7 +669,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             ctx.services?.tellOwner?.(
               notice({
                 title: "Watched page changed",
-                facts: [{ name: "Page", value: name ? seen.key : seen.url, code: true }, { name: "Changed", value: seen.diff ?? "", long: true }],
+                facts: [{ name: "Page", value: name ? seen.key : seen.url, code: true, outside: true }, { name: "Changed", value: seen.diff ?? "", long: true, outside: true }],
                 ...(chat ? { open: places.chat(chat) } : {}),
               }),
             );

@@ -473,13 +473,13 @@ export function registerSecretType(ctx: ModuleContext, deps: SecretTypeDeps): ()
         if (code === TIMEOUT) {
           // The Mac may still be typing, or have stopped part of the way: whatever the field holds, the owner looks.
           record(meta, "failed", extra);
-          deps.tellOwner?.(secretNotice(meta, "Secret may be half typed", [{ name: "In", value: `${app.name} on ${session.device.name}` }, { name: "Needs", value: "A look at the field" }]));
+          deps.tellOwner?.(secretNotice(meta, "Secret may be half typed", [{ name: "In", value: `${app.name} on ${session.device.name}`, outside: true }, { name: "Needs", value: "A look at the field" }]));
           throw new Error("Not known to be typed: the Mac did not finish in time, and part of it may be in the field. The owner was told. Do not submit the form; stop and say so.");
         }
         if (code === PARTIAL && err instanceof Error) {
           // Part of it went in: the field holds part of a secret, which the owner clears.
           record(meta, PARTIAL, extra);
-          deps.tellOwner?.(secretNotice(meta, "Secret only partly typed", [{ name: "In", value: `${app.name} on ${session.device.name}` }, { name: "Needs", value: "The field cleared" }, { name: "Error", value: err.message, long: true }]));
+          deps.tellOwner?.(secretNotice(meta, "Secret only partly typed", [{ name: "In", value: `${app.name} on ${session.device.name}`, outside: true }, { name: "Needs", value: "The field cleared" }, { name: "Error", value: err.message, long: true, outside: true }]));
           throw new Error(`Typed only part of it: ${err.message} The owner was told. Do not submit the form; stop and say so.`);
         }
         record(meta, code ? `refused:${code}` : "failed", extra);

@@ -12,4 +12,4 @@ export function secretNotice(meta: Named, title: string, facts: NoticeFact[]): K
 
 /** A secret refused again and again in one turn: `last` is why, in KOS's words. */
 export const refusedNotice = (meta: Named, times: number, last: string, on?: string): KosNotice =>
-  secretNotice(meta, `Secret refused ${times} times`, [...(on ? [{ name: "On", value: on }] : []), { name: "Last", value: last, long: true }]);
+  secretNotice(meta, `Secret refused ${times} times`, [...(on ? [{ name: "On", value: on }] : []), { name: "Last", value: last, long: true, outside: true }]);

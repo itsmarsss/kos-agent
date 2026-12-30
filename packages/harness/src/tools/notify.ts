@@ -427,6 +427,12 @@ export class SurfaceDownError extends Error {
   }
 }
 
+/** Whether a surface answered that it did not take a message (Discord's and Twilio's own 4xx): it was surely not sent. */
+export function refusedSend(err: unknown): err is Error & { status: number } {
+  const status = err instanceof Error ? (err as { status?: unknown }).status : undefined;
+  return typeof status === "number" && status >= 400 && status < 500 && status !== 408;
+}
+
 /**
  * Where a message is addressed: which surface, and where on it.
  *

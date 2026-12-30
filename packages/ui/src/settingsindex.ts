@@ -318,7 +318,7 @@ export function searchSettings(query: string, entries: readonly SettingEntry[] =
   const words = query.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const hits: SettingHit[] = [];
-  const consider = (place: SettingsPlace, label: string | undefined, shown: string, more: string): void => {
+  const consider = (place: Pick<SettingHit, "tab" | "sub">, label: string | undefined, shown: string, more: string): void => {
     let score = 0;
     const marks: number[] = [];
     for (const word of words) {

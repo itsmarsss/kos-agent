@@ -388,7 +388,7 @@ Deadline: “Taxes” today, all day
 ```
 
 Reminders due together go as one post titled `3 reminders`, one fact each
-under its time, at most 10. An event's title is put on one line, cut and
+under its time, at most 10, the last saying how many more. An event's title is put on one line, cut and
 shown as any outside text in a notice is: no ping, link, markup or invite
 card. An account's event, or one written after reading outside text, says
 where it is from. A reminder goes out at its time or up

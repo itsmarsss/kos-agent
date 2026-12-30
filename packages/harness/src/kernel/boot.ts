@@ -54,7 +54,7 @@ import { createMcpModule, readMcpConfig, TOOL_OFF } from "../tools/mcp.js";
 import { removeSharedCache } from "../tools/mcpfolder.js";
 import { clearStrayServers, McpGate, tellServersWalled } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
-import { Connections, serverName } from "../connections/manager.js";
+import { Connections, KEPT, serverName } from "../connections/manager.js";
 import { ConnectionNews } from "../connections/news.js";
 import { few, type KosNotice, notice, places } from "../ops/notice.js";
 import { createMicrosoftProvider } from "../connections/microsoft.js";
@@ -106,7 +106,7 @@ import { ensureDefaultImproveCron } from "../improve/job.js";
 import { createImproveModule } from "../tools/improve.js";
 import { createCronModule } from "../tools/cron.js";
 import { filesModule } from "../tools/files.js";
-import { createNotifyModule, noticeText, SurfaceDownError, type NotifyPayload } from "../tools/notify.js";
+import { createNotifyModule, noticeText, refusedSend, SurfaceDownError, type NotifyPayload } from "../tools/notify.js";
 import { sqlModule } from "../tools/sql.js";
 import { createBuildsModule } from "../tools/builds.js";
 import { sitesModule } from "../tools/sites.js";
@@ -522,7 +522,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           const account = connections.registry().accounts.find((a) => a.id === id);
           return account ? connections.providerOf(account).signedOut(text) : false;
         },
-        lapsed: (id, lapsed) => connections.lapse(id, lapsed),
+        lapsed: (id, lapsed) => connections.lapse(id, lapsed, "calendar"),
       },
       jobs: () => crons.list(),
       upcoming: (id, count) => kernelRef?.cronNextRuns(id, count) ?? [],
@@ -543,13 +543,13 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
        * again.
        */
       send: async (post) => {
-        options.onOwnerNotice?.({ text: post.kept.title, kind: "reminder", ...(post.kept.open ? { open: post.kept.open.route } : {}), ...(post.external ? { outside: true } : {}) });
         if (!kernelRef) throw new ReminderNotSent("KOS is still starting");
+        options.onOwnerNotice?.({ text: post.kept.title, kind: "reminder", ...(post.kept.open ? { open: post.kept.open.route } : {}), ...(post.external ? { outside: true } : {}) });
         if (!options.notify) return kernelRef.caretaker.record(post.kept);
         try {
           await options.notify({ ...kernelRef.caretaker.message(post.said), target: { kind: "owner" } });
         } catch (err) {
-          if (err instanceof SurfaceDownError) throw new ReminderNotSent(err.message);
+          if (err instanceof SurfaceDownError || refusedSend(err)) throw new ReminderNotSent(err.message);
           throw err;
         }
       },
@@ -718,7 +718,6 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       // A build outlives the turn that started it, so its ending is news
       // rather than part of the conversation: shown where a command's
       // answer is shown, and told to the owner wherever they are.
-      onLimit: (news) => kernelRef?.limits.heard(news),
       onFinished: ({ note, said }, conversationId) => {
         if (conversationId) {
           kernelRef?.progress.emit({
@@ -1132,7 +1131,7 @@ const CONNECTIONS_SETTLE_MS = 5_000;
 /** Tell of accounts as how they stand changes; one whose server had said its sign-in lapsed still has, until it reads again. */
 function watchConnections(connections: Connections, news: ConnectionNews): void {
   const connected = new Set(connections.list().filter((a) => a.status === "connected").map((a) => a.id));
-  for (const id of Object.keys(news.stopped())) if (connected.has(id)) connections.lapse(id, true);
+  for (const id of Object.keys(news.stopped())) if (connected.has(id)) connections.lapse(id, true, KEPT);
   let settling: ReturnType<typeof setTimeout> | undefined;
   const look = (): void => {
     if (connections.closed || connections.problem()) return;
@@ -1143,7 +1142,11 @@ function watchConnections(connections: Connections, news: ConnectionNews): void 
     settling = setTimeout(look, CONNECTIONS_SETTLE_MS);
     settling.unref();
   };
-  connections.watch(settle);
+  connections.watch(() => {
+    // A sign-in begun and failed before the accounts settle was the owner's all the same.
+    news.noteSigningIn();
+    settle();
+  });
   // One that stopped while KOS was off.
   settle();
 }

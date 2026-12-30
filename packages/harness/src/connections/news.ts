@@ -36,7 +36,13 @@ export class ConnectionNews {
     return Object.fromEntries(Object.entries(raw).filter((e): e is [string, "told" | "seen"] => e[1] === "told" || e[1] === "seen"));
   }
 
+  /** An account is being signed in: a stop that follows is one its owner saw. */
+  noteSigningIn(): void {
+    for (const account of this.deps.accounts()) if (account.status === "signing_in") this.signingIn.add(account.id);
+  }
+
   look(): void {
+    this.noteSigningIn();
     const before = this.stopped();
     const now: Stopped = {};
     const news: { said: KosNotice; how: { silent?: true } }[] = [];
@@ -48,7 +54,6 @@ export class ConnectionNews {
         if (known === "told") news.push({ said: this.said(account, "works again"), how: { silent: true } });
         continue;
       }
-      if (account.status === "signing_in") this.signingIn.add(account.id);
       if (known) now[account.id] = known;
       // One never connected has not stopped.
       if (!needs || known || account.connectedAt === null) continue;

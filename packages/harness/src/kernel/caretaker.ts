@@ -239,9 +239,16 @@ export class Caretaker {
       .catch(() => this.record(said));
   }
 
-  /** Leave a notice in the primary chat, where the owner will look. */
+  /**
+   * Leave a notice in the primary chat, where the owner will look. Outside
+   * words in it are quoted from KOS's log and mark the chat, as a fix chat's
+   * error is: a later turn reads them as evidence, never as what KOS said.
+   */
   record(said: KosNotice): void {
-    this.keep(literalNote(this.message(said)));
+    if (this.deps.isClosed()) return;
+    const { own, outside } = this.masked(said).apart();
+    if (outside) this.deps.taintChat(primarySessionId(this.deps.ownerId), FIX_TAINT);
+    this.keep(literalNote(noticeMessage(own, this.deps.dashboardUrl)), undefined, outside ? { text: outside, from: LOG_QUOTE_FROM, log: true } : undefined);
   }
 
   /** A notice as a surface is sent it: its secrets masked, its button to this dashboard. */
@@ -278,10 +285,10 @@ export class Caretaker {
   }
 
   /** Leave a message that reached no surface in the primary chat, as it was written. */
-  keep(text: string, origin?: MessageOrigin): void {
+  keep(text: string, origin?: MessageOrigin, quote?: Quote): void {
     if (this.deps.isClosed()) return;
     const sessionId = primarySessionId(this.deps.ownerId);
-    this.deps.sessions.record(sessionId, [...this.deps.sessions.get(sessionId), { role: "assistant", content: [{ type: "text", text }], ...(origin ? { origin } : {}) }]);
+    this.deps.sessions.record(sessionId, [...this.deps.sessions.get(sessionId), { role: "assistant", content: [{ type: "text", text }, ...(quote ? [{ type: "text" as const, text: quoteText(quote), quote }] : [])], ...(origin ? { origin } : {}) }]);
     this.deps.conversations.touch(sessionId);
   }
 

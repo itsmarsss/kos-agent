@@ -19,7 +19,7 @@ import { createMcpModule, type McpStatus } from "../tools/mcp.js";
 import { NotUp } from "../tools/mcphttp.js";
 import type { InstallRun } from "./adapter.js";
 import { jailedServer, secretsBesides } from "./jail.js";
-import { Connections, serverName } from "./manager.js";
+import { Connections, KEPT, serverName } from "./manager.js";
 import { CONSUMERS_TENANT, createMicrosoftProvider, MS_INTEGRITY, MS_PACKAGE, MS_VERSION, msEntry, msFiles, msInstallDir, msInstalled, type LoginProcess } from "./microsoft.js";
 import { createConnectionsModule, graphSender } from "./module.js";
 import { connectionsNote } from "./reach.js";
@@ -168,12 +168,19 @@ describe("the older single Google sign-in", () => {
     const c = connections();
     await c.importClient("google", GOOGLE_CLIENT);
     const { account } = c.migrate()!;
-    c.lapse(account.id, true);
+    c.lapse(account.id, true, "calendar");
     expect(c.list()[0]).toMatchObject({ status: "needs_reconnect", error: "Google asks you to sign in again" });
     expect(c.live("calendar").map((a) => a.id)).toEqual([account.id]);
     expect(c.providerOf(account).signedOut("**ACTION REQUIRED: Google Authentication Needed for Google Calendar**")).toBe(true);
     expect(c.providerOf(account).signedOut("Successfully retrieved 0 events")).toBe(false);
-    c.lapse(account.id, false);
+    // Another part of KOS that reads fine does not end it.
+    c.lapse(account.id, false, "mail");
+    expect(c.list()[0]).toMatchObject({ status: "needs_reconnect" });
+    c.lapse(account.id, false, "calendar");
+    expect(c.list()[0]).toMatchObject({ status: "connected" });
+    // One kept from before a restart ends with any read.
+    c.lapse(account.id, true, KEPT);
+    c.lapse(account.id, false, "mail");
     expect(c.list()[0]).toMatchObject({ status: "connected" });
   });
 

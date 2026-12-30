@@ -831,6 +831,12 @@ function drawnCard(msg: OutboundMessage): MessageCard | undefined {
   return rest;
 }
 
+/** Words cut to so many characters, whole ones. */
+function cutTo(text: string, max: number): string {
+  const points = Array.from(text);
+  return points.length <= max ? text : `${points.slice(0, max - 1).join("")}…`;
+}
+
 export function buildCard(card: MessageCard, { from, named = true, dashboardUrl, timezone, labelOf, literal }: CardOptions = {}): EmbedBuilder {
   const link = (text: string): string => linkMentions(withTimes(text, timezone), dashboardUrl, labelOf);
   const embed = new EmbedBuilder();
@@ -843,11 +849,20 @@ export function buildCard(card: MessageCard, { from, named = true, dashboardUrl,
   if (card.footer) embed.setFooter({ text: plainMentions(card.footer).slice(0, CARD_TITLE_MAX) });
   if (card.imageUrl) embed.setImage(card.imageUrl);
   if (card.thumbnailUrl) embed.setThumbnail(card.thumbnailUrl);
-  const fields = (card.fields ?? []).slice(0, FIELDS_MAX).map((f) => ({
-    name: plainMentions(f.name).slice(0, FIELD_NAME_MAX) || "\u200b",
-    value: (!literal ? link(f.value) : f.code ? codeSpan(f.value) : discordLiteral(f.value)).slice(0, FIELD_VALUE_MAX) || "\u200b",
-    ...(f.inline ? { inline: true } : {}),
-  }));
+  const drawn = (max: number): { name: string; value: string; inline?: boolean }[] =>
+    (card.fields ?? []).slice(0, FIELDS_MAX).map((f) => ({
+      name: plainMentions(f.name).slice(0, FIELD_NAME_MAX) || "\u200b",
+      value: (!literal ? link(f.value).slice(0, FIELD_VALUE_MAX) : f.code ? codeSpan(cutTo(f.value, max)) : discordLiteral(cutTo(f.value, max))) || "\u200b",
+      ...(f.inline ? { inline: true } : {}),
+    }));
+  let max = FIELD_VALUE_MAX;
+  let fields = drawn(max);
+  // Discord refuses a card past its limits, and escapes count: the longest words are cut until it fits.
+  const over = (): boolean => fields.some((f) => f.value.length > FIELD_VALUE_MAX) || fields.reduce((n, f) => n + f.name.length + f.value.length, 0) > EMBED_TOTAL_MAX;
+  while (literal && max > 1 && over()) {
+    max = Math.floor(max * 0.8);
+    fields = drawn(max);
+  }
   if (fields.length) embed.addFields(fields);
   return embed;
 }

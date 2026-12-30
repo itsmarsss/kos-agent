@@ -114,6 +114,46 @@ describe("ModelReach", () => {
     r.stop();
   });
 
+  it("tells of a usage limit from the first run that meets it, once each time, in place of the model out of reach", async () => {
+    const { reach: r, told, clock } = reach({ up: () => true });
+    const weekly = "You've hit your weekly limit · resets Dec 8, 2pm (UTC)";
+    for (let i = 0; i < 40; i++) {
+      r.unreachable("reasoning", weekly);
+      expect(await r.ready()).toBeNull();
+      clock.now += MINUTE_MS;
+    }
+    expect(told).toEqual([{ said: ["Usage limit reached", "Limit: Weekly", "Resets: Dec 8, 2pm", "Open Usage #/usage"], how: { ping: true } }]);
+    r.reached("reasoning");
+    expect(told.slice(1)).toEqual([{ said: ["Usage limit over", "Limit: Weekly", "Open Usage #/usage"], how: { silent: true } }]);
+    // Met again before its reset: the same time of it, and neither it nor its end is said again.
+    r.unreachable("reasoning", weekly);
+    r.reached("reasoning");
+    expect(told).toHaveLength(2);
+    clock.now += 7 * 24 * 60 * MINUTE_MS;
+    r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 15, 2pm (UTC)");
+    expect(told).toHaveLength(3);
+    r.stop();
+  });
+
+  it("tells of one model's limit without counting the model as out of reach", async () => {
+    const { reach: r, told } = reach({ up: () => true });
+    for (let i = 0; i < 4; i++) {
+      r.unreachable("reasoning", "You've hit your Opus limit · resets 3pm (UTC)");
+      r.reached("reasoning");
+    }
+    expect(told.map((t) => t.said[0])).toEqual(["Usage limit reached"]);
+    r.stop();
+  });
+
+  it("does not add a limit to an outage already told", async () => {
+    const { reach: r, told } = reach({ up: () => true });
+    for (let i = 0; i < 3; i++) r.unreachable("reasoning", "529 Overloaded");
+    r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 8, 2pm");
+    r.reached("reasoning");
+    expect(told.map((t) => t.said[0])).toEqual(["Can't reach the model", "KOS reaches the model again"]);
+    r.stop();
+  });
+
   it("tells after six hours of failing runs, however few", async () => {
     const { reach: r, told, clock } = reach({ up: () => true });
     r.unreachable("reasoning", "proxy refused CONNECT");

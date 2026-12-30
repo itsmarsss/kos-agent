@@ -45,7 +45,7 @@ export type ChatEvent =
       attachments?: Attachment[];
       /** Where it came from, when not typed here by the owner: the surface and room, a guest, a schedule, the chat that sent it. */
       origin?: MessageOrigin;
-      /** What the owner quoted with it (text selected on a page), and where from: shown with their words, never as them. */
+      /** What the owner quoted with it (text selected on a page), or the outside words of a notice KOS left, and where from: shown with the words, never as them. */
       quote?: Quote;
       /** When it was written to the chat, epoch milliseconds; absent when it was kept before messages kept their time. */
       at?: number;
@@ -217,10 +217,10 @@ export function conversationEvents(messages: ModelMessage[], where?: ActionHome)
       if (block.type === "text") {
         // Room talk kept beside a guest-room message is the model's context, not a line anyone typed here.
         if (block.guestContext || block.overheard) continue;
-        // A quote goes with the owner's words it came with.
+        // A quote goes with the words it came with: the owner's, or a notice KOS left.
         if (block.quote) {
           const last = events.at(-1);
-          if (last?.kind === "message" && last.role === "you") last.quote = { text: block.quote.text, from: block.quote.from };
+          if (last?.kind === "message" && last.role === (message.role === "user" ? "you" : "kos")) last.quote = { text: block.quote.text, from: block.quote.from };
           continue;
         }
         const text = block.text.trim();

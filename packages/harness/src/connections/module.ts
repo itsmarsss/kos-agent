@@ -103,7 +103,7 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
       // The owner may have switched it off, or signed it out, while it started.
       account = readable(account.id, capability).account;
     }
-    return { account, call: (tool, args) => callAs(account, tool, args) };
+    return { account, call: (tool, args) => callAs(account, capability, tool, args) };
   }
 
   /**
@@ -112,14 +112,16 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
    * owner's address) becomes KOS's own and marks the account as needing a
    * sign-in; any other loses its addresses' queries.
    */
-  async function callAs(account: AccountRecord, tool: string, args: Record<string, unknown>): Promise<string> {
+  async function callAs(account: AccountRecord, capability: Capability, tool: string, args: Record<string, unknown>): Promise<string> {
     try {
-      return await deps.call(serverName(account.id), tool, args);
+      const answer = await deps.call(serverName(account.id), tool, args);
+      connections.lapse(account.id, false, capability);
+      return answer;
     } catch (err) {
       const said = err instanceof Error ? err.message : String(err);
       const provider = connections.providerOf(account);
       if (!provider.signedOut(said)) throw new Error(withoutQueries(said));
-      connections.lapse(account.id, true);
+      connections.lapse(account.id, true, capability);
       throw new Error(provider.present(said));
     }
   }

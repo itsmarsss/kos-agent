@@ -1,3 +1,5 @@
+import { usageLimit } from "./usagelimit.js";
+
 /**
  * Whether an error says the model could not be reached, rather than that the
  * work asked of it went wrong.
@@ -25,9 +27,6 @@ const UNREACHABLE = new RegExp(
     String.raw`\boverloaded`,
     String.raw`rate[ _-]?limit`,
     "too many requests",
-    // As the subscription engine words the account's own limit.
-    String.raw`you'?ve hit your ((5-hour|session|weekly|usage|opus|sonnet|monthly spend) )?limit\b`,
-    "usage limit reached",
     String.raw`(api error|status( code)?|http)\W{0,3}(429|5\d\d)\b`,
     String.raw`^(429|5\d\d)\b`,
   ].join("|"),
@@ -39,7 +38,7 @@ export const UNREACHABLE_REASON = "couldn't reach the model";
 
 /** An error's words, when it says the model could not be reached. */
 export function modelUnreachable(error: string | null | undefined): boolean {
-  return typeof error === "string" && UNREACHABLE.test(error.trim());
+  return typeof error === "string" && (UNREACHABLE.test(error.trim()) || usageLimit(error) !== undefined);
 }
 
 /**

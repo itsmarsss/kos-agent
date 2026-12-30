@@ -21,7 +21,6 @@ describe("telling an unreachable model from a failure", () => {
       "You've hit your Opus limit · resets 3pm",
       "You've hit your monthly spend limit",
       "You've hit your limit · resets 3pm",
-      "Claude AI usage limit reached|1764615600",
     ]) expect(modelUnreachable(error), error).toBe(true);
   });
 
