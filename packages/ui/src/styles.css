@@ -1589,8 +1589,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
      in. Where there is a home indicator (a phone, an iPad, a phone on its
      side) its inset is added to it, once, at any width (touch.css). */
   --foot-inset: 8px;
-  /* Under a message box that ends a column. A phone's is any foot's; wider, the block after this one gives it the gutter's room. */
-  --box-foot: var(--foot-inset);
+  /* Under a message box that ends a column: the gutter's room, since its focus ring takes 3 of it. A phone's is any foot's (its density block; on its side, touch.css). */
+  --box-foot: 16px;
   /* Under the last line of a phone's page that scrolls with the window, and under what sticks to its foot (the Ask bar). */
   --page-end: 0.75rem;
   /* The window's height, for what fills it (the shell, a full page, a
@@ -1612,10 +1612,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   /* A heading's weight: a page's (22), a workspace's head (18) and a sheet's.
      A card's or a panel's title is 600 (docs/design.md, Type). */
   --title-weight: 700;
-}
-/* Not a phone on its side, whose boxes stay a phone's. */
-@media (min-width: 641px) and (min-height: 501px), (min-width: 641px) and (pointer: fine) {
-  :root { --box-foot: 16px; }
 }
 /* After the tokens' own block, so each wins over it: a media query and a
    feature query weigh nothing, and the later of two equal rules is kept.
@@ -5231,6 +5227,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   :root {
     /* One gutter: every page, sheet, composer and opened file starts its words 16 from the window's edge. */
     --page-gutter: 1rem;
+    --box-foot: var(--foot-inset);
     --page-top: 0.25rem;
     --stack-gap: 1.5rem;
     --card-pad-y: 0.75rem;
