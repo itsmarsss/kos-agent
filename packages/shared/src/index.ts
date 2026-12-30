@@ -155,6 +155,7 @@ export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js"
 
 export {
   CHAT_COMMANDS,
+  commandIn,
   COMMAND_NAMES,
   type CommandOption,
   type CommandPick,

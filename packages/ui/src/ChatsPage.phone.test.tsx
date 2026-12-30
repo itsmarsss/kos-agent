@@ -2,8 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BOX_SETTLE_MS } from "@kos/shared";
-import { clearToasts, LONG_PRESS_MS, ToastHost } from "@kos/kit";
+import { BOX_SETTLE_MS, CHAT_ASKS } from "@kos/shared";
+import { clearToasts, EMPTY_DRAFT, LONG_PRESS_MS, ToastHost } from "@kos/kit";
 
 import { api, type Conversation, type CronJob, type Project } from "./api.js";
 import { resetReach } from "./reach.js";
@@ -159,6 +159,15 @@ describe("Archived", () => {
     expect(screen.queryByRole("textbox", { name: "New chat" })).toBeNull();
   });
 
+  it("says a chat it could not look for did not load, and looks again on Retry", async () => {
+    vi.mocked(api.conversations).mockRejectedValue(new Error("no"));
+    page({ activeId: "old" });
+    expect(await screen.findByText("Couldn't load")).toBeTruthy();
+    vi.mocked(api.conversations).mockResolvedValue([chat("old", { title: "Old lamp", archived: true })]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("textbox", { name: "Message Old lamp" })).toBeTruthy();
+  });
+
   it("opens an archived chat as itself, never as New chat", async () => {
     page({ activeId: "old" });
     expect(await screen.findByRole("textbox", { name: "Message Old lamp" })).toBeTruthy();
@@ -245,15 +254,23 @@ describe("what New chat sends", () => {
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Talk to KOS" })));
     await act(() => Heard.last.say(words));
   };
-  /** Auto, from the box's plus, and the sheet shut again. */
-  const pickAuto = async (): Promise<void> => {
+  /** A mode, from the box's plus, and the sheet shut again. */
+  const pickAuto = (): Promise<void> => pick("Auto");
+  const pick = async (name: "Ask" | "Auto"): Promise<void> => {
     const settle = () => act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /^Mode and model/ }));
+    // In Auto the chip in the box opens it, and the plus no longer offers it.
+    const chip = screen.queryByRole("button", { name: /^Mode and model: Auto/ });
+    if (chip) fireEvent.click(chip);
+    else {
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /^Mode and model/ }));
+    }
     await settle();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Auto" }));
-    fireEvent.click(document.querySelector(".kos-menu-dim")!);
+    fireEvent.click(screen.getByRole("menuitemradio", { name }));
+    // The chip's own goes with it, back in Ask.
+    const dim = document.querySelector(".kos-menu-dim");
+    if (dim) fireEvent.click(dim);
     await waitFor(() => expect(document.querySelector(".kos-menu")).toBeNull());
   };
   const sent = (): unknown[] => vi.mocked(api.message).mock.calls.map(([words, to, , heard]) => [words, to, heard !== undefined]);
@@ -332,6 +349,169 @@ describe("what New chat sends", () => {
     await act(async () => answer({ id: "c-new" } as Conversation));
     await waitFor(() => expect(sent()).toEqual([["plan the trip", "c-new", false]]));
     expect([chatDrafts.boxes.get("new")?.text ?? "", chatDrafts.boxes.get("c-new")?.text]).toEqual(["", "and the hotel"]);
+  });
+
+  it("adds what came meanwhile to what KOS's own chat held, in place of none of it", async () => {
+    let answer: (all: Conversation[]) => void = () => undefined;
+    chatDrafts.boxes.set("primary:owner", { ...EMPTY_DRAFT, text: "half a thought" });
+    page({ composing: true, conversations: CHATS.slice(1) });
+    vi.mocked(api.conversations).mockReturnValue(new Promise((done) => (answer = done)));
+    fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    type("plan the trip");
+    await send();
+    type("plan the trip and the hotel");
+    await act(async () => answer(CHATS));
+    await waitFor(() => expect(chatDrafts.boxes.get("primary:owner")?.text).toBe("half a thought\nand the hotel"));
+  });
+
+  it("keeps its own screen, with nothing loading, until the chat it made is listed", async () => {
+    vi.spyOn(api, "createProject").mockResolvedValue({ conversationId: "project:trip" } as never);
+    vi.spyOn(api, "setChatMode").mockResolvedValue({} as never);
+    vi.mocked(api.conversations).mockReturnValue(new Promise(() => undefined));
+    const { again, onOpen } = page({ composing: true });
+    onOpen.mockImplementation((id: string) => again({ composing: false, activeId: id }));
+    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    type("A trip to the coast");
+    await send();
+    await waitFor(() => expect(onOpen).toHaveBeenCalled());
+    expect(document.querySelector(".chats-loading")).toBeNull();
+    expect(screen.getByRole("textbox")).toBeTruthy();
+  });
+
+  /** New chat's Send pressed, its chat not made until `made` is called. */
+  const slowly = async (words: () => Promise<void>): Promise<() => Promise<void>> => {
+    let answer: (made: Conversation) => void = () => undefined;
+    vi.spyOn(api, "newConversation").mockReturnValue(new Promise((done) => (answer = done)));
+    await words();
+    return () => act(async () => answer({ id: "c-new" } as Conversation));
+  };
+  const modes = () => vi.spyOn(api, "setChatMode").mockResolvedValue({} as never);
+
+  it("gives the chat the mode the chip shows as it is made: Ask picked meanwhile wins", async () => {
+    const mode = modes();
+    page({ composing: true });
+    await pickAuto();
+    const made = await slowly(async () => (type("sort the photos"), send()));
+    await pick("Ask");
+    await made();
+    await waitFor(() => expect(sent()).toEqual([["sort the photos", "c-new", false]]));
+    expect(mode).not.toHaveBeenCalled();
+  });
+
+  it("puts it back in Ask where that is picked while Auto is being set, before any word goes", async () => {
+    make();
+    let set: () => void = () => undefined;
+    const mode = vi.spyOn(api, "setChatMode").mockReturnValueOnce(new Promise((done) => (set = () => done({} as never)))).mockResolvedValue({} as never);
+    page({ composing: true });
+    await pickAuto();
+    type("sort the photos");
+    await send();
+    await pick("Ask");
+    expect(sent()).toEqual([]);
+    await act(async () => set());
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(mode.mock.calls.map(([id, to]) => [id, to.mode])).toEqual([["c-new", "auto"], ["c-new", "ask"]]);
+  });
+
+  it("gives a change to the chat it made, opened and not listed yet, and none to KOS's own", async () => {
+    const mode = modes();
+    make();
+    const listed = vi.mocked(api.conversations).mockReturnValue(new Promise(() => undefined));
+    const { again, onOpen } = page({ composing: true });
+    onOpen.mockImplementation((id: string) => again({ composing: false, activeId: id }));
+    await pickAuto();
+    type("sort the photos");
+    await send();
+    await waitFor(() => expect(onOpen).toHaveBeenCalled());
+    await pick("Ask");
+    expect(mode.mock.calls.map(([id, to]) => [id, to.mode])).toEqual([["c-new", "auto"], ["c-new", "ask"]]);
+    cleanup();
+    mode.mockClear();
+    listed.mockResolvedValue(CHATS);
+    const kos = page({ composing: true, conversations: CHATS.slice(1) });
+    kos.onOpen.mockImplementation((id: string) => kos.again({ composing: false, activeId: id }));
+    type("/status");
+    await send();
+    await waitFor(() => expect(kos.onOpen).toHaveBeenCalledWith("primary:owner", expect.anything()));
+    await pick("Auto");
+    expect(mode).not.toHaveBeenCalled();
+  });
+
+  it("keeps the heard mark on words edited while their chat is made, wherever they are", async () => {
+    page({ composing: true });
+    const made = await slowly(() => say("wipe the test folder"));
+    type("please wipe the test folder");
+    await made();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(chatDrafts.boxes.get("c-new")).toMatchObject({ text: "please wipe the test folder", mark: expect.anything(), byHand: true });
+  });
+
+  it("forgets no phrase heard in another chat", async () => {
+    make();
+    const mark = { duringSession: false } as never;
+    chatDrafts.phrases = [{ words: "water the garden", mark }];
+    page({ composing: true });
+    type("plan the trip");
+    await send();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(chatDrafts.phrases.map((p) => p.words)).toEqual(["water the garden"]);
+    chatDrafts.phrases = [];
+  });
+
+  it("takes /mode as its own chip's, sent nowhere", async () => {
+    const mode = modes();
+    page({ composing: true });
+    type("/mode auto");
+    await send();
+    expect(screen.getByRole("button", { name: /^Mode and model: Auto/ })).toBeTruthy();
+    expect([field().value, sent(), mode.mock.calls.length]).toEqual(["", [], 0]);
+  });
+
+  it("refuses a command about a chat there is none of, its words left in the box", async () => {
+    const made = make();
+    page({ composing: true });
+    for (const words of ["/clear", "/compact", "/brief be short", "/archive", "/trust"]) {
+      type(words);
+      expect(screen.queryByText("Needs an open chat")).toBeNull();
+      await send();
+      expect(screen.getByText("Needs an open chat")).toBeTruthy();
+      expect(field().value).toBe(words);
+    }
+    expect([made.mock.calls.length, sent()]).toEqual([0, []]);
+  });
+
+  it("waits for a file still being read, which goes with the words", async () => {
+    make();
+    const read = FileReader.prototype.readAsDataURL;
+    let start: () => void = () => undefined;
+    vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader, file) {
+      start = () => read.call(this, file);
+    });
+    page({ composing: true });
+    fireEvent.change(document.querySelector('.chats-composer input[type="file"]')!, { target: { files: [new File(["words"], "notes.md", { type: "text/markdown" })] } });
+    type("read this");
+    await send();
+    expect(sent()).toEqual([]);
+    start();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(JSON.stringify(vi.mocked(api.message).mock.calls[0])).toContain("notes.md");
+  });
+
+  it("takes what the box holds along when a thing to ask is pressed", async () => {
+    make();
+    page({ composing: true });
+    type("half a thought");
+    fireEvent.click(screen.getByRole("button", { name: CHAT_ASKS.dashboard[2] }));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect([chatDrafts.boxes.get("new")?.text ?? "", chatDrafts.boxes.get("c-new")?.text]).toEqual(["", "half a thought"]);
+  });
+
+  it("keeps its box and its words when the phone is turned on its side", () => {
+    const { again } = page({ composing: true });
+    type("half a thought");
+    window.matchMedia = wide ?? (((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never);
+    again({ composing: true });
+    expect(field().value).toBe("half a thought");
   });
 
   it("leaves the files where a command this page runs is sent", async () => {

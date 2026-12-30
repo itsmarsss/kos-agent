@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { BOX_SETTLE_MS } from "@kos/shared";
+
 import { launchChrome, type TestChrome } from "./chrometest.js";
 
 /**
@@ -333,6 +335,18 @@ for (const width of [375, 390]) {
       await value(`(history.back(), true)`);
       await until(`location.hash === "#/usage"`);
     }, 60_000);
+
+    it("New chat says it cannot run a command about a chat where that is seen, the commands offered gone from over it", async () => {
+      await open("/chats/new");
+      await until(`!!document.querySelector(".chats-composer textarea")`);
+      await tap(".chats-composer textarea");
+      await raw("Input.insertText", { text: "/clear" });
+      await until(`!!document.querySelector(".chats-composer .ac")`);
+      await pause(BOX_SETTLE_MS + 100);
+      await tap('.chats-composer [aria-label="Send"]');
+      await until(`(() => { const line = [...document.querySelectorAll(".chats-composer *")].find((e) => !e.children.length && e.textContent === "Needs an open chat"); if (!line) return false; const r = line.getBoundingClientRect(); return line.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()`);
+      expect(await value(`document.querySelector(".chats-composer textarea").value`)).toBe("/clear");
+    });
 
     it("Archived is a page over the list: a chat opened from it comes back to it, and it to the list, at its end of the bar", async () => {
       await open("/chats");

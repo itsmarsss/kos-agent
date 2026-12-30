@@ -29,6 +29,8 @@ export interface CommandSpec {
   description: string;
   /** Set when only the dashboard can do it; other surfaces say so. */
   where?: "dashboard";
+  /** It is about no one chat, so it may be sent where none is open (New chat). One without this is about the chat it is typed in. */
+  noChat?: true;
   /** What follows the command, for a surface that asks for it as an option. */
   option?: CommandOption;
   /** Other names it answers to, registered as commands of their own where a surface keeps a list (Discord's slash commands). */
@@ -44,9 +46,9 @@ const text = (name: string, description: string, required = false): CommandOptio
  * surface; none keeps a list of its own.
  */
 export const CHAT_COMMANDS: CommandSpec[] = [
-  { name: "new", args: "[title]", description: "start another chat", option: text("title", "what it is for") },
-  { name: "chats", description: "list your chats" },
-  { name: "switch", args: "<number|title>", description: "move to one", option: { name: "chat", description: "which one", required: true, pick: "chat" }, aliases: ["target"] },
+  { name: "new", args: "[title]", description: "start another chat", noChat: true, option: text("title", "what it is for") },
+  { name: "chats", description: "list your chats", noChat: true },
+  { name: "switch", args: "<number|title>", description: "move to one", noChat: true, option: { name: "chat", description: "which one", required: true, pick: "chat" }, aliases: ["target"] },
   { name: "here", description: "go back to this surface's own chat" },
   { name: "rename", args: "<title>", description: "rename this chat", option: text("title", "the new title", true) },
   { name: "fork", args: "[title]", description: "copy this chat, history and all, and move to the copy", option: text("title", "what to call the copy") },
@@ -58,14 +60,14 @@ export const CHAT_COMMANDS: CommandSpec[] = [
   { name: "agent", args: "[title]", description: "start an agent in this project and move to it", option: text("title", "what it is for") },
   { name: "agents", description: "list this project's agents and what they are doing" },
   { name: "dispatch", args: "<agent>: <task>", description: "hand a task to an agent", option: text("task", "<agent>: <task>", true) },
-  { name: "project", args: "<name>", description: "stand up a project with its orchestrator", option: text("name", "the project's name", true) },
-  { name: "inbox", description: "what is waiting on you, to approve or deny" },
+  { name: "project", args: "<name>", description: "stand up a project with its orchestrator", noChat: true, option: text("name", "the project's name", true) },
+  { name: "inbox", description: "what is waiting on you, to approve or deny", noChat: true },
   { name: "approve", args: "[#]", description: "approve what this chat is waiting on", option: { name: "id", description: "which ask", pick: "approval" } },
   { name: "deny", args: "[#]", description: "deny it", option: { name: "id", description: "which ask", pick: "approval" } },
-  { name: "status", description: "what is running, and what is waiting on you" },
-  { name: "run", args: "<job>", description: "run a scheduled job now", option: { name: "job", description: "which job", required: true, pick: "job" } },
-  { name: "halt", description: "halt KOS: nothing runs until /resume" },
-  { name: "resume", description: "let KOS run again after a halt" },
+  { name: "status", description: "what is running, and what is waiting on you", noChat: true },
+  { name: "run", args: "<job>", description: "run a scheduled job now", noChat: true, option: { name: "job", description: "which job", required: true, pick: "job" } },
+  { name: "halt", description: "halt KOS: nothing runs until /resume", noChat: true },
+  { name: "resume", description: "let KOS run again after a halt", noChat: true },
   {
     name: "compact",
     description: "replace this chat's history with a summary of it",
@@ -74,11 +76,17 @@ export const CHAT_COMMANDS: CommandSpec[] = [
   { name: "trust", description: "trust this chat again after it read text you did not write" },
   { name: "browsing", args: "[end]", description: "say what this chat's browsing grant covers, or end it" },
   { name: "tools", description: "choose which tools this chat may use" },
-  { name: "btw", args: "<question>", description: "a side question about this chat, without adding to it", where: "dashboard" },
+  { name: "btw", args: "<question>", description: "a side question about this chat, without adding to it", noChat: true, where: "dashboard" },
   { name: "export", description: "download this chat as markdown", where: "dashboard" },
-  { name: "files", description: "open this project's files", where: "dashboard" },
-  { name: "help", description: "show these commands" },
+  { name: "files", description: "open this project's files", noChat: true, where: "dashboard" },
+  { name: "help", description: "show these commands", noChat: true },
 ];
+
+/** The command some typed words name, by its name or another it answers to; undefined for anything else, "/etc/hosts" too. */
+export function commandIn(words: string): CommandSpec | undefined {
+  const name = /^\/(\S+)/.exec(words)?.[1]?.toLowerCase();
+  return name === undefined ? undefined : CHAT_COMMANDS.find((c) => c.name === name || c.aliases?.includes(name));
+}
 
 /** Every command name, longest first so /chats is not matched as /chat. */
 export const COMMAND_NAMES: string[] = CHAT_COMMANDS.map((c) => c.name).sort(
