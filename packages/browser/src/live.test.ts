@@ -133,7 +133,7 @@ function setup(config: Partial<BrowserConfig> = {}) {
 }
 
 const flush = async (): Promise<void> => {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
+  for (let i = 0; i < 40; i++) await Promise.resolve();
 };
 
 describe("the live view of the one Chrome", () => {

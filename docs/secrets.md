@@ -642,8 +642,8 @@ which is let be), and said of the tab's own document that it came from the
 web and from no worker. So a page KOS did not see load, one a script made
 of its own tab (`blob:`), and a tab whose session was lost take no fill
 until the address is opened afresh. A fill waits up to 2 s for Chrome to
-answer for a tab or a frame that has just come, and asks again on a tab
-where it said no.
+answer for a tab or a frame that has just come, and a tab where it
+said no is asked again as KOS next uses it.
 
 It is set everywhere, not only on listed sites, so no page is left from
 before a site was listed that a worker had served. The cost: a site that

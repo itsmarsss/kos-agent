@@ -463,6 +463,9 @@ export class BrowserLive {
   /** A tab's hands, ready to drive it. */
   async page(tab: string): Promise<Page> {
     if (!this.targets.has(tab)) throw new Error("no such tab");
+    // Chrome said no on this tab: asked again, for the page opened there next.
+    const session = this.sessions.get(tab);
+    if (session && !this.bypassed.has(session) && !this.asking.has(session)) await within(this.bypassWorkers(session), ASKED_MS);
     let page = this.pages.get(tab);
     if (!page) {
       // The session is looked up at each call, so a tab re-attached after a detach is still reached.
@@ -550,8 +553,7 @@ export class BrowserLive {
   /**
    * Whether a tab's document, and every frame of it in a process of its own,
    * is known to have loaded with no service worker in the way. A frame that
-   * has just come is waited for a moment; a tab where Chrome said no is asked
-   * again, for the page opened there next.
+   * has just come is waited for a moment.
    */
   private async isDirect(tab: string, loader: string): Promise<boolean> {
     const session = this.sessions.get(tab);
@@ -560,7 +562,6 @@ export class BrowserLive {
     const frames = (): string[] => [...this.frameSessions].filter(([, f]) => f.tab === tab && !isChallenge(this.targets.get(f.frame)?.url ?? "")).map(([id]) => id);
     const waiting = [session, ...frames()].flatMap((id) => this.asking.get(id) ?? []);
     if (waiting.length) await within(Promise.all(waiting), ASKED_MS);
-    if (!this.bypassed.has(session) && !this.asking.has(session)) await within(this.bypassWorkers(session), ASKED_MS);
     return this.sessions.get(tab) === session && this.bypassed.has(session) && loader !== "" && this.direct.get(tab) === loader && frames().every((id) => this.early.has(id) && this.bypassed.has(id));
   }
 

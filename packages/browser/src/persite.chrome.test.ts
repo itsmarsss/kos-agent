@@ -311,7 +311,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     } finally {
       cdp().send = send;
     }
-    // Asked again by that fill, so the page opened next takes one.
+    // Asked again as the tab is next used, so the page opened there takes one.
     await signsIn(await tabOf("cannot"));
   });
 
@@ -384,6 +384,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     const own = `<title>Own</title><iframe src="${base}/swlogin" style="width:600px;height:300px"></iframe>`;
     await leftWaiting(t, `setTimeout(() => { location = URL.createObjectURL(new Blob([${JSON.stringify(own)}], { type: 'text/html' })); }, 300)`);
     await expect.poll(() => peek(t, "document.title + frames.length").catch(() => ""), { timeout: 5_000 }).toBe("Own1");
+    await expect.poll(async () => (await look(t, "look")).text, { timeout: 5_000 }).toContain("Password");
     await expect(fillOn(t)).rejects.toMatchObject({ code: "worker" });
   });
 
