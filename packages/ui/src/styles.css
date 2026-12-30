@@ -4161,6 +4161,12 @@ body.is-arranging { user-select: none; }
   :where([data-phone]) .panel .panel-head:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-block: 12px 8px; margin: 0; }
   /* The map is a desk's picture: at a phone's width its words cannot be read, and the projects are a list a tap away. */
   .home-cell:has(> .panel--map) { display: none; }
+  /* Its lines are the kit's rows; what a line opens with (a state, a calendar's dot) stands at the page's edge. */
+  .panel .list-row-title-text > :is(.status-dot, .cal-dot) { display: inline-block; margin-right: 9px; vertical-align: 1px; }
+  /* The first head is as far under the bar as any page's. */
+  .home > .cal-strip .panel-head.panel-head, .home:not(:has(> .cal-strip)) .home-cell:first-child .panel-head.panel-head { padding-top: 0; }
+  .panel-line-failed { color: var(--danger); }
+  .panel-row { min-height: var(--row-h-one); align-items: center; font-size: 1rem; }
   /* With no border to turn red, a failing panel says so in its head. */
   :where([data-phone]) .panel--bad .panel-head .group-title:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
 }
@@ -4757,10 +4763,6 @@ a.health {
   .mem .list-filter-bar > .mem-subject { flex: 1 1 100%; }
   /* Groups as far apart as every phone list's. */
   .mem-rows { gap: var(--stack-gap, 14px); }
-  /* The kind as a small mark, not a tile: the claim keeps the row. */
-  .mem-rows .list-row-tile { width: 20px; height: 20px; background: none; }
-  /* The mark at the page's edge, under its group's head, not centred in its lead: the lead keeps its 32, room for a finger's box clear of the words. */
-  .mem-rows .list-row-lead { justify-items: start; }
 }
 .mem-subject .sel-button { height: var(--control-h-sm, 30px); box-sizing: border-box; max-width: 12rem; }
 .mem-rows .list-row.is-shadowed .list-row-main { opacity: 0.6; }
@@ -7182,7 +7184,8 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder--phone .finder-trash-bar { padding-inline: 0; }
 .finder--phone .finder-trash .list-row { padding-block: 0; }
 .finder-places { display: flex; flex-direction: column; gap: var(--stack-gap, 14px); }
-.finder-places .list-row-tile .project-mark { width: 20px; height: 20px; }
+/* A project's own mark in the plate's place: a face's size. */
+.finder-places .list-row-tile .project-mark { width: 28px; height: 28px; border-radius: var(--r-sm); font-size: var(--text-md); }
 
 /* The finder inside a project's card: the card is its frame, so it draws none
    of its own. It is as tall as its folder, up to a bound past which it
@@ -7338,9 +7341,8 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   .secret-billing { grid-template-columns: 1fr; }
   .secret-billing > :nth-child(-n + 2) { grid-column: auto; }
-  /* Groups as far apart as every phone list's; the kind a small mark, not a tile, so the label keeps the row. */
+  /* Groups as far apart as every phone list's. */
   .secret-rows { gap: var(--stack-gap, 14px); }
-  .secret-rows .list-row-tile { width: 20px; height: 20px; background: none; }
 }
 
 /* The token prompt: the one thing a tab without KOS's token can see. */
@@ -7699,11 +7701,12 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   .cal-allday-label { padding: 0 0.2rem; font-size: var(--text-xs); white-space: nowrap; }
   /* The hours, and the month, are the whole page under the bar: edge to edge, down to the window's foot, no band under them. The document
-     holds still (touch.css) and the grid scrolls itself, its days' heads staying. */
-  .ops-page:has(> .cal-page:is([data-view="day"], [data-view="week"], [data-view="month"])) { box-sizing: border-box; height: calc(var(--window-h) - var(--safe-top, 0px)); padding-bottom: 0; overflow: hidden; }
+     holds still, as under any page the window's height (touch.css), and the grid scrolls itself, its days' heads staying. */
+  html:has(.cal-page:is([data-view="day"], [data-view="week"], [data-view="month"])) { overflow: hidden; overscroll-behavior: none; }
+  .ops-page:has(> .cal-page:is([data-view="day"], [data-view="week"], [data-view="month"])) { box-sizing: border-box; height: calc(var(--window-h) - var(--safe-top, 0px)); padding-bottom: 0; overflow: clip; }
   .cal-page:is([data-view="day"], [data-view="week"], [data-view="month"]) { flex: 1; min-height: 0; }
   .cal-page:is([data-view="day"], [data-view="week"], [data-view="month"]) > :not(.cal-view) { flex: none; }
-  .cal-view:is(.cal-view--day, .cal-view--week, .cal-view--month) { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--page-gutter)); }
+  .cal-view:is(.cal-view--day, .cal-view--week, .cal-view--month) { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: -4px calc(-1 * var(--page-gutter)) 0; }
   .cal-grid, .cal-month { flex: 1; min-height: 0; border-width: 1px 0 0; border-radius: 0; }
   .cal-grid { --cal-gutter: 3.3rem; }
   .cal-grid-head { flex: none; }
@@ -7732,7 +7735,7 @@ img.ov-shape { object-fit: fill; }
   .cal-chip { width: auto; padding: 2px; }
   .cal-chip .cal-item-title, .cal-chip .cal-item-head, .cal-chip-when, .cal-chip .cal-count { display: none; }
   .cal-more { justify-content: center; padding: 0; font-size: var(--text-xs); }
-  .cal-agenda { --lead-w: 4rem; gap: 14px; }
+  .cal-agenda { --lead-w: 4rem; gap: 14px; margin-top: 12px; }
   .cal-agenda-when { font-size: var(--text-sm); }
 }
 /* The reminders' tags and the picker that adds one, at one height. */
@@ -7790,8 +7793,6 @@ img.ov-shape { object-fit: fill; }
 
 /* Settings' own pieces around the kit's rows (Settings.tsx). */
 .set-pane > .page-tabs { margin-top: -0.25rem; }
-/* A phone's segmented tabs: the first group close under them, as rows are under a page's. */
-@media (max-width: 640px) { .set-pane > .list-filter-bar { margin: 0 0 -16px; } }
 .setting-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 /* Fields and their buttons (FieldLine): a field gives way down to 12rem, then the line folds, the buttons together and as tall as the field beside them. */
 .setting-line { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; width: 100%; max-width: 34rem; }
@@ -7970,7 +7971,7 @@ img.ov-shape { object-fit: fill; }
   /* What was put away, a page pushed over the list and under a chat opened from it (phonestack.ts). */
   .chats.is-narrow > .chats-list.chats-archive { position: absolute; inset: 0; z-index: 1; background: var(--bg); }
   .chats-rail-bar { margin-left: calc(-1 * var(--bar-out)); }
-  .chats-list--root > .list-filter-bar { flex: none; margin: 0 0 4px; }
+  .chats-list--root > .list-filter-bar { flex: none; margin: 8px 0 0; }
   .phone-chats { position: relative; }
   /* New chat's choice of where the words go, on the message box. */
   .chats-composer > .chips { margin-bottom: 4px; }
@@ -8026,9 +8027,14 @@ img.ov-shape { object-fit: fill; }
   /* The build log's usage strip on the gutter, as its task and log are. */
   .term .term-usage { padding-inline: var(--page-gutter); }
   /* Tabs alone, then the page's first thing: the bar is the tabs' height, and the column's own gap is not added to the bar's. */
+  /* Artifacts' chips: the gap under them is the column's, once, and less of it over rows, which have their own air. */
+  .artifacts > .list-filter-bar { margin-bottom: 0; }
+  .artifacts > .list-filter-bar:has(+ ul) { margin-bottom: -16px; }
+  /* Settings' tabs: the first group close under them, as rows are under a page's. */
+  .set-pane > .list-filter-bar { margin: -4px 0 -12px; }
   .builds > .list-filter-bar--pages { min-height: 0; margin-bottom: calc(var(--stack-gap) - var(--stack)); }
   /* The range's chips one filter gap over the figures: the column's gap is already under the bar, and a chip's face ends 4 px inside its finger box. */
-  .usage-range-row { margin-bottom: calc(var(--filter-row-gap, 16px) - var(--stack-gap) - 4px); }
+  .usage-range-row { margin: -4px 0 calc(var(--filter-row-gap, 16px) - var(--stack-gap)); }
   /* App setup's lines are rows of the same card: a row's height, a hairline between, nothing looser. */
   .conn-setup { gap: 0; padding-block: 0; }
   .conn-app > summary { min-height: var(--row-h-one, 52px); padding: 0; box-sizing: border-box; color: var(--text); font-size: var(--text-md); font-weight: 500; }

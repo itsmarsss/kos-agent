@@ -624,8 +624,6 @@ body::before {
      much past it, and the document's own indicator (which no rule takes off an iPhone) showed at the edge beside the list's. Files
      on a phone is a list page, which the window scrolls. */
   html:has(.ops-page--full):not(:has(.ops-page--files .finder--phone)) { overflow: hidden; overscroll-behavior: none; }
-  /* So does the calendar at a phone's width, its hours or its month filling the page (styles.css). */
-  @media (max-width: 640px) { html:has(.cal-page:is([data-view="day"], [data-view="week"], [data-view="month"])) { overflow: hidden; overscroll-behavior: none; } }
   /* The same under what covers the page with a list of its own and holds no sheet's lock: the menu, a build's log. */
   html:has(.side.is-open, .term-wrap) { overflow: hidden; }
   .phonebar { top: var(--safe-top); }

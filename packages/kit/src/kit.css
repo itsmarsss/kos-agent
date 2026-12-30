@@ -1301,6 +1301,7 @@ p.list-loading { padding: 4px 0; }
 .secret-masked > .icon-btn--bare:active:not(:disabled) { transform: none; }
 .origin-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.15rem 0.75rem; margin: 0.15rem 0 0.3rem; }
 .origin-tick { display: flex; align-items: center; gap: 0.45rem; min-width: 0; padding: 0.2rem 0; font-size: var(--text-base); cursor: pointer; }
+.origin-more { align-self: start; }
 .origin-tick-origin { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-family: var(--mono); font-size: var(--text-xs); }
 .origin-items { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.15rem 0 0.3rem; }
 .origin-items .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -1887,6 +1888,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 /* Rows none of which opens have no highlight to stand in: their words start where the card's own do. */
 .list-rows--bare:not(:has(> .list-row > .list-row-main:not(.list-row-main--still))) > .list-row { padding-inline: 0; }
 .list-rows--bare .list-row-tile { width: 20px; height: 20px; background: none; }
+/* Put away: quieter, not labelled. */
+.list-row.is-quiet { opacity: 0.6; }
 .list-rows--bare > .list-row.is-open::before { display: none; }
 .list-col { position: relative; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 @media (max-width: 640px) { .list-col { gap: var(--stack-gap, 14px); } }
@@ -1998,6 +2001,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 @media (max-width: 640px) {
   /* A finger across the page is the pager's; up and down, the page's own scroll. */
   .sub-pager { touch-action: pan-y pinch-zoom; }
+  /* The first thing under a page's bar 8 px from it, chips as tabs are; the row keeps the bulk bar's height, so the list stays as one takes the other's place. */
+  .list-filter-bar { align-items: flex-start; }
+  .list-filter-bar > .list-filter-tail { line-height: var(--control-h-sm); }
   /* The tabs at the bar's top whatever is under them, so a tab with no filters (Builds) does not sit lower than one with them. */
   .list-filter-bar--pages { flex-wrap: wrap; row-gap: var(--filter-row-gap, 8px); align-content: flex-start; }
   .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }
