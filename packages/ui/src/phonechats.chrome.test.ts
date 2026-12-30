@@ -105,6 +105,7 @@ function answers(): Record<string, unknown> {
   const chats = base["/api/conversations"] as Array<Record<string, unknown>>;
   const main = chats.find((c) => c.id === "primary:owner")!;
   const agents = Array.from({ length: 18 }, (_, i) => ({ ...main, id: `agent${i}:owner`, title: `Agent ${i + 1}`, projectSlug: "bakery", kind: "chat", updatedAt: at - i * 60_000 }));
+  const notes = Array.from({ length: 20 }, (_, i) => ({ ...main, id: `note${i}`, title: `Note ${i + 1}`, projectSlug: null, kind: "chat", activity: "idle", unread: false, updatedAt: at - (90 + i) * 86_400_000 }));
   const crons = base["/api/crons"] as Array<Record<string, unknown>>;
   const schedules = Array.from({ length: 35 }, (_, i) => ({ ...crons[0], id: 100 + i, name: `Schedule ${i + 1}`, projectSlug: "bakery", schedule: `${i % 60} ${i % 24} * * *` }));
   const long = "Weekend pre-orders are up on last week. The sourdough is the one to watch: we sold out by eleven on both days, and three regulars asked for a hold. ".repeat(3);
@@ -113,7 +114,8 @@ function answers(): Record<string, unknown> {
   const enc = encodeURIComponent;
   return {
     ...base,
-    "/api/conversations": [...chats, ...agents],
+    "/api/conversations": [...chats, ...agents, ...notes],
+    "/api/conversations?archived=1": [...chats, ...agents, ...notes, { ...notes[0]!, id: "lamp", title: "Old lamp", archived: true }],
     "/api/crons": [...crons, ...schedules],
     "/api/conversations/mode": { id: "primary:owner", mode: { mode: "auto" } },
     "/api/devices": { ...(base["/api/devices"] as object), devices: [LAPTOP] },
@@ -294,6 +296,66 @@ for (const width of [375, 390]) {
       await until(`document.querySelectorAll('[role="menu"]').length > 0`);
       await pause(200);
       expect(await value<number>(`document.querySelectorAll('[role="menu"]').length`)).toBe(1);
+    }, 60_000);
+
+    const pressed = (): Promise<string | undefined> => value(`document.querySelector('.chats-list .chips [aria-pressed="true"]')?.textContent.trim()`);
+
+    it("the chip chosen and the scroll are there again when a chat is left, and one Back leaves the list", async () => {
+      await open("/usage");
+      await value(`(location.hash = "#/chats", true)`);
+      await until(`!!document.querySelector(".chats-list .list-filter-bar--strip")`);
+      const entries = await value<number>(`history.length`);
+      await value(`([...document.querySelectorAll(".chats-list .chips button")].find((b) => b.textContent === "Chats").click(), true)`);
+      await until(`location.hash === "#/chats?show=chats"`);
+      expect(await value<number>(`history.length`)).toBe(entries);
+      await pause(400);
+      await value(`(document.querySelector(".chats-list .chats-scroll").scrollTop = 300, true)`);
+      await pause(200);
+      const row = `[...document.querySelectorAll(".chats-list .list-row")].find((e) => e.textContent.startsWith("Note 12"))`;
+      const from = await value<number>(`${row}.getBoundingClientRect().top`);
+      await value(`(${row}.querySelector("a").click(), true)`);
+      await until(`location.hash === "#/chats/note11" && !!document.querySelector(".chat-head")`);
+      await pause(500);
+      expect(await pressed()).toBe("Chats");
+      await value(`(history.back(), true)`);
+      await until(`location.hash === "#/chats?show=chats"`);
+      await pause(600);
+      expect(await pressed()).toBe("Chats");
+      expect(await value<number>(`${row}.getBoundingClientRect().top`)).toBeCloseTo(from, 0);
+      // A reload lands there too.
+      await open("/chats?show=schedules");
+      await until(`document.querySelector('.chats-list .chips [aria-pressed="true"]')?.textContent.startsWith("Schedules")`);
+      await open("/usage");
+      await value(`(location.hash = "#/chats", true)`);
+      await until(`!!document.querySelector(".chats-list .list-filter-bar--strip")`);
+      await value(`([...document.querySelectorAll(".chats-list .chips button")].find((b) => b.textContent === "Projects").click(), true)`);
+      await until(`location.hash === "#/chats?show=projects"`);
+      await value(`(history.back(), true)`);
+      await until(`location.hash === "#/usage"`);
+    }, 60_000);
+
+    it("Archived is a page over the list: a chat opened from it comes back to it, and it to the list, at its end of the bar", async () => {
+      await open("/chats");
+      await until(`!!document.querySelector('.chats-list .page-bar [aria-label="More"]')`);
+      await tap('.chats-list .page-bar [aria-label="More"]');
+      await until(`!!document.querySelector(".kos-menu-row")`);
+      await pause(400);
+      await value(`([...document.querySelectorAll(".kos-menu-row")].find((b) => b.textContent === "Archived").click(), true)`);
+      await until(`location.hash === "#/chats?view=archived" && document.querySelector(".chats-archive .list-row")?.textContent.startsWith("Old lamp")`);
+      await pause(500);
+      const over = `(() => { const r = document.querySelector(".chats-archive").getBoundingClientRect(); return [r.left, r.right - innerWidth, document.elementFromPoint(innerWidth / 2, innerHeight - 40).closest(".chats-archive") !== null]; })()`;
+      expect(await value(over)).toEqual([0, 0, true]);
+      await value(`(document.querySelector(".chats-archive .list-row a").click(), true)`);
+      await until(`location.hash === "#/chats/lamp" && document.querySelector(".chats-view .chat-head-name")?.textContent === "Old lamp"`);
+      await pause(500);
+      await tap('.chat-head [aria-label^="Back"]');
+      await until(`location.hash === "#/chats?view=archived"`);
+      await pause(500);
+      expect(await value(over)).toEqual([0, 0, true]);
+      await tap('.chats-archive .page-bar [aria-label^="Back"]');
+      await until(`location.hash === "#/chats" && document.querySelector(".chats-archive").hidden`);
+      await pause(500);
+      expect(await value<number>(`document.querySelectorAll(".chats-archive.is-leaving").length`)).toBe(0);
     }, 60_000);
 
     /** A finger held on what the expression finds, and let go. */
@@ -512,7 +574,7 @@ for (const width of [375, 390]) {
 
     it("a menu opened and shut leaves a chat read part way where it is, and a message sent then goes to its end", async () => {
       await open("/chats/primary%3Aowner");
-      const thread = `[...document.querySelectorAll("main *")].find((e) => e.scrollHeight > e.clientHeight + 400 && /auto|scroll/.test(getComputedStyle(e).overflowY))`;
+      const thread = `[...document.querySelectorAll(".chats-view *")].find((e) => e.scrollHeight > e.clientHeight + 400 && /auto|scroll/.test(getComputedStyle(e).overflowY))`;
       await until(`!!${thread} && !!document.querySelector(".composer-plus")`);
       await pause(700);
       await value(`(${thread}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true })), ${thread}.scrollTop -= 900, true)`);
