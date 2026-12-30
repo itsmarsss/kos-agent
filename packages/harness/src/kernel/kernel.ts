@@ -162,7 +162,7 @@ import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatRes
 import { turnUsed, type TurnUsed } from "../chat/turnused.js";
 import type { StepTime } from "../chat/steptimes.js";
 import { HealthMonitor, type HealthNotice } from "../ops/health.js";
-import { ModelReach } from "../ops/reach.js";
+import { ModelReach, type ToldLimits } from "../ops/reach.js";
 import { few, notice, places } from "../ops/notice.js";
 import { reclassifyUnreachableRuns } from "../ops/reclassify.js";
 import { anthropicEndpoint } from "../models/providers/anthropic.js";
@@ -408,6 +408,8 @@ const GONE_CHATS_KEY = "discord.gone";
 const GONE_CHATS_MAX = 500;
 /** Chats with a turn running, kept so a restart can say which it cut short. */
 const OPEN_TURNS_KEY = "turns.open";
+/** The usage limits the owner was told of. */
+const TOLD_LIMITS_KEY = "limits.told";
 /** Lines held for a chat while a turn there writes its transcript, kept so a restart or a crash does not lose them. */
 const HELD_NOTES_KEY = "notes.held";
 /** Handed-over tasks whose answer has not landed, by a key of their own, so a restart can tell the chat that asked. */
@@ -1326,7 +1328,9 @@ export class Kernel {
       endpoint: (task) => (this.behaviour().engine === "sdk" ? anthropicEndpoint() : this.inference.endpointFor?.(task)),
       tell: (text, how) => this.caretaker.tell(text, how),
       timezone: () => this.profile.timezone,
+      limits: { get: () => args.settings.get<ToldLimits>(TOLD_LIMITS_KEY), set: (limits) => args.settings.set(TOLD_LIMITS_KEY, limits) },
     });
+    args.spend.onAnswer = (model) => this.reach.answered(model);
     this.cron = new CronService({
       crons: args.crons,
       killSwitch: this.killSwitch,

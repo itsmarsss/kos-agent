@@ -13,6 +13,15 @@ describe("a usage limit in an engine's error", () => {
     expect(usageLimit("You've reached your Fancy limit for this week.")).toEqual({ label: "Fancy", everything: false });
   });
 
+  it("knows the engine's other sentences for one used up", () => {
+    expect(usageLimit("You've hit your org's monthly usage limit")).toEqual({ label: "Org's monthly usage", everything: true });
+    expect(usageLimit("You’ve hit your channel’s monthly spend limit.")).toEqual({ label: "Channel's monthly spend", everything: true });
+    expect(usageLimit("You're out of usage credits. It resets Dec 8, 2pm.")).toEqual({ label: "Usage credits", resets: "Dec 8, 2pm", everything: false });
+    expect(usageLimit("You're out of extra usage")).toEqual({ label: "Extra usage", everything: false });
+    expect(usageLimit("Your organization is out of usage credits. Contact your admin to add more.")).toEqual({ label: "Usage credits", everything: false });
+    expect(usageLimit("The notes say you're out of usage credits")).toBeUndefined();
+  });
+
   it("is the model not there to answer, so the run is tried again and is no failure of the job's", () => {
     for (const error of ["You've hit your session limit · resets 3pm", "You've reached your Fancy limit for this week."]) expect(modelUnreachable(error)).toBe(true);
   });

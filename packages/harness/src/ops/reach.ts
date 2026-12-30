@@ -32,8 +32,23 @@ const DEFAULT_POLL_MS = 60_000;
 /** Runs in a row that fired and still did not reach the model, or how long they have, before the owner is told. */
 const RUNS_BEFORE_TOLD = 3;
 const RUNS_OUTAGE_AFTER_MS = 6 * 60 * 60_000;
-/** A limit worded the same within this long is the same time of it: a clock time comes round each day, a date ("Dec 8, 2pm") does not. */
-const sameLimitMs = (resets = ""): number => (/^[a-z]{3,9} \d/i.test(resets) ? 8 * 24 : 20) * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
+/** How long a limit told stays the same time of it: a clock time ("2pm") comes round each day, a date a week or so later; one with no reset ends with a call that goes through, or with its month. */
+const sameLimitMs = (resets?: string): number => (!resets ? 31 * 24 : /^[a-z]{3,9} \d/i.test(resets) ? 8 * 24 : 20) * HOUR_MS;
+
+/** The usage limits told, kept so that a restart tells none again. */
+export interface ToldLimits {
+  /** By which and when it resets: until when it is the same time of it. */
+  told: Record<string, { label: string; resets?: string; until: number }>;
+  /** By route: the account's limit its runs met, told and not over. */
+  open: Record<string, string>;
+}
+
+/** The limits told less those with no reset said whose name `over` takes. */
+const withoutUndated = (told: ToldLimits["told"], over: (label: string) => boolean): ToldLimits["told"] => Object.fromEntries(Object.entries(told).filter(([, t]) => t.resets || !over(t.label)));
+
+/** A model's name or id as words joined by dashes, to find one in the other. */
+const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 /** Why an endpoint cannot be reached, or null when it takes a connection. */
 export type Probe = (url: URL, timeoutMs: number) => Promise<string | null>;
@@ -43,6 +58,8 @@ export interface ReachDeps {
   endpoint: (task: Task) => string | undefined;
   /** Tell the owner: pinged for the outage, silent for its end. */
   tell: (said: KosNotice, how: { ping?: true; silent?: true }) => void;
+  /** Where the usage limits told are kept. */
+  limits: { get: () => ToldLimits | undefined; set: (limits: ToldLimits) => void };
   probe?: Probe;
   /** Whether the machine is in a dark (maintenance) wake now. */
   darkWake?: () => Promise<boolean>;
@@ -72,16 +89,10 @@ interface Outage {
   runs: number;
   runsSince?: number;
   lastError?: string;
-  /** The usage limit it was told as. */
-  limit?: string;
-  /** Met again in the time of it already told: its end is not said again. */
-  quiet?: true;
 }
 
 export class ModelReach {
   private readonly outages = new Map<string, Outage>();
-  /** Usage limits told, by which and when it resets, and when. */
-  private readonly limits = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly deps: ReachDeps) {}
@@ -106,14 +117,9 @@ export class ModelReach {
     const url = this.endpoint(task);
     if (!url) return;
     const limit = usageLimit(error, this.deps.timezone?.());
-    // One model's limit: others answer on the same route, so it is told and is no outage.
-    if (limit && !limit.everything) return void this.limited(limit);
+    // Why nothing answers is known, so it is told as itself and counts toward no outage.
+    if (limit) return this.limited(url.href, limit);
     const outage = this.missed(url.href);
-    if (limit && !outage.told) {
-      outage.told = true;
-      outage.limit = limit.label;
-      if (!this.limited(limit)) outage.quiet = true;
-    }
     const now = this.now();
     outage.runs += 1;
     outage.runsSince ??= now;
@@ -124,21 +130,46 @@ export class ModelReach {
     }
   }
 
-  /** Tell of a usage limit, sure from the first run that meets it, once each time it is reached; whether it was news. */
-  private limited({ label, resets }: UsageLimit): boolean {
-    const key = `${label} ${resets ?? ""}`;
+  /**
+   * Tell of a usage limit, sure from the first run that meets it, once each
+   * time it is reached. The whole account's is over with the next run that
+   * gets through; one model's is not followed, as the others answer. Nothing
+   * is added to an outage already told.
+   */
+  private limited(route: string, { label, resets, everything }: UsageLimit): void {
+    if (this.outages.get(route)?.told) return;
     const now = this.now();
-    const told = this.limits.get(key);
-    if (told !== undefined && now - told < sameLimitMs(resets)) return false;
-    this.limits.set(key, now);
+    const { told, open } = this.limits();
+    const key = resets ? `${label} ${resets}` : label;
+    if (told[key] && now < told[key].until) return;
+    this.deps.limits.set({
+      told: { ...Object.fromEntries(Object.entries(told).filter(([, t]) => now < t.until)), [key]: { label, ...(resets ? { resets } : {}), until: now + sameLimitMs(resets) } },
+      open: everything ? { ...open, [route]: label } : open,
+    });
     this.deps.tell(notice({ title: "Usage limit reached", tone: "failed", facts: [{ name: "Limit", value: label }, ...(resets ? [{ name: "Resets", value: resets }] : [])], open: places.usage() }), { ping: true });
-    return true;
   }
 
-  /** A run on a task's route reached the model: whatever outage that route had is over. */
+  /** A run on a task's route reached the model: whatever outage or limit that route had is over. */
   reached(task: Task): void {
     const url = this.endpoint(task);
-    if (url) this.clear(url.href);
+    if (!url) return;
+    this.clear(url.href);
+    const { told, open } = this.limits();
+    const { [url.href]: label, ...rest } = open;
+    if (!label) return;
+    this.deps.limits.set({ told: withoutUndated(told, (t) => t === label), open: rest });
+    this.deps.tell(notice({ title: "Usage limit over", facts: [{ name: "Limit", value: label }], open: places.usage() }), { silent: true });
+  }
+
+  /** A call on a model went through: a limit told of that model, with no reset said, is over. */
+  answered(model: string): void {
+    const { told, open } = this.limits();
+    const left = withoutUndated(told, (label) => slug(model).includes(slug(label)));
+    if (Object.keys(left).length < Object.keys(told).length) this.deps.limits.set({ told: left, open });
+  }
+
+  private limits(): ToldLimits {
+    return this.deps.limits.get() ?? { told: {}, open: {} };
   }
 
   /** Stop watching, for a host shutting down. */
@@ -179,9 +210,7 @@ export class ModelReach {
 
   private clear(route: string): void {
     const outage = this.outages.get(route);
-    if (outage?.told && !outage.quiet) {
-      this.deps.tell(outage.limit ? notice({ title: "Usage limit over", facts: [{ name: "Limit", value: outage.limit }], open: places.usage() }) : notice({ title: "KOS reaches the model again" }), { silent: true });
-    }
+    if (outage?.told) this.deps.tell(notice({ title: "KOS reaches the model again" }), { silent: true });
     this.outages.delete(route);
     if (![...this.outages.values()].some((o) => o.runs === 0)) this.stop();
   }

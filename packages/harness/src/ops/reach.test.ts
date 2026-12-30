@@ -1,16 +1,16 @@
 import { createServer, type Server } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DARK_WAKE_REASON, isDarkWake, ModelReach, probeEndpoint, proxyFor, type ReachDeps } from "./reach.js";
+import { DARK_WAKE_REASON, isDarkWake, ModelReach, probeEndpoint, proxyFor, type ReachDeps, type ToldLimits } from "./reach.js";
 import { linesOf } from "./notice.fixture.js";
 
 const MINUTE_MS = 60_000;
 
-function reach(over: Partial<ReachDeps> & { up?: () => boolean; dark?: () => boolean } = {}): { reach: ModelReach; told: { said: string[]; how: object }[]; probed: string[]; clock: { now: number } } {
+function reach(over: Partial<Omit<ReachDeps, "limits">> & { kept?: { limits?: ToldLimits };  up?: () => boolean; dark?: () => boolean } = {}): { reach: ModelReach; told: { said: string[]; how: object }[]; probed: string[]; clock: { now: number } } {
   const told: { said: string[]; how: object }[] = [];
   const probed: string[] = [];
   const clock = { now: Date.parse("2026-12-01T14:00:00Z") };
-  const { up = () => false, dark = () => false, ...rest } = over;
+  const { up = () => false, dark = () => false, kept = {}, ...rest } = over;
   return {
     told,
     probed,
@@ -26,6 +26,7 @@ function reach(over: Partial<ReachDeps> & { up?: () => boolean; dark?: () => boo
       now: () => clock.now,
       timezone: () => "UTC",
       pollMs: MINUTE_MS,
+      limits: { get: () => kept.limits, set: (limits) => void (kept.limits = limits) },
       ...rest,
     }),
   };
@@ -132,6 +133,58 @@ describe("ModelReach", () => {
     clock.now += 7 * 24 * 60 * MINUTE_MS;
     r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 15, 2pm (UTC)");
     expect(told).toHaveLength(3);
+    r.stop();
+  });
+
+  it("tells of a second limit met before any run got through, and says that one is over", async () => {
+    const { reach: r, told, clock } = reach({ up: () => true });
+    r.unreachable("reasoning", "You've hit your session limit · resets 3pm (UTC)");
+    clock.now += 2 * 60 * MINUTE_MS;
+    for (let i = 0; i < 3; i++) r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 8, 2pm (UTC)");
+    r.reached("reasoning");
+    r.reached("reasoning");
+    expect(told.map((t) => t.said.slice(0, 2).join(", "))).toEqual(["Usage limit reached, Limit: 5-hour", "Usage limit reached, Limit: Weekly", "Usage limit over, Limit: Weekly"]);
+    r.stop();
+  });
+
+  it("tells of the model out of reach after a limit, when that is what it becomes", async () => {
+    const { reach: r, told } = reach({ up: () => true });
+    r.unreachable("reasoning", "You've hit your session limit · resets 3pm (UTC)");
+    for (let i = 0; i < 3; i++) r.unreachable("reasoning", "529 Overloaded");
+    expect(told.map((t) => t.said[0])).toEqual(["Usage limit reached", "Can't reach the model"]);
+    r.stop();
+  });
+
+  it("tells nothing again after a restart, and still says the limit is over", async () => {
+    const kept: { limits?: ToldLimits } = {};
+    const weekly = "You've hit your weekly limit · resets Dec 8, 2pm (UTC)";
+    const before = reach({ up: () => true, kept });
+    before.reach.unreachable("reasoning", weekly);
+    before.reach.stop();
+    kept.limits = JSON.parse(JSON.stringify(kept.limits)) as ToldLimits;
+    const { reach: r, told } = reach({ up: () => true, kept });
+    // The route answering is not the limit over.
+    expect(await r.ready()).toBeNull();
+    r.unreachable("reasoning", weekly);
+    expect(told).toEqual([]);
+    r.reached("reasoning");
+    expect(told.map((t) => t.said[0])).toEqual(["Usage limit over"]);
+    r.stop();
+  });
+
+  it("tells of one model's limit with no reset once, until a call on that model goes through", async () => {
+    const { reach: r, told, clock } = reach({ up: () => true });
+    const fable = "You've reached your Fable limit for this week.";
+    for (let day = 0; day < 10; day++) {
+      r.unreachable("reasoning", fable);
+      r.reached("reasoning");
+      r.answered("claude-opus-4-8");
+      clock.now += 24 * 60 * MINUTE_MS;
+    }
+    expect(told.map((t) => t.said)).toEqual([["Usage limit reached", "Limit: Fable", "Open Usage #/usage"]]);
+    r.answered("claude-fable-5");
+    r.unreachable("reasoning", fable);
+    expect(told).toHaveLength(2);
     r.stop();
   });
 
