@@ -172,6 +172,9 @@ function grantRefusal(input: Record<string, unknown>, own: readonly string[]): s
   return false;
 }
 
+/** Said by a visit that went on to a new tab. */
+const MOVED = "This is a new tab of yours: a script of yours could reach the old one from another window, and a saved secret may be filled here. The old tab is still open as it was.";
+
 /** Said to a step that would open KOS's own dashboard or API in a browser. */
 export const KOS_PAGE_REFUSED = "That address is KOS itself, on this machine: its dashboard is the owner's, and a browser step never opens it.";
 
@@ -353,7 +356,8 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           const scope = str(input, "scope");
           const urls = urlsOf(input);
           const tab = await deps.tab(urls);
-          return placed(await leaveKos(tab, await visit(tab, urls, { then: thenOf(input, "look"), ...(scope ? { scope } : {}), until: input["wait"] === "load" ? "load" : "dom", offLimits, ...always() })));
+          const seen = await leaveKos(tab, await visit(tab, urls, { then: thenOf(input, "look"), ...(scope ? { scope } : {}), until: input["wait"] === "load" ? "load" : "dom", offLimits, ...always() }));
+          return placed(tab.moved ? { ...seen, text: `${MOVED}\n${seen.text}` } : seen);
         },
         NOT_KOS,
       );

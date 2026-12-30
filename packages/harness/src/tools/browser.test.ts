@@ -219,6 +219,23 @@ describe("what each tool costs in trust", () => {
     expect(navigations(script)).toEqual(["https://bounce.example/", "about:blank"]);
   });
 
+  it("asks for a tab fit for the pages it opens, and says when that is a new one", async () => {
+    const asked: unknown[] = [];
+    let moved = false;
+    const { script, registry, ready } = harness({
+      tab: async (opening) => {
+        asked.push(opening);
+        return { page: script.page, capture: async () => "JPEG", ...(moved ? { moved: true as const } : {}) };
+      },
+    });
+    await ready;
+    const visited = async (): Promise<string> => (await registry.execute("browser.visit", { url: "https://shop.example/login" })).content;
+    expect(await visited()).not.toContain("new tab");
+    moved = true;
+    expect(await visited()).toMatch(/^This is a new tab of yours: .*The old tab is still open as it was\.\nOpened /);
+    expect(asked).toEqual([["https://shop.example/login"], ["https://shop.example/login"]]);
+  });
+
   it("holds a run to the gate its call was let through with, step by step, and to none without one", async () => {
     const tools = harness();
     await tools.ready;

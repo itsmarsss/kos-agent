@@ -1270,10 +1270,10 @@ export class BrowserLive {
     this.setUp(sessionId, params["waitingForDebugger"] === true);
   }
 
-  /** A session KOS does not keep: what it holds goes on, and it is dropped. Two sessions on one page each hold it. */
-  private letGoOf(sessionId: string): void {
+  /** A session KOS does not keep: what it holds goes on, and it is dropped. Two sessions on one page each hold it. A frame's is its parent session's to drop. */
+  private letGoOf(sessionId: string, parent?: string): void {
     void this.cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => undefined);
-    void this.cdp.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+    void this.cdp.send("Target.detachFromTarget", { sessionId }, parent).catch(() => undefined);
   }
 
   /** A session's frames attached and its service workers bypassed, then what it holds let go on. */
@@ -1294,7 +1294,7 @@ export class BrowserLive {
     const info = params["targetInfo"] as { type?: unknown; targetId?: unknown; url?: unknown } | undefined;
     const tab = [...this.sessions].find(([, s]) => s === parent)?.[0] ?? this.frameSessions.get(parent)?.tab;
     if (!sessionId) return;
-    if (!tab || info?.type !== "iframe" || typeof info.targetId !== "string") return this.letGoOf(sessionId);
+    if (!tab || info?.type !== "iframe" || typeof info.targetId !== "string") return this.letGoOf(sessionId, parent);
     this.frameSessions.set(sessionId, { tab, frame: info.targetId, heard: false, line: { send: (method, p, timeoutMs) => this.cdp.send(method, p, sessionId, timeoutMs) } });
     this.hearFrame(info.targetId, typeof info.url === "string" ? info.url : "");
     this.setUp(sessionId, params["waitingForDebugger"] === true);

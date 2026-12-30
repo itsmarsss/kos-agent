@@ -623,7 +623,9 @@ window a script opened outlives its page and reads whatever that tab shows
 next. The group is kept though its tabs close. When `browser.visit` opens
 a page a secret may be filled on from such a tab, KOS opens it in a new
 one that no window holds; the old one stays as it is, what is typed there
-too, and one the owner has taken is not left for another.
+too, and one the owner has taken is not left for another. The visit says so. A
+sign-in window its opener waits for cannot be moved so without losing it:
+the owner finishes that one (`browser.handoff`), as the refusal says.
 
 Service workers outlive the page that planted them, so one planted while
 a site was not yet a credential site could read a fill as it is sent, or

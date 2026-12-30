@@ -6761,9 +6761,10 @@ export class Kernel {
     const conversationId = this.callerConversationId ?? "root";
     const away = this.away(conversationId);
     if (away) return away.tab(conversationId);
+    const before = this.browser.tabOf(conversationId);
     const tab = await this.browser.tabFor(conversationId, opening);
     this.browser.touch(conversationId);
-    return { page: await this.browser.page(tab), capture: (maxEdge) => this.browser.capture(tab, maxEdge) };
+    return { page: await this.browser.page(tab), capture: (maxEdge) => this.browser.capture(tab, maxEdge), ...(before && before !== tab ? { moved: true as const } : {}) };
   }
 
   /**

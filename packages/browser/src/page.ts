@@ -1110,7 +1110,7 @@ export class Page {
     // Asked first, since it may wait: the page is then checked as it is after.
     const direct = await this.direct(expect.doc);
     if (this.life.loader !== expect.doc) throw new SecretRefused("changed", "the page changed since you approved; look again and ask again");
-    if (this.scripted.has(this.life.loader)) throw new SecretRefused("scripted", "a script of yours ran in this page (browser.eval), or in one whose window can reach it, and could catch what is filled; open its address again with browser.visit, look again and ask again");
+    if (this.scripted.has(this.life.loader)) throw new SecretRefused("scripted", "a script of yours ran in this page (browser.eval), or in one whose window can reach it, and could catch what is filled; open its address again with browser.visit, look again and ask again. A sign-in window its own page is waiting for would lose that page so: have the owner finish it with browser.handoff");
     if (!direct) throw new SecretRefused("worker", "KOS did not see this page load straight from its site, so a service worker or a page made by a script could catch what is filled; open its address afresh, look again and ask again");
     const { main, frames, frame, sessions } = await this.spotOf(spot);
     // Every command of the fill goes to the sessions just read: a frame's session swapped for another meanwhile takes none of it.
