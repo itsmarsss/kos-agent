@@ -98,6 +98,10 @@ describe("an old address", () => {
     expect(settingsPlace("connections", "channels")).toEqual({ tab: "connections", sub: "channels" });
     expect(settingsPlace("extensions")).toEqual({ tab: "extensions", sub: "skills" });
     expect(settingsPlace("security")).toEqual({ tab: "security" });
+    // A card with an address of its own keeps it; a name no card has opens the tab.
+    expect(hrefFor(parseRoute("#/settings/system/updates"))).toBe("#/settings/system/updates");
+    expect(settingsPlace("system", "nope")).toEqual({ tab: "system" });
+    expect(settingsPlace("system", "constructor")).toEqual({ tab: "system" });
     expect(settingsPlace("nope")).toBeUndefined();
     expect(parseRoute("#/settings/nope")).toEqual({ name: "settings", section: "nope" });
     expect(parseRoute("#/settings")).toEqual({ name: "settings" });

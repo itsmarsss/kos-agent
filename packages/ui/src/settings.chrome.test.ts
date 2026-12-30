@@ -186,6 +186,22 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
   }, 30_000);
 
+  it("lands on the card an address names, clear of the bar, and keeps the address", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 2, mobile: true });
+    try {
+      await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/settings/system/updates` });
+      const card = `document.querySelector('.settings-card[data-field="Version and updates"]')`;
+      await until(`!!${card} && ${card}.getBoundingClientRect().top >= document.querySelector(".set-bar").getBoundingClientRect().bottom && ${card}.getBoundingClientRect().top < 160`);
+      expect(await value("location.hash")).toBe("#/settings/system/updates");
+      // Back is the list of tabs, as from any other.
+      await until(AT_REST);
+      await tap(".set-bar .page-bar-back");
+      await until(`location.hash === "#/settings"`);
+    } finally {
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    }
+  }, 30_000);
+
   it.each(["general", "models", "security"])("pushes %s in over the list and takes it back off, by its back and by the browser's", async (tab) => {
     const link = `.set-index-list a[href="#/settings/${tab}"]`;
     const coming = await film(`document.querySelector(${JSON.stringify(link)}).click()`);

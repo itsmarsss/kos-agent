@@ -38,6 +38,17 @@ export const INNER = {
   ],
 } as const;
 
+/** Cards with an address of their own under their tab (`#/settings/system/updates`), by the title the page lands on. */
+export const CARDS = { system: { updates: "Version and updates" } } as const;
+
+export type CardId = { [K in keyof typeof CARDS]: keyof (typeof CARDS)[K] }[keyof typeof CARDS];
+
+/** The title of the card an address names in a tab; none for any other. */
+export function cardOf(tab: SettingsTab, sub: string | undefined): string | undefined {
+  const cards = (CARDS as Record<string, Readonly<Record<string, string>>>)[tab];
+  return cards && sub !== undefined && Object.hasOwn(cards, sub) ? cards[sub] : undefined;
+}
+
 export type InnerTab = { [K in keyof typeof INNER]: (typeof INNER)[K][number]["id"] }[keyof typeof INNER];
 
 const innerList = (tab: SettingsTab): readonly { id: InnerTab; label: string }[] | undefined => (INNER as Record<string, readonly { id: InnerTab; label: string }[]>)[tab];
@@ -53,10 +64,10 @@ export function innerOf(tab: SettingsTab, sub: string | undefined): InnerTab | u
   return list.find((s) => s.id === sub)?.id ?? list[0]!.id;
 }
 
-/** Where a setting lives: its tab, and its inner tab when the tab has them. */
+/** Where a setting lives: its tab, and its inner tab when the tab has them, or the card an address names in it. */
 export interface SettingsPlace {
   tab: SettingsTab;
-  sub?: InnerTab;
+  sub?: InnerTab | CardId;
 }
 
 /**
@@ -91,6 +102,7 @@ export function settingsPlace(section: string | undefined, sub?: string): Settin
   if (moved === "usage") return moved;
   const tab = isSettingsTab(section) ? section : moved?.tab;
   if (!tab) return undefined;
+  if (cardOf(tab, sub)) return { tab, sub: sub as CardId };
   const inner = innerOf(tab, sub ?? moved?.sub);
   return inner ? { tab, sub: inner } : { tab };
 }
