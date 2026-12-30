@@ -47,6 +47,13 @@ describe.skipIf(!CHROME)("the probe, in a real Chrome", () => {
     expect(await seen(`${host.base}/late`)).toEqual(soon);
   }, 60_000);
 
+  it("waits for a place kept for a read where it is drawn, and not where it is shut away", async () => {
+    await driver.open(`${host.base}/#/usage`);
+    const read = (style: string): Promise<string> => driver.evaluate(`(async () => { while (!window.phoneProbe) await new Promise((r) => setTimeout(r, 40)); document.body.innerHTML = '<main><section class="files" style="${style}"><i class="skeleton">.</i></section></main>'; window.READING = 0; return window.phoneProbe.reading(); })()`);
+    expect(await read("")).toBe("files");
+    expect(await read("display: none")).toBe("");
+  }, 30_000);
+
   it("tells what slides in from what its reads lay out again as they land", async () => {
     // Each answer to the press: three reads 150 ms apart, a transition, a script's own steps.
     const answers = {

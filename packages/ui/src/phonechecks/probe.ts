@@ -455,10 +455,10 @@ export function facts(): PageFacts {
   return { ...measured, hiddenFocusable: toldHidden(found.hidden), shellHiddenFocusable: toldHidden(found.shellHidden) };
 }
 
-/** What is still read: how many reads are on their way, and the kit's places for what they bring. Not aria-busy, which a chat is through a whole turn. */
+/** What is still read: how many reads are on their way, and the kit's places for what they bring, where they are drawn: a panel shut on a phone reads nothing until it is opened. Not aria-busy, which a chat is through a whole turn. */
 export function reading(): string {
   const reads = (window as { READING?: number }).READING;
-  const places = [...document.querySelectorAll("main .skeleton, [role='dialog'] .skeleton")].map((e) => e.parentElement?.closest("[class]")?.className);
+  const places = [...document.querySelectorAll("main .skeleton, [role='dialog'] .skeleton")].filter((e) => e.checkVisibility?.() !== false).map((e) => e.parentElement?.closest("[class]")?.className);
   return [...(reads ? [`${reads} reads`] : []), ...new Set(places)].join(", ");
 }
 
