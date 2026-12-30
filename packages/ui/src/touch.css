@@ -490,6 +490,9 @@
   }
 }
 @media (pointer: coarse) and (max-height: 500px) {
+  :root {
+    --box-foot: var(--foot-inset);
+  }
   .ops-page--full {
     padding-bottom: 0;
   }

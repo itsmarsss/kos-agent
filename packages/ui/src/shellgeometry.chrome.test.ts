@@ -58,7 +58,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
   for (const [name, size, safe] of [["a desk", DESK, 0], ["a phone", PHONE, 0], ["a phone with a home indicator", PHONE, SAFE], ["a wide window with a home indicator", WIDE, 20]] as const) {
     for (const foot of FEET) {
       if (size === PHONE && foot.phone === false) continue;
-      it(`${foot.what} on ${name}: one foot inset over the window's edge${safe ? ", the home indicator's inset not added" : ""}`, async () => {
+      it(`${foot.what} on ${name}: its foot inset over the window's edge${safe ? ", the home indicator's inset not added" : ""}`, async () => {
         await frame(size, safe);
         await open(foot.route, foot.last);
         if (size === PHONE && foot.phone === "menu") {
@@ -68,10 +68,14 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
         const inset = await value<number>("footInset()");
         expect(inset).toBeGreaterThan(0);
         const last = (await box(foot.last))!;
+        // A message box has the gutter's room under it but on a phone, where it is a foot as any other.
+        const under = (await value<boolean>(`[...document.querySelectorAll(${JSON.stringify(foot.last)})].filter((x) => x.getBoundingClientRect().height > 0).at(-1).matches(".composer-box")`)) ? await value<number>("boxFoot()") : inset;
+        if (size === PHONE) expect(under).toBe(inset);
+        else if (foot.row === ".chats-composer") expect(under).toBe(16);
         const dock = foot.dock ? (await box(foot.dock))! : { x: 0, y: 0, w: size.width, h: size.height };
         // What it is docked in reaches the window's foot.
         expect(dock.y + dock.h).toBeCloseTo(size.height, 0);
-        expect(dock.y + dock.h - (last.y + last.h), "under the last control").toBeCloseTo(inset, 0);
+        expect(dock.y + dock.h - (last.y + last.h), "under the last control").toBeCloseTo(under, 0);
         if (foot.row) {
           // The same room over it, inside its row's own edge (a hairline, when it draws one).
           const over = await value<number>(`(() => { const row = [...document.querySelectorAll(${JSON.stringify(foot.row)})].filter((x) => x.getBoundingClientRect().height > 0).at(-1); const top = row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).borderTopWidth); return boxOf(${JSON.stringify(foot.last)}).y - top; })()`);
