@@ -608,7 +608,7 @@ body::before {
   html:root :is(
     .drawer-body, .modal-body, .recall-body, .pal-list, .side-nav, .preview-body, .artifact-notes-panel, .artifact-notes, .presenter-notes-body,
     .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .list-over, .details-card,
-    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .ask-details-scroll, .kos-menu, .kos-menu-list, .sel-menu, .box-menu-body, .chips, .chips--scroll
+    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .cal-month-grid, .ask-details-scroll, .kos-menu, .kos-menu-list, .sel-menu, .box-menu-body, .chips, .chips--scroll
   ) {
     overscroll-behavior-x: auto;
   }
@@ -616,7 +616,7 @@ body::before {
      half a Back; what scrolls sideways itself (chips, code) still does, a scroller having its own pans. Zoomed in (watchZoom), it pans
      every way again, to reach what is past the window's side. */
   html:not([data-zoomed]),
-  html:not([data-zoomed]) :is(.drawer-body, .modal-body, .recall-body, .pal-list, .artifact-notes-panel, .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .finder-main, .details-card, .cal-grid-scroll) {
+  html:not([data-zoomed]) :is(.drawer-body, .modal-body, .recall-body, .pal-list, .artifact-notes-panel, .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .finder-main, .details-card, .cal-grid-scroll, .cal-month-grid) {
     touch-action: pan-y pinch-zoom;
   }
   /* One scroller to a screen. A page the window's height scrolls inside itself (a chat's thread, the chats' list), so the document
@@ -624,6 +624,8 @@ body::before {
      much past it, and the document's own indicator (which no rule takes off an iPhone) showed at the edge beside the list's. Files
      on a phone is a list page, which the window scrolls. */
   html:has(.ops-page--full):not(:has(.ops-page--files .finder--phone)) { overflow: hidden; overscroll-behavior: none; }
+  /* So does the calendar at a phone's width, its hours or its month filling the page (styles.css). */
+  @media (max-width: 640px) { html:has(.cal-page:is([data-view="day"], [data-view="week"], [data-view="month"])) { overflow: hidden; overscroll-behavior: none; } }
   /* The same under what covers the page with a list of its own and holds no sheet's lock: the menu, a build's log. */
   html:has(.side.is-open, .term-wrap) { overflow: hidden; }
   .phonebar { top: var(--safe-top); }

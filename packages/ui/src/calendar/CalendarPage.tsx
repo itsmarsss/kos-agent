@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, IconButton, ListIcon, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, useWindowMode, When, WeekStrip, SourceDot, type ListToggles } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, heldItems, IconButton, ListIcon, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, useHeldMenu, useWindowMode, When, WeekStrip, SourceDot, type ListToggles } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 import { FIRST_DAY, LAST_DAY, daysBetween, shownRuns, todayIn, wallOf, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type Day } from "@kos/shared/calendar";
 
 import { api, HttpError, type CalendarScope, type LocalEventFields } from "../api.js";
+import { ConfirmRow } from "../kit.js";
+import { goTo } from "../navhistory.js";
 import { isLooseKey } from "../shortcuts.js";
 import { AgendaList } from "./AgendaList.js";
 import { noteCalendarOn } from "./enabled.js";
 import { seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
 import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./EventSheet.js";
-import { isHidden, isRepeating, legendOf, SOURCES, targetOf } from "./items.js";
+import { accountLink, isHidden, isRepeating, itemHref, legendOf, SOURCES, targetOf } from "./items.js";
 import { shiftRule } from "./repeat.js";
 import { ItemSheet } from "./ItemSheet.js";
 import { MonthGrid } from "./MonthGrid.js";
 import { MoveDialog, type PendingMove } from "./MoveDialog.js";
 import { QuickCreate, type QuickDraft } from "./QuickCreate.js";
 import { dueOf, movedItem } from "./drag.js";
-import { isNarrow, useNarrow } from "./narrow.js";
+import { isNarrow, SMALL_PX, useNarrow } from "./narrow.js";
 import { rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
 import { TimeGrid, type Change } from "./TimeGrid.js";
@@ -95,6 +97,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const today = todayIn(zone, now);
   const at = anchor ?? today;
   const narrow = useNarrow();
+  const small = useNarrow(SMALL_PX);
   const between = useWindowMode() === "sheet";
   const range = useMemo(() => rangeOf(view, at, narrow), [view, at, narrow]);
   const [feed, setFeed] = useState<CalendarFeed | null>(null);
@@ -283,9 +286,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     else withScope(item, "change", act);
   };
 
-  const remove = (): void => {
-    if (!editing || !("item" in editing)) return;
-    const item = editing.item;
+  const remove = (item: CalendarItem): void => {
     withScope(item, "delete", async (scope) => {
       setSaving(true);
       try {
@@ -301,6 +302,29 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       }
     });
   };
+
+  /** What a long press on a phone's list row offers: what its sheet does, a KOS event's Delete last. */
+  const held = useHeldMenu((id) => {
+    const item = items.find((i) => i.id === id);
+    if (!item) return undefined;
+    const { runId } = item;
+    const href = itemHref(item);
+    const link = accountLink(item);
+    return {
+      label: item.title,
+      items: heldItems(
+        [
+          { label: "Open", act: () => openItem(item) },
+          runId !== undefined && { label: "Open run", act: () => onOpenRun(runId) },
+          href !== undefined && { label: item.source === "task" ? "Open list" : "Open schedule", act: () => goTo(href) },
+          link && { label: link.words, act: () => void window.open(link.href, "_blank", "noopener,noreferrer") },
+        ],
+        // One of a repeating event's asks which in its own dialog.
+        { danger: [item.editable && isRepeating(item) && { label: "Delete…", act: () => remove(item) }] },
+      ),
+      rows: item.editable && !isRepeating(item) ? <ConfirmRow label="Delete" text={`Delete “${item.title}” from the calendar?`} confirmLabel="Delete" onConfirm={() => remove(item)} /> : null,
+    };
+  });
 
   /** A drag let go: drawn where it would go, and asked about first (MoveDialog). */
   const change = (item: CalendarItem, mode: Change, delta: number): void => {
@@ -421,6 +445,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     });
   const legend = legendOf(feed);
   const notice = accountNotice(feed);
+  /** An account's state a phone says in the page. */
+  const told = notice?.kind === "trouble" || notice?.kind === "withheld";
   const layerToggles: ListToggles = {
     label: "What is shown",
     onToggle: (key) => (key === DONE_RUNS ? setEveryRun((v) => !v) : toggle(key)),
@@ -443,12 +469,13 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const phoneOther: CalView = view === "agenda" ? "week" : "agenda";
 
   return (
-    <section className="cal-page">
+    <section className="cal-page" data-view={view}>
       <PageBar
         className="cal-bar-head"
         // Below a wide desk the bar keeps the span whole: Calendar is the sidebar's, so its crumb goes.
         {...(between ? {} : { crumbs: [{ label: "Calendar", href: "#/calendar" }] })}
-        title={narrow ? shortTitleOf(view, at, narrow) : titleOf(view, at, narrow)}
+        // The smallest phones have no room for three days' span: the first says it.
+        title={narrow ? shortTitleOf(small && view === "week" ? "day" : view, at, narrow) : titleOf(view, at, narrow)}
         // The span's title opens a month to go to any day in.
         details={{ children: <MonthJump at={at} today={today} onPick={(day) => go(view, day)} /> }}
         beside={
@@ -477,6 +504,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             ? [
                 { label: layersShown ? "Hide the layers" : "Show the layers", act: () => setLayersShown((v) => !v), divided: true },
                 ...(notice?.kind === "fine" || notice?.kind === "trouble" ? [{ label: "Read your accounts again", act: refreshAccounts, disabled: refreshing || resting, divided: true }] : []),
+                ...(notice?.kind === "none" ? [{ label: "Connect a calendar", act: () => goTo("#/settings/connections/accounts"), divided: true }] : []),
               ]
             : []),
           { label: "New event", act: () => create(newAt()), narrow: !narrow, divided: true },
@@ -500,12 +528,11 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           )
         }
       />
-      {/* A phone keeps the layers in the bar's menu: its one row under the bar is an account that asks for the owner. */}
-      {/* A phone keeps the layers behind the bar's menu: its row under the bar is the layers once asked for, or an account that asks for the owner. */}
-      {(!narrow || layersShown || (notice && notice.kind !== "fine")) && (
+      {/* A phone keeps the layers, and connecting a first account, behind the bar's menu: its row under the bar is the layers once asked for, or an account that asks for the owner. */}
+      {(!narrow || layersShown || told) && (
         <FilterBar
           {...(!narrow || layersShown ? { toggles: layerToggles } : {})}
-          {...(notice && (!narrow || notice.kind !== "fine") ? { tail: <AccountState notice={notice} refreshing={refreshing} resting={resting} onRefresh={refreshAccounts} /> } : {})}
+          {...(notice && (!narrow || told) ? { tail: <AccountState notice={notice} refreshing={refreshing} resting={resting} onRefresh={refreshAccounts} /> } : {})}
         />
       )}
       {error && (
@@ -543,9 +570,10 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             ghost={quick?.times.allDay ? { first: quick.times.startDay, last: quick.times.endDay } : null}
           />
         )}
-        {view === "agenda" && <AgendaList days={range.days} items={items} zone={zone} today={today} loading={loading && !feed} onOpen={openItem} />}
+        {view === "agenda" && <AgendaList days={range.days} items={items} zone={zone} today={today} loading={loading && !feed} onOpen={openItem} {...(narrow ? { held } : {})} />}
+        {held.menu}
       </div>
-      <EventSheet open={editing} zone={zone} defaults={defaults} busy={saving} error={sheetError} onClose={() => setEditing(null)} onSave={save} onDelete={remove} />
+      <EventSheet open={editing} zone={zone} defaults={defaults} busy={saving} error={sheetError} onClose={() => setEditing(null)} onSave={save} onDelete={() => editing && "item" in editing && remove(editing.item)} />
       <ItemSheet
         item={viewing}
         zone={zone}

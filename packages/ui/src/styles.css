@@ -7625,8 +7625,8 @@ img.ov-shape { object-fit: fill; }
 .cal-agenda-from .cal-dot { display: inline-block; margin-right: 0.35rem; vertical-align: 0.05em; }
 .cal-agenda-row.is-failed .cal-agenda-from .cal-dot { background: var(--danger); }
 
-/* Past the gutter on a phone: seven days each a finger's box (44) need the whole window at 320; a day's figure, centred in its box, still starts near the gutter. */
-@media (max-width: 640px) { .cal-week-strip { margin-inline: calc(-1 * var(--page-gutter, 10px)); } }
+/* Past the gutter on a phone by 12 of its 16: seven days each a finger's box (44) at 320, and the first day's figure on the gutter's line. */
+@media (max-width: 640px) { .cal-week-strip { margin-inline: calc(4px - var(--page-gutter, 10px)); } }
 
 /* Sheets. */
 .cal-sheet { display: flex; flex-direction: column; gap: 0.9rem; }
@@ -7706,7 +7706,21 @@ img.ov-shape { object-fit: fill; }
 
 @media (max-width: 640px) {
   .cal-allday-label { padding: 0 0.2rem; font-size: var(--text-xs); white-space: nowrap; }
-  .cal-grid { --cal-gutter: 2.6rem; }
+  /* The hours, and the month, are the whole page under the bar: edge to edge, down to the window's foot, no band under them. The document
+     holds still (touch.css) and the grid scrolls itself, its days' heads staying. */
+  .ops-page:has(> .cal-page:is([data-view="day"], [data-view="week"], [data-view="month"])) { box-sizing: border-box; height: calc(var(--window-h) - var(--safe-top, 0px)); padding-bottom: 0; overflow: hidden; }
+  .cal-page:is([data-view="day"], [data-view="week"], [data-view="month"]) { flex: 1; min-height: 0; }
+  .cal-page:is([data-view="day"], [data-view="week"], [data-view="month"]) > :not(.cal-view) { flex: none; }
+  .cal-view:is(.cal-view--day, .cal-view--week, .cal-view--month) { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--page-gutter)); }
+  .cal-grid, .cal-month { flex: 1; min-height: 0; border-width: 1px 0 0; border-radius: 0; }
+  .cal-grid { --cal-gutter: 3.3rem; }
+  .cal-grid-head { flex: none; }
+  .cal-allday { flex: none; max-height: 9rem; overflow-y: auto; }
+  .cal-grid-scroll { flex: 1; min-height: 0; max-height: none; }
+  /* The lines run on an hour past midnight, so the day's last hour scrolls clear of the home bar. */
+  .cal-grid-body { box-sizing: content-box; padding-bottom: 48px; }
+  .cal-grid-body > .cal-cols { margin-bottom: -48px; }
+  .cal-month { display: flex; flex-direction: column; }
   .cal-dayhead-name { font-size: var(--text-xs); letter-spacing: 0.02em; }
   .cal-dayhead-num { width: 1.6rem; height: 1.6rem; font-size: var(--text-md); }
   .cal-view--week .cal-block .cal-item-when { display: none; }
@@ -7714,7 +7728,8 @@ img.ov-shape { object-fit: fill; }
   /* A finger's box round a short item, 44 tall and drawn by nothing, as every small target's; its end's handle stays on top of it. */
   .cal-block::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, var(--tap, 44px)); transform: translateY(-50%); }
   .cal-block-grow { z-index: 1; }
-  .cal-month-grid { grid-auto-rows: minmax(3.6rem, auto); }
+  .cal-month-head { flex: none; }
+  .cal-month-grid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; grid-auto-rows: minmax(3.6rem, 1fr); }
   .cal-month-head span { padding-inline: 0.25rem; text-align: center; }
   .cal-more-word { display: none; }
   .cal-month-cell { padding: 0.2rem; align-items: center; }
@@ -7725,7 +7740,7 @@ img.ov-shape { object-fit: fill; }
   .cal-chip { width: auto; padding: 2px; }
   .cal-chip .cal-item-title, .cal-chip .cal-item-head, .cal-chip-when, .cal-chip .cal-count { display: none; }
   .cal-more { justify-content: center; padding: 0; font-size: var(--text-xs); }
-  .cal-agenda { --lead-w: 4rem; }
+  .cal-agenda { --lead-w: 4rem; gap: 14px; }
   .cal-agenda-when { font-size: var(--text-sm); }
 }
 /* The reminders' tags and the picker that adds one, at one height. */

@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { EmptyState, Row, RowGroup, StatusPill, itemClass, SourceDot } from "@kos/kit";
-import type { State } from "@kos/shared";
-import { agendaEntries, clockOf, daysOf, dayWords, foldWords, isFold, itemsByDay, type AgendaEntry, type CalendarItem, type Day } from "@kos/shared/calendar";
+import { EmptyState, type HeldMenu, Row, RowGroup, StatusPill, itemClass, SourceDot } from "@kos/kit";
+import { slugWords, type State } from "@kos/shared";
+import { agendaEntries, clockOf, daysOf, dayWords, foldWords, isFold, itemsByDay, namesItsBlob, type AgendaEntry, type CalendarItem, type Day } from "@kos/shared/calendar";
 
 import { ItemTitle } from "./bits.js";
 import { itemLabel, kindWords, runError, runState, sourceWords, whenWords } from "./items.js";
@@ -20,6 +20,10 @@ import { repeatSummary } from "./repeat.js";
  * come a few at a time as the list nears its end, so a month of seventy
  * schedules is a few hundred nodes, not tens of thousands. A row is drawn
  * again only when what it shows changed.
+ *
+ * On a phone (`held`) a row says less: a blob's work is its name in words,
+ * how long rather than from when to when (its lead says when), and a day's
+ * head is short; a long press opens its menu.
  */
 
 /** Rows drawn before the list waits for the owner to near its end, and how many more each time. */
@@ -32,6 +36,7 @@ export function AgendaList({
   today,
   loading,
   onOpen,
+  held,
 }: {
   days: readonly Day[];
   items: readonly CalendarItem[];
@@ -39,6 +44,8 @@ export function AgendaList({
   today: Day;
   loading: boolean;
   onOpen: (item: CalendarItem) => void;
+  /** A phone: its rows' long press, by the item's id. */
+  held?: Pick<HeldMenu, "held" | "onHold">;
 }): ReactElement {
   const byDay = useMemo(() => itemsByDay(items, days, zone), [items, days, zone]);
   const shown = useMemo(() => days.filter((d) => (byDay.get(d)?.length ?? 0) > 0).map((day) => ({ day, count: byDay.get(day)!.length, entries: agendaEntries(byDay.get(day)!, day) })), [days, byDay]);
@@ -82,16 +89,18 @@ export function AgendaList({
     if (first) requestAnimationFrame(() => focusRow(list.current, first));
   }, []);
 
+  const holds = (entry: AgendaEntry): Pick<AgendaRowProps, "onHold" | "held"> => (held && entry.kind !== "more" ? { onHold: held.onHold, held: held.held === firstOf(entry).id } : held ? { held: false } : {});
+
   if (loading && shown.length === 0) return <EmptyState loading variant="inline" />;
   if (shown.length === 0) return <EmptyState variant="inline">Nothing on these days.</EmptyState>;
   return (
     <div ref={list} className="cal-agenda">
       {visible.map(({ day, count, entries }) => (
-        <RowGroup key={day} title={day === today ? `Today, ${dayWords(day)}` : dayWords(day, "long")} count={count} label={dayWords(day, "long")}>
+        <RowGroup key={day} title={day === today ? `Today, ${dayWords(day)}` : dayWords(day, held ? "short" : "long")} count={count} label={dayWords(day, "long")}>
           {entries.flatMap((entry) =>
             entry.kind === "more" && opened.has(entry.key)
-              ? entry.entries.map((e) => <AgendaRow key={e.key} entry={e} day={day} zone={zone} onOpen={press} onUnfold={unfold} />)
-              : [<AgendaRow key={entry.key} entry={entry} day={day} zone={zone} onOpen={press} onUnfold={unfold} />],
+              ? entry.entries.map((e) => <AgendaRow key={e.key} entry={e} day={day} zone={zone} onOpen={press} onUnfold={unfold} {...holds(e)} />)
+              : [<AgendaRow key={entry.key} entry={entry} day={day} zone={zone} onOpen={press} onUnfold={unfold} {...holds(entry)} />],
           )}
         </RowGroup>
       ))}
@@ -127,10 +136,16 @@ interface AgendaRowProps {
   zone: string;
   onOpen: (item: CalendarItem) => void;
   onUnfold: (key: string, first: string | undefined) => void;
+  /** On a phone, whether its menu is open; absent at a desk. */
+  held?: boolean;
+  onHold?: HeldMenu["onHold"];
 }
 
+/** The item a row stands for: a day's runs of one schedule are its first's. */
+const firstOf = (entry: Exclude<AgendaEntry, { kind: "more" }>): CalendarItem => (entry.kind === "item" ? entry.item : entry.items[0]!);
+
 /** One row of the list: an item, a schedule's runs that day, or the day's other runs folded. */
-const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold }: AgendaRowProps): ReactElement {
+const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold, held, onHold }: AgendaRowProps): ReactElement {
   if (entry.kind === "more") {
     const runs = entry.entries.reduce((n, e) => n + (e.kind === "runs" ? e.items.length : 1), 0);
     const words = `${runs} more ${runs === 1 ? "run" : "runs"}`;
@@ -147,7 +162,8 @@ const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold }
       />
     );
   }
-  const item = entry.kind === "item" ? entry.item : entry.items[0]!;
+  const item = firstOf(entry);
+  const phone = held !== undefined;
   const state = entry.kind === "item" ? runState(item) : worstState(entry.items);
   return (
     <Row
@@ -159,7 +175,7 @@ const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold }
       title={
         <>
           <span className="cal-agenda-title">
-            <ItemTitle item={item} />
+            {phone && item.blob ? (namesItsBlob(item) ? slugWords(item.blob) : item.title) : <ItemTitle item={item} />}
           </span>
           {/* The card's anchor: the whole row under the pointer, inside its button so a press is the row's and keyboard focus on the row opens it. */}
           <ItemHover item={item} zone={zone}>
@@ -167,8 +183,9 @@ const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold }
           </ItemHover>
         </>
       }
-      meta={entry.kind === "item" ? metaOf(item, zone) : runsMeta(entry.items, day, zone)}
+      meta={entry.kind === "item" ? metaOf(item, zone, phone) : runsMeta(entry.items, day, zone)}
       {...(state ? { status: <StatusPill state={state} /> } : {})}
+      {...(onHold ? { onHold: (_: string, at: { x: number; y: number }) => onHold(item.id, at), held: held ?? false } : {})}
       onOpen={() => onOpen(item)}
     />
   );
@@ -176,7 +193,7 @@ const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold }
 
 /** A row is drawn again only when its entry holds other items (a poll that changed nothing keeps every item as it was). */
 function sameRow(a: AgendaRowProps, b: AgendaRowProps): boolean {
-  return a.day === b.day && a.zone === b.zone && a.onOpen === b.onOpen && a.onUnfold === b.onUnfold && sameEntry(a.entry, b.entry);
+  return a.day === b.day && a.zone === b.zone && a.onOpen === b.onOpen && a.onUnfold === b.onUnfold && a.held === b.held && sameEntry(a.entry, b.entry);
 }
 function sameEntry(a: AgendaEntry, b: AgendaEntry): boolean {
   if (a.kind !== b.kind || a.key !== b.key) return false;
@@ -223,21 +240,30 @@ function lasts(item: CalendarItem, zone: string): boolean {
   return end > start && (first !== last || clockOf(end, zone) !== clockOf(start, zone));
 }
 
+/** How long, in the fewest words: "30 min", "1 h", "1 h 30 min"; over more than a day its days are said. */
+function lengthWords(item: CalendarItem, zone: string): string {
+  const { first, last } = daysOf(item, zone);
+  const minutes = item.end ? Math.round((Date.parse(item.end) - Date.parse(item.start)) / 60_000) : 0;
+  if (item.allDay || first !== last || minutes < 1) return whenWords(item, zone);
+  const [h, m] = [Math.floor(minutes / 60), minutes % 60];
+  return [h && `${h} h`, m && `${m} min`].filter(Boolean).join(" ");
+}
+
 /** The line under the title: where it is from (its dot), how long, then a run's error, a task's list, an event's repeat and place. */
-function metaOf(item: CalendarItem, zone: string): ReactNode[] {
+function metaOf(item: CalendarItem, zone: string, phone: boolean): ReactNode[] {
   const from = (
     <span className="cal-agenda-from">
       <SourceDot source={item.source} color={item.color} />
       {sourceWords(item)}
     </span>
   );
-  const span = lasts(item, zone) ? whenWords(item, zone) : "";
+  const span = lasts(item, zone) ? (phone ? lengthWords(item, zone) : whenWords(item, zone)) : "";
   const words = isFold(item)
     ? [foldWords(item)]
     : item.source === "task"
       ? [kindWords(item), item.list ?? ""]
       : item.source === "cron"
-        ? [item.state === "scheduled" ? "Scheduled" : "", runError(item) ?? ""]
+        ? [item.state === "scheduled" ? "Scheduled" : "", phone && item.blob && !namesItsBlob(item) ? slugWords(item.blob) : "", runError(item) ?? ""]
         : [item.cancelled ? "Cancelled" : "", item.kind !== "event" ? kindWords(item) : "", item.recurrence ? repeatSummary(item.recurrence) : "", item.location ?? ""];
   return [from, span, ...words].filter((w) => w !== "");
 }
