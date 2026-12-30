@@ -174,7 +174,7 @@ export function DraftDrawer({ open, title, subtitle, lead, actions, changed, sav
   const acts = (
     <SheetFoot
       onCancel={() => leave()}
-      {...(held ? { held } : allows ? { note: allows } : {})}
+      {...(held ? { held } : allows ? { allows } : {})}
       primary={
         <button {...(allows ? { type: "button", onClick: save, onKeyDown: (e: KeyboardEvent) => void (e.repeat && e.preventDefault()) } : { type: "submit", form: formId, "aria-keyshortcuts": "Meta+Enter" })} className="btn btn--primary" disabled={saving || !ready || (!isNew && !dirty)}>
           {saving ? (isNew ? "Creating…" : "Saving…") : isNew ? "Create" : allows ? "Allow and save" : "Save"}

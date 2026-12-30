@@ -218,14 +218,18 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
         const sheet = ${SHEET}, was = window.fetch;
         const put = (el, words) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, words); el.dispatchEvent(new Event("input", { bubbles: true })); };
         const changed = () => !!sheet.querySelector("[data-changed]");
+        const drawn = () => new Promise((r) => setTimeout(r, 20));
         let body = "";
         window.fetch = async (at, init) => String(at) === "/api/secrets" && init?.method === "POST" ? ((body = init.body), new Response(JSON.stringify({ error: "Not now." }), { status: 400, headers: { "content-type": "application/json" } })) : was(at, init);
         put(${username}, "left-behind");
+        await drawn();
         const typed = changed();
         ${word("Login")}.click();
+        await drawn();
         const out = { typed, leaving: [...sheet.querySelectorAll("[data-leaving] input")].some((e) => e.value === "left-behind"), changed: changed() };
         put(sheet.querySelector(".secret-new input"), "Mill shop");
         put(sheet.querySelector("[name=password]"), "made-up-0001");
+        await drawn();
         ${word("Create")}.click();
         await new Promise((r) => setTimeout(r, 600));
         window.fetch = was;

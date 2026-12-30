@@ -13,6 +13,11 @@ describe("a sheet's foot", () => {
     expect(document.getElementById(create.getAttribute("aria-describedby")!)?.textContent).toBe("Give it a name first.");
   });
 
+  it("ties what a save allows to its button", () => {
+    render(<SheetFoot allows="Adds Run code" primary={<button type="button">Allow and save</button>} />);
+    expect(document.getElementById(screen.getByText("Allow and save").getAttribute("aria-describedby")!)!.textContent).toBe("Adds Run code");
+  });
+
   it("shows its note, and ties nothing, once nothing holds it", () => {
     render(<SheetFoot note="Goes to Workspace" primary={<button type="submit">Create</button>} />);
     expect(screen.getByText("Goes to Workspace")).toBeTruthy();
