@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { checkName, hexOfHsl, hueOfHex, NAME_MAX } from "@kos/shared";
-import { Field, lookOf, SheetFoot, toast } from "@kos/kit";
+import { Field, lookOf, toast } from "@kos/kit";
 
 import { fieldErrorOf, type Project } from "./api.js";
-import { useBackCloses } from "./backcloses.js";
 import { ColourChoice } from "./ColourPicker.js";
-import { Drawer } from "./Drawer.js";
-import { Modal } from "./Modal.js";
+import { DraftDrawer } from "./DraftDrawer.js";
 import { markLetter, markStyle } from "./ProjectMark.js";
 import { isCoarse } from "./touch.js";
 
@@ -95,9 +93,6 @@ export function ProjectEdit({ project, taken, onSave, onClose }: ProjectEditProp
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
-  /** Asked before a changed draft is left: what to do once it is discarded. */
-  const [leaving, setLeaving] = useState(false);
-  const [backArmed, setBackArmed] = useState(true);
   const mounted = useRef(true);
   useEffect(() => () => void (mounted.current = false), []);
   // Another project, or the sheet opened again: its own words, not the last draft's.
@@ -107,7 +102,6 @@ export function ProjectEdit({ project, taken, onSave, onClose }: ProjectEditProp
     setEdits({});
     setError(null);
     setRefused(null);
-    setLeaving(false);
   }, [slug]);
 
   const base = project && opened?.slug === project.slug ? opened : project;
@@ -115,7 +109,6 @@ export function ProjectEdit({ project, taken, onSave, onClose }: ProjectEditProp
   const touched = project && base ? touchedOf(base, edits) : [];
   const change = project && base ? changeOf(base, project, edits) : {};
   const elsewhere = project && base ? elsewhereOf(base, project, edits) : [];
-  const dirty = touched.length > 0;
   const writes = Object.keys(change).length > 0;
   // A name the owner did not touch is not theirs to fix: an old one past today's rules never holds another field's save.
   const check = project && draft && touched.includes("name") ? checkName(draft.name, { noun: "project", taken: taken.filter((n) => n !== project.name && n !== base?.name) }) : null;
@@ -137,60 +130,25 @@ export function ProjectEdit({ project, taken, onSave, onClose }: ProjectEditProp
       })
       .finally(() => mounted.current && setSaving(false));
   };
-  /** Every way out: a save on its way is waited for, a changed draft is asked about first. */
-  const leave = (): boolean => {
-    if (saving) return false;
-    if (dirty) setLeaving(true);
-    else onClose();
-    return true;
-  };
-  const latestLeave = useRef(leave);
-  latestLeave.current = leave;
-  const open = project !== null;
-  // Back shuts one layer: the question first, then the sheet (which asks, changed). One that shut nothing gives Back its entry again.
-  useBackCloses(open && !leaving && backArmed, () => {
-    if (latestLeave.current()) return;
-    setBackArmed(false);
-    setTimeout(() => setBackArmed(true), 0);
-  });
-  useBackCloses(leaving, () => setLeaving(false));
   const hue = project ? ((draft?.colour ? hueOfHex(draft.colour) : null) ?? lookOf(project.slug).hue) : 0;
 
   return (
-    <>
-    <Drawer
-      open={open}
+    <DraftDrawer
+      open={project !== null}
       title={project ? `Edit ${base?.name ?? project.name}` : ""}
-      onClose={leave}
-      backCloses={false}
-      footer={
-        <SheetFoot
-          onCancel={leave}
-          {...(check ? { held: draft?.name.trim() ? "Fix the name first." : "Give it a name first." } : {})}
-          primary={
-            <button type="submit" form={FORM_ID} className="btn btn--primary" disabled={saving || !writes || check !== null || refused !== null}>
-              {saving ? "Saving…" : "Save"}
-            </button>
-          }
-        />
-      }
+      changed={touched.map((part) => PART_WORDS[part])}
+      saving={saving}
+      ready={writes && check === null && refused === null}
+      {...(check ? { held: draft?.name.trim() ? "Fix the name first." : "Give it a name first." } : {})}
+      elsewhere={elsewhere.map((part) => PART_WORDS[part])}
+      error={error}
+      onSave={save}
+      onClose={onClose}
+      formId={FORM_ID}
+      formClass="rename-form project-edit"
     >
       {project && draft && (
-        <form
-          id={FORM_ID}
-          className="rename-form project-edit"
-          noValidate
-          {...(dirty ? { "data-changed": "" } : {})}
-          onSubmit={(e) => {
-            e.preventDefault();
-            save();
-          }}
-        >
-          {elsewhere.length > 0 && (
-            <p className="chatcfg-elsewhere project-edit-elsewhere" role="status">
-              Changed elsewhere: {elsewhere.map((part) => PART_WORDS[part]).join(", ")}. Save keeps yours.
-            </p>
-          )}
+        <>
           <Field label="Name" required {...(nameError ? { error: nameError } : {})} {...(draft.name.trim().length > NAME_MAX * 0.8 ? { meta: <span className="hint">{draft.name.trim().length} of {NAME_MAX} characters</span> } : {})}>
             <input
               className="kos-input"
@@ -236,36 +194,8 @@ export function ProjectEdit({ project, taken, onSave, onClose }: ProjectEditProp
               />
             </div>
           </Field>
-          {error && <p className="ops-alert ops-alert--err">{error}</p>}
-        </form>
+        </>
       )}
-    </Drawer>
-    <Modal
-      open={leaving}
-      title="Discard changes?"
-      size="sm"
-      onClose={() => setLeaving(false)}
-      footer={
-        <SheetFoot
-          onCancel={() => setLeaving(false)}
-          cancelLabel="Keep editing"
-          primary={
-            <button
-              type="button"
-              className="btn btn--danger"
-              onClick={() => {
-                setLeaving(false);
-                onClose();
-              }}
-            >
-              Discard changes
-            </button>
-          }
-        />
-      }
-    >
-      <p className="chatcfg-leave">{touched.map((part) => PART_WORDS[part]).join(", ")}</p>
-    </Modal>
-    </>
+    </DraftDrawer>
   );
 }

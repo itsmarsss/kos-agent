@@ -22,7 +22,7 @@ const ASKED = `(() => {
 const ENTRY = `
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
-import { LazyMotion, domMax } from "motion/react";
+import { LazyMotion, domMax, MotionConfig } from "motion/react";
 import { clearToasts, Row, toast } from "@kos/kit";
 import { App } from "./App.js";
 import { startHistory } from "./navhistory.js";
@@ -53,7 +53,7 @@ window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { constructor() { window.SOCKET = this; } close() {} addEventListener() {} send() {} tell(said) { this.onmessage?.({ data: JSON.stringify(said) }); } };
 startHistory();
 keepScroll();
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "user" }, h(App))));
 // A row that opens and does not choose, as a blob's own chats are: its lead is words, not a control.
 window.mountRow = () => {
   window.rowOpened = 0;

@@ -455,12 +455,21 @@ export function facts(): PageFacts {
   return { ...measured, hiddenFocusable: toldHidden(found.hidden), shellHiddenFocusable: toldHidden(found.shellHidden) };
 }
 
+/** What is still read: how many reads are on their way, and the kit's places for what they bring. Not aria-busy, which a chat is through a whole turn, nor a folder's place: the made-up host has no list for some folders, and theirs stands. */
+export function reading(): string {
+  const reads = (window as { READING?: number }).READING;
+  const places = [...document.querySelectorAll("main .skeleton:not(.finder-reading *), [role='dialog'] .skeleton:not(.finder-reading *)")].map((e) => e.parentElement?.closest("[class]")?.className);
+  return [...(reads ? [`${reads} reads`] : []), ...new Set(places)].join(", ");
+}
+
 /**
  * What settles when the page has: the same twice running means its reads
  * are drawn and nothing is still moving into place (how much there is, and
- * where a sample of it stands).
+ * where a sample of it stands). Nothing while a part is still read.
  */
 export function signature(): string {
+  // A place kept for what is still read stands as still as the page does.
+  if (reading()) return "";
   const every = [...document.body.querySelectorAll("main *, [role='dialog'] *")];
   const step = Math.max(1, Math.floor(every.length / 60));
   let where = 0;

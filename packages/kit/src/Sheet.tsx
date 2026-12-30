@@ -11,15 +11,28 @@ import { IconButton } from "./kit.js";
  * destroys sits apart at the far left, so it is never the button under the
  * hand that reached for Save.
  */
-export function SheetHead({ title, subtitle, onClose, id }: { title: ReactNode; subtitle?: ReactNode; onClose: () => void; id?: string }): ReactElement {
+export interface SheetHeadProps {
+  title: ReactNode;
+  subtitle?: ReactNode;
+  /** The thing's own mark before its title: a blob's face. */
+  lead?: ReactNode;
+  /** Beside the ×: its ⋯. */
+  actions?: ReactNode;
+  onClose: () => void;
+  id?: string;
+}
+
+export function SheetHead({ title, subtitle, lead, actions, onClose, id }: SheetHeadProps): ReactElement {
   return (
     <header className="sheet-head">
+      {lead && <span className="sheet-lead">{lead}</span>}
       <div className="sheet-titles">
         <h2 className="sheet-title" id={id}>
           {title}
         </h2>
         {subtitle && <p className="sheet-sub">{subtitle}</p>}
       </div>
+      {actions}
       <IconButton label="Close" onClick={onClose}>
         <CloseIcon title="" />
       </IconButton>

@@ -11,6 +11,7 @@ import { Modal } from "./Modal.js";
 import { MODELS_HREF } from "./chatmodel.js";
 import { hrefFor } from "./routes.js";
 import { familiesOf, scopeAdds, scopeWords, ToolPicker, useTools } from "./ToolPicker.js";
+import { useHoldsPage } from "./holdspage.js";
 import { goTo } from "./navhistory.js";
 
 /**
@@ -202,6 +203,16 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
     else then();
     return true;
   };
+  /** Told to discard: where it goes next asks nothing more. */
+  const told = useRef(false);
+  useHoldsPage(open, (go) => {
+    if (told.current || (!dirty && !saving)) return false;
+    leave(() => {
+      shut();
+      go();
+    });
+    return true;
+  });
   const latestLeave = useRef(leave);
   latestLeave.current = leave;
   // Back shuts one layer: the question first, then the sheet (which asks, changed). One that shut nothing gives Back its entry again.
@@ -431,7 +442,15 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
             onCancel={() => setLeaving(null)}
             cancelLabel="Keep editing"
             primary={
-              <button type="button" className="btn btn--danger" onClick={() => leaving?.()}>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => {
+                  told.current = true;
+                  leaving?.();
+                  told.current = false;
+                }}
+              >
                 Discard changes
               </button>
             }

@@ -89,6 +89,10 @@ the dashboard and measures from inside the page. The pages are split over
 `phonescan1` to `phonescan3.chrome.test.ts` (`PARTS` in `pages.ts`), so CI's
 Chrome shards share them; they run when those shards do.
 
+A page is measured once it has settled: no read on its way, no place kept
+for one (`.skeleton`), and the same twice running. One that never does fails
+the scan and names what it still reads.
+
 Each check has a file, `baseline/<check>.json`: page, to its violations.
 There is one baseline, made by the Chrome and the fonts of CI's Linux runner,
 and it is judged there alone. A scan on a Mac is for looking.

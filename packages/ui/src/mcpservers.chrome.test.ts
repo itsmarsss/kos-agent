@@ -110,6 +110,25 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await press(words);
     await raw("Input.insertText", { text });
   };
+  /** Opens the sheet's Tools row, on `n` tools. */
+  const openTools = async (n: number, what = "its sheet"): Promise<void> => {
+    const row = `document.querySelector('.drawer [data-value-row="tools"] > button')`;
+    await until(`!!${row}`, what);
+    expect(await value(`document.querySelector(".mcp-tools")`), "shut until pressed").toBe(null);
+    await value(`${row}.click()`);
+    await until(`document.querySelector(".mcp-tools")?.children.length === ${n}`, "its tools");
+    await pause(600);
+  };
+  const WORDS = ["Off", "Asks", "Safe"];
+  /** Sets one tool by its list, or all of them by the chips over them. */
+  const set = async (tool: string, word: number): Promise<void> => {
+    if (tool === "All") return value(`document.querySelector('.mcp-all [aria-label="All"]').children[${word}].click()`);
+    await value(`document.querySelector('.mcp-tools .sel-button[aria-label=${JSON.stringify(tool)}]').click()`);
+    const option = `[...document.querySelectorAll(".kos-leaves:not([data-leaving]) .sel-menu [role=option]")].find((o) => o.textContent === ${JSON.stringify(WORDS[word])})`;
+    await until(`!!${option}`, `${WORDS[word]} to choose`);
+    await value(`${option}.click()`);
+    await until(`!document.querySelector(".sel-menu")`, "the list shut");
+  };
   const sent = (url: string): Promise<Record<string, unknown>[]> => value(`window.sent.filter((s) => s.url === ${JSON.stringify(url)}).map((s) => s.body)`);
   const wide = (): Promise<number> => value(`Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll(".drawer-body")].map((e) => e.scrollWidth > e.clientWidth ? 9999 : 0))`);
   const shot = async (name: string): Promise<void> => {
@@ -174,21 +193,20 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await shot("retry");
     await press("More for files");
     await press("Token and tools");
-    await until(`document.querySelector(".mcp-tools")?.children.length === 2`, "its sheet");
-    const chosen = `[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.querySelector(".kos-mono").textContent + (l.querySelector(".tag") ? " " + l.querySelector(".tag").textContent : "") + ": " + l.querySelector("[aria-pressed=true]").textContent)`;
+    await openTools(2);
+    const chosen = `[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.querySelector(".kos-mono").textContent + (l.querySelector(".tag") ? " " + l.querySelector(".tag").textContent : "") + ": " + l.querySelector(".sel-value").textContent)`;
     expect(await value(chosen)).toEqual(["read_file: Safe", "search_files Changed: Asks"]);
-    // The server's own words: plain text, two lines at most, never a link.
+    // The server's own words: plain text, one line until pressed, never a link.
     expect(await value(`document.querySelectorAll(".mcp-tools a").length`)).toBe(0);
     expect(await value(`document.querySelector(".mcp-tools").textContent.includes("<a href=")`)).toBe(true);
-    expect(await value(`Math.max(...[...document.querySelectorAll(".mcp-tool-about")].map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))))`)).toBe(2);
-    await pause(400);
+    expect(await value(`Math.max(...[...document.querySelectorAll(".mcp-tool-about")].map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))))`)).toBe(1);
     await shot("changed");
-    await value(`document.querySelector('[aria-label="All"]').children[1].click()`);
+    await set("All", 1);
     expect(await value(chosen)).toEqual(["read_file: Asks", "search_files: Asks"]);
-    await value(`document.querySelector('.mcp-tools [aria-label="search_files"]').lastElementChild.click()`);
+    await set("search_files", 2);
     await press("Save");
     await until(`window.sent.some((s) => s.url === "/api/mcp/change")`, "the save");
-    expect(await sent("/api/mcp/change")).toEqual([{ name: "files", untrusted: false, tools: { read_file: "risky", search_files: "safe" }, allAsk: true, header: "Authorization" }]);
+    expect(await sent("/api/mcp/change")).toEqual([{ name: "files", tools: { read_file: "risky", search_files: "safe" }, allAsk: true }]);
   }, 60_000);
 
   it.each([380, 1280])("at %i, says which tool is new and which off one is not listed now", async (width) => {
@@ -198,9 +216,8 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await until(`document.body.textContent.includes("Serving 2 tools · 1 off · 1 new")`, "the row's words");
     await press("More for tasks");
     await press("Token and tools");
-    await until(`document.querySelector(".mcp-tools")?.children.length === 3`, "its sheet");
-    await pause(400);
-    expect(await value(`[...document.querySelectorAll(".mcp-tools > li")].map((l) => [l.querySelector(".kos-mono").textContent, l.querySelector(".tag")?.textContent ?? "", l.querySelector("[aria-pressed=true]").textContent].join("|"))`)).toEqual(["list_tasks||Safe", "task_remove|New|Asks", "delete_task|Not listed now|Off"]);
+    await openTools(3);
+    expect(await value(`[...document.querySelectorAll(".mcp-tools > li")].map((l) => [l.querySelector(".kos-mono").textContent, l.querySelector(".tag")?.textContent ?? "", l.querySelector(".sel-value").textContent].join("|"))`)).toEqual(["list_tasks||Safe", "task_remove|New|Asks", "delete_task|Not listed now|Off"]);
     expect(await wide()).toBeLessThanOrEqual(width);
     await shot(`tools-new-${width}`);
   }, 60_000);
@@ -212,18 +229,15 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await raw("Page.navigate", { url: `${base}/?many=${width}` });
     await press("More for tracker");
     await press("Token and tools");
-    await until(`document.querySelector(".mcp-tools")?.children.length === 19`, "its sheet");
-    await pause(400);
-    const set = (tool: string, word: number): Promise<void> => value(`void document.querySelector('.mcp-sheet [aria-label=${JSON.stringify(tool)}]').children[${word}].click()`);
-    const standing = (word: string): Promise<number> => value(`[...document.querySelectorAll(".mcp-tools [aria-pressed=true]")].filter((b) => b.textContent === ${JSON.stringify(word)}).length`);
+    await openTools(19);
+    const standing = (word: string): Promise<number> => value(`[...document.querySelectorAll(".mcp-tools .sel-value")].filter((b) => b.textContent === ${JSON.stringify(word)}).length`);
     expect(await standing("Asks")).toBe(19);
     await set("All", 0);
     expect(await standing("Off")).toBe(19);
     for (const tool of ["list_issues", "get_issue", "search_issues"]) await set(tool, 2);
     for (const tool of ["create_issue", "add_comment", "get_project", "invite_member_to_the_whole_organization"]) await set(tool, 1);
     expect([await standing("Off"), await standing("Asks"), await standing("Safe")]).toEqual([12, 4, 3]);
-    // One column for each word, the head's over the tools'.
-    expect(await value(`[0, 1, 2].map((i) => new Set([...document.querySelectorAll(".mcp-sheet .sheet-group .chips")].map((c) => Math.round(c.children[i].getBoundingClientRect().left))).size)`)).toEqual([1, 1, 1]);
+    expect(await value(`new Set([...document.querySelectorAll(".mcp-tools .sel-value")].map((c) => Math.round(c.getBoundingClientRect().left))).size`), "one column").toBe(1);
     expect(await wide()).toBeLessThanOrEqual(width);
     if (phone) expect(await value<number>(`Math.min(...[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(44);
     await shot(`tools-19-${width}-top`);
@@ -244,13 +258,10 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await raw("Page.navigate", { url: `${base}/?full=${width}` });
     await press("More for index");
     await press("Token and tools");
-    await until(`!!document.querySelector(".mcp-tools")`, "its sheet");
-    await pause(400);
+    await value(`document.querySelector('.drawer [data-value-row="tools"] > button').click()`);
+    await until(`!!document.querySelector(".mcp-tools")`, "its tools");
+    await pause(600);
     await shot(`full-${width}`);
-    // Clear of the head's words, which set every tool, and as high as a tool's row.
-    const [head, line, row] = await value<{ top: number; bottom: number; height: number }[]>(`[".mcp-sheet .sheet-group .chips", ".mcp-full", ".mcp-full + li"].map((s) => { const { top, bottom, height } = document.querySelector(s).getBoundingClientRect(); return { top, bottom, height }; })`);
-    expect(line!.top - head!.bottom).toBeGreaterThanOrEqual(12);
-    expect(Math.abs(line!.height - row!.height)).toBeLessThanOrEqual(4);
     await press("Start over");
     expect(await wide()).toBeLessThanOrEqual(width);
     await shot(`full-${width}-over`);
@@ -268,7 +279,9 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await until(`document.querySelector(".drawer")?.textContent.includes("Not connected: uv is not installed here")`, "its sheet, with the reason");
     // Still while it is pressed: it slides in.
     await pause(400);
-    await press("Cancel");
+    // Nothing was changed: there is no foot, and the × shuts it.
+    expect(await value(`document.querySelector(".drawer .sheet-foot")`)).toBe(null);
+    await press("Close");
     await until(`!document.querySelector(".drawer-backdrop")`, "the sheet's close");
     expect(await value(`[...document.querySelectorAll(".setting-row")].some((r) => r.textContent.includes("fetch") && r.textContent.includes("uv is not installed here"))`)).toBe(true);
     await shot("missing");
@@ -323,17 +336,15 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await raw("Input.insertText", { text: "a made up passphrase" });
     await press("Unlock");
     // Nothing more is pressed: the new server's sheet opens by itself, its tools there to mark.
-    await until(`document.querySelector(".mcp-tools")?.children.length === 3`, "the new server's sheet");
-    await pause(500);
+    await openTools(3, "the new server's sheet");
     const tries = await sent("/api/mcp/add");
     expect(tries).toHaveLength(3);
     expect(tries[2]).toEqual({ name: "mail", server: { url: "http://127.0.0.1:9000/mcp", untrusted: true }, token: TOKEN, header: "Authorization" });
     expect(await value(`document.documentElement.outerHTML.includes(${JSON.stringify(TOKEN)}) || [...document.querySelectorAll("input")].some((i) => i.value.includes(${JSON.stringify(TOKEN)}))`)).toBe(false);
 
     // Every tool asks until it is said to be safe.
-    expect(await value(`[...document.querySelectorAll(".mcp-tools [aria-pressed=true]")].map((b) => b.textContent)`)).toEqual(["Asks", "Asks", "Asks"]);
-    await value(`document.querySelector('.mcp-tools [aria-label="search_messages"]').lastElementChild.click()`);
-    await pause(150);
+    expect(await value(`[...document.querySelectorAll(".mcp-tools .sel-value")].map((b) => b.textContent)`)).toEqual(["Asks", "Asks", "Asks"]);
+    await set("search_messages", 2);
     const covered = `(() => { const r = document.querySelector(".drawer").getBoundingClientRect(); const bar = document.querySelector(".page-bar").getBoundingClientRect(); const over = (x, y) => !!document.elementFromPoint(x, y)?.closest(".drawer-backdrop"); return over(r.left + 40, r.top + 20) && over(bar.left + 20, bar.top + 20); })()`;
     expect(await value(covered), "the sheet and its dim lie over the page's bar").toBe(true);
     await shot(`${width}-sheet`);
@@ -341,7 +352,7 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     if (phone) expect(await value<number>(`Math.min(...[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(44);
     await press("Save");
     await until(`!document.querySelector(".drawer-backdrop")`, "the sheet's close");
-    expect(await sent("/api/mcp/change")).toEqual([{ name: "mail", untrusted: true, tools: { search_messages: "safe" }, header: "Authorization" }]);
+    expect(await sent("/api/mcp/change")).toEqual([{ name: "mail", tools: { search_messages: "safe" } }]);
 
     await press("More for mail");
     await press("Remove…");

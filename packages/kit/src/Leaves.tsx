@@ -15,15 +15,16 @@ import { openerOf, restoreFocus } from "./useFocusTrap.js";
  * The focus goes back to what opened it first, as `inert` would only drop
  * it; `back={false}` for a menu, which gives it to its own anchor, or leaves
  * it where the choice put it. `here` is for what holds its own last content
- * and has no `AnimatePresence` (a list's pane).
+ * and has no `AnimatePresence` (a list's pane). `part` is for a part of what
+ * is open already (a sheet's row, its foot), which is no layer of its own.
  */
-export function Leaves({ children, back = true, here: told }: { children: ReactNode; back?: boolean; here?: boolean }): ReactElement {
+export function Leaves({ children, back = true, here: told, part = false }: { children: ReactNode; back?: boolean; here?: boolean; part?: boolean }): ReactElement {
   const present = useIsPresent();
   const here = told ?? present;
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   // Over all that is open; on its way out it keeps its place.
-  useRaise(box, here, true);
+  useRaise(box, here && !part, !part);
   // Opened again before it had gone: let go before what is in it asks for the focus, which its own layout effects do ahead of this one's.
   useInsertionEffect(() => {
     if (here) box.current?.removeAttribute("inert");
@@ -31,7 +32,7 @@ export function Leaves({ children, back = true, here: told }: { children: ReactN
   useLayoutEffect(() => {
     const el = box.current!;
     // It comes and fades, or goes: the strip at the top with it.
-    followTop(el);
+    if (!part) followTop(el);
     if (here) {
       opener.current = openerOf(el);
       return;

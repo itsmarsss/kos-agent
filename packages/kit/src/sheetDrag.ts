@@ -71,7 +71,8 @@ const REFUSED_MS = 300;
  * `markChanged`). A choice of how to look outside a form (Quick Look's
  * File or Raw, a period, a status saved as it is picked) is no draft and
  * leaves the pull alone. A draft kept another way marks itself
- * `data-changed`. What dims the
+ * `data-changed`; a form whose close asks before a change is lost
+ * (`data-asks`) takes the pull as it takes its ×. What dims the
  * page under it (`dim`) lightens as it goes down.
  */
 export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => HTMLElement | null, win: Window = window): () => void {
@@ -82,7 +83,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
   let pulled = 0;
   let stopped = false;
   let typed = false;
-  const changed = (): boolean => typed || sheet.querySelector("[data-changed]") !== null;
+  const keeps = (): boolean => sheet.querySelector("[data-asks]") === null && (typed || sheet.querySelector("[data-changed]") !== null);
   const still = (): boolean => typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const down = (e: TouchEvent): void => {
@@ -125,7 +126,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
     from = null;
     pulling = false;
     if (!was) return;
-    if (!changed() && shutsOnRelease(pulled, speed, sheet.offsetHeight)) {
+    if (!keeps() && shutsOnRelease(pulled, speed, sheet.offsetHeight)) {
       onShut();
       // A sheet whose close was refused (still held here a moment on) goes back; one on its way out is left to go from where the finger let it.
       win.setTimeout(() => {

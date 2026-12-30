@@ -661,14 +661,21 @@ since is refused rather than written back over it.
   newest 2,000 runs a press and saying so ("Search older"). `#/history?run=<id>`
   opens one run, as a fix chat's link to its run does.
 - **Schedules**: the jobs, grouped by project, each with its last outcome,
-  what it has cost and when it runs next. A row opens the editor: name, when (as choices: daily, weekdays, the days you pick, every so many hours or minutes, a day of the month; the cron line itself is there to edit for anything else),
-  what it does (Ask KOS with a prompt and a model class, or fixed tool
-  calls), Check first (a promoted script that runs before each run, which starts
-  KOS only when it has news; the row then says "Checked 11:59 AM, last news
-  Dec 9", and a run with none "Nothing new"), Run now, Pause, Delete, and what its runs have cost: tokens over
-  its life and per run, money where the model is priced under Settings,
-  and the last run on its own. A job that runs a script says no model
-  turn, which is the saving over one that thinks. The built-in backup has no actions to edit.
+  what it has cost and when it runs next. A row opens its sheet, as rows
+  ([design.md](design.md), Rows first): Last run (why it failed under it;
+  opened, the runs before it, what they cost, and Open its chat), What to do
+  (Ask KOS with a prompt, or Fixed steps), When (as choices: daily, weekdays,
+  the days you pick, every so many hours or minutes, a day of the month; the
+  cron line itself is there to edit for anything else), Model, and, under More
+  until they are set, Check first (a promoted script that runs before each run,
+  which starts KOS only when it has news; the row then says "Checked 11:59 AM,
+  last news Dec 9", and a run with none "Nothing new"), Project and Fixed post.
+  Pause and Run now are in its foot until something is changed, then Cancel and
+  Save. One Save sends the schedule, its check and its fixed post, each by its
+  own call: one refused keeps its row as it was typed and says why, the rest
+  saved. Its ⋯ has Rename, Open its chat, Copy its hook address (where the host
+  takes [hooks](channels.md#hooks)), Clear saved permissions and Delete, which
+  asks. KOS's own are read, not changed, and a blob's is named by its blob.
   A new job can start from a template: **Morning brief** (weekdays at
   7:30: today's calendar, mail that needs an answer, what KOS has planned,
   sent to you with notify), **Weekly review** (Mondays at 8), **Watch a

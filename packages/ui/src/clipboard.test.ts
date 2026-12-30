@@ -22,6 +22,7 @@ const COPIES: Record<string, string> = {
   "ui/src/finder/ops.ts": "a file's path",
   "ui/src/kit.tsx": "a command to run in Terminal",
   "ui/src/Lightbox.tsx": "a step's picture",
+  "ui/src/ScheduleSheet.tsx": "a schedule's hook address, which is its name: the hook secret is not in it",
   "ui/src/settings/General.tsx": "the owner's id, which names them on every channel",
   "ui/src/settings/ScreenCard.tsx": "what the device measures of its screen, and its user agent",
 };

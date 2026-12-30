@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, chromeDriver, needsChrome, startHost, type Driver, type Host } from "./harness.js";
+import { DESKTOP, HOME } from "./pages.js";
 import type { PageFacts } from "./probe.js";
+import { measure } from "./scan.js";
 
 /** What the probe says of words a phone hides, on markup of its own in a real Chrome. */
 
@@ -37,6 +39,13 @@ describe.skipIf(!CHROME)("the probe, in a real Chrome", () => {
     expect(texts.filter((t) => t.named).map((t) => t.text)).toEqual(["Behind an icon", "Behind a link's icon"]);
     expect(texts).toHaveLength(7);
   }, 30_000);
+
+  it("waits out a page's loading, however long the same it looks", async () => {
+    const seen = async (base: string): Promise<string[]> => (await measure(driver, base, [HOME], DESKTOP))[HOME]!.texts.filter((t) => t.region === "page" && !t.hidden).map((t) => t.text).sort();
+    const soon = await seen(host.base);
+    expect(soon).toContain("Map");
+    expect(await seen(`${host.base}/late`)).toEqual(soon);
+  }, 60_000);
 
   it("tells what slides in from what its reads lay out again as they land", async () => {
     // Each answer to the press: three reads 150 ms apart, a transition, a script's own steps.

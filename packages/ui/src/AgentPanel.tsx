@@ -2,12 +2,11 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { Card, ChatFlags, Face, Facts, lookOf, moodOf, NotFound, PaneHead, Row, RowGroup, StatusChip, StatusPill, Tag, When, type StatusTone } from "@kos/kit";
 import { momentWords } from "@kos/shared";
 
-import { AgentEditor, titleOf } from "./AgentEditor.js";
+import { BlobSheet, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type Conversation, type CronJob } from "./api.js";
-import { lastRunFact, ReachTags, useRunNow } from "./blobparts.js";
+import { deleteAsks, lastRunFact, ReachTags, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, lastRunOf, nowLine } from "./blobstate.js";
 import { scheduleWords } from "./schedule.js";
-import { Drawer } from "./Drawer.js";
 import { ConfirmButton } from "./kit.js";
 import { panelFrame, usePanelSheet } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
@@ -129,11 +128,22 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
   const title = titleOf(name);
 
   const runNow = (): void => runBlob(name);
-  const remove = (): void => {
-    void run(async () => {
+  /** Deletes it, and says whether it went: refused, its page stays. */
+  const destroy = async (): Promise<boolean> => {
+    setBusy(true);
+    try {
       await api.deleteAgent(name);
-    }, `Deleted ${title}; its thread stays as a chat`).then(onRemoved);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+    onChanged();
+    onNotice(`Deleted ${title}; its thread stays as a chat`);
+    return true;
   };
+  const remove = (): void => void destroy().then((gone) => gone && onRemoved());
 
   // The bar's verbs call the latest of these, so telling the page again is only for what it draws.
   const verbs = useRef({ runNow, remove, edit: () => setEditing(true) });
@@ -186,6 +196,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
 
   const paused = Boolean(agent.job && !agent.job.enabled);
   const hue = lookOf(agent.name, agent.face ?? {}).hue;
+  const flip = (): void => void run(() => api.setCronEnabled(agent.job!.id, paused).then(() => undefined), paused ? "Resumed" : "Paused");
 
   return (
     <aside className={frame} {...panelFrame(hidden, modal)} aria-label={`${title}, the blob`} style={{ "--blob-h": String(hue) } as CSSProperties}>
@@ -221,7 +232,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
             />
             {/* Run now is the bar's, over the thread it runs in. */}
             <div className="agent-acts">
-              <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void run(() => api.setCronEnabled(agent.job!.id, paused).then(() => undefined), paused ? "Resumed" : "Paused")}>
+              <button type="button" className="btn btn--sm" disabled={busy} onClick={flip}>
                 {paused ? "Resume" : "Pause"}
               </button>
             </div>
@@ -264,23 +275,34 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
 
       {/* Delete is also in the bar's ⋯, so it is never only past the fold. */}
       <footer className="agent-foot">
-        <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={remove} />
+        <ConfirmButton label="Delete" confirmLabel="Delete for good" text={deleteAsks(title)} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={remove} />
       </footer>
 
-      <Drawer open={editing} title={`Edit ${title}`} wide onClose={() => setEditing(false)}>
-        {editing && (
-          <AgentEditor
-            initial={agent}
-            onSaved={(saved) => {
+      <BlobSheet
+        agent={editing ? agent : null}
+        actions={() => [
+          { label: "Run now", act: runNow, disabled: busy || running },
+          ...(agent.job ? [{ label: paused ? "Resume" : "Pause", act: flip, disabled: busy }] : []),
+          {
+            label: "Delete",
+            danger: true,
+            disabled: busy || running,
+            confirm: { text: deleteAsks(title), yes: "Delete for good" },
+            act: destroy,
+            gone: () => {
               setEditing(false);
-              setAgent(saved);
-              onChanged();
-              onNotice(`Saved ${titleOf(saved.name)}.`);
-            }}
-            onCancel={() => setEditing(false)}
-          />
-        )}
-      </Drawer>
+              onRemoved();
+            },
+          },
+        ]}
+        onSaved={(saved) => {
+          setEditing(false);
+          setAgent(saved);
+          onChanged();
+          onNotice(`Saved ${titleOf(saved.name)}.`);
+        }}
+        onClose={() => setEditing(false)}
+      />
     </aside>
   );
 }
