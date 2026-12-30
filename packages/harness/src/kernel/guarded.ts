@@ -141,6 +141,8 @@ export interface GuardedToolsDeps extends AfterCallDeps {
   halted?: () => boolean;
   /** Told when Auto lets a call run, so the turn's answer can say it went ahead under Auto. */
   onAutoRan?: () => void;
+  /** A call is about to be made, whatever becomes of it. */
+  onCall?: () => void;
   /**
    * What the call would act on puts it beyond Auto, read only once Auto
    * would otherwise cover it: a browser step on a checkout page, which its
@@ -569,6 +571,7 @@ export class GuardedTools implements ToolBox {
     };
     const unrun: ToolExecution = { content: STOPPED_UNRUN, isError: true, fate: "not run" };
     if (signal?.aborted) return known(unrun);
+    this.deps.onCall?.();
     const { runId } = this.deps;
     const started: CallState = { ran: false };
     const calling = runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started);

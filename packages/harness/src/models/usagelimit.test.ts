@@ -1,7 +1,35 @@
 import { describe, expect, it } from "vitest";
 
 import { modelUnreachable } from "./unreachable.js";
-import { usageLimit } from "./usagelimit.js";
+import { accountLimit, usageLimit } from "./usagelimit.js";
+
+describe("when an account's usage limit is over", () => {
+  const now = Date.parse("2026-12-01T15:30:00Z");
+  const until = (error: string, at = now): string | undefined => {
+    const limit = accountLimit(error, at, "America/Toronto");
+    return limit?.until === undefined ? undefined : new Date(limit.until).toISOString();
+  };
+
+  it("is the time the engine names, in the zone it names", () => {
+    expect(until("You've hit your session limit · resets 3pm (America/Toronto)")).toBe("2026-12-01T20:00:00.000Z");
+    expect(until("You've hit your session limit · resets 6:30pm (UTC)")).toBe("2026-12-01T18:30:00.000Z");
+    expect(until("You've hit your session limit · resets 2am")).toBe("2026-12-02T07:00:00.000Z");
+    expect(until("You've hit your weekly limit · resets Dec 8, 2pm")).toBe("2026-12-08T19:00:00.000Z");
+    expect(until("You've hit your weekly limit · resets Jan 2, 12am", Date.parse("2026-12-30T12:00:00Z"))).toBe("2027-01-02T05:00:00.000Z");
+  });
+
+  it("is an hour on for a time just past, as the limit lifts late", () => {
+    for (const error of ["You've hit your session limit · resets 10:15am", "You've hit your weekly limit · resets Dec 1, 10:29am"]) expect(until(error)).toBe("2026-12-01T16:30:00.000Z");
+  });
+
+  it("is not known for one with no time, one past, or one not read", () => {
+    for (const error of ["You've hit your weekly limit", "You've hit your weekly limit · resets soon", "You've hit your weekly limit · resets Dec 1, 9am"]) expect(accountLimit(error, now, "America/Toronto"), error).toEqual({});
+  });
+
+  it("is none for one model's limit, what is left to pay with, or another error", () => {
+    for (const error of ["You've hit your Opus limit · resets 3pm", "You're out of usage credits", "529 Overloaded"]) expect(accountLimit(error, now, "America/Toronto"), error).toBeNull();
+  });
+});
 
 describe("a usage limit in an engine's error", () => {
   it("is which one and when it resets, in the owner's zone or with the engine's", () => {

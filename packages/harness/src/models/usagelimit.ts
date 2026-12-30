@@ -1,3 +1,5 @@
+import { addDays, dateAt, instantOf, isZone } from "../calendar/zone.js";
+
 /** An account's usage limit, as the engine's error words it. */
 export interface UsageLimit {
   /** Which one: "Weekly", "5-hour", a model's name. */
@@ -32,4 +34,34 @@ export function usageLimit(error: string, timezone?: string): UsageLimit | undef
 function resetIn(rest: string, timezone: string | undefined): Pick<UsageLimit, "resets"> {
   const [, at, zone] = RESETS.exec(rest) ?? [];
   return at ? { resets: zone && zone !== timezone ? `${at} (${zone})` : at } : {};
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** "3pm", "10:30am", "Dec 8, 2pm", "Dec 8, 2pm (UTC)". */
+const RESET_AT = /^(?:([a-z]{3})[a-z]* (\d{1,2}),? (?:at )?)?(1[0-2]|0?[1-9])(?::([0-5]\d))? ?([ap])m(?: \(([^)]+)\))?$/i;
+const HOUR_MS = 3_600_000;
+/** A date this far back is next year's. */
+const YEAR_TURN_MS = 180 * 24 * HOUR_MS;
+
+/**
+ * The usage limit of the whole account an error says was reached, and when
+ * it is over where that can be read: null for any other error, and for a
+ * limit another model may not have. A time just past is an hour from now, as
+ * the limit lifts late.
+ */
+export function accountLimit(error: string, now: number, timezone: string): { until?: number } | null {
+  const limit = usageLimit(error, timezone);
+  if (!limit?.everything) return null;
+  const [, month, day, hour, minute, half, named] = RESET_AT.exec(limit.resets ?? "") ?? [];
+  const zone = named ?? timezone;
+  const months = MONTHS.indexOf(month?.toLowerCase() ?? "") + 1;
+  if (!hour || !isZone(zone) || (month && !months)) return {};
+  const time = { hour: (Number(hour) % 12) + (half!.toLowerCase() === "p" ? 12 : 0), minute: Number(minute ?? 0) };
+  const today = dateAt(now, zone);
+  let until = instantOf({ ...(month ? { year: today.year, month: months, day: Number(day) } : today), ...time }, zone);
+  if (month && now - until > YEAR_TURN_MS) until = instantOf({ year: today.year + 1, month: months, day: Number(day), ...time }, zone);
+  // A clock time well past is tomorrow's.
+  if (!month && now - until >= HOUR_MS) until = instantOf({ ...addDays(today, 1), ...time }, zone);
+  if (until > now) return { until };
+  return now - until < HOUR_MS ? { until: now + HOUR_MS } : {};
 }

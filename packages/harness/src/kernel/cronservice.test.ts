@@ -12,6 +12,32 @@ import { ranIn } from "./caller.js";
 import { CronService, type CronServiceDeps } from "./cronservice.js";
 
 describe("CronService", () => {
+  it("says in Runs what a schedule waits for, only for the whole account's limit met by its own time", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-01T03:00:00Z") });
+    try {
+      const runs = new RunsLog(ws.db);
+      const waiting: boolean[] = [];
+      runResult = async () => ({ ran: true, type: "self_prompt", finalText: "", steps: { total: 0, failed: 0 }, unreachable: "limit" }) as unknown as CronExecResult;
+      const svc = service({ runs, limit: (said) => (said === "limit" ? { until: Date.parse("2026-12-01T14:00:00Z") } : null), unreachable: (_j, _d, n) => waiting.push(n) });
+      const j = job("brief", { type: "self_prompt", prompt: "hi", schedule: "1 3 * * *" });
+      svc.start();
+      const rows = (): (string | null)[] => runs.finishedFor("cron", String(j.id), 5).map((r) => r.error);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(rows()).toEqual(["Waiting for the usage limit, 2:00 PM"]);
+      expect(waiting).toEqual([true]);
+      // Run now that meets it too is the owner's to see, and owes nothing more.
+      await svc.fire(j.id);
+      expect(rows()).toEqual(["Usage limit reached", "Waiting for the usage limit, 2:00 PM"]);
+      // Paused: it waits for nothing now.
+      crons.setEnabled(j.id, false);
+      svc.reload();
+      expect(rows()).toEqual(["Usage limit reached", "Usage limit reached"]);
+      svc.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   let root: string;
   let ws: Workspace;
   let crons: CronStore;
@@ -32,6 +58,7 @@ describe("CronService", () => {
         start: (kind, ref) => { log.push(`start:${kind}:${ref}`); return 7; },
         finish: (id, status, error) => { log.push(`finish:${id}:${status}:${error ?? ""}`); },
         finishedFor: () => [],
+        reword: (id, error) => { log.push(`reword:${id}:${error}`); },
       },
       health: { failing: () => failing, forget: (key) => { log.push(`forget:${key}`); } },
       report: (key, label, ok, error) => { log.push(`report:${key}:${label}:${ok ? "ok" : "fail"}:${error ?? ""}`); },

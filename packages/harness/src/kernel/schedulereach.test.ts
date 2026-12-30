@@ -19,6 +19,8 @@ vi.mock("../chat/sdkchat.js", async (original) => ({
 }));
 
 const { Kernel } = await import("./kernel.js");
+const { SDK_PROVIDER } = await import("../chat/sdkname.js");
+const { shapeOf } = await import("../cron/store.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 const { ROOT_TABLES_NOTE } = await import("./reach.js");
 const { primarySessionId } = await import("./session.js");
@@ -67,6 +69,29 @@ describe.each(["api", "sdk"] as const)("a schedule's run, on the %s engine", (en
   });
 
   const job = (over: object = {}) => kernel.crons.create({ name: "digest", schedule: "0 3 * * *", type: "self_prompt", prompt: "how is the bakery", enabled: true, ...over });
+  it("is owed for a usage limit until a call on the account goes through, no other provider's", () => {
+    const made = job();
+    const { id } = made;
+    kernel.crons.setOwed(id, { slot: Date.now(), limit: { notBefore: 0, shape: shapeOf(made) } });
+    kernel.startCron();
+    const call = (provider: string): void => kernel.spend.record({ conversationId: null, task: "reasoning", provider, model: "m", inputTokens: 1, outputTokens: 1 });
+    call("elsewhere");
+    expect(kernel.crons.owed(id)!.limit.until).toBeUndefined();
+    call(SDK_PROVIDER);
+    expect(kernel.crons.owed(id)!.limit.until).toBeTypeOf("number");
+  });
+
+  it("is owed no longer once a run makes its first call, which a restart then does not make again", async () => {
+    const made = job();
+    kernel.crons.setOwed(made.id, { slot: Date.now(), limit: { until: Date.now() + 3_600_000, notBefore: 0, shape: shapeOf(made) } });
+    kernel.startCron();
+    await kernel.fireCron(made.id);
+    expect(kernel.crons.owed(made.id)).toBeDefined();
+    calls = [{ name: "files.list", input: {} }];
+    await kernel.fireCron(made.id);
+    expect(kernel.crons.owed(made.id)).toBeUndefined();
+  });
+
   const run = async (over: object = {}) => {
     const made = job(over);
     await kernel.fireCron(made.id);
