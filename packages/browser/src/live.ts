@@ -1079,6 +1079,7 @@ export class BrowserLive {
         for (const [tab, s] of this.sessions) {
           if (s !== sessionId) continue;
           this.sessions.delete(tab);
+          this.attaching.delete(tab);
           this.forgetFrames(tab);
           this.pages.delete(tab);
         }
@@ -1231,8 +1232,12 @@ export class BrowserLive {
   private async sessionFor(tab: string): Promise<string> {
     const known = this.sessions.get(tab);
     if (known) return known;
-    let attaching = this.attaching.get(tab);
-    if (!attaching) this.attaching.set(tab, (attaching = this.attachTab(tab).finally(() => this.attaching.delete(tab))));
+    const under = this.attaching.get(tab);
+    if (under) return under;
+    const attaching = this.attachTab(tab).finally(() => {
+      if (this.attaching.get(tab) === attaching) this.attaching.delete(tab);
+    });
+    this.attaching.set(tab, attaching);
     return attaching;
   }
 
@@ -1241,10 +1246,11 @@ export class BrowserLive {
     const result = await this.cdp.send("Target.attachToTarget", { targetId: tab, flatten: true });
     const sessionId = String(result["sessionId"] ?? "");
     if (!sessionId) throw new Error("Chrome gave no session for the tab");
-    // Attached as it opened, meanwhile: that session is the tab's.
+    // Chrome says so of every session first (tabAttached), which takes one: this, or one attached as the tab opened.
     const known = this.sessions.get(tab);
     if (known) {
-      this.letGoOf(sessionId);
+      if (known !== sessionId) this.letGoOf(sessionId);
+      await this.asking.get(known);
       return known;
     }
     this.sessions.set(tab, sessionId);

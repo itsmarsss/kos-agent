@@ -350,7 +350,8 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     const went = await fillOn(t, `${base}/swlogin`).then(() => "filled", (err: { code?: string }) => err.code);
     await new Promise((r) => setTimeout(r, 300));
     expect({ went, stolen }).toEqual({ went: "scripted", stolen: [] });
-    // What the owner has there stays, and a page of no saved secret is opened there as ever.
+    // What the owner has there stays, and a page of no saved secret is opened there as ever. Their word is no secret of KOS's: the window goes first.
+    for (const id of live.tabsOf("holds")) if (id !== live.tabOf("holds")) await live.closeTab(id);
     await peek(t, "document.getElementById('pw').value = 'typed'; 1");
     const was = live.tabOf("holds")!;
     expect(await live.tabFor("holds", [`${otherBase}/next`])).toBe(was);
