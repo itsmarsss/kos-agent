@@ -488,7 +488,8 @@ Red is a failure, amber waits on you, and the rest have no colour. On
 Discord the title is the message, so a lock screen shows it, and the facts
 are the card. A text message gets the title, a line a fact and the link. A
 notice no surface took is left in the main chat the same way, the outside
-words in it quoted from KOS's log and the chat marked as having read them.
+words in it quoted from KOS's log and the chat marked as having read them,
+so it may ask more.
 
 Text from outside in a notice (a schedule's name, an error, a file's name)
 has its secrets masked and is cut, and each surface shows its characters as
@@ -501,8 +502,10 @@ A usage limit is the model not there to answer (`ops/reach.ts`), told in its
 own words: a scheduled run that ends on the subscription engine's sentence
 for one (`models/usagelimit.ts`) tells which it is and when it resets, once
 each time, and "Usage limit over" follows, silently, when a run gets through.
-A limit on one model is told and ends silently, as the others still answer.
-No schedule is held for a limit: each run tries.
+What was told is kept, so a restart tells none again. A limit on one model is
+told without an end, as the others still answer; one with no reset time is
+told again only after a call on that model went through. No schedule is held
+for a limit: each run tries.
 
 ## Where a message goes
 
