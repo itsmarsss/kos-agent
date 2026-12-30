@@ -107,7 +107,11 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await pause(250);
   };
   /** Opens a server's menu: its ⋯ at a desk, its whole row on a phone. */
-  const pressMenu = async (name: string): Promise<void> => press((await value<number>("innerWidth")) <= 640 ? `${name}: actions` : `More for ${name}`);
+  const pressMenu = async (name: string): Promise<void> => {
+    const [desk, phone] = [`More for ${name}`, `${name}: actions`];
+    await until(`!!(${find(desk)} ?? ${find(phone)})`, `${name}'s menu`);
+    await press((await value<boolean>(`!!${find(phone)}`)) ? phone : desk);
+  };
   const type = async (words: string, text: string): Promise<void> => {
     await press(words);
     await raw("Input.insertText", { text });
