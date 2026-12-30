@@ -40,8 +40,12 @@ const CONFIGURE = `async (then, way) => {
   await wait(600);
   const body = document.querySelector(".draft-drawer .drawer-body");
   const foot = body.getBoundingClientRect().bottom;
-  const cut = [...body.querySelectorAll('button, [role="switch"]')].map((e) => e.getBoundingClientRect()).find((r) => r.top - 6 < foot && r.bottom + 6 > foot);
-  if (cut) body.scrollTop += way > 0 ? cut.bottom + 8 - foot : cut.top - 8 - foot;
+  for (let i = 0; i < 6; i++) {
+    const cut = [...body.querySelectorAll('button, [role="switch"]')].filter((e) => !e.closest("[inert]")).map((e) => e.getBoundingClientRect()).map((r) => ({ y: (r.top + r.bottom) / 2, half: Math.max(22, r.height / 2) })).find((r) => r.y - r.half < foot && r.y + r.half > foot);
+    if (!cut) break;
+    body.scrollTop += cut.y + way * (cut.half + 2) - foot;
+    await wait(100);
+  }
 }`;
 
 /**

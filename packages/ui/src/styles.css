@@ -3123,7 +3123,7 @@ li:hover .chats-more,
   z-index: var(--over, 60);
   display: grid;
   place-items: center;
-  padding: 1rem;
+  padding: max(1rem, var(--safe-top, 0px)) 1rem max(1rem, var(--safe-bottom, 0px));
   pointer-events: none;
 }
 
@@ -4627,9 +4627,8 @@ a.health {
 @media (max-width: 640px) {
   .draft-drawer .sheet-foot { flex-wrap: wrap; }
   .draft-drawer .sheet-foot-note:not(:empty) { flex-basis: 100%; }
-}
-@media (max-width: 360px) {
-  .draft-drawer .sheet-foot > .btn { padding-inline: 0.6rem; }
+  /* Narrower only where the text is large for the window: 320 still has both on the row. */
+  .draft-drawer .sheet-foot > .btn { padding-inline: clamp(6px, 100vw - 17rem, 0.75rem); }
 }
 .foot-swap { display: grid; }
 .foot-swap > .kos-leaves > * { grid-area: 1 / 1; }

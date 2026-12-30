@@ -595,6 +595,8 @@ button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-h
 .value-row.is-open > .value-row-head > .value-row-chevron > svg { rotate: 90deg; }
 .value-row-editor { overflow: hidden; margin-inline: -4px; padding-inline: 4px; }
 .value-row-body { display: flex; flex-direction: column; gap: 0.75rem; padding: 2px 0 18px; }
+/* A finger's box round a pill at its top is not cut by the editor's. */
+@media (pointer: coarse) { .value-row-body { padding-top: 6px; } }
 .value-row-body textarea.kos-input { width: 100%; box-sizing: border-box; resize: vertical; }
 /* Its value is the control, which fills its column to the row's edges and draws no box there. */
 .value-row--control > .value-row-head { grid-template-columns: 6.4rem minmax(0, 1fr); align-items: start; padding: 0; }

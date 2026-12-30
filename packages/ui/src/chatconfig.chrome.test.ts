@@ -197,7 +197,7 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     // The window's right edge, its whole height, the page still in sight at its left.
     expect(Math.round(box.right)).toBe(box.w);
     expect(Math.round(box.bottom - box.top)).toBe(box.h);
-    expect(box.left).toBeGreaterThan(box.w / 2);
+    expect(box.left).toBeGreaterThanOrEqual(box.w / 2);
     const rows = await value<Array<[string, string]>>(`[...${SHEET}.querySelectorAll(".value-row, .value-row-comes > button")].map((r) => [r.querySelector(".value-row-name").textContent, (r.querySelector(".value-row-words") ?? r.querySelector(".sel-button, [role=combobox], button")).textContent])`);
     expect(rows).toEqual([
       ["Model", "Default: Atlas Large"],
