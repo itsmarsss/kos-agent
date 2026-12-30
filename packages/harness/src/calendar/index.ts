@@ -37,7 +37,7 @@ export interface CalendarHost {
   /** A tasks list changed outside its tools (a task dragged on the calendar). */
   touchList: (slug: string) => void;
   /** Post to the owner alone, never through the calling turn's place (reminders.ts). */
-  send: (post: ReminderPost) => Promise<void>;
+  send: (post: ReminderPost, again: boolean) => Promise<void>;
   halted: () => boolean;
   report: (message: string) => void;
 }
