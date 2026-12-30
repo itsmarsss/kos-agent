@@ -1,4 +1,6 @@
 import type { Db } from "../store/db.js";
+import { BACKUP_JOB } from "./backup.js";
+import { type KosNotice, notice, type NoticePlace, places } from "./notice.js";
 import { FAILED_RUNS } from "./runs.js";
 
 /**
@@ -56,7 +58,8 @@ CREATE TABLE IF NOT EXISTS health_pings (
 export interface HealthNotice {
   kind: "failing" | "recovered";
   key: string;
-  text: string;
+  /** What the owner is told. */
+  said: KosNotice;
   /**
    * Consecutive failures at the point this was raised. Callers that act on a
    * failure rather than just report it need to know whether this is the first
@@ -114,12 +117,20 @@ function short(error: string | null): string | null {
 /** How long it has been broken, in words the owner can act on. */
 function howLong(ms: number): string {
   const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return "just now";
+  if (minutes < 1) return "a minute";
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.round(minutes / 60);
   if (hours < 48) return `${hours}h`;
   return `${Math.round(hours / 24)}d`;
 }
+
+const failedTimes = (streak: number, ms: number): string => (streak === 1 ? "Once" : `${streak} times in ${howLong(ms)}`);
+
+/** A job by the name the owner knows it by: KOS's own backup has none of theirs. */
+const nameOf = (label: string): string => (label === BACKUP_JOB ? "Backup" : label);
+
+/** Where the owner sees to it: a job's schedule, else the Inbox, which lists what fails. */
+const placeOf = (key: string, label: string): NoticePlace => (key.startsWith("cron:") ? places.schedule(label) : places.inbox());
 
 export class HealthMonitor {
   constructor(
@@ -159,9 +170,11 @@ export class HealthMonitor {
         streak: previous.streak,
         ping: false,
         standing: false,
-        text: `${label} is working again, after ${previous.streak} failed ${
-          previous.streak === 1 ? "run" : "runs"
-        } over ${howLong(at - previous.since)}.`,
+        said: notice({
+          title: { name: nameOf(label), after: " works again" },
+          facts: [{ name: "Failed", value: failedTimes(previous.streak, at - previous.since) }],
+          open: placeOf(key, label),
+        }),
       };
     }
 
@@ -198,16 +211,17 @@ export class HealthMonitor {
     if (!speak) return null;
 
     const age = at - since;
-    const context =
-      streak === 1
-        ? ""
-        : ` It has now failed ${streak} times over ${howLong(age)}.`;
     return {
       kind: "failing",
       key,
       streak,
       ...this.pings(key, at, message ?? ""),
-      text: `${label} failed: ${message ?? "no error given"}.${context}`,
+      said: notice({
+        title: { name: nameOf(label), after: " failed" },
+        tone: "failed",
+        facts: [...(streak > 1 ? [{ name: "Failed", value: failedTimes(streak, age) }] : []), { name: "Error", value: error?.trim() || "None given", long: true, outside: true }],
+        open: placeOf(key, label),
+      }),
     };
   }
 

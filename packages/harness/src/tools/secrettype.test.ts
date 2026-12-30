@@ -17,6 +17,7 @@ import { Vault } from "../secrets/vault.js";
 import { Workspace } from "../store/workspace.js";
 import { createSecretsModule } from "./secrets.js";
 import { isKosOrigin, registerSecretType, type MacFocus, type MacSecretParams } from "./secrettype.js";
+import { linesOf } from "../ops/notice.fixture.js";
 
 /**
  * secrets.type over a real vault and the guarded path, with a stand-in Mac
@@ -70,7 +71,7 @@ describe("secrets.type", () => {
         registerSecretType(ctx, {
           vault: () => secrets.attached(),
           uses,
-          tellOwner: (text) => void told.push(text),
+          tellOwner: (said) => void told.push(linesOf(said).join("\n")),
           ownHosts: () => ["0.0.0.0:4317", "kos.example.ts.net"],
           mac: {
             session: () => mac.session,
@@ -167,7 +168,7 @@ describe("secrets.type", () => {
     expect(mac.typed).toHaveLength(0);
     expect(usesOf(login)).toEqual(["refused:no_session", `refused:origin ${SAFARI.bundle}`, `refused:field ${SAFARI.bundle}`, `refused:field ${SAFARI.bundle}`, "refused:app com.apple.Notes"]);
     // Three refusals in a turn tell the owner, once.
-    expect(told).toEqual([expect.stringMatching(/refused GitHub .* 3 times in one turn on the Mac/)]);
+    expect(told).toEqual([expect.stringMatching(/^Secret refused 3 times\nSecret: GitHub .*\nOn: A Mac\nLast: /)]);
   });
 
   it("never types for a guest, and an unattended turn only where the owner said always", async () => {
@@ -309,7 +310,7 @@ describe("secrets.type", () => {
     expect(done.content).toMatch(/Typed only part of it: Typed 3 of 18 characters/);
     expect(done.content).not.toContain(PASSWORD);
     expect(uses.list(login)[0]?.outcome).toBe("partial");
-    expect(told).toEqual([expect.stringMatching(/KOS typed only part of GitHub .* into Safari on Studio MacBook: Typed 3 of 18/)]);
+    expect(told).toEqual([expect.stringMatching(/^Secret only partly typed\nSecret: GitHub .*\nIn: Safari on Studio MacBook\nNeeds: The field cleared\nError: Typed 3 of 18/)]);
   });
 
   it("says when the field did not grow by what was typed", async () => {
@@ -346,6 +347,6 @@ describe("secrets.type", () => {
     const running = guarded().execute("secrets.type", typePassword());
     await decide(true);
     expect((await running).content).toMatch(/did not finish in time, and part of it may be in the field/);
-    expect(told).toEqual([expect.stringMatching(/did not finish in time/)]);
+    expect(told).toEqual([expect.stringMatching(/^Secret may be half typed\n/)]);
   });
 });

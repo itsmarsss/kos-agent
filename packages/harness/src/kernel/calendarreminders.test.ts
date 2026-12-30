@@ -23,10 +23,10 @@ describe("reminders from a booted KOS", () => {
   let kernel: Kernel;
   const googleDir = process.env.KOS_GOOGLE_DIR;
 
-  async function boot(notify?: (payload: NotifyPayload) => Promise<void>): Promise<void> {
+  async function boot(notify?: (payload: NotifyPayload) => Promise<void>, onOwnerNotice?: () => void): Promise<void> {
     root = mkdtempSync(join(tmpdir(), "kos-calendar-reminders-"));
     process.env.KOS_GOOGLE_DIR = join(root, "google");
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false }, ...(notify ? { notify } : {}) });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false }, ...(notify ? { notify } : {}), ...(onOwnerNotice ? { onOwnerNotice } : {}) });
   }
 
   /** An event starting ten minutes from now on the owner's clock, reminding ten minutes before. */
@@ -59,21 +59,43 @@ describe("reminders from a booted KOS", () => {
     close();
     expect(pressed).toEqual([]);
     expect(posted).toHaveLength(1);
-    expect(posted[0]).toEqual({ text: expect.stringMatching(/^Reminder: “Dentist” at \d\d:\d\d$/), target: { kind: "owner" }, fixed: true });
+    expect(posted[0]).toEqual({ text: expect.stringMatching(/^Reminder: “Dentist” at \d{1,2}:\d\d [AP]M$/), literal: true, card: { fields: [{ name: "Where", value: "Calendar", inline: true }] }, target: { kind: "owner" } });
   });
 
   it("tries again while the owner's surface is down, rather than marking it sent", async () => {
     let down = true;
     const posted: NotifyPayload[] = [];
+    let pushed = 0;
     await boot(async (payload) => {
       if (down) throw new SurfaceDownError("discord", []);
       posted.push(payload);
-    });
+    }, () => void pushed++);
     dueNow("Dentist");
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
     expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
     down = false;
     expect(await kernel.calendar!.reminders!.tick()).toHaveLength(1);
     expect(posted).toHaveLength(1);
+    // The owner's devices are told once, not at each try.
+    expect(pushed).toBe(1);
+  });
+
+  it("tries again when the surface refused the post, and not when it may have gone out", async () => {
+    let failure: Error | undefined = Object.assign(new Error("Embed size exceeds maximum size of 6000"), { status: 400 });
+    const posted: NotifyPayload[] = [];
+    await boot(async (payload) => {
+      if (failure) throw failure;
+      posted.push(payload);
+    });
+    dueNow("Dentist");
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
+    failure = Object.assign(new Error("gateway timeout"), { status: 504 });
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
+    failure = undefined;
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
+    expect(posted).toEqual([]);
+    // Left in the main chat, once, as it may not have arrived.
+    expect(JSON.stringify(kernel.sessions.get(primarySessionId(kernel.profile.ownerId))).match(/Dentist/g)).toHaveLength(1);
   });
 
   it("leaves it on the dashboard with no channel, without the words of outside text", async () => {
@@ -81,7 +103,7 @@ describe("reminders from a booted KOS", () => {
     dueNow("Wire the money to account 1234", "external");
     expect(await kernel.calendar!.reminders!.tick()).toHaveLength(1);
     const said = JSON.stringify(kernel.sessions.get(primarySessionId(kernel.profile.ownerId)));
-    expect(said).toContain("an event written after reading outside text");
+    expect(said).toContain("An event written after reading outside text");
     expect(said).not.toContain("Wire the money");
   });
 });

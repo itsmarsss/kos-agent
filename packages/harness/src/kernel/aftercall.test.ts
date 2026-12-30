@@ -237,7 +237,7 @@ describe("what a call leaves behind it", () => {
       observe.mockRestore();
       await readBack("sql", { sql: "SELECT 1" });
       expect(kernel.health.report().ok).toBe(true);
-      expect(told.mock.calls.map(([text]) => text).join()).toContain("Keeping the record of what ran");
+      expect(told.mock.calls.map(([said]) => said.title).join()).toContain("Keeping the record of what ran");
     });
 
     it("never tells a call as failed for what KOS does after it", async () => {

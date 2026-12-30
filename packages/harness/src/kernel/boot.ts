@@ -54,7 +54,9 @@ import { createMcpModule, readMcpConfig, TOOL_OFF } from "../tools/mcp.js";
 import { removeSharedCache } from "../tools/mcpfolder.js";
 import { clearStrayServers, McpGate, tellServersWalled } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
-import { Connections, serverName } from "../connections/manager.js";
+import { Connections, KEPT, serverName } from "../connections/manager.js";
+import { ConnectionNews } from "../connections/news.js";
+import { few, type KosNotice, notice, places } from "../ops/notice.js";
 import { createMicrosoftProvider } from "../connections/microsoft.js";
 import { createConnectionsModule } from "../connections/module.js";
 import { createCalendar, ReminderNotSent } from "../calendar/index.js";
@@ -104,7 +106,7 @@ import { ensureDefaultImproveCron } from "../improve/job.js";
 import { createImproveModule } from "../tools/improve.js";
 import { createCronModule } from "../tools/cron.js";
 import { filesModule } from "../tools/files.js";
-import { createNotifyModule, noticeText, SurfaceDownError, type NotifyPayload } from "../tools/notify.js";
+import { createNotifyModule, noticeText, refusedSend, SurfaceDownError, type NotifyPayload } from "../tools/notify.js";
 import { sqlModule } from "../tools/sql.js";
 import { createBuildsModule } from "../tools/builds.js";
 import { sitesModule } from "../tools/sites.js";
@@ -324,7 +326,13 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     current: (id) => daemons.get(id),
     // A daemon that has given up is news: it was running unattended, and
     // nobody is looking at a log they do not know to open.
-    onCrash: (_daemon, reason) => kernelRef?.caretaker.tell(reason),
+    onCrash: (_daemon, said) => kernelRef?.caretaker.tell(said),
+  });
+  const connectionNews = new ConnectionNews({
+    accounts: () => connections.list(),
+    provider: (id) => connections.providerOf(connections.resolve(id)).name,
+    tell: (said, how) => kernelRef?.caretaker.tell(said, how),
+    kept: { read: () => settings.get(CONNECTIONS_STOPPED_KEY), write: (stopped) => settings.set(CONNECTIONS_STOPPED_KEY, stopped) },
   });
   const adopted = adoptPinsOnce(workspace, settings, daemons, audit);
   const spend = new SpendStore(workspace.db);
@@ -468,7 +476,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
            * message for a channel or another person has no such place.
            */
           if (!(err instanceof SurfaceDownError) || kind !== "owner") throw err;
-          kernelRef?.caretaker.record(noticeText(payload));
+          kernelRef?.caretaker.keep(noticeText(payload));
           return `${err.surface} is not connected right now, so this was left in the primary chat on the dashboard instead.`;
         }
       }
@@ -486,8 +494,9 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           `no ${surface ?? "messaging"} surface is connected here, so that message has nowhere to go.`,
         );
       }
-      kernelRef?.caretaker.record(noticeText(payload));
+      kernelRef?.caretaker.keep(noticeText(payload));
     },
+    tellOwner: (said) => kernelRef?.caretaker.tell(said),
   };
 
   /*
@@ -513,7 +522,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           const account = connections.registry().accounts.find((a) => a.id === id);
           return account ? connections.providerOf(account).signedOut(text) : false;
         },
-        lapsed: (id, lapsed) => connections.lapse(id, lapsed),
+        lapsed: (id, lapsed) => connections.lapse(id, lapsed, "calendar"),
       },
       jobs: () => crons.list(),
       upcoming: (id, count) => kernelRef?.cronNextRuns(id, count) ?? [],
@@ -526,27 +535,29 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       tableTrust: (table) => (kernelRef?.tableFromOutside(table) ?? true ? "external" : "owner"),
       touchList: (slug) => manifest.touchProject(slug),
       /*
-       * A fixed post to the owner's own DM: no model wrote it, so nothing of
-       * KOS's own rewriting and nobody pinged. Never through services.notify,
+       * A notice to the owner's own DM, sent from here so that a surface that
+       * is down is heard of. Never through services.notify,
        * which answers into whatever press or turn is calling; a reminder
        * fires on a timer beside them. With no channel at all it is left on the
        * dashboard without outside text; with one that is down it is tried
        * again.
        */
-      send: async (post) => {
-        options.onOwnerNotice?.({ text: post.dashboard, kind: "reminder", ...(post.external ? { outside: true } : {}) });
-        if (!options.notify) {
-          kernelRef?.caretaker.record(post.dashboard);
-          return;
-        }
+      send: async (post, again) => {
+        if (!kernelRef) throw new ReminderNotSent("KOS is still starting");
+        // The owner's devices are told once, however often the post is tried.
+        if (!again) options.onOwnerNotice?.({ text: post.kept.title, kind: "reminder", ...(post.kept.open ? { open: post.kept.open.route } : {}), ...(post.external ? { outside: true } : {}) });
+        if (!options.notify) return kernelRef.caretaker.record(post.kept);
         try {
-          await options.notify({ text: post.text, target: { kind: "owner" }, fixed: true, ...(post.external ? { noPreviews: true } : {}) });
+          await options.notify({ ...kernelRef.caretaker.message(post.said), target: { kind: "owner" } });
         } catch (err) {
-          if (err instanceof SurfaceDownError) throw new ReminderNotSent(err.message);
+          if (err instanceof SurfaceDownError || refusedSend(err)) throw new ReminderNotSent(err.message);
+          // It may have gone out, or in part, so it is not sent again: left in the main chat too.
+          kernelRef.caretaker.record(post.kept);
           throw err;
         }
       },
-      halted: () => killSwitch.halted,
+      // Nothing is due to anyone until KOS is up: a reminder first tried then would tell no device.
+      halted: () => killSwitch.halted || !kernelRef,
       report: (message) => console.warn(`[calendar] ${message}`),
     });
   } catch (err) {
@@ -678,7 +689,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         fill: (fills, then) => (kernelRef ? kernelRef.fillSecretsHere(fills, then) : Promise.reject(new Error("not booted"))),
       },
       onDecided: (listener) => approvals.onDecided(listener),
-      tellOwner: (text) => void services.notify?.({ text, target: { kind: "owner" } }).catch(() => undefined),
+      tellOwner: (said) => services.tellOwner?.(said),
       codes: secrets.codes,
     }),
     createBuildsModule({
@@ -711,15 +722,15 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       // A build outlives the turn that started it, so its ending is news
       // rather than part of the conversation: shown where a command's
       // answer is shown, and told to the owner wherever they are.
-      onFinished: (summary, conversationId) => {
+      onFinished: ({ note, said }, conversationId) => {
         if (conversationId) {
           kernelRef?.progress.emit({
             kind: "note",
             conversationId,
-            text: summary,
+            text: note,
           });
         }
-        kernelRef?.caretaker.tell(summary);
+        kernelRef?.caretaker.tell(said);
       },
       frame: (phase) => {
         const conversationId = kernelRef?.callerConversationId;
@@ -1061,6 +1072,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     features,
     ...(options.notify ? { notify: options.notify } : {}),
     ...(options.onOwnerNotice ? { onOwnerNotice: options.onOwnerNotice } : {}),
+    ...(options.dashboardUrl ? { dashboardUrl: options.dashboardUrl } : {}),
     ...(options.onApprovalRequested
       ? { onApprovalRequested: options.onApprovalRequested }
       : {}),
@@ -1070,6 +1082,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     ...(options.undoFree ? { undoFree: options.undoFree } : {}),
   });
   if (adopted) kernelRef.caretaker.tell(adopted);
+  watchConnections(connections, connectionNews);
   // A chat deleted anywhere (the dashboard, chats.delete) is announced, so
   // the thread that stood for it on Discord goes with it.
   const kernel = kernelRef;
@@ -1114,17 +1127,45 @@ export function carryPromotions(kernel: Pick<Kernel, "workspace" | "audit" | "su
   }
 }
 
+/** The accounts known to have stopped working, so each is told once. */
+const CONNECTIONS_STOPPED_KEY = "connectionsStopped";
+/** How long an account must stand as it does before the owner hears of it: a sign-in being written again is not one gone. */
+const CONNECTIONS_SETTLE_MS = 5_000;
+
+/** Tell of accounts as how they stand changes; one whose server had said its sign-in lapsed still has, until it reads again. */
+function watchConnections(connections: Connections, news: ConnectionNews): void {
+  const connected = new Set(connections.list().filter((a) => a.status === "connected").map((a) => a.id));
+  for (const id of Object.keys(news.stopped())) if (connected.has(id)) connections.lapse(id, true, KEPT);
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  const look = (): void => {
+    if (connections.closed || connections.problem()) return;
+    news.look();
+  };
+  const settle = (): void => {
+    clearTimeout(settling);
+    settling = setTimeout(look, CONNECTIONS_SETTLE_MS);
+    settling.unref();
+  };
+  connections.watch(() => {
+    // A sign-in begun and failed before the accounts settle was the owner's all the same.
+    news.noteSigningIn();
+    settle();
+  });
+  // One that stopped while KOS was off.
+  settle();
+}
+
 /** Set once the first boot that keeps pins has adopted what was on before them. */
 const PINS_ADOPTED_KEY = "pinsAdopted";
 
 /**
  * Trust on first use, once: the modules switched on and the daemons approved
  * before their code was pinned are pinned as they are now, each audited, so
- * an upgrade turns nothing off. What was adopted comes back as one line for
+ * an upgrade turns nothing off. What was adopted comes back as a notice for
  * the owner; later boots adopt nothing, so a row without a pin made since
  * waits for its yes.
  */
-function adoptPinsOnce(workspace: Workspace, settings: SettingsStore, daemons: DaemonStore, audit: AuditLog): string | undefined {
+function adoptPinsOnce(workspace: Workspace, settings: SettingsStore, daemons: DaemonStore, audit: AuditLog): KosNotice | undefined {
   if (settings.get<boolean>(PINS_ADOPTED_KEY)) return undefined;
   const modules = adoptUnpinned(workspace, parseModuleSettings(settings.get(MODULES_KEY)));
   if (modules.adopted.length) settings.set(MODULES_KEY, modules.settings);
@@ -1139,5 +1180,5 @@ function adoptPinsOnce(workspace: Workspace, settings: SettingsStore, daemons: D
   const names = [...modules.adopted.map((m) => `module ${m}`), ...kept.map((d) => `daemon ${d.project}/${d.name}`)];
   for (const name of names) audit.record({ tool: "kos.pin", args: { adopted: name }, result: "pinned as it was at upgrade", isError: false });
   if (!names.length) return undefined;
-  return `KOS now pins the code you approve: ${names.join(", ")} kept running, pinned as they were at this upgrade. From now on a change to one stops it until you approve it again.`;
+  return notice({ title: "Approved code pinned", facts: [{ name: "Pinned", value: few(names, 6) }, { name: "On a change", value: "Asks you again" }], open: places.modules() });
 }

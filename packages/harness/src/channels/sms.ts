@@ -119,7 +119,14 @@ export class SmsAdapter implements ChannelAdapter {
   async send(_recipientId: string, msg: OutboundMessage): Promise<void> {
     const text = renderForText(msg, this.options.timezone);
     if (!text) return;
-    for (const part of chunkSms(text)) await this.deliver(part);
+    const [first, ...rest] = chunkSms(text);
+    await this.deliver(first!);
+    for (const part of rest) {
+      await this.deliver(part).catch((err: unknown) => {
+        // Refused after a part that went: not a message that surely was not sent, so it carries no status.
+        throw new Error(err instanceof Error ? err.message : String(err));
+      });
+    }
   }
 
   async requestApproval(_recipientId: string, req: ApprovalRequest): Promise<void> {
@@ -167,7 +174,7 @@ export class SmsAdapter implements ChannelAdapter {
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      throw new Error(`twilio: ${res.status} ${detail.slice(0, 200)}`);
+      throw Object.assign(new Error(`twilio: ${res.status} ${detail.slice(0, 200)}`), { status: res.status });
     }
   }
 }

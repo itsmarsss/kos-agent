@@ -698,6 +698,8 @@ Nine tabs in one flat rail, each opening with a strip of three facts; a tab
 that needs the owner shows a dot or a count beside its name. A search finds
 any row by a few letters (`settingsindex.ts`). Every old address
 (`#/settings/providers`, `#/settings/spend`, ...) lands on its new home.
+The updates card has an address of its own, `#/settings/system/updates`,
+which opens System at the card (`CARDS` in `settingsindex.ts`).
 
 - **General**: Needs you (sign-ins, the vault, a halt), You (name, time
   zone, owner id, standing rules), Appearance (theme, density for this

@@ -40,6 +40,7 @@ import { LiveStory, type StoryPayload, type StoryPost } from "./discordstory.js"
 import { BLOCK_COPY_PREFIX, BLOCK_SEND_PREFIX, EMBED_TOTAL_MAX, EMBEDS_MAX, ROWS_MAX, blockButtons, blockEmbed, copyReply, embedLength, linkFits, sendTool, splitBlocks } from "./discordblocks.js";
 import { approvalButtons, approvalCard, askSummary, parseApprovalCustomId, settledText, type ApprovalCard, type Decided } from "./askcard.js";
 import { noPreviews } from "./discordtext.js";
+import { codeSpan, discordLiteral, discordTitle } from "./literal.js";
 import type {
   ApprovalHandler,
   ApprovalRequest,
@@ -802,6 +803,8 @@ function taggedText(msg: OutboundMessage): string {
 export interface CardOptions {
   /** The blob speaking, for the stripe's colour and the author line. */
   from?: Sender;
+  /** The card's values are shown as they are (OutboundMessage.literal). */
+  literal?: boolean;
   /** Whether the author line is wanted: not when words above the card carry the name. */
   named?: boolean;
   /** Where references link to; without it they are tidied to their names. */
@@ -828,7 +831,13 @@ function drawnCard(msg: OutboundMessage): MessageCard | undefined {
   return rest;
 }
 
-export function buildCard(card: MessageCard, { from, named = true, dashboardUrl, timezone, labelOf }: CardOptions = {}): EmbedBuilder {
+/** Words cut to so many characters, whole ones. */
+function cutTo(text: string, max: number): string {
+  const points = Array.from(text);
+  return points.length <= max ? text : `${points.slice(0, max - 1).join("")}…`;
+}
+
+export function buildCard(card: MessageCard, { from, named = true, dashboardUrl, timezone, labelOf, literal }: CardOptions = {}): EmbedBuilder {
   const link = (text: string): string => linkMentions(withTimes(text, timezone), dashboardUrl, labelOf);
   const embed = new EmbedBuilder();
   if (from && named) embed.setAuthor({ name: from.name.slice(0, CARD_TITLE_MAX) });
@@ -840,11 +849,20 @@ export function buildCard(card: MessageCard, { from, named = true, dashboardUrl,
   if (card.footer) embed.setFooter({ text: plainMentions(card.footer).slice(0, CARD_TITLE_MAX) });
   if (card.imageUrl) embed.setImage(card.imageUrl);
   if (card.thumbnailUrl) embed.setThumbnail(card.thumbnailUrl);
-  const fields = (card.fields ?? []).slice(0, FIELDS_MAX).map((f) => ({
-    name: plainMentions(f.name).slice(0, FIELD_NAME_MAX) || "\u200b",
-    value: link(f.value).slice(0, FIELD_VALUE_MAX) || "\u200b",
-    ...(f.inline ? { inline: true } : {}),
-  }));
+  const drawn = (max: number): { name: string; value: string; inline?: boolean }[] =>
+    (card.fields ?? []).slice(0, FIELDS_MAX).map((f) => ({
+      name: plainMentions(f.name).slice(0, FIELD_NAME_MAX) || "\u200b",
+      value: (!literal ? link(f.value).slice(0, FIELD_VALUE_MAX) : f.code ? codeSpan(cutTo(f.value, max)) : discordLiteral(cutTo(f.value, max))) || "\u200b",
+      ...(f.inline ? { inline: true } : {}),
+    }));
+  let max = FIELD_VALUE_MAX;
+  let fields = drawn(max);
+  // Discord refuses a card past its limits, and escapes count: the longest words are cut until it fits.
+  const over = (): boolean => fields.some((f) => f.value.length > FIELD_VALUE_MAX) || fields.reduce((n, f) => n + f.name.length + f.value.length, 0) > EMBED_TOTAL_MAX;
+  while (literal && max > 1 && over()) {
+    max = Math.floor(max * 0.8);
+    fields = drawn(max);
+  }
   if (fields.length) embed.addFields(fields);
   return embed;
 }
@@ -3115,7 +3133,7 @@ export class DiscordAdapter implements ChannelAdapter {
     const offered = buildButtons(offers);
     const droppedOffers = offers.length - offered.reduce((n, r) => n + r.components.length, 0);
     const shown = drawnCard(msg);
-    const cardOf = (named: boolean): EmbedBuilder => buildCard(shown!, { from: msg.from, named, dashboardUrl: this.dashboardUrl, timezone: this.timezone, labelOf: this.labelOf });
+    const cardOf = (named: boolean): EmbedBuilder => buildCard(shown!, { from: msg.from, named, ...(msg.literal ? { literal: true } : {}), dashboardUrl: this.dashboardUrl, timezone: this.timezone, labelOf: this.labelOf });
     // KOS's own typed blocks are drawn as what they are, while the message
     // can hold them: Discord refuses a message whose embeds add up past its
     // total, or one with too many. The rest stay as their plain words.
@@ -3133,8 +3151,9 @@ export class DiscordAdapter implements ChannelAdapter {
       return true;
     };
     // The owner's words are shown as they wrote them; a fixed post as it was filled, its values escaped already.
-    const text = said && !this.isOwner(msg.from) && !msg.fixed ? splitBlocks(said, fits).words : said;
-    const chunks = text ? chunkText(msg.fixed ? text : this.words(text)) : [];
+    const text = said && !this.isOwner(msg.from) && !msg.fixed && !msg.literal ? splitBlocks(said, fits).words : said;
+    const mention = msg.ping && this.ownerId ? `<@${this.ownerId}> ` : "";
+    const chunks = !text ? [] : msg.literal ? [`${mention}${discordTitle(text)}`] : chunkText(msg.fixed ? text : this.words(text));
     const embeds = [...drawn.map((d) => d.embed), ...(msg.card ? [cardOf(tagged && chunks.length === 0 && drawn.length === 0)] : [])];
     const components = [...drawn.map((d) => d.row), ...offered];
     const notes: string[] = [];
@@ -3147,7 +3166,7 @@ export class DiscordAdapter implements ChannelAdapter {
     // many in all; what does not fit is named instead, with where it is
     // kept, rather than the whole message being refused for one file too many.
     // The pictures and PDFs KOS's words name, uploaded where the owner alone reads, so they show here and not only as links.
-    const named = shares && said && !this.isOwner(msg.from) ? this.filesNamed(said, msg.files ?? []) : [];
+    const named = shares && said && !msg.literal && !this.isOwner(msg.from) ? this.filesNamed(said, msg.files ?? []) : [];
     const all = [...(msg.files ?? []), ...named].map((f) => ({ attachment: Buffer.from(f.data, "base64"), name: f.name, path: f.path }));
     let bytes = 0;
     const files = all.filter((f) => {
@@ -3178,7 +3197,7 @@ export class DiscordAdapter implements ChannelAdapter {
       const content = chunks[i] && msg.noPreviews ? noPreviews(chunks[i]!) : chunks[i];
       posted = await post({
         ...(content ? { content } : {}),
-        ...(msg.fixed ? { allowedMentions: { parse: [] } } : this.pings(chunks[i])),
+        ...(msg.literal && mention ? { allowedMentions: { parse: [], users: [this.ownerId!] } } : msg.fixed || msg.literal ? { allowedMentions: { parse: [] } } : this.pings(chunks[i])),
         ...(last && embeds.length ? { embeds } : {}),
         ...(last && components.length ? { components } : {}),
         ...(last && files.length ? { files: files.map((f) => ({ attachment: f.attachment, name: f.name })) } : {}),

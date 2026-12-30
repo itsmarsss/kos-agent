@@ -3,6 +3,7 @@ import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_
 
 import { caller, guestOrigin, isOwnerTurn, onGrant, onSite, onStepGate, scheduledJob, turnStop } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
+import { notice, places } from "../ops/notice.js";
 import type { WatchLook } from "../ops/watches.js";
 import type { ToolOutput } from "../agent/registry.js";
 import { addressesIn } from "../risk/beyondauto.js";
@@ -668,7 +669,16 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           if (seen.first) return `First look at ${seen.key}: kept for next time.`;
           if (!seen.changed) return `No change at ${seen.key} since ${when}.`;
           const said = `Changed: ${seen.key}\n${seen.url}\n${seen.diff ?? ""}`.trim();
-          if (input["tell"] === true) await ctx.services?.notify?.({ text: said, target: { kind: "owner" } });
+          if (input["tell"] === true) {
+            const chat = ctx.services?.callerConversation?.();
+            ctx.services?.tellOwner?.(
+              notice({
+                title: "Watched page changed",
+                facts: [{ name: "Page", value: name ? seen.key : seen.url, code: true, outside: true }, { name: "Changed", value: seen.diff ?? "", long: true, outside: true }],
+                ...(chat ? { open: places.chat(chat) } : {}),
+              }),
+            );
+          }
           return said;
         },
         NOT_KOS,

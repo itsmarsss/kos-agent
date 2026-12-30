@@ -209,7 +209,7 @@ export class AccountCalendar {
       // A server down backs off as any failure does: a minute, doubling.
       if (!this.deps.connected()) throw new CalendarFetchError(`${this.name()}'s server is not running`);
       await Promise.all(this.deps.calendars().map((id) => this.refreshOne(account.address, id, clipped)));
-      if (this.lastError?.signIn) this.deps.lapsed?.(false);
+      this.deps.lapsed?.(false);
       this.lastError = undefined;
       this.failures = 0;
       this.retryAt = 0;

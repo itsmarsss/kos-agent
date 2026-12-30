@@ -15,7 +15,8 @@ export {
   type HandleResult,
   type KernelOptions,
 } from "./kernel.js";
-export { connectChannel, secretAskElsewhere, type ConnectChannelOptions } from "./channel.js";
+export { secretAskNotice } from "./decisions.js";
+export { connectChannel, type ConnectChannelOptions } from "./channel.js";
 export { approvalRequest } from "./askrequest.js";
 export { conversationEvents, type ChatEvent } from "./transcript.js";
 export { SOCKET_PATH, createDashboardSocket, type DashboardSocket, type DashboardSocketOptions } from "./socket.js";

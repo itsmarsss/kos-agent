@@ -1,3 +1,5 @@
+import { usageLimit } from "./usagelimit.js";
+
 /**
  * Whether an error says the model could not be reached, rather than that the
  * work asked of it went wrong.
@@ -9,7 +11,7 @@
  * morning for jobs that had nothing wrong with them.
  *
  * Transport failures (no DNS, refused, reset, timed out), the provider being
- * overloaded or down (5xx, 529), and its rate limit all mean the same thing
+ * overloaded or down (5xx, 529), its rate limit and the account's usage limit all mean the same thing
  * here: the model was not there to answer. Whatever the provider: the
  * Anthropic and OpenAI clients and the subscription engine word these
  * differently, so the words are matched, not one client's error class.
@@ -36,7 +38,7 @@ export const UNREACHABLE_REASON = "couldn't reach the model";
 
 /** An error's words, when it says the model could not be reached. */
 export function modelUnreachable(error: string | null | undefined): boolean {
-  return typeof error === "string" && UNREACHABLE.test(error.trim());
+  return typeof error === "string" && (UNREACHABLE.test(error.trim()) || usageLimit(error) !== undefined);
 }
 
 /**

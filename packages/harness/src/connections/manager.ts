@@ -96,12 +96,15 @@ export interface LiveAccount {
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
 
+/** Who saw a lapse that was kept from before a restart: any read that works ends it. */
+export const KEPT = "kept";
+
 export class Connections {
   readonly dir: string;
   private readonly providers: Record<Provider, ProviderAdapter>;
   private readonly waiting = new Map<string, Waiting>();
   /** Accounts whose server answered that the sign-in lapsed, though their folder still holds one; cleared by a sign-in or a read that works. */
-  private readonly lapsed = new Set<string>();
+  private readonly lapsed = new Map<string, Set<string>>();
   private readonly jails = new Map<string, { kind: JailKind; problem?: string }>();
   private readonly installs = new Map<string, Promise<void>>();
   /** What the sandbox refused each account's last install, where that failed. */
@@ -163,6 +166,11 @@ export class Connections {
         // A watcher's own trouble is its own.
       }
     }
+  }
+
+  /** Let go of, at shutdown. */
+  get closed(): boolean {
+    return this.stopping.signal.aborted;
   }
 
   registry(): Registry {
@@ -232,13 +240,23 @@ export class Connections {
 
   /**
    * Its server answered that the sign-in lapsed (true), or read fine since
-   * (false). Shown as needing a sign-in; the server keeps running, so the
-   * calendar still shows its cache and notices when it reads again.
+   * (false), as one part of KOS saw it (the calendar, the mail tools): each
+   * ends only its own, as one may be refused where another reads. Shown as
+   * needing a sign-in; the server keeps running, so the calendar still
+   * shows its cache and notices when it reads again.
    */
-  lapse(id: string, lapsed: boolean): void {
-    if (this.lapsed.has(id) === lapsed) return;
-    if (lapsed) this.lapsed.add(id);
-    else this.lapsed.delete(id);
+  lapse(id: string, lapsed: boolean, by: string): void {
+    const seen = this.lapsed.get(id);
+    if (lapsed) {
+      this.lapsed.set(id, (seen ?? new Set()).add(by));
+      if (!seen) this.told();
+      return;
+    }
+    if (!seen) return;
+    seen.delete(by);
+    seen.delete(KEPT);
+    if (seen.size > 0) return;
+    this.lapsed.delete(id);
     this.told();
   }
 

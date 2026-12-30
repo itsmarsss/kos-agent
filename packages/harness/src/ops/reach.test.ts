@@ -1,22 +1,23 @@
 import { createServer, type Server } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DARK_WAKE_REASON, isDarkWake, ModelReach, probeEndpoint, proxyFor, type ReachDeps } from "./reach.js";
+import { DARK_WAKE_REASON, isDarkWake, ModelReach, probeEndpoint, proxyFor, type ReachDeps, type ToldLimits } from "./reach.js";
+import { linesOf } from "./notice.fixture.js";
 
 const MINUTE_MS = 60_000;
 
-function reach(over: Partial<ReachDeps> & { up?: () => boolean; dark?: () => boolean } = {}): { reach: ModelReach; told: { text: string; how: object }[]; probed: string[]; clock: { now: number } } {
-  const told: { text: string; how: object }[] = [];
+function reach(over: Partial<Omit<ReachDeps, "limits">> & { kept?: { limits?: ToldLimits };  up?: () => boolean; dark?: () => boolean } = {}): { reach: ModelReach; told: { said: string[]; how: object }[]; probed: string[]; clock: { now: number } } {
+  const told: { said: string[]; how: object }[] = [];
   const probed: string[] = [];
   const clock = { now: Date.parse("2026-12-01T14:00:00Z") };
-  const { up = () => false, dark = () => false, ...rest } = over;
+  const { up = () => false, dark = () => false, kept = {}, ...rest } = over;
   return {
     told,
     probed,
     clock,
     reach: new ModelReach({
       endpoint: (task) => (task === "cheap" ? "http://127.0.0.1:11434/v1" : "https://models.example.test/v1"),
-      tell: (text, how) => told.push({ text, how }),
+      tell: (said, how) => told.push({ said: linesOf(said), how }),
       probe: async (url) => {
         probed.push(url.host);
         return up() ? null : "getaddrinfo ENOTFOUND models.example.test";
@@ -25,6 +26,7 @@ function reach(over: Partial<ReachDeps> & { up?: () => boolean; dark?: () => boo
       now: () => clock.now,
       timezone: () => "UTC",
       pollMs: MINUTE_MS,
+      limits: { get: () => kept.limits, set: (limits) => void (kept.limits = limits) },
       ...rest,
     }),
   };
@@ -58,10 +60,10 @@ describe("ModelReach", () => {
       await r.ready();
       clock.now += MINUTE_MS;
     }
-    expect(told).toEqual([{ text: "KOS can't reach the model since Tue 2:00 PM. Scheduled runs wait until it can, and run then if still worth it.", how: { ping: true } }]);
+    expect(told).toEqual([{ said: ["Can't reach the model", "Since: 2:00 PM", "Schedules: Waiting", "Open Models #/settings/models"], how: { ping: true } }]);
     up = true;
     await r.ready();
-    expect(told.slice(1)).toEqual([{ text: "KOS reaches the model again.", how: { silent: true } }]);
+    expect(told.slice(1)).toEqual([{ said: ["KOS reaches the model again"], how: { silent: true } }]);
   });
 
   it("does not count time asleep, or in dark wakes, toward the outage", async () => {
@@ -105,11 +107,112 @@ describe("ModelReach", () => {
     expect(await r.ready()).toBeNull();
     r.unreachable("reasoning", "529 Overloaded");
     r.unreachable("reasoning", "529 Overloaded");
-    expect(told).toEqual([{ text: "Runs can't reach the model: 529 Overloaded", how: { ping: true } }]);
+    expect(told).toEqual([{ said: ["Can't reach the model", "Failed: 3 runs", "Error: 529 Overloaded", "Open Models #/settings/models"], how: { ping: true } }]);
     await r.ready();
     expect(told).toHaveLength(1);
     r.reached("reasoning");
-    expect(told.slice(1)).toEqual([{ text: "KOS reaches the model again.", how: { silent: true } }]);
+    expect(told.slice(1)).toEqual([{ said: ["KOS reaches the model again"], how: { silent: true } }]);
+    r.stop();
+  });
+
+  it("tells of a usage limit from the first run that meets it, once each time, in place of the model out of reach", async () => {
+    const { reach: r, told, clock } = reach({ up: () => true });
+    const weekly = "You've hit your weekly limit · resets Dec 8, 2pm (UTC)";
+    for (let i = 0; i < 40; i++) {
+      r.unreachable("reasoning", weekly);
+      expect(await r.ready()).toBeNull();
+      clock.now += MINUTE_MS;
+    }
+    expect(told).toEqual([{ said: ["Usage limit reached", "Limit: Weekly", "Resets: Dec 8, 2:00 PM", "Open Usage #/usage"], how: { ping: true } }]);
+    r.reached("reasoning");
+    expect(told.slice(1)).toEqual([{ said: ["Usage limit over", "Limit: Weekly", "Open Usage #/usage"], how: { silent: true } }]);
+    // Met again before its reset: the same time of it, and neither it nor its end is said again.
+    r.unreachable("reasoning", weekly);
+    r.reached("reasoning");
+    expect(told).toHaveLength(2);
+    clock.now += 7 * 24 * 60 * MINUTE_MS;
+    r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 15, 2pm (UTC)");
+    expect(told).toHaveLength(3);
+    r.stop();
+  });
+
+  it("tells of a second limit met before any run got through, and says that one is over", async () => {
+    const { reach: r, told, clock } = reach({ up: () => true });
+    r.unreachable("reasoning", "You've hit your session limit · resets 3pm (UTC)");
+    clock.now += 2 * 60 * MINUTE_MS;
+    for (let i = 0; i < 3; i++) r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 8, 2pm (UTC)");
+    r.reached("reasoning");
+    r.reached("reasoning");
+    expect(told.map((t) => t.said.slice(0, 2).join(", "))).toEqual(["Usage limit reached, Limit: 5-hour", "Usage limit reached, Limit: Weekly", "Usage limit over, Limit: Weekly"]);
+    r.stop();
+  });
+
+  it("tells of the model out of reach after a limit, when that is what it becomes", async () => {
+    const { reach: r, told } = reach({ up: () => true });
+    r.unreachable("reasoning", "You've hit your session limit · resets 3pm (UTC)");
+    for (let i = 0; i < 3; i++) r.unreachable("reasoning", "529 Overloaded");
+    expect(told.map((t) => t.said[0])).toEqual(["Usage limit reached", "Can't reach the model"]);
+    r.stop();
+  });
+
+  it("tells nothing again after a restart, and still says the limit is over", async () => {
+    const kept: { limits?: ToldLimits } = {};
+    const weekly = "You've hit your weekly limit · resets Dec 8, 2pm (UTC)";
+    const before = reach({ up: () => true, kept });
+    before.reach.unreachable("reasoning", weekly);
+    before.reach.stop();
+    kept.limits = JSON.parse(JSON.stringify(kept.limits)) as ToldLimits;
+    const { reach: r, told } = reach({ up: () => true, kept });
+    // The route answering is not the limit over.
+    expect(await r.ready()).toBeNull();
+    r.unreachable("reasoning", weekly);
+    expect(told).toEqual([]);
+    r.reached("reasoning");
+    expect(told.map((t) => t.said[0])).toEqual(["Usage limit over"]);
+    r.stop();
+  });
+
+  it("tells of one model's limit with no reset once, until a call on that model goes through", async () => {
+    const { reach: r, told, clock } = reach({ up: () => true });
+    const fable = "You've reached your Fable limit for this week.";
+    for (let day = 0; day < 10; day++) {
+      r.unreachable("reasoning", fable);
+      r.reached("reasoning");
+      r.answered("claude-opus-4-8");
+      clock.now += 24 * 60 * MINUTE_MS;
+    }
+    expect(told.map((t) => t.said)).toEqual([["Usage limit reached", "Limit: Fable", "Open Usage #/usage"]]);
+    r.answered("claude-fable-5");
+    r.unreachable("reasoning", fable);
+    expect(told).toHaveLength(2);
+    r.stop();
+  });
+
+  it("tells of one model's limit without counting the model as out of reach", async () => {
+    const { reach: r, told, clock } = reach({ up: () => true });
+    for (let i = 0; i < 4; i++) {
+      r.unreachable("reasoning", "You've hit your Opus limit · resets 3pm (UTC)");
+      r.reached("reasoning");
+    }
+    expect(told.map((t) => t.said[0])).toEqual(["Usage limit reached"]);
+    // A clock time comes round again the next day; a dated reset is the same one all week.
+    clock.now += 24 * 60 * MINUTE_MS;
+    r.unreachable("reasoning", "You've hit your Opus limit · resets 3pm (UTC)");
+    expect(told).toHaveLength(2);
+    for (let day = 0; day < 5; day++) {
+      r.unreachable("reasoning", "You've hit your Opus limit · resets Dec 8, 2pm (UTC)");
+      clock.now += 24 * 60 * MINUTE_MS;
+    }
+    expect(told).toHaveLength(3);
+    r.stop();
+  });
+
+  it("does not add a limit to an outage already told", async () => {
+    const { reach: r, told } = reach({ up: () => true });
+    for (let i = 0; i < 3; i++) r.unreachable("reasoning", "529 Overloaded");
+    r.unreachable("reasoning", "You've hit your weekly limit · resets Dec 8, 2pm");
+    r.reached("reasoning");
+    expect(told.map((t) => t.said[0])).toEqual(["Can't reach the model", "KOS reaches the model again"]);
     r.stop();
   });
 
@@ -118,7 +221,7 @@ describe("ModelReach", () => {
     r.unreachable("reasoning", "proxy refused CONNECT");
     clock.now += 6 * 60 * MINUTE_MS;
     r.unreachable("reasoning", "proxy refused CONNECT");
-    expect(told.map((t) => t.text)).toEqual(["Runs can't reach the model: proxy refused CONNECT"]);
+    expect(told.map((t) => t.said[2])).toEqual(["Error: proxy refused CONNECT"]);
     r.stop();
   });
 
@@ -128,7 +231,7 @@ describe("ModelReach", () => {
     r.unreachable("cheap", "connect ECONNREFUSED 127.0.0.1:11434");
     r.reached("cheap");
     r.unreachable("reasoning", "529 Overloaded");
-    expect(told.map((t) => t.text)).toEqual(["Runs can't reach the model: 529 Overloaded"]);
+    expect(told.map((t) => t.said[2])).toEqual(["Error: 529 Overloaded"]);
     r.stop();
   });
 

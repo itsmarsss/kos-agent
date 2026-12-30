@@ -3585,7 +3585,10 @@ li:hover .chats-more,
 .set-search-input .search-field-input { height: var(--control-h); }
 .set-results { display: flex; flex-direction: column; gap: 0.15rem; }
 .set-results-none { padding: 0 0.7rem; }
-.is-found { border-radius: var(--r-sm); animation: set-found 1.8s ease-out; }
+.is-found { animation: set-found 1.8s ease-out; }
+.is-found:not(.settings-card) { border-radius: var(--r-sm); }
+/* Landed on by its own address: clear of a phone's bar. */
+.set-pane .settings-card { scroll-margin-top: calc(var(--page-bar-h, 52px) + 8px); }
 @keyframes set-found {
   0%, 35% { box-shadow: 0 0 0 2px var(--accent), 0 0 0 7px var(--accent-dim); }
   100% { box-shadow: 0 0 0 0 transparent; }

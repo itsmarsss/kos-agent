@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useHashParam } from "./hashparams.js";
 import { goBack } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
-import { innerOf, placeLabel, searchSettings, TABS, type InnerTab, type SettingHit, type SettingsTab } from "./settingsindex.js";
+import { cardOf, innerOf, placeLabel, searchSettings, TABS, type InnerTab, type SettingHit, type SettingsTab } from "./settingsindex.js";
 import { SettingsProvider, useSettingsData, type SettingsData } from "./settings/data.js";
 import { tabMeta, type TabMeta } from "./settings/needs.js";
 import { rowState } from "./settings/scope.js";
@@ -84,6 +84,11 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
     clearFind();
     setFound({ label: find, n: Date.now() });
   }, [find, clearFind]);
+  // So does one that names a card (`/settings/system/updates`).
+  const card = cardOf(active, sub);
+  useEffect(() => {
+    if (card) setFound({ label: card, n: Date.now() });
+  }, [card]);
   const paneRef = useRef<HTMLDivElement>(null);
   const paneScroll = useOverlayScroll(paneRef);
   const railRef = useRef<HTMLElement>(null);
@@ -141,7 +146,8 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
         leads.click();
         return;
       }
-      target.scrollIntoView({ block: "center", behavior: "smooth" });
+      // Taller than the window, it is read from its top.
+      target.scrollIntoView({ block: target.offsetHeight > window.innerHeight / 2 ? "start" : "center", behavior: "smooth" });
       target.classList.remove("is-found");
       void target.offsetWidth;
       target.classList.add("is-found");

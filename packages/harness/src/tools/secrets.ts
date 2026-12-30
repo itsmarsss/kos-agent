@@ -4,10 +4,12 @@ import { CODE_TTL_MS, ONE_TIME_CODE, SECRET_FIELDS, SECRET_KINDS, secretFieldWor
 import { approvedAs, caller, guestOrigin, isAttended, turn } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import type { PendingAction } from "../ops/approvals.js";
+import type { KosNotice } from "../ops/notice.js";
 import type { SecretUseInput, SecretUses } from "../ops/secretuses.js";
 import { CODE_LABEL, namesCode, type CodeBinding, type OneTimeCodes } from "../secrets/codes.js";
 import { checkOrigin, originAllowed } from "../secrets/records.js";
 import type { SecretMeta, Vault } from "../secrets/vault.js";
+import { refusedNotice, secretNotice } from "./secretnotice.js";
 import { SECRET_TYPE } from "./secrettype.js";
 
 /**
@@ -50,7 +52,7 @@ export interface SecretsToolsDeps {
   /** Told of every decided ask, so a fill the owner denied, or let lapse, is recorded as such. */
   onDecided?: (listener: (action: PendingAction) => void) => () => void;
   /** A word to the owner's Inbox: a turn refused a secret again and again. */
-  tellOwner?: (text: string) => void;
+  tellOwner?: (said: KosNotice) => void;
   /** The one-time codes the owner types on a card, held in memory; with none, a fill asks for no code. */
   codes?: OneTimeCodes;
   now?: () => number;
@@ -265,7 +267,7 @@ export function createSecretsModule(deps: SecretsToolsDeps): KosModule {
     const fields = (): string[] => (Array.isArray(input["fields"]) ? input["fields"].map((f) => String((f as { field?: unknown })?.field ?? "")).filter(Boolean) : []);
     const refuse = (code: string, why: string, extra: Partial<SecretUseInput> = {}): never => {
       record(meta, `refused:${code}`, { fields: fields(), ...extra });
-      if (countIn(refusedIn) === REFUSALS_TOLD) deps.tellOwner?.(`KOS was refused ${meta.label} (${meta.handle}) ${REFUSALS_TOLD} times in one turn, the last: ${why} Look at what it was asked to do.`);
+      if (countIn(refusedIn) === REFUSALS_TOLD) deps.tellOwner?.(refusedNotice(meta, REFUSALS_TOLD, why));
       throw new Refusal(code, why);
     };
     const barred = policyBars(meta);
@@ -742,7 +744,9 @@ export function createSecretsModule(deps: SecretsToolsDeps): KosModule {
               if (originAllowed(origin, meta.use.web.origins)) return `${meta.label} is already allowed on ${origin}; fill it with secrets.fill.`;
               const asks = countIn(allowAsks);
               if (asks > ALLOW_SITE_MAX) {
-                if (asks === ALLOW_SITE_MAX + 1) deps.tellOwner?.(`KOS asked to allow ${meta.label} (${meta.handle}) on new sites more than ${ALLOW_SITE_MAX} times in one turn, the last on ${origin}. Look at what it was asked to do.`);
+                if (asks === ALLOW_SITE_MAX + 1) deps.tellOwner?.(
+                    secretNotice(meta, `Secret asked for on ${asks} new sites`, [{ name: "Last", value: origin, code: true, outside: true }]),
+                  );
                 return `This turn has asked to allow secrets on new sites ${ALLOW_SITE_MAX} times already; tell the owner what you need instead.`;
               }
               return false;

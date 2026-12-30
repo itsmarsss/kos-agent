@@ -3,10 +3,12 @@ import { ONE_TIME_CODE, SECRET_FIELDS, secretFieldWords, summarizeAction, type A
 
 import { approvedAs, caller, guestOrigin, isAttended, turn } from "../kernel/caller.js";
 import type { ModuleContext } from "../modules/loader.js";
+import type { KosNotice } from "../ops/notice.js";
 import type { SecretUseInput, SecretUses } from "../ops/secretuses.js";
 import { CODE_LABEL, namesCode, type CodeBinding, type OneTimeCodes } from "../secrets/codes.js";
 import { appGrant, isBrowserApp, originAllowed } from "../secrets/records.js";
 import type { SecretMeta, Vault } from "../secrets/vault.js";
+import { refusedNotice, secretNotice } from "./secretnotice.js";
 
 /**
  * secrets.type: a saved secret typed into the field that has focus on the
@@ -74,7 +76,7 @@ export interface SecretTypeDeps {
   uses: Pick<SecretUses, "record" | "list">;
   mac: SecretsMac;
   /** A word to the owner's Inbox: a turn refused a secret again and again, or one typed only part of the way. */
-  tellOwner?: (text: string) => void;
+  tellOwner?: (said: KosNotice) => void;
   /** KOS's own addresses (host, or host:port): its dashboard, where no secret is typed. */
   ownHosts?: () => readonly string[];
   /** The one-time codes the owner types on a card, read at each call; with none, a type asks for no code. */
@@ -279,7 +281,7 @@ export function registerSecretType(ctx: ModuleContext, deps: SecretTypeDeps): ()
     const asked = str(input, "field") ? [str(input, "field")!] : [];
     const refuse = (code: string, why: string, extra: Partial<SecretUseInput> = {}): never => {
       record(meta, `refused:${code}`, { fields: asked, ...extra });
-      if (countRefusal() === REFUSALS_TOLD) deps.tellOwner?.(`KOS was refused ${meta.label} (${meta.handle}) ${REFUSALS_TOLD} times in one turn on the Mac, the last: ${why} Look at what it was asked to do.`);
+      if (countRefusal() === REFUSALS_TOLD) deps.tellOwner?.(refusedNotice(meta, REFUSALS_TOLD, why, "A Mac"));
       throw new Refusal(code, why);
     };
     if (guestOrigin()) refuse("policy", `${meta.label} is the owner's; a guest's turn never uses a secret.`);
@@ -471,13 +473,13 @@ export function registerSecretType(ctx: ModuleContext, deps: SecretTypeDeps): ()
         if (code === TIMEOUT) {
           // The Mac may still be typing, or have stopped part of the way: whatever the field holds, the owner looks.
           record(meta, "failed", extra);
-          deps.tellOwner?.(`KOS's typing of ${meta.label} (${meta.handle}) into ${app.name} on ${session.device.name} did not finish in time, so part of it may be in the field. Look at it, and clear it if it is wrong.`);
+          deps.tellOwner?.(secretNotice(meta, "Secret may be half typed", [{ name: "In", value: `${app.name} on ${session.device.name}`, outside: true }, { name: "Needs", value: "A look at the field" }]));
           throw new Error("Not known to be typed: the Mac did not finish in time, and part of it may be in the field. The owner was told. Do not submit the form; stop and say so.");
         }
         if (code === PARTIAL && err instanceof Error) {
           // Part of it went in: the field holds part of a secret, which the owner clears.
           record(meta, PARTIAL, extra);
-          deps.tellOwner?.(`KOS typed only part of ${meta.label} (${meta.handle}) into ${app.name} on ${session.device.name}: ${err.message} Clear that field before anything else is done there.`);
+          deps.tellOwner?.(secretNotice(meta, "Secret only partly typed", [{ name: "In", value: `${app.name} on ${session.device.name}`, outside: true }, { name: "Needs", value: "The field cleared" }, { name: "Error", value: err.message, long: true, outside: true }]));
           throw new Error(`Typed only part of it: ${err.message} The owner was told. Do not submit the form; stop and say so.`);
         }
         record(meta, code ? `refused:${code}` : "failed", extra);

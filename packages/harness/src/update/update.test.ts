@@ -10,6 +10,7 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { availableUpdate, failedNotice, heldNotice, readUpdateConfig, readUpdateStatus, requestUpdate, saveUpdateConfig, updateNotice, updateView, UPDATER_STALE_MS } from "./files.js";
 import { updateRoutes } from "./routes.js";
 import { githubRepo, readVersion, versionFromCheckout, versionFromEnv, type KosVersion } from "./version.js";
+import { linesOf } from "../ops/notice.fixture.js";
 
 const OLD = "1111111111111111111111111111111111111111";
 const NEW = "2222222222222222222222222222222222222222";
@@ -144,10 +145,10 @@ describe("the updater's files, on KOS's side", () => {
     hostStatus(updated);
     const now = { ...version, sha: NEW, short: "2222222" };
     expect(updateNotice(version, readUpdateStatus(dir), dir, true, NOW)).toBeNull();
-    expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW)).toBe("KOS updated to 2222222. Unlock the vault.");
+    expect(linesOf(updateNotice(now, readUpdateStatus(dir), dir, true, NOW)!)).toEqual(["KOS updated, vault locked", "Version: 2222222", "Unlock the vault #/secrets"]);
     expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW)).toBeNull();
     rmSync(join(dir, "announced"));
-    expect(updateNotice(now, readUpdateStatus(dir), dir, false, NOW)).toBe("KOS updated to 2222222.");
+    expect(linesOf(updateNotice(now, readUpdateStatus(dir), dir, false, NOW)!)).toEqual(["KOS updated", "Version: 2222222", "Open updates #/settings/system/updates"]);
     rmSync(join(dir, "announced"));
     // Old news is not told at a later restart.
     expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW + 7 * 3_600_000)).toBeNull();
@@ -162,11 +163,11 @@ describe("an update that failed", () => {
 
   it("is told once, in the host's words, and again only after something else happened", () => {
     failed("the updater stopped while keeping the image before (exit 1); see journalctl -u kos-update");
-    expect(failedNotice(readUpdateStatus(dir), dir)).toBe("KOS's update to 2222222 failed: the updater stopped while keeping the image before (exit 1); see journalctl -u kos-update. Settings, System has it.");
+    expect(linesOf(failedNotice(readUpdateStatus(dir), dir)!)).toEqual(["Update failed", "Version: 2222222", "Stopped at: Keeping the image before", "Open updates #/settings/system/updates"]);
     expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
     // The night it stops trying is another thing to hear, once, however many nights say it.
     failed(stopped);
-    expect(failedNotice(readUpdateStatus(dir), dir)).toBe(`KOS's update to 2222222 failed: ${stopped}. Settings, System has it.`);
+    expect(linesOf(failedNotice(readUpdateStatus(dir), dir)!)).toEqual(["Update failed", "Version: 2222222", "Stopped at: Keeping the image before", "Failed: 3 in a row", "Open updates #/settings/system/updates"]);
     hostStatus({ tick: NOW / 1000 + 86_400, last: { result: "failed", from: OLD, to: NEW, started: 3, finished: 4, error: stopped } });
     expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
     // An update in between, and the same failure is news again.
@@ -176,11 +177,22 @@ describe("an update that failed", () => {
     expect(failedNotice(readUpdateStatus(dir), dir)).not.toBeNull();
   });
 
+  it("says the step the updater's sentence names, and what runs, else its own words", () => {
+    const says = (error: string): string[] => {
+      failed(error);
+      return linesOf(failedNotice(readUpdateStatus(dir), dir)!).slice(2, -1);
+    };
+    expect(says("the build of 4c1e9d2 failed; KOS runs as it was (journalctl -u kos-update)")).toEqual(["Stopped at: The build", `Running: ${OLD.slice(0, 7)}`]);
+    expect(says("the new build does not start: kos-boot stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)")).toEqual(["Stopped at: The start check", `Running: ${OLD.slice(0, 7)}`, "Error: Kos-boot stopped or did not answer in a throwaway container"]);
+    expect(says("the new build could not be checked: a container named kos-boot that is not the updater's is in the way; KOS runs as it was (journalctl -u kos-update)")).toEqual([`Running: ${OLD.slice(0, 7)}`, "Error: The new build could not be checked: a container named kos-boot that is not the updater's is in the way"]);
+    expect(says("something new")).toEqual(["Error: Something new"]);
+  });
+
   it("says nothing of other results, a failure with no commit plainly, and forgets nothing on a status it cannot read", () => {
     hostStatus({ last: { result: "refused", from: OLD, to: NEW, started: 1, finished: 2, error: "the checks did not all pass" } });
     expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
     failed("the updater stopped while reading the checkout (exit 1); see journalctl -u kos-update", null);
-    expect(failedNotice(readUpdateStatus(dir), dir)).toBe("KOS's update failed: the updater stopped while reading the checkout (exit 1); see journalctl -u kos-update. Settings, System has it.");
+    expect(linesOf(failedNotice(readUpdateStatus(dir), dir)!)).toEqual(["Update failed", "Stopped at: Reading the checkout", "Open updates #/settings/system/updates"]);
     expect(failedNotice(null, dir)).toBeNull();
     expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
   });
@@ -190,7 +202,7 @@ describe("an update that waits for the owner's hand", () => {
   it("is told once a commit, with the files it changes", () => {
     hostStatus({ available: { sha: NEW, count: 2, ci: "success", held: ["docker-compose.yml", "docker/brö\nwser", "scripts/vm/update.sh", "kos.pass (a symlink)"] } });
     expect(readUpdateStatus(dir)?.available?.held).toEqual(["docker-compose.yml", "(a file with an unusual name)", "scripts/vm/update.sh", "kos.pass (a symlink)"]);
-    expect(heldNotice(readUpdateStatus(dir), dir)).toBe("KOS's update to 2222222 waits for you: it changes docker-compose.yml, (a file with an unusual name), scripts/vm/update.sh, kos.pass (a symlink). Settings, System has the steps.");
+    expect(linesOf(heldNotice(readUpdateStatus(dir), dir)!)).toEqual(["Update needs you", "Version: 2222222", "Changes: docker-compose.yml, (a file with an unusual name), scripts/vm/update.sh and 1 more", "Open the steps #/settings/system/updates"]);
     expect(heldNotice(readUpdateStatus(dir), dir)).toBeNull();
   });
 
@@ -198,7 +210,7 @@ describe("an update that waits for the owner's hand", () => {
     hostStatus({ available: { sha: NEW, count: 2, ci: "pending", held: ["Dockerfile"] } });
     expect(heldNotice(readUpdateStatus(dir), dir)).toBeNull();
     hostStatus({ last: { result: "held", from: OLD, to: NEW, started: 1, finished: 2, error: "needs a hand update: its Compose project asks for more than KOS's (kos: privileged)" } });
-    expect(heldNotice(readUpdateStatus(dir), dir)).toBe("KOS's update to 2222222 waits for you: its Compose project asks for more than KOS's (kos: privileged). Settings, System has the steps.");
+    expect(linesOf(heldNotice(readUpdateStatus(dir), dir)!)).toEqual(["Update needs you", "Version: 2222222", "Reason: Its Compose project asks for more than KOS's (kos: privileged)", "Open the steps #/settings/system/updates"]);
   });
 });
 

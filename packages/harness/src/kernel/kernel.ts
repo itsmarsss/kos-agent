@@ -162,7 +162,8 @@ import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatRes
 import { turnUsed, type TurnUsed } from "../chat/turnused.js";
 import type { StepTime } from "../chat/steptimes.js";
 import { HealthMonitor, type HealthNotice } from "../ops/health.js";
-import { ModelReach } from "../ops/reach.js";
+import { ModelReach, type ToldLimits } from "../ops/reach.js";
+import { few, notice, places } from "../ops/notice.js";
 import { reclassifyUnreachableRuns } from "../ops/reclassify.js";
 import { anthropicEndpoint } from "../models/providers/anthropic.js";
 import { RunsLog } from "../ops/runs.js";
@@ -262,6 +263,8 @@ export interface KernelOptions {
   notify?: (payload: NotifyPayload) => Promise<NotifySent | void>;
   /** Each thing the owner is told and not silently, for their devices' notifications; called beside `notify`, never instead of it. */
   onOwnerNotice?: (notice: OwnerNotice) => void;
+  /** The dashboard's own address, for the button on what KOS tells the owner. */
+  dashboardUrl?: string;
   /** Additional (e.g. agent-promoted or third-party) modules to load. */
   extraModules?: KosModule[];
   /** Extra modules that switch off in Settings beside the built-in features, by module name. */
@@ -405,6 +408,8 @@ const GONE_CHATS_KEY = "discord.gone";
 const GONE_CHATS_MAX = 500;
 /** Chats with a turn running, kept so a restart can say which it cut short. */
 const OPEN_TURNS_KEY = "turns.open";
+/** The usage limits the owner was told of. */
+const TOLD_LIMITS_KEY = "limits.told";
 /** Lines held for a chat while a turn there writes its transcript, kept so a restart or a crash does not lose them. */
 const HELD_NOTES_KEY = "notes.held";
 /** Handed-over tasks whose answer has not landed, by a key of their own, so a restart can tell the chat that asked. */
@@ -1067,6 +1072,7 @@ export class Kernel {
     features: BuiltinFeature[];
     notify?: (payload: NotifyPayload) => Promise<NotifySent | void>;
     onOwnerNotice?: (notice: OwnerNotice) => void;
+    dashboardUrl?: string;
     onApprovalRequested?: (action: PendingAction) => void;
     restart?: () => Promise<void>;
     discord?: DiscordServices;
@@ -1308,6 +1314,8 @@ export class Kernel {
       health: args.health,
       ...(args.notify ? { notify: args.notify } : {}),
       ...(args.onOwnerNotice ? { onNotice: args.onOwnerNotice } : {}),
+      ...(args.dashboardUrl ? { dashboardUrl: args.dashboardUrl } : {}),
+      scrub: (text) => args.secrets.scrub(text),
       sessions: args.sessions,
       conversations: args.conversations,
       crons: args.crons,
@@ -1320,7 +1328,9 @@ export class Kernel {
       endpoint: (task) => (this.behaviour().engine === "sdk" ? anthropicEndpoint() : this.inference.endpointFor?.(task)),
       tell: (text, how) => this.caretaker.tell(text, how),
       timezone: () => this.profile.timezone,
+      limits: { get: () => args.settings.get<ToldLimits>(TOLD_LIMITS_KEY), set: (limits) => args.settings.set(TOLD_LIMITS_KEY, limits) },
     });
+    args.spend.onAnswer = (model) => this.reach.answered(model);
     this.cron = new CronService({
       crons: args.crons,
       killSwitch: this.killSwitch,
@@ -1364,7 +1374,9 @@ export class Kernel {
       settings: args.settings,
       // One bad event is passed over after a few runs rather than stopping memory; the owner hears which.
       onSkipped: (ids) =>
-        this.caretaker.tell(`Memory extraction passed over ${ids.length === 1 ? "an event" : `${ids.length} events`} (${ids.map((id) => `#${id}`).join(", ")}) after ${STUCK_TRIES} runs found no reply it could read. Nothing from ${ids.length === 1 ? "it" : "them"} is remembered; say it again if it matters.`),
+        this.caretaker.tell(
+          notice({ title: ids.length === 1 ? "Memory skipped an event" : `Memory skipped ${ids.length} events`, facts: [{ name: ids.length === 1 ? "Event" : "Events", value: few(ids.map((id) => `#${id}`), 5) }, { name: "Tried", value: `${STUCK_TRIES} times` }], open: places.memory() }),
+        ),
     });
     this.afterTurn = new AfterTurn({
       ownerId: args.profile.ownerId,
@@ -3001,7 +3013,7 @@ export class Kernel {
       // its own.
       const role = job.agent ? this.roles.get(job.agent) : undefined;
       const reported = role?.report === "always" && reply.trim() !== "";
-      if (reported) this.caretaker.tell(reply, { from: this.senderFor(id) });
+      if (reported) this.caretaker.say(reply, { from: this.senderFor(id) });
       const ran: JobTurn = { reply, ...this.jobTurnCalls(id, mark, since, res.turnId), ...("stopped" in end ? { stopped: end.stopped } : end.cut ? { cut: end.cut } : {}) };
       this.tellRun(job, id, ran, reported);
       return ran;
@@ -3090,10 +3102,18 @@ export class Kernel {
     if (typeof label === "object") this.setChatModel(label.chat, { ...this.modelPicks.of(label.chat), model: undefined });
     if (label && !this.unavailableTold.has(model)) {
       this.unavailableTold.add(model);
+      const chat = typeof label === "object" ? label.chat : undefined;
       this.caretaker.tell(
-        typeof label === "object"
-          ? `${model}, the model ${this.nameOf(label.chat)} was set to, is not available on the login KOS's chat engine uses, so the chat is back on the default model, which answered.`
-          : `The ${label === "default" ? `default model for ${SDK_ENGINE_NAME}` : `${label} model`} you chose, ${model}, is not available on the login KOS's chat engine uses, so its own default model answered. Pick another in Settings, Models, or sign in with a plan that has it.`,
+        notice({
+          title: "Chosen model not available",
+          tone: "needs-you",
+          facts: [
+            { name: "Model", value: model, code: true },
+            { name: "Chosen for", value: chat ? this.nameOf(chat) : label === "reasoning" ? "Thinking" : label === "cheap" ? "Small jobs" : SDK_ENGINE_NAME },
+            { name: "Answering", value: "The default model" },
+          ],
+          open: chat ? places.chat(chat) : places.models(),
+        }),
       );
     }
     return retry();
@@ -3564,7 +3584,7 @@ export class Kernel {
       if (!final || !asking?.owner || readsAnswerIn(asking, (id) => this.conversations.get(id))) return;
       // A Discord ask is answered in the asking chat's place there (its channel or thread), else the DM; another surface, on it.
       const where = asking.surface && TOLD_ON_SURFACE.has(asking.surface) ? { surface: asking.surface } : { place: asking.conversationId };
-      this.caretaker.tell(this.secrets.scrub(answerNote(to, outcome).slice(0, 600)), { ...where, ...(read.length ? { noPreviews: true } : {}), origin });
+      this.caretaker.say(this.secrets.scrub(answerNote(to, outcome).slice(0, 600)), { ...where, ...(read.length ? { noPreviews: true } : {}), origin });
     } finally {
       if (final && opts.key) this.closeHandOver(opts.key);
     }
@@ -5508,7 +5528,7 @@ export class Kernel {
 
   /** Marks the settings could not be written with, by key: read in their place, and tried again after each call. */
   private readonly unsavedMarks = new Map<string, readonly unknown[]>();
-  private readonly tellHealth = (notice: HealthNotice): void => this.caretaker.tell(notice.text, notice.ping ? { ping: true } : { silent: true });
+  private readonly tellHealth = (notice: HealthNotice): void => this.caretaker.tell(notice.said, notice.ping ? { ping: true } : { silent: true });
   private readonly marksHealth: CallHealth;
   private readonly recordHealth: CallHealth;
 
@@ -7180,7 +7200,7 @@ export class Kernel {
     if (job.agent && !this.roles.exists(job.agent)) {
       this.crons.setEnabled(job.id, false);
       this.reloadCron();
-      this.caretaker.record(`The schedule for the blob "${job.agent}" is switched off: blobs/${job.agent}/blob.md is gone. Make the blob again to bring it back.`);
+      this.caretaker.record(notice({ title: { name: job.agent, after: " schedule off" }, tone: "needs-you", facts: [{ name: "Missing", value: `blobs/${job.agent}/blob.md`, code: true }], open: places.schedule(job.name) }));
       return { ran: false, reason: "no-agent" };
     }
     // Why the run was woken, as its first step in Runs.

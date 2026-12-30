@@ -135,14 +135,14 @@ describe("the dashboard's socket", () => {
     const { ws, heard } = await connect();
     ws.send(JSON.stringify({ op: "watch", channel: "connections" }));
     await new Promise((r) => setTimeout(r, 30));
-    kernel.connections.lapse("acc_00000000aa", true);
+    kernel.connections.lapse("acc_00000000aa", true, "calendar");
     await until(() => heard.length > 0);
     expect(heard).toEqual([{ channel: "connections", type: "changed" }]);
     // Told once per change, not per repeat.
-    kernel.connections.lapse("acc_00000000aa", true);
+    kernel.connections.lapse("acc_00000000aa", true, "calendar");
     ws.send(JSON.stringify({ op: "unwatch", channel: "connections" }));
     await new Promise((r) => setTimeout(r, 30));
-    kernel.connections.lapse("acc_00000000aa", false);
+    kernel.connections.lapse("acc_00000000aa", false, "calendar");
     await new Promise((r) => setTimeout(r, 30));
     expect(heard).toHaveLength(1);
   });

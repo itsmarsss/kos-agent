@@ -16,6 +16,11 @@ describe("telling an unreachable model from a failure", () => {
       "503 Service Unavailable",
       "API Error: 500 {\"type\":\"api_error\"}",
       "429 Rate limit reached for requests",
+      "You've hit your session limit · resets 3pm (America/Toronto)",
+      "You've hit your weekly limit · resets Dec 8, 2pm",
+      "You've hit your Opus limit · resets 3pm",
+      "You've hit your monthly spend limit",
+      "You've hit your limit · resets 3pm",
     ]) expect(modelUnreachable(error), error).toBe(true);
   });
 
@@ -23,6 +28,7 @@ describe("telling an unreachable model from a failure", () => {
     for (const error of [
       "Failed to authenticate. API Error: 401 OAuth access token has been revoked.",
       "no such table: tasks",
+      "You've hit your storage quota",
       "It was written to post with notify, and posted nothing.",
       "API Error: 400 invalid_request_error: prompt is too long",
       null,

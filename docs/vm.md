@@ -484,9 +484,9 @@ What it does, each time it runs:
   `kos-update seal` writes a seal (`setup.sh` runs it when the updater, its
   units or the Compose file changed, not on a run that changes nothing).
 - **Tells you.** The KOS that starts tells you on your phone, the
-  dashboard and Discord, as your notification settings say: "KOS updated to
-  `<commit>`. Unlock the vault." Every restart locks a passphrase vault, so
-  the dashboard's Needs you lists it too.
+  dashboard and Discord, as your notification settings say: "KOS updated,
+  vault locked", with the version and a button to Secrets. Every restart
+  locks a passphrase vault, so the dashboard's Needs you lists it too.
 - **One at a time** (`flock` on `/run/kos-update/lock`; `kos-update seal`
   waits up to two minutes for it), logged to
   journald: `journalctl -u kos-update`. A failed build's last lines are

@@ -1031,7 +1031,7 @@ describe("KOS end-to-end flows", () => {
     rmSync(join(root, "blobs", "price-watch", "blob.md"));
     await kernel.fireCron(job.id);
     expect(kernel.crons.get(job.id)?.enabled).toBe(false);
-    expect(JSON.stringify(kernel.sessions.get(primarySessionId("owner")))).toContain("blobs/price-watch/blob.md is gone");
+    expect(JSON.stringify(kernel.sessions.get(primarySessionId("owner")))).toContain("**price-watch schedule off**\\n\\n- Missing: `blobs/price-watch/blob.md`");
     expect(kernel.conversations.get(`cron:${job.id}`)).toBeUndefined();
 
     // The root has the agents tools; an ordinary chat does not.

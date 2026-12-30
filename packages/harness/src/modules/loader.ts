@@ -6,6 +6,7 @@ import type { ToolHandler, ToolMeta, ToolOutput, ToolRegistry } from "../agent/r
 import type { CheckAsk } from "../systems/artifactcheck.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import type { Db } from "../store/db.js";
+import type { KosNotice } from "../ops/notice.js";
 import type { NotifyPayload } from "../tools/notify.js";
 import type { Workspace } from "../store/workspace.js";
 import type { ProjectManifest } from "../systems/manifest.js";
@@ -34,6 +35,8 @@ export interface ModuleServices {
    * owner. A surface that cannot render part of it renders what it can.
    */
   notify?: (payload: NotifyPayload) => Promise<string | undefined>;
+  /** Tell the owner something in KOS's own words, wherever they are told things. */
+  tellOwner?: (notice: KosNotice) => void;
   /** Project manifest (systems/tasks modules). */
   manifest?: ProjectManifest;
   /** Guarded schema migrator. */

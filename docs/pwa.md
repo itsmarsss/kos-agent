@@ -104,8 +104,8 @@ What is sent, to every browser with notifications on:
 | Event | Title | Opens |
 | --- | --- | --- |
 | A new ask, in any chat | "Garden asks", the card's one line | the ask in the Inbox |
-| What KOS tells the owner: a schedule failing, the model out of reach, a blob's report, another chat's answer, a message the agent sends the owner | who says it (KOS, a blob, a schedule, the chat that answered); from a turn that read outside text, "<blob or chat> says", never KOS | the chat it is about |
-| A calendar reminder | "Reminder" | Chats |
+| What KOS tells the owner: a schedule failing, the model out of reach, a blob's report, another chat's answer, a message the agent sends the owner | who says it (KOS, a blob, a schedule, the chat that answered); from a turn that read outside text, "<blob or chat> says", never KOS | what its button opens ([channels.md](channels.md#what-kos-tells-you)); a blob's, a chat's or the agent's words, the chat it is about |
+| A calendar reminder | "Reminder" | the calendar |
 
 These are the same events Discord, SMS and KOS for iPhone carry, raised at
 the same places (`Caretaker.tell`, the notify tool's owner messages, the

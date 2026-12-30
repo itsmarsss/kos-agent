@@ -39,6 +39,7 @@ import {
   type PromptRef,
 } from "./discord.js";
 import { OWNER_ONLY, channelName, type ApprovalDecision, type ButtonPress, type InboundMessage } from "./types.js";
+import { notice, noticeMessage, places } from "../ops/notice.js";
 
 describe("discord approval customId codec", () => {
   it("encodes approve and deny ids for a pending action", () => {
@@ -714,6 +715,24 @@ describe("who a message may ping", () => {
     expect(await adapter.sendTo({ kind: "channel", id: "c9" }, { text, fixed: true })).toEqual({ id: "m1" });
     expect(payloads[0]?.content).toBe(text);
     expect(payloads[0]?.allowedMentions).toEqual({ parse: [] });
+  });
+
+  it("sends a notice as its words are, naming the owner alone when it pings them", async () => {
+    const payloads: Record<string, unknown>[] = [];
+    const adapter = new DiscordAdapter({ token: "t", ownerId: "222", dashboardUrl: "https://kos.example" });
+    (adapter as unknown as { membersSeen: Map<string, string> }).membersSeen.set("amy", "111");
+    const thread = { id: "t7", isSendable: () => true, send: async (p: Record<string, unknown>) => { payloads.push(p); return { id: "m1" }; } };
+    (adapter as unknown as { client: { channels: unknown } }).client = { channels: { fetch: async () => thread } };
+    const said = noticeMessage(notice({ title: "Ask @amy <@111> failed", tone: "failed", facts: [{ name: "Error", value: "@everyone see [this](https://evil.example/x) @page:home <t:1:R>", long: true }], open: places.schedule("Ask @amy") }), "https://kos.example");
+    await adapter.postIn("t7", { ...said, ping: true });
+    expect(payloads[0]?.content).toBe("<@222> **Ask \\@amy \\<\\@111> failed**");
+    expect(payloads[0]?.allowedMentions).toEqual({ parse: [], users: ["222"] });
+    const [card] = (payloads[0]?.embeds as { toJSON: () => { color?: number; fields?: unknown[] } }[]).map((e) => e.toJSON());
+    expect(card).toEqual({ color: 0xda373c, fields: [{ name: "Error", value: "\\@everyone see \\[this\\](https\\://evil.example\\/x) \\@page:home \\<t:1:R>" }] });
+    expect(JSON.stringify(payloads[0]?.components)).toContain("https://kos.example/#/schedule/Ask%20%40amy");
+    await adapter.postIn("t7", said);
+    expect(payloads[1]?.content).toBe("**Ask \\@amy \\<\\@111> failed**");
+    expect(payloads[1]?.allowedMentions).toEqual({ parse: [] });
   });
 
   it("posts a tainted chat's addresses in angle brackets, so Discord fetches no preview of them", async () => {

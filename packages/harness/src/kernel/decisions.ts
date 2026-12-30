@@ -10,6 +10,7 @@ import { deletesData } from "../risk/learned.js";
 import { Taint } from "../risk/taint.js";
 import { keepSafely, recordSafely } from "./aftercall.js";
 import type { ToolExecution } from "../agent/registry.js";
+import { type KosNotice, notice, places } from "../ops/notice.js";
 import { approvedAs, askOrder, attendance, callKey, caller, guested, HELD_STOPPED, ownership, scheduled, tainting, underAuto, type GuestOrigin } from "./caller.js";
 import { primarySessionId } from "./session.js";
 
@@ -284,6 +285,12 @@ export interface DecisionOptions extends DecisionPlace {
   unmarked?: boolean;
   /** Given away from the opened card (a row, a menu, a notification): its call runs as Auto would have run it, and a write creates only. */
   from?: OffCard;
+}
+
+/** A secret's ask as a chat surface is told of it, unasked: which one, and where it is decided. */
+export function secretAskNotice(id: number | string, tool: string): KosNotice {
+  const title = PRIVATE_TOOLS.includes(tool) ? `KOS asks: ${toolWords(tool)}` : "KOS asks to use a secret";
+  return notice({ title, tone: "needs-you", facts: [{ name: "Ask", value: `#${id}` }], open: places.ask(id) });
 }
 
 /** Said on a chat surface for an ask that places a secret, or shows the owner's private data, in place of its buttons or a typed decision. */

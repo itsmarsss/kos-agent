@@ -6,6 +6,8 @@ import { ToolRegistry } from "../agent/registry.js";
 import { caller, onStepGate, ownership } from "../kernel/caller.js";
 import { EventBus } from "../modules/events.js";
 import { createBrowserModule, KOS_PAGE_REFUSED, type BrowserToolsDeps } from "./browser.js";
+import { linesOf } from "../ops/notice.fixture.js";
+import type { KosNotice } from "../ops/notice.js";
 
 /**
  * The browser as tools: what each costs in trust, and what each hands back.
@@ -501,7 +503,7 @@ describe("tabs", () => {
       { key: "prices", url: "https://shop.example/p", first: false, changed: true, changedAt: 3_000, seenAt: 3_000, diff: "- $40\n+ $35" },
     ];
     const asked: unknown[] = [];
-    const told: string[] = [];
+    const told: string[][] = [];
     const registry = new ToolRegistry();
     const module = createBrowserModule({
       tab: async () => {
@@ -512,7 +514,7 @@ describe("tabs", () => {
         return looks.shift()!;
       },
     });
-    const services = { notify: async (p: { text: string }) => { told.push(p.text); return undefined; } };
+    const services = { tellOwner: (n: KosNotice) => void told.push(linesOf(n)), callerConversation: () => "cron:7" };
     await module.activate({ registerTool: (d, f, r, m) => registry.register(d, f, r, m), services: services as never });
     const first = await registry.execute("browser.watch", { url: "https://shop.example/p", name: "prices", selector: ".price" });
     expect(first.content).toBe("First look at prices: kept for next time.");
@@ -520,7 +522,7 @@ describe("tabs", () => {
     expect((await registry.execute("browser.watch", { url: "https://shop.example/p", name: "prices" })).content).toBe("No change at prices since 1970-01-01T00:00:01.000Z.");
     const moved = await registry.execute("browser.watch", { url: "https://shop.example/p", name: "prices", tell: true });
     expect(moved.content).toBe("Changed: prices\nhttps://shop.example/p\n- $40\n+ $35");
-    expect(told).toEqual([moved.content]);
+    expect(told).toEqual([["Watched page changed", "Page: prices", "Changed: - $40\n+ $35", "Open the chat #/chats/cron%3A7"]]);
     expect((await registry.execute("browser.watch", {})).isError).toBe(true);
   });
 });

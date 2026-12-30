@@ -175,6 +175,9 @@ function unzeroEngineCosts(db: Db): void {
 }
 
 export class SpendStore {
+  /** Told of each call as it is recorded that wrote something: its model answers. */
+  onAnswer?: (model: string) => void;
+
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
@@ -215,6 +218,7 @@ export class SpendStore {
     // call that cost nothing, which is a claim rather than an absence.
     // Audio heard is usage with no tokens in it.
     if (input.inputTokens === 0 && input.outputTokens === 0 && !input.audioSeconds) return;
+    if (input.outputTokens > 0 && input.at === undefined) this.onAnswer?.(input.model);
     this.db
       .prepare(
         `INSERT INTO token_usage

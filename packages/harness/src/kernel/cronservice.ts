@@ -4,7 +4,7 @@ import { CronScheduler, type FireOutcome, type KillSwitch, type Looked } from ".
 import { atLimit, due, Look, ranOut } from "../cron/look.js";
 import type { CronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
-import { unreadableNote } from "../ops/backup.js";
+import { BACKUP_JOB, unreadableNote } from "../ops/backup.js";
 import type { RunRecord, RunStatus } from "../ops/runs.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { ranIn } from "./caller.js";
@@ -87,8 +87,6 @@ export interface CronServiceDeps {
   /** Told that a run reached the model, which ends any outage its route had. */
   reached?: (job: CronJob) => void;
 }
-
-export const BACKUP_JOB = "kos.backup";
 
 /** How a missed run's skip reason starts, as the scheduler writes it. */
 const SKIP_PREFIX = "missed by ";

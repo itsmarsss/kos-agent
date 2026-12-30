@@ -68,6 +68,10 @@ describe("rendering for a surface with no furniture", () => {
     expect(text).toContain('"Add a book"');
   });
 
+  it("gives a button that opens an address as the address", () => {
+    expect(renderForText({ text: "Ready.", buttons: [{ label: "Open the page", url: "https://kos.example/#/page/garden" }, { id: "ok", label: "Fine" }] })).toBe('Ready.\n\nOpen the page: https://kos.example/#/page/garden\n\nReply with: "Fine"');
+  });
+
   it("says a time token in words on the owner's clock, and drops the subtext marker", () => {
     // Nothing here renders a token or a small line, so both become plain words.
     const late = Date.UTC(2026, 9, 19, 3, 42) / 1000;

@@ -7,6 +7,9 @@ import Database from "better-sqlite3";
 
 import type { Db } from "../store/db.js";
 
+/** The built-in job that takes the workspace backup. */
+export const BACKUP_JOB = "kos.backup";
+
 const exec = promisify(execFile);
 
 export interface Snapshot {

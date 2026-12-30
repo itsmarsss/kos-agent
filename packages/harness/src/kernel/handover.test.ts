@@ -81,7 +81,7 @@ describe("handing work to another chat", () => {
     // The owner's next message runs while the chat it started is still working.
     expect((await kernel.handleOrchestratorTurn("anything else?", { owner: true })).reply).toBe("Still here.");
 
-    const tell = vi.spyOn(kernel.caretaker, "tell");
+    const tell = vi.spyOn(kernel.caretaker, "say");
     release();
     await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
     const [landed] = answers(kernel.sessions.get(ROOT));
@@ -320,7 +320,7 @@ describe("handing work to another chat", () => {
     sdk.plays.push({ when: CHILD, run: async () => "Done." });
     sdk.plays.push({ when: 'orchestrator for the project "School"', run: async (o) => (await createChild(o), "Started.") });
     const school = kernel.standUpProject({ name: "School", type: "notes" });
-    const tell = vi.spyOn(kernel.caretaker, "tell");
+    const tell = vi.spyOn(kernel.caretaker, "say");
     // The owner on Discord, speaking to the project: its answer lands in a chat they are not reading.
     await kernel.handleProjectTurn(school.slug, "make me a cram sheet", { owner: true, channel: "discord" });
     await vi.waitFor(() => expect(answers(kernel.sessions.get(school.conversationId))).toHaveLength(1));
@@ -344,7 +344,7 @@ describe("handing work to another chat", () => {
     const taints = (kernel as unknown as { chatTaints: { add: (id: string, s: { kind: string; where: string }[]) => void } }).chatTaints;
     sdk.plays.push({ when: CHILD, run: async () => (taints.add(child(), [{ kind: "page", where: "evil.example" }]), "Done.") });
     sdk.plays.push({ when: "root router", run: async (o) => (await createChild(o), "Started.") });
-    const tell = vi.spyOn(kernel.caretaker, "tell");
+    const tell = vi.spyOn(kernel.caretaker, "say");
     // The root's notes are not shown on Discord after its turn: the answer is said there, in the root's place.
     await kernel.handleOrchestratorTurn("make me a cram sheet", { owner: true, channel: "discord" });
     await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
