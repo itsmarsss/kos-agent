@@ -93,11 +93,8 @@
     "\"now\" (visibility-hidden)"
   ],
   "/chats/primary%3Aowner": [
-    "\"1\" (visibility-hidden)",
-    "\"Archived\" (visibility-hidden)",
     "\"Bakery\" (visibility-hidden)",
     "\"Chats\" (visibility-hidden)",
-    "\"Maintenance\" (visibility-hidden)",
     "\"Projects\" (visibility-hidden)",
     "\"Thu, Dec 17, 2026\" (clipped)",
     "\"claude-opus-4-8 · Ask\" (visibility-hidden)",
@@ -139,7 +136,6 @@
     "\"Chats\" (off-screen)",
     "\"Files & folders\" (display-none)",
     "\"New\" (display-none)",
-    "\"Open here\" (display-none)",
     "\"Orders\" (display-none)",
     "\"Overview\" (display-none)",
     "\"Projects\" (off-screen)",

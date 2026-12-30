@@ -15,7 +15,7 @@
   ],
   "/blobs/new": [
     "left x=60",
-    "left x=68"
+    "right x=386"
   ],
   "/blobs/recap": [
     "left x=233",
@@ -31,7 +31,8 @@
   "/calendar": [
     "left x=11",
     "left x=37",
-    "left x=68",
+    "left x=60",
+    "right x=386",
     "right x=390"
   ],
   "/chats": [
@@ -44,15 +45,13 @@
     "right x=386"
   ],
   "/chats/primary%3Aowner": [
-    "left x=27",
     "left x=35",
     "left x=71",
     "left x=90",
     "right x=386"
   ],
   "/files": [
-    "left x=60",
-    "left x=68"
+    "left x=60"
   ],
   "/files/.": [
     "left x=60",
@@ -60,12 +59,12 @@
   ],
   "/history": [
     "left x=60",
-    "left x=68",
-    "right x=358"
+    "right x=358",
+    "right x=386"
   ],
   "/home": [
     "left x=44",
-    "left x=68"
+    "left x=60"
   ],
   "/inbox": [
     "left x=60",
@@ -88,11 +87,9 @@
     "right x=386"
   ],
   "/project/bakery/project%3Abakery": [
-    "left x=113",
     "left x=202",
-    "left x=50",
+    "left x=60",
     "left x=90",
-    "right x=363",
     "right x=386"
   ],
   "/projects": [
@@ -102,7 +99,7 @@
   ],
   "/schedule": [
     "left x=60",
-    "left x=68"
+    "right x=386"
   ],
   "/schedule/kos.backup": [
     "left x=60",
@@ -117,7 +114,7 @@
     "left x=74"
   ],
   "/settings/behaviour": [
-    "left x=64",
+    "left x=60",
     "right x=367"
   ],
   "/settings/connections": [
@@ -132,7 +129,7 @@
   "/settings/extensions": [
     "left x=25",
     "left x=253",
-    "left x=64",
+    "left x=60",
     "right x=309"
   ],
   "/settings/general": [
@@ -146,7 +143,7 @@
   "/settings/models": [
     "left x=27",
     "left x=29",
-    "left x=64"
+    "left x=60"
   ],
   "/settings/security": [
     "left x=29",
@@ -162,6 +159,6 @@
     "right x=386"
   ],
   "/usage/rates": [
-    "left x=64"
+    "left x=60"
   ]
 }
