@@ -119,17 +119,22 @@ export function SchedulePicker({ value, onChange, allowNone = false }: ScheduleP
               );
             })}
           </div>
-          <span>at</span>
-          <TimeBox value={shape.time} onChange={(time) => commit({ ...shape, time })} />
+          <span className="sched-part">
+            <span>at</span>
+            <TimeBox value={shape.time} onChange={(time) => commit({ ...shape, time })} />
+          </span>
         </div>
       )}
       {!none && shape.kind === "hourly" && (
         <div className="sched-row">
           <span>Every</span>
           <NumberBox value={shape.every} min={1} max={23} label="Hours" onChange={(every) => commit({ ...shape, every })} />
-          <span>hours, at</span>
-          <NumberBox value={shape.minute} min={0} max={59} label="Minutes past the hour" onChange={(minute) => commit({ ...shape, minute })} />
-          <span>minutes past the hour</span>
+          <span>hours,</span>
+          <span className="sched-part">
+            <span>at</span>
+            <NumberBox value={shape.minute} min={0} max={59} label="Minutes past the hour" onChange={(minute) => commit({ ...shape, minute })} />
+            <span>minutes past the hour</span>
+          </span>
         </div>
       )}
       {!none && shape.kind === "minutes" && (
@@ -143,8 +148,11 @@ export function SchedulePicker({ value, onChange, allowNone = false }: ScheduleP
         <div className="sched-row">
           <span>On day</span>
           <NumberBox value={shape.day} min={1} max={31} label="Day of the month" onChange={(day) => commit({ ...shape, day })} />
-          <span>of each month at</span>
-          <TimeBox value={shape.time} onChange={(time) => commit({ ...shape, time })} />
+          <span>of each month</span>
+          <span className="sched-part">
+            <span>at</span>
+            <TimeBox value={shape.time} onChange={(time) => commit({ ...shape, time })} />
+          </span>
         </div>
       )}
       <div className="sched-foot">

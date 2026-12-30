@@ -3591,6 +3591,19 @@ describe("owner-written schedules", () => {
     expect(job?.name).toBe("After");
     expect(job?.schedule).toBe("0 10 * * *");
   });
+
+  it("keeps what an edit does not name: the query and condition a run waits on, and its blob", async () => {
+    const job = kernel.crons.create({ name: "Beds", schedule: "0 9 * * *", type: "actions", query: "SELECT 1 AS n", condition: { test: "n > 0" }, actions: [{ tool: "notify", args: { text: "hi" } }], agent: "recap" });
+    const res = await post("/api/crons/update", { id: job.id, name: "Beds", schedule: "0 10 * * *", type: "actions", actions: [{ tool: "notify", args: { text: "hi" } }] });
+    expect(res.status).toBe(200);
+    expect(kernel.crons.get(job.id)).toMatchObject({ schedule: "0 10 * * *", query: "SELECT 1 AS n", condition: { test: "n > 0" }, agent: "recap" });
+    // From fixed steps to asking KOS too; a query sent as null is taken off.
+    const asks = { id: job.id, name: "Beds", schedule: "0 10 * * *", type: "self_prompt", prompt: "Look." };
+    expect((await post("/api/crons/update", asks)).status).toBe(200);
+    expect(kernel.crons.get(job.id)).toMatchObject({ type: "self_prompt", prompt: "Look.", query: "SELECT 1 AS n", condition: { test: "n > 0" }, agent: "recap" });
+    expect((await post("/api/crons/update", { ...asks, query: null })).status).toBe(200);
+    expect(kernel.crons.get(job.id)!.query).toBeNull();
+  });
 });
 
 describe("the Discord server's channels", () => {

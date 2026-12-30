@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivalCount, arrivedByStep, atRest, closeTo, goBack, goTo, keepPlace, keptPlace, leaveLayer, offOwnLayer, onArrive, onEntry, onFreeLayer, openRoot, overPage, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, sender, startHistory, watchStepKeys, type Arrival } from "./navhistory.js";
+import { arrivalCount, arrivedByStep, atRest, closeTo, goBack, goTo, holdPage, keepPlace, keptPlace, leaveLayer, offOwnLayer, onArrive, onEntry, onFreeLayer, openRoot, overPage, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, sender, startHistory, watchStepKeys, type Arrival } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -464,9 +464,85 @@ describe("an overlay opened as a step off another's entry is on its way", () => 
     lost.mockRestore();
     const opened = vi.fn();
     atRest(opened);
-    await settle();
+    // Late is not lost: what waits would move the entry the step is still to leave.
+    await new Promise((r) => setTimeout(r, 1000));
     expect(opened).not.toHaveBeenCalled();
-    await new Promise((r) => setTimeout(r, 450));
+    await new Promise((r) => setTimeout(r, 4100));
     expect(opened).toHaveBeenCalledOnce();
+  }, 10_000);
+
+  it("shuts a sheet by its address however late the steps off its question land", async () => {
+    await link("#/schedule");
+    await link("#/schedule/31");
+    const sheet = pushLayer();
+    await settle();
+    const question = pushLayer(true);
+    await settle();
+    const real = history.back.bind(history);
+    vi.spyOn(history, "back").mockImplementationOnce(() => void setTimeout(real, 700));
+    dropLayer(question);
+    dropLayer(sheet);
+    closeTo("#/schedule");
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(window.location.hash).toBe("#/schedule");
+    vi.restoreAllMocks();
+  });
+
+  it("gives up on a step after 5 s, and one that lands later opens the sheet again rather than lose the tab's place", async () => {
+    await link("#/schedule");
+    await link("#/schedule/31");
+    const sheet = pushLayer();
+    await settle();
+    const question = pushLayer(true);
+    await settle();
+    const real = history.back.bind(history);
+    vi.spyOn(history, "back").mockImplementationOnce(() => void setTimeout(real, 5600));
+    dropLayer(question);
+    dropLayer(sheet);
+    closeTo("#/schedule");
+    await new Promise((r) => setTimeout(r, 5300));
+    expect(window.location.hash).toBe("#/schedule");
+    await new Promise((r) => setTimeout(r, 600));
+    expect(window.location.hash).toBe("#/schedule/31");
+    // Nothing is stuck: its × goes to the list from there.
+    closeTo("#/schedule");
+    await settle();
+    expect(window.location.hash).toBe("#/schedule");
+    vi.restoreAllMocks();
+  }, 10_000);
+
+  it("asks an open draft before an address typed is heard, and goes there once told to", async () => {
+    await link("#/schedule/31");
+    const start = position();
+    const heard = vi.fn();
+    window.addEventListener("hashchange", heard);
+    let go: (() => void) | undefined;
+    const free = holdPage((then) => {
+      if (go) return false;
+      go = then;
+      return true;
+    });
+    await link("#/inbox");
+    await settle();
+    expect(window.location.hash).toBe("#/schedule/31");
+    expect(position()).toBe(start);
+    expect(heard.mock.calls.filter(([e]) => (e as HashChangeEvent).newURL.endsWith("#/inbox"))).toEqual([]);
+    go!();
+    await settle();
+    expect(window.location.hash).toBe("#/inbox");
+    window.removeEventListener("hashchange", heard);
+    free();
+  });
+
+  it("asks every open draft, the last opened first, until one has something to lose", async () => {
+    const asked: string[] = [];
+    const under = holdPage(() => asked.push("under") > 0);
+    const over = holdPage(() => (asked.push("over"), false));
+    goTo("#/blobs");
+    await settle();
+    expect(asked).toEqual(["over", "under"]);
+    expect(window.location.hash).not.toBe("#/blobs");
+    over();
+    under();
   });
 });

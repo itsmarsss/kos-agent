@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, VaultShutError, type McpServerInfo } from "./api.js";
@@ -8,7 +8,7 @@ import { McpServerSheet } from "./McpServerSheet.js";
 import { secretsApi } from "./secrets.js";
 
 const locked = { state: "locked", slots: ["passphrase"], scrubbed: 0 } as const;
-const type = (label: string | RegExp, value: string): void => void fireEvent.input(screen.getByLabelText(label), { target: { value } });
+const type = (label: string | RegExp, value: string): void => void fireEvent.input(screen.getByLabelText(label, { selector: "input" }), { target: { value } });
 const press = (name: string): void => void fireEvent.click(screen.getByRole("button", { name }));
 
 /** A press that waits on the vault: sent once it is open as it was pressed, or not at all. */
@@ -78,10 +78,13 @@ describe("a save that waits for the vault", () => {
     const save = vi.spyOn(api, "changeMcpServer").mockRejectedValue(new VaultShutError("The vault is locked."));
     const server: McpServerInfo = { name: "mail", transport: "http", command: "https://mail.example.com/mcp", enabled: true, risk: "risky", floors: {}, projects: [], connected: true, offers: [{ name: "read_mail", floor: "risky" }] };
     render(<McpServerSheet server={server} state="" onClose={() => undefined} onSaved={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Token/ }));
     type(/^Token/, "made-up-token-1");
     press("Save");
     await screen.findByLabelText(/^Passphrase/);
-    fireEvent.click(within(screen.getByRole("group", { name: "read_mail" })).getByRole("button", { name: "Safe" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Tools/ }));
+    fireEvent.click(screen.getByRole("button", { name: "read_mail" }));
+    fireEvent.click(screen.getByRole("option", { name: "Safe" }));
     expect(await screen.findByText("Changed. Press Save again.")).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
   });

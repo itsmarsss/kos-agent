@@ -46,7 +46,7 @@ export { When } from "./When.js";
 export { GrowMore, useGrowing } from "./grow.js";
 export { ChartLoading, PLACEHOLDER_DELAY_MS, PLACEHOLDER_MIN_MS, showAt, SLOW_MS, TilesLoading, TranscriptLoading, useHeld, useSlow, Unconfirmed, Waiting } from "./wait.js";
 export { useUnconfirmed } from "./unconfirmed.js";
-export { SheetFoot, SheetHead, type SheetFootProps } from "./Sheet.js";
+export { SheetFoot, SheetHead, type SheetFootProps, type SheetHeadProps } from "./Sheet.js";
 export { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
 export { BackButton, Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, NewButton, OverflowMenu, PageBar, PageBarShell, StatusChip, useBarBack, useCrumbsFolded, useDetailsClose, type BarPress, type Crumb, type OverflowItem, type PageBack, type PageBarProps, type PageDetails, type PageSearch, type PageStatus, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
@@ -105,7 +105,7 @@ export * from "./icons.js";
 export { useBackCloses } from "./backcloses.js";
 export { PHONE_WIDTH } from "./formfactor.js";
 export { useListPane, useOpenRow, type ListPane, type OpenRow } from "./useListPane.js";
-export { goTo, keepOneEntry } from "./onehistory.js";
+export { goTo, holdPage, keepOneEntry, leaving, type AsksLeaving } from "./onehistory.js";
 export {
   adoptLayer,
   arrivalCount,
@@ -139,4 +139,6 @@ export {
   type Arrival,
   type Sender,
 } from "./navhistory.js";
+export { useSending } from "./sending.js";
+export { ValueRows, type ValueRowSpec, type ValueRowsProps } from "./ValueRows.js";
 export { ChatTokens, TurnTokens } from "./ChatTokens.js";

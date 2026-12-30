@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TEMPLATES } from "./CronEditor.js";
+import { TEMPLATES } from "./scheduletemplates.js";
 import { describeCron } from "./schedule.js";
 
 describe("the jobs offered to start from", () => {

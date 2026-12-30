@@ -52,6 +52,8 @@ const answers = window.ANSWERS;
 Object.assign(answers["/api/status"], { theme: "dark", drawn: "dark" });
 // Reads the made-up host has no answer for: each fails the scan (probe.ts, broken), since what is drawn from {} is not the page.
 window.UNANSWERED = [];
+// Reads on their way: until they land the page has not settled.
+window.READING = 0;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
 // A secret nobody used has a list of uses all the same: every one is answered, not only the one the fixture opens.
@@ -60,6 +62,12 @@ window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   const key = url.pathname + url.search;
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : ((init?.method ?? "GET") === "GET" && window.UNANSWERED.push(key), {});
+  // A host slow to answer, for a page opened under /late.
+  if (location.pathname.startsWith("/late")) {
+    window.READING += 1;
+    await new Promise((r) => setTimeout(r, 900));
+    window.READING -= 1;
+  }
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
 window.EventSource = class { close() {} addEventListener() {} };

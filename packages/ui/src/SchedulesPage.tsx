@@ -15,7 +15,7 @@ import { Select } from "./Select.js";
  * What runs on its own, a row a schedule, grouped by the project it works
  * for: when it runs, how its last run went, what it has cost, and when it
  * runs next. One whose last run failed says why and offers Fix in a chat in
- * its state's place. A row opens the schedule's editor.
+ * its state's place. A row opens the schedule's sheet.
  */
 
 export interface SchedulesPageProps {

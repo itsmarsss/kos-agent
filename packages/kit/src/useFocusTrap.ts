@@ -44,6 +44,13 @@ function quiet(el: HTMLElement): () => void {
   return clear;
 }
 
+/** Moves the focus on to `el`, nothing scrolled: with its ring after a key, without one after a press. */
+export function passFocus(el: HTMLElement | null | undefined): void {
+  if (!el) return;
+  if (!byKeys) quiet(el);
+  el.focus({ preventScroll: true, focusVisible: byKeys } as FocusOptions);
+}
+
 /** The tab stops inside `box`, in order, leaving out what is hidden or inert. */
 export function tabStops(box: HTMLElement | null): HTMLElement[] {
   return [...(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.closest("[hidden], [inert]"));
@@ -78,7 +85,8 @@ export interface FocusTrapOptions {
 }
 
 export const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
-const coarse = (): boolean => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+/** Whether what points is a finger, for which a field waits for its tap. */
+export const isFinger = (): boolean => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /**
  * Keep the tab key inside a sheet while it is open, and give the focus back
@@ -114,7 +122,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       const el = box();
       if (!el) return;
       const at = document.activeElement;
-      const still = wait && coarse();
+      const still = wait && isFinger();
       if (el.contains(at) && !(still && at instanceof HTMLElement && at.matches(EDITABLE))) return;
       const first = still ? undefined : (tabStops(begin?.current ?? null)[0] ?? tabStops(el)[0]);
       if (first) {

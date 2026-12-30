@@ -1729,9 +1729,18 @@ export async function handleApiRequest(
     const clash = checkName(input.name, { noun: "schedule", taken: others.map((j) => j.name) });
     if (clash) return { status: 400, body: nameRefusal(clash) };
     try {
+      const was = path === "/api/crons/update" ? kernel.crons.get(Number(body.id)) : undefined;
+      // What its sheet does not show stays as it was: the query and the condition a run waits on, and the blob it runs as.
+      const kept: Partial<CreateCronInput> = was
+        ? {
+            ...(was.query && body.query === undefined ? { query: was.query } : {}),
+            ...(was.condition && body.condition === undefined ? { condition: was.condition } : {}),
+            ...(was.agent && body.agent === undefined ? { agent: was.agent } : {}),
+          }
+        : {};
       const job =
         path === "/api/crons/update"
-          ? kernel.crons.update(Number(body.id), input)
+          ? kernel.crons.update(Number(body.id), { ...input, ...kept })
           : kernel.crons.create(input);
       if (!job) return { status: 404, body: { error: "no such job" } };
       kernel.reloadCron();

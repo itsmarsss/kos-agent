@@ -13,8 +13,7 @@
   ],
   "/blobs/new": [
     "left x=60",
-    "left x=68",
-    "right x=384"
+    "left x=68"
   ],
   "/blobs/recap": [
     "left x=233",
@@ -103,7 +102,6 @@
     "left x=68"
   ],
   "/schedule/kos.backup": [
-    "left x=35",
     "left x=60",
     "left x=68"
   ],
