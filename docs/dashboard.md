@@ -131,41 +131,39 @@ In a chat:
   the way out, outside code, as the pause it stood for.
 - **Configure**, in the chat's ⋯ (and `/tools`), opens a sheet from the
   right, from the foot on a phone, the same for a chat, a project's chat
-  and a blob's thread. Six sections, each head saying what is in force
-  and offering Reset while that is not the default: Name (read-only,
-  "Fixed", where the host will not rename the thread: KOS's, a project's,
-  a blob's or a schedule's own; the page bar offers no Rename there
-  either); Brief and Tools are held the same way wherever KOS sets them
-  itself and an edit would be gone by the next turn, the chat's `setBy`
-  saying who: a blob's thread, both, from the blob's file ("Set by its
-  blob", with Edit <blob> opening where they are set); KOS's own chat, its
-  brief ("KOS's own"; its tools stay the owner's); a guest room, both,
-  from the chat it stands beside ("Set by its room", with Its home chat
-  while that chat exists); a schedule's thread, its tools, from the job
-  on each run when the job was given a scope ("Set by its schedule", with
-  Its schedule); Model (on an engine with models of its own, this chat's model
-  and how hard it thinks, over the default; on the API loop the one model
-  every chat runs on, shown, with the way to Settings, Models, and a pick
-  the chat still carries from an engine shown with Clear); Mode (Ask or
-  Auto, how long Auto lasts, Start sessions too); Brief (standing
-  instructions, added to the system prompt for this chat only); Tools
-  (Everything, None, or a switch per group, a group partly on saying how
-  many, each family under Tool families); Defaults (what is set here, and
-  Reset all). A scoped chat is told its own limits so it says "not here"
-  rather than improvising.
+  and a blob's thread: the chat's name over its rows
+  ([design.md](design.md), Rows first). Model (on an engine with models of
+  its own, this chat's over the default; on the API loop the one model every
+  chat runs on, with a pick the chat still carries from an engine to clear);
+  Mode (Ask or Auto, how long Auto lasts, Start sessions too); Brief
+  (standing instructions, added to the system prompt for this chat only);
+  Tools (Everything, None, or a switch per group, a group partly on saying
+  how many, each family under Tool families). Thinking at its default and
+  Tools at Everything wait behind More. Its ⋯ has Rename where the host lets
+  the thread be renamed (not KOS's, a project's, a blob's or a schedule's
+  own), Model settings and Reset to defaults. Brief and Tools are only read
+  here wherever KOS sets them itself and an edit would be gone by the next
+  turn, the chat's `setBy` saying who: a blob's thread, both, from the
+  blob's file ("Set by its blob", with Edit <blob> opening where they are
+  set); KOS's own chat, its brief ("KOS's own"; its tools stay the owner's);
+  a guest room, both, from the chat it stands beside ("Set by its room",
+  with Its home chat while that chat exists); a schedule's thread, its
+  tools, from the job on each run when the job was given a scope ("Set by
+  its schedule", with Its schedule). A scoped chat is told its own
+  limits so it says "not here" rather than improvising.
   It is one draft and one write: nothing is sent until Save, and then only
-  what changed, as one change KOS makes whole or not at all. The foot says
-  what a save will change and names each thing that lets the chat do more
-  ("Mode: Auto · 1 hour, Start sessions too; Tools: 4 of 9 groups, adds
-  Run code"; how long Auto lasts is always said, and counts from the
-  save). With any such thing the button reads Allow and save, and only a
+  what changed, as one change KOS makes whole or not at all. A
+  row that differs has the dot, and the foot names each thing that lets the
+  chat do more ("Adds Run code, goes ahead without asking, Start sessions
+  too"); how long Auto lasts is on its row and counts from the save. The
+  toast says all that changed. With any such thing the button reads Allow and save, and only a
   press on it saves: a tool family added, Auto set, Auto that may last
   longer, sessions started too. Longer is a later clock time, until off
   after anything, and this task against a clock time either way round,
   since a task may outlast the hour. A sooner clock time, anything after
   until off, sessions off, tools taken away, a name, a brief and a model
-  are a plain Save, which Enter in the name makes too. A change KOS refuses (a model its engine cannot run) writes
-  nothing and says which part.
+  are a plain Save, which Enter in the name makes too. A change KOS refuses
+  (a model its engine cannot run) writes nothing and is said on its row.
   The settings have a version, moved by every write to them from any
   surface (the message box's menu, `/mode`, a rename, a schedule), and by
   every end of Auto: with its task, by the clock, by Halt KOS, whichever
@@ -175,8 +173,8 @@ In a chat:
   halted Auto is refused, here and in the message box's menu ("KOS is halted.
   Resume it, then set Auto."), rather than saved and then cleared. Written
   elsewhere while the sheet is open, they come in under the draft: what
-  was not touched here follows them, what was stays, and the foot says so
-  ("Changed elsewhere: Mode, Tools. Your changes are kept."). A save made
+  was not touched here follows them, what was stays, and the sheet says so
+  ("Changed elsewhere: Tools. Save keeps yours."). A save made
   over an older version is refused whole and treated the same way, the
   line and the button worked out again, for another press; a press in the
   half second after does not count. While a save is on its way the fields

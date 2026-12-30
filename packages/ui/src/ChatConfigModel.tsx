@@ -73,7 +73,7 @@ export function modelRows({ read, pick, changed, onChange }: { read: ModelsRead;
   if (read.kind === "failed") return [{ ...row, value: "Couldn't load", unset: true, editor: <button type="button" className="btn btn--sm leave-button" onClick={read.retry}>Retry</button> }];
   if (read.kind === "route") {
     const own = [pick.model, pick.effort && EFFORT_WORDS[pick.effort]].filter(Boolean).join(" · ");
-    return [{ ...row, value: read.name || "None picked", ...(own ? { detail: `Its own pick is not used: ${own}`, editor: <button type="button" className="btn btn--sm leave-button" onClick={() => onChange({})}>Clear its own pick</button> } : { detail: "For every chat" }) }];
+    return [{ ...row, value: read.name || "None picked", ...(own ? { detail: `Unused pick: ${own}`, editor: <button type="button" className="btn btn--sm leave-button" onClick={() => onChange({})}>Clear the pick</button> } : { detail: "For every chat" }) }];
   }
   const { choice } = read;
   if (choice.error && choice.models.length === 0) return [{ ...row, value: modelWords(read, pick), problem: choice.error }];

@@ -95,7 +95,8 @@ export function unasked(address: string): boolean {
 
 /**
  * Holds the page while a sheet with a draft is open: `goTo`, `openRoot`, a
- * link pressed and an address typed (navhistory.ts, `onStep`) ask it first.
+ * link pressed, an address typed and a step past the page (navhistory.ts,
+ * `onStep`) ask it first.
  * Returns what lets go. The one place this is done, so no sheet, list or
  * palette does it for itself.
  */

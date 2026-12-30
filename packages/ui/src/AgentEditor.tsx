@@ -107,8 +107,8 @@ export interface NewBlobSheetProps {
 
 /** A new blob, opened by its address (#/blobs/new). */
 export function NewBlobSheet({ open: wanted, ...rest }: NewBlobSheetProps): ReactElement | null {
-  const { thing, open, opening } = useOpening(wanted ? BLANK : null, wanted ? "new" : undefined);
-  return thing && <NewBlob key={opening} open={open} {...rest} />;
+  const { thing, open, opening, again } = useOpening(wanted ? BLANK : null, wanted ? "new" : undefined);
+  return thing && <NewBlob key={opening} open={open} again={again} {...rest} />;
 }
 
 /** "On, next Mon 9:00 AM", "Off", "Only when asked". */
@@ -150,7 +150,7 @@ function EditBlob({ open, agent, actions, onSaved, onClose }: Omit<BlobSheetProp
   );
 }
 
-function NewBlob({ open, onMade, onClose }: NewBlobSheetProps): ReactElement {
+function NewBlob({ open, again, onMade, onClose }: NewBlobSheetProps & { again: () => void }): ReactElement {
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [made, setMade] = useState<AgentInfo | null>(null);
   /** The names already in use, so a new one is told it is taken before it is sent. */
@@ -177,7 +177,7 @@ function NewBlob({ open, onMade, onClose }: NewBlobSheetProps): ReactElement {
       refused={Object.values(sheet.refused)[0] ?? null}
       error={sheet.error}
       onSave={() => sheet.save(setMade)}
-      byAddress
+      byAddress={again}
       after={made && (() => onMade(made))}
       onClose={onClose}
     >

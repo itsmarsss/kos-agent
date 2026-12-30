@@ -110,6 +110,10 @@ export function BillingFields({ placeholder }: { placeholder?: string }): ReactE
   );
 }
 
+/** An API key with nowhere to go, and a secret used with nobody there. */
+export const NO_HOST = "No host: the key can't be sent.";
+export const UNATTENDED = "Nobody is there to say no.";
+
 /** Where it may be used, as a row says it: each place by its short name. */
 export function whereWords(kind: SecretKind, use: SecretUse): string[] {
   const web = kind === "apikey" ? [...use.http.hosts, ...(use.mcp?.servers ?? []).map((s) => s.name)] : [...use.web.origins, ...use.web.frames].map(bareOrigin);
@@ -125,7 +129,7 @@ export function WhereFields({ kind, use, disabled = false, onChange }: { kind: S
           <OriginList label="API hosts" mode="host" value={use.http.hosts} disabled={disabled} onChange={(hosts) => onChange({ ...use, http: { ...use.http, hosts } })} />
           {use.http.hosts.length === 0 && !use.mcp?.servers.length && !disabled && (
             <p className="secret-warn" role="note">
-              No host: the key can't be sent.
+              {NO_HOST}
             </p>
           )}
           {use.http.hosts.length > 0 && (
@@ -204,7 +208,7 @@ export function AskFields({ kind, policy, conversations, disabled = false, onCha
         <Chips small options={askOptions(kind, policy.ask).map((a) => [a, ASK_CHOICES[a][0], ASK_CHOICES[a][1]] as const)} selected={policy.ask} onChoose={(ask) => !disabled && onChange({ ...policy, ask })} label="Ask" />
       </Field>
       <SwitchLine label="Use it when you're not there" hint="For schedules" on={policy.unattended} disabled={disabled} onChange={(unattended) => onChange({ ...policy, unattended })} />
-      {policy.unattended && <p className="secret-warn" role="note">Nobody is there to say no.</p>}
+      {policy.unattended && <p className="secret-warn" role="note">{UNATTENDED}</p>}
       <SwitchLine label="Only in some chats" on={policy.chats !== null} disabled={disabled} onChange={(on) => onChange({ ...policy, chats: on ? [] : null })} />
       {policy.chats !== null && <ChatPicks chosen={policy.chats} conversations={conversations} disabled={disabled} onChange={(chats) => onChange({ ...policy, chats })} />}
     </div>

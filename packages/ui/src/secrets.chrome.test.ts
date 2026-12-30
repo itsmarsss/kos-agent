@@ -170,18 +170,56 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
       expect(await focused(".vault-unlock [data-secret]"), "the pressed passphrase has the focus").toBe(true);
       await raw("Input.insertText", { text: "right" });
       await key("Enter");
-      await until(`!!document.querySelector(".secret-form") && document.querySelectorAll("[role=dialog]").length === 1`, "the secret's sheet in its place");
+      await until(`!!document.querySelector(".secret-new") && document.querySelectorAll("[role=dialog]").length === 1`, "the secret's sheet in its place");
       await pause(500);
       expect(await sheets()).toEqual(["New secret"]);
-      expect(await value<string>(`document.querySelector(".secret-form [name=number]").value`)).toBe("4242424242424242");
+      expect(await value<string>(`document.querySelector(".secret-new [name=number]").value`)).toBe("4242424242424242");
       expect(await value<boolean>(`!!document.activeElement.closest("[role=dialog]")`), "the focus went with it").toBe(true);
-      await press(`document.querySelector(".secret-form [name=expiry]")`, phone);
-      expect(await focused(".secret-form [name=expiry]"), "a pressed field of the secret has the focus").toBe(true);
+      await press(`document.querySelector(".secret-new [name=expiry]")`, phone);
+      expect(await focused(".secret-new [name=expiry]"), "a pressed field of the secret has the focus").toBe(true);
       expect(await value<string>(`document.querySelector("textarea").value`)).toBe("buy it with");
       expect(await value<string[]>(`window.sent`)).toEqual(["/api/secrets/unlock"]);
       await key("Escape");
       await until(`!document.querySelector("[role=dialog]")`, "Escape shutting it");
       expect(await value<string>(`document.querySelector(".secret-offer")?.textContent ?? ""`)).toContain("Put it back in the draft");
+    }, 60_000);
+
+  for (const width of [390, 320])
+    it(`at ${width}, a new secret is rows under its values: every kind fits, every control a 44 px box, and its question names no value`, async () => {
+      await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
+      await open(width, 780, "", true);
+      const SHEET = `document.querySelector(".draft-drawer")`;
+      const tap = (find: string): Promise<unknown> => value(`((${find}).scrollIntoView({ block: "center" }), (${find}).click(), true)`);
+      const word = (words: string, box = SHEET): string => `[...${box}.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)})`;
+      await tap(`document.querySelector(".page-bar-acts > .icon-btn:last-child")`);
+      await until(`!!${SHEET}?.querySelector("[name=password]")`, "the sheet");
+      await pause(600);
+      expect(await value<boolean>(`!["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)`), "no keyboard unasked").toBe(true);
+      await tap(`[...${SHEET}.querySelectorAll("button.value-row-head")].at(-1)`);
+      for (const kind of ["Login", "Card", "API key", "Note"]) {
+        await tap(word(kind));
+        await pause(500);
+        for (const name of await value<string[]>(`[...${SHEET}.querySelectorAll("button.value-row-head .value-row-name")].map((e) => e.textContent)`)) {
+          await tap(`[...${SHEET}.querySelectorAll("button.value-row-head")].find((b) => b.querySelector(".value-row-name").textContent === ${JSON.stringify(name)})`);
+          await pause(500);
+          const wide = await value<string[]>(`[...${SHEET}.querySelectorAll("*")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 0.5 || r.left < -0.5); }).map((e) => e.className || e.tagName)`);
+          expect(wide, `${kind}, ${name}`).toEqual([]);
+        }
+        const small = await value<string[]>(`[...${SHEET}.querySelectorAll('button, [role="switch"], input')].filter((e) => !e.disabled && !e.closest("[inert]") && e.offsetHeight).map((e) => { const a = getComputedStyle(e, "::after"); const own = e.closest("label.value-row-head, label.origin-tick") ?? e; return [e.getAttribute("aria-label") || e.textContent || e.name, Math.max(own.getBoundingClientRect().height, a.content !== "none" && a.position === "absolute" ? parseFloat(a.height) || 0 : 0)]; }).filter(([, h]) => h < 42.5).map(([n, h]) => n + " " + h)`);
+        expect(small, kind).toEqual([]);
+      }
+      await tap(word("Login"));
+      await pause(300);
+      await value(`(${SHEET}.querySelector("[name=password]").focus(), true)`);
+      await raw("Input.insertText", { text: "made-up-not-real-7731" });
+      await key("Escape");
+      await until(`!!document.querySelector(".modal")`, "the question");
+      expect(await value<string>(`document.querySelector(".modal-body").textContent`)).toBe("Password");
+      expect(await value<boolean>(`JSON.stringify([location.href, history.state, { ...localStorage }, { ...sessionStorage }, document.documentElement.outerHTML]).includes("made-up-not-real")`)).toBe(false);
+      await tap(word("Discard changes", `document.querySelector(".modal")`));
+      await until(`!${SHEET}`, "it goes");
+      expect(await value<string[]>(`window.sent`)).toEqual([]);
+      await raw("Emulation.setEmulatedMedia", { features: [] });
     }, 60_000);
 
   it("at a desk, keeps the rows one height, walks them with j, opens the pane with Enter, keeps keys typed into it, and gives the focus back", async () => {

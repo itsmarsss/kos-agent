@@ -152,7 +152,7 @@ export function widenings(base: ConfigDraft, draft: ConfigDraft, say: Pick<Confi
     out.push(`adds ${named.length ? named.join(", ") : "tools"}`);
   }
   if (draft.mode.mode === "auto") {
-    if (base.mode.mode === "ask") out.push("Auto");
+    if (base.mode.mode === "ask") out.push("goes ahead without asking");
     else if (lastsLonger(base.mode, draft.mode, now)) out.push("may last longer");
     if (draft.mode.sessions && !(base.mode.mode === "auto" && base.mode.sessions)) out.push(AUTO_SESSIONS.label);
   }

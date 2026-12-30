@@ -90,8 +90,8 @@ describe("what lets a chat do more", () => {
   });
 
   it("is Auto set, lasting longer, or given sessions; a shorter span or sessions off is not", () => {
-    expect(widenings(base, inAuto(auto("task")), say, NOW)).toEqual(["Auto"]);
-    expect(widenings(base, inAuto(auto("1h", true)), say, NOW)).toEqual(["Auto", "Start sessions too"]);
+    expect(widenings(base, inAuto(auto("task")), say, NOW)).toEqual(["goes ahead without asking"]);
+    expect(widenings(base, inAuto(auto("1h", true)), say, NOW)).toEqual(["goes ahead without asking", "Start sessions too"]);
     const hour = inAuto(auto("kept", false, NOW + HOUR));
     expect(widenings(hour, inAuto(auto("8h")), say, NOW)).toEqual(["may last longer"]);
     expect(widenings(hour, inAuto(auto("off")), say, NOW)).toEqual(["may last longer"]);

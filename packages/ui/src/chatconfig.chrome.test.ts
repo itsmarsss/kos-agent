@@ -8,12 +8,12 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
 /**
  * A chat's Configure sheet in a real Chrome with the dashboard's own
  * stylesheets and a stand-in KOS behind `fetch`. At a desk it is a drawer at
- * the window's right edge: the focus in its first field, sections under
- * small caps heads that say what is in force, a change said at the foot and
- * written only by Save, Escape and Back each shutting one layer and a
- * changed draft asked about first. At 390 and 320 it is a sheet from the
- * foot: no field focused unasked, every control a 44 px box, nothing wider
- * than the window, its rows flush, and a pull shuts it only while nothing
+ * the window's right edge: rows that say what is in force, one open at a
+ * time, a foot only once something is changed, which names what a save lets
+ * the chat do and is written only by a press on it; Escape and Back each
+ * shut one layer, a changed draft asked about first. At 390 and 320 it is a
+ * sheet from the foot: no field focused unasked, every control a 44 px box,
+ * nothing wider than the window, and a pull shuts it only while nothing
  * has changed. Skipped without Chrome.
  */
 
@@ -69,11 +69,11 @@ createRoot(document.getElementById("root")).render(h(LazyMotion, { features: dom
 /** Every control in the sheet, each brought into view: its box (itself, or the finger's ::after round it) where it is under 44 px, and anything of the sheet's past the window's sides. */
 const MEASURE = `(async () => {
   const TAP = 44, SLACK = 1.5;
-  const sheet = document.querySelector(".chatcfg-drawer");
+  const sheet = document.querySelector(".draft-drawer");
   const small = [], wide = [];
   const name = (e) => (e.getAttribute("aria-label") || e.textContent || e.tagName).trim().replace(/\\s+/g, " ").slice(0, 40);
   for (const e of sheet.querySelectorAll('button, a[href], [role="switch"]')) {
-    if (e.disabled) continue;
+    if (e.disabled || e.closest("[inert]")) continue;
     e.scrollIntoView({ block: "center" });
     await new Promise((r) => requestAnimationFrame(() => r()));
     const r = e.getBoundingClientRect();
@@ -113,10 +113,11 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
   const until = async (expression: string, what: string): Promise<void> => {
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
   };
-  const SHEET = `document.querySelector(".chatcfg-drawer")`;
+  const SHEET = `document.querySelector(".draft-drawer")`;
   const within = (words: string, role = "button"): string => `[...${SHEET}.querySelectorAll(${JSON.stringify(role)})].find((b) => b.textContent.trim() === ${JSON.stringify(words)})`;
   const toggle = (name: string): string => `${SHEET}.querySelector('[role="switch"][aria-label=${JSON.stringify(name)}]')`;
-  const note = (): Promise<string> => value<string>(`${SHEET}.querySelector(".sheet-foot-note").textContent`);
+  const note = (): Promise<string> => value<string>(`${SHEET}.querySelector(".sheet-foot-note")?.textContent ?? ""`);
+  const head = (name: string): string => `[...${SHEET}.querySelectorAll("button.value-row-head")].find((b) => b.querySelector(".value-row-name").firstChild.textContent === ${JSON.stringify(name)})`;
   const press = async (selector: string): Promise<void> => {
     expect(await value<boolean>(`!!(${selector})`), selector).toBe(true);
     await value(`((${selector}).scrollIntoView({ block: "center" }), (${selector}).click(), true)`);
@@ -139,7 +140,13 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     await raw("Page.navigate", { url: `${base}/?w=${width}&n=${Math.random()}` });
     await until(`!!document.getElementById("opener")`, "the page");
     await value(`(document.getElementById("opener").focus(), document.getElementById("opener").click(), true)`);
-    await until(`!!${toggle("Files and folders")} && ${SHEET}.textContent.includes("Atlas Large")`, "the sheet's reads");
+    await until(`${SHEET}?.textContent.includes("Atlas Large") && ${SHEET}.textContent.includes("of 10 groups")`, "the sheet's reads");
+    await settled();
+  };
+  /** Opens a row and waits for it to stand open. */
+  const row = async (name: string): Promise<void> => {
+    if ((await value<string>(`${head(name)}.getAttribute("aria-expanded")`)) === "false") await press(head(name));
+    await until(`${head(name)}.getAttribute("aria-expanded") === "true" && ${head(name)}.parentElement.querySelector(".value-row-editor")?.getAnimations({ subtree: true }).length === 0`, `the row ${name}`);
     await settled();
   };
   const key = async (name: string): Promise<void> => {
@@ -184,55 +191,42 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     await chrome?.close();
   });
 
-  it("at a desk, is a drawer at the right edge whose sections say what is in force, and writes a change only on Save", async () => {
+  it("at a desk, is a drawer at the right edge whose rows say what is in force, and writes a change only on Save", async () => {
     await open(1280, 800, false);
-    const hovers = await value<boolean>(`matchMedia("(hover: hover)").matches`);
-    const fine = await value<boolean>(`matchMedia("(pointer: fine)").matches`);
     const box = await value<{ left: number; right: number; top: number; bottom: number; w: number; h: number }>(`(() => { const r = ${SHEET}.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight }; })()`);
     // The window's right edge, its whole height, the page still in sight at its left.
     expect(Math.round(box.right)).toBe(box.w);
     expect(Math.round(box.bottom - box.top)).toBe(box.h);
     expect(box.left).toBeGreaterThan(box.w / 2);
-    // A pointer that can type gets the first field; a finger's would not.
-    if (fine) expect(await value<string | null>(`document.activeElement?.getAttribute("aria-label")`)).toBe("Name");
-    // Sections under small caps heads, each saying what is in force.
-    const heads = await value<Array<[string, string, string]>>(`[...${SHEET}.querySelectorAll(".list-pane-section")].map((s) => [s.querySelector(".label").textContent, getComputedStyle(s.querySelector(".label")).textTransform, s.querySelector(".chatcfg-now-value")?.textContent ?? ""])`);
-    expect(heads).toEqual([
-      ["Name", "uppercase", ""],
-      ["Model", "uppercase", "Atlas Large · Medium"],
-      ["Mode", "uppercase", "Ask"],
-      ["Brief", "uppercase", "5 words"],
-      ["Tools", "uppercase", "3 of 10 groups"],
-      ["Defaults", "uppercase", ""],
+    const rows = await value<Array<[string, string]>>(`[...${SHEET}.querySelectorAll(".value-row, .value-row-comes > button")].map((r) => [r.querySelector(".value-row-name").textContent, (r.querySelector(".value-row-words") ?? r.querySelector(".sel-button, [role=combobox], button")).textContent])`);
+    expect(rows).toEqual([
+      ["Model", "Default: Atlas Large"],
+      ["Mode", "Ask"],
+      ["Brief", "Say the delivery date first."],
+      ["Tools", "3 of 10 groups"],
+      ["More", "Thinking"],
     ]);
-    // No serif, and a head's value and Reset share the label's line.
+    // No serif.
     expect(await value<boolean>(`[...${SHEET}.querySelectorAll("*")].every((e) => !/serif/.test(getComputedStyle(e).fontFamily.replace(/sans-serif/g, "")))`)).toBe(true);
-    const line = await value<{ label: number; value: number; reset: number; h: number }>(`(() => { const s = [...${SHEET}.querySelectorAll(".list-pane-section")].find((x) => x.querySelector(".label").textContent === "Tools"); const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }; const b = s.querySelector(".chatcfg-now .btn"); return { label: mid(s.querySelector(".label")), value: mid(s.querySelector(".chatcfg-now-value")), reset: mid(b), h: b.getBoundingClientRect().height }; })()`);
-    expect(Math.abs(line.label - line.value)).toBeLessThan(2);
-    expect(Math.abs(line.label - line.reset)).toBeLessThan(2);
-    // Under a pointer that hovers the controls are drawn compact; without one (CI) they are a finger's.
-    const small = await value<number>(`parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--control-h-sm")) * parseFloat(getComputedStyle(document.documentElement).fontSize)`);
-    if (hovers) expect(line.h).toBeLessThanOrEqual(small + 1);
-    else expect(line.h).toBeGreaterThanOrEqual(Math.min(small, 44) - 1);
-    // The tools as a card at a desk, a group to a row with its switch at the row's end.
-    const rows = await value<{ border: number; rights: number[]; heights: number[] }>(`(() => { const list = ${SHEET}.querySelector(".toolpick"); return { border: parseFloat(getComputedStyle(list).borderLeftWidth), rights: [...list.querySelectorAll('[role="switch"]')].map((e) => Math.round(e.getBoundingClientRect().right)), heights: [...list.children].map((e) => Math.round(e.getBoundingClientRect().height)) }; })()`);
-    expect(rows.border).toBe(1);
-    expect(new Set(rows.rights).size).toBe(1);
-    expect(new Set(rows.heights).size).toBe(1);
+    // Clean: no foot.
+    expect(await value<boolean>(`!!${SHEET}.querySelector(".sheet-foot")`)).toBe(false);
 
-    // Clean: nothing to save.
-    expect(await value<boolean>(`${within("Save")}.disabled`)).toBe(true);
-    expect(await note()).toBe("");
-    // A group switched on lets it do more: said at the foot, and Save asks to be allowed. Nothing is written yet.
+    // The tools as a card at a desk, a group to a row with its switch at the row's end.
+    await row("Tools");
+    const list = await value<{ border: number; rights: number[]; heights: number[] }>(`(() => { const list = ${SHEET}.querySelector(".toolpick"); return { border: parseFloat(getComputedStyle(list).borderLeftWidth), rights: [...list.querySelectorAll('[role="switch"]')].map((e) => Math.round(e.getBoundingClientRect().right)), heights: [...list.children].map((e) => Math.round(e.getBoundingClientRect().height)) }; })()`);
+    expect(list.border).toBe(1);
+    expect(new Set(list.rights).size).toBe(1);
+    expect(new Set(list.heights).size).toBe(1);
+
+    // A group switched on lets it do more: said beside the button, which asks to be allowed. Nothing is written yet.
     await press(toggle("Run code"));
     await until(`!!${within("Allow and save")}`, "Allow and save");
-    expect(await note()).toBe("Tools: 4 of 10 groups, adds Run code");
+    await settled();
+    expect(await note()).toBe("Adds Run code");
     expect(await value<boolean>(`!!${SHEET}.querySelector("form[data-changed]")`)).toBe(true);
     expect(await value<number>(`window.posts.length`)).toBe(0);
-    // The foot holds its place: the buttons at the sheet's own foot, what a save will change on a line of its own over them.
-    const foot = await value<{ bottom: number; note: number; save: number; h: number }>(`(() => { const f = ${SHEET}.querySelector(".sheet-foot").getBoundingClientRect(); return { bottom: f.bottom, note: ${SHEET}.querySelector(".sheet-foot-note").getBoundingClientRect().bottom, save: ${within("Allow and save")}.getBoundingClientRect().top, h: innerHeight }; })()`);
+    const foot = await value<{ bottom: number; h: number }>(`({ bottom: ${SHEET}.querySelector(".sheet-foot").getBoundingClientRect().bottom, h: innerHeight })`);
     expect(Math.round(foot.bottom)).toBe(foot.h);
-    expect(foot.note).toBeLessThanOrEqual(foot.save + 1);
 
     // Escape asks about the draft; Escape again shuts only the question.
     await key("Escape");
@@ -257,46 +251,50 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     expect(await value<unknown[]>(`window.posts`)).toEqual([["/api/conversations/settings", { id: "c:flour", expected: 3, change: { toolAllow: ["files", "search", "http", "browser", "memory", "shell", "python"] } }]]);
     await until(`!!document.querySelector(".kos-toast")`, "the toast");
     expect(await value<string>(`document.querySelector(".kos-toast").textContent`)).toContain("Tools: 4 of 10 groups, adds Run code");
-    const m = await value<{ wide: string[]; page: number }>(`(document.getElementById("opener").click(), new Promise((r) => setTimeout(r, 600)).then(() => ${MEASURE}))`);
-    expect(m.wide).toEqual([]);
-    expect(m.page).toBeLessThanOrEqual(0);
   }, TEST_MS);
 
   it("at a desk, Enter in the name saves a plain draft and never one that widens, and a save over settings written elsewhere waits for another press", async () => {
     await open(1280, 800, false);
     const NAME = `${SHEET}.querySelector('input[aria-label="Name"]')`;
-    const type = async (words: string): Promise<void> => {
+    const rename = async (words: string): Promise<void> => {
+      if (!(await value<boolean>(`!!${NAME}`))) {
+        await press(`${SHEET}.querySelector('[aria-haspopup="menu"]')`);
+        await until(`!!document.querySelector('[role="menuitem"]')`, "its actions");
+        await press(`[...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent.trim() === "Rename")`);
+        await until(`!!${NAME}`, "the name");
+      }
+      await row("Name");
       await value(`(${NAME}.focus(), ${NAME}.select(), true)`);
       await raw("Input.insertText", { text: words });
     };
     // Auto and a new name: Enter in the name is no press on Allow and save.
+    await row("Mode");
     await press(within("Auto"));
-    await type("Flour");
+    await rename("Flour");
     await until(`!!${within("Allow and save")}`, "Allow and save");
+    expect(await note()).toBe("Goes ahead without asking");
     await key("Enter");
     await pause(400);
     expect(await value<number>(`window.posts.length`)).toBe(0);
     expect(await value<string>(`document.getElementById("state").textContent`)).toBe("open");
 
     // Elsewhere, meanwhile, the scope is cut to files and the chat goes to Auto. The owner here goes back to Ask and takes The web away: a plain Save.
+    await row("Mode");
     await press(within("Ask"));
+    await row("Tools");
     await press(toggle("The web"));
     await until(`!!${within("Save")} && !${within("Save")}.disabled`, "a plain Save");
     await value(`(window.staleNext = { toolAllow: ["files"], mode: { mode: "auto" } }, true)`);
     await press(within("Save"));
-    await until(`!!${SHEET}.querySelector(".chatcfg-elsewhere")`, "the note");
-    expect(await value<string>(`${SHEET}.querySelector(".chatcfg-elsewhere").textContent`)).toBe("Not saved. Changed elsewhere: Mode, Tools. Your changes are kept.");
+    await until(`!!${SHEET}.querySelector(".chatcfg-error")`, "the refusal");
+    expect(await value<string>(`${SHEET}.querySelector(".chatcfg-error").textContent`)).toBe("Not saved. Changed elsewhere: Mode, Tools. Your changes are kept.");
     // Nothing of it was written; the draft is whole, over the settings as they are, and now adds tools back: the button says so.
     expect(await value<string>(`document.getElementById("state").textContent`)).toBe("open");
     expect(await value<string>(`${NAME}.value`)).toBe("Flour");
-    // The mode, put back as it was here, was not the owner's change: it follows the chat, and the Mode section shows Auto.
-    expect(await note()).toBe("Name: Flour; Tools: 2 of 10 groups, adds search in Files and folders, Memory");
-    expect(await value<string>(`[...${SHEET}.querySelectorAll(".list-pane-section")].find((x) => x.querySelector(".label").textContent === "Mode").querySelector(".chatcfg-now-value").textContent`)).toBe("Auto · until off");
+    // The mode, put back as it was here, was not the owner's change: it follows the chat, and its row shows Auto.
+    expect(await note()).toBe("Adds search in Files and folders, Memory");
+    expect(await value<string>(`${head("Mode")}.querySelector(".value-row-words").textContent`)).toBe("Auto · until off");
     await until(`!!${within("Allow and save")}`, "Allow and save over the fresh settings");
-    // The note is drawn in the foot, over the line and the buttons, inside the sheet.
-    const laid = await value<{ note: number; foot: number; right: number; w: number }>(`(() => { const n = ${SHEET}.querySelector(".chatcfg-elsewhere").getBoundingClientRect(); const f = ${SHEET}.querySelector(".sheet-foot").getBoundingClientRect(); return { note: n.bottom, foot: f.top, right: n.right, w: innerWidth }; })()`);
-    expect(laid.note).toBeLessThanOrEqual(laid.foot + 1);
-    expect(laid.right).toBeLessThanOrEqual(laid.w);
     await pause(600);
     await press(within("Allow and save"));
     await until(`document.getElementById("state").textContent === "shut"`, "the second save");
@@ -305,19 +303,21 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     expect(posts[1]![1].change).toEqual({ title: "Flour", toolAllow: ["files", "search", "memory"] });
 
     // A plain draft: Enter in the name saves it.
+    await until(`!${SHEET}`, "the sheet gone");
     await value(`(document.getElementById("opener").click(), true)`);
-    await until(`!!${toggle("Files and folders")}`, "the sheet again");
     await settled();
-    await type("Flour order");
+    await rename("Flour order");
     await until(`!!${within("Save")} && !${within("Save")}.disabled`, "Save");
     await key("Enter");
     await until(`document.getElementById("state").textContent === "shut"`, "the save on Enter");
     expect(await value<unknown>(`window.posts.at(-1)[1].change`)).toEqual({ title: "Flour order" });
   }, TEST_MS);
 
-  for (const width of [390, 320]) {
-    it(`at ${width}, is a sheet from the foot: no field focused, every control a 44 px box, nothing wider than the window, rows flush`, async () => {
+  for (const [width, large] of [[390, false], [320, false], [320, true]] as const) {
+    it(`at ${width}${large ? " in large text" : ""}, is a sheet from the foot: no field focused, every control a 44 px box, nothing wider than the window, the buttons whole under what they allow`, async () => {
       await open(width, 780, true);
+      if (large) await value(`(document.documentElement.style.fontSize = "22px", true)`);
+      await settled();
       const box = await value<{ left: number; right: number; bottom: number; top: number; w: number; h: number; sheet: boolean }>(`(() => { const r = ${SHEET}.getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom, top: r.top, w: innerWidth, h: innerHeight, sheet: ${SHEET}.classList.contains("kos-sheet") }; })()`);
       expect(box.sheet).toBe(true);
       expect([Math.round(box.left), Math.round(box.right), Math.round(box.bottom)]).toEqual([0, box.w, box.h]);
@@ -325,47 +325,61 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
       expect(box.top).toBeGreaterThan(40);
       // No keyboard unasked: the focus is in the sheet, on no field.
       expect(await value<boolean>(`${SHEET}.contains(document.activeElement) && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)`)).toBe(true);
+      // Auto with its spans and sessions, then every tool and family.
+      await row("Mode");
+      await press(within("Auto"));
+      await until(`!!${within("Allow and save")}`, "Allow and save");
+      await settled();
+      // What Auto does stands on a line of its own over the buttons, which keep one row and their words whole.
+      expect(await note()).toBe("Goes ahead without asking");
+      const foot = await value<{ note: number; tops: number[]; right: number; left: number; cut: boolean; w: number }>(`(() => { const all = [...${SHEET}.querySelectorAll(".sheet-foot button")]; const b = all.map((e) => e.getBoundingClientRect()); return { note: ${SHEET}.querySelector(".sheet-foot-note").getBoundingClientRect().bottom, tops: b.map((r) => Math.round(r.top)), right: Math.max(...b.map((r) => r.right)), left: Math.min(...b.map((r) => r.left)), cut: all.some((e) => e.scrollWidth > e.clientWidth + 1), w: innerWidth }; })()`);
+      expect(new Set(foot.tops).size).toBe(1);
+      expect(foot.note).toBeLessThanOrEqual(foot.tops[0]! + 1);
+      expect(foot.left).toBeGreaterThanOrEqual(0);
+      expect(foot.right).toBeLessThanOrEqual(foot.w);
+      expect(foot.cut).toBe(false);
+      const fits = async (): Promise<void> => {
+        const m = await value<{ small: string[]; wide: string[]; page: number }>(MEASURE);
+        expect(m.small).toEqual([]);
+        expect(m.wide).toEqual([]);
+        expect(m.page).toBeLessThanOrEqual(0);
+      };
+      await fits();
+      await row("Tools");
       // Flush in its sheet: the tools draw no box, their rows hairlines at the words, a finger's height.
-      const list = await value<{ border: number; radius: number; left: number; label: number; heights: number[] }>(`(() => { const l = ${SHEET}.querySelector(".toolpick"); const cs = getComputedStyle(l); return { border: parseFloat(cs.borderLeftWidth), radius: parseFloat(cs.borderTopLeftRadius), left: l.querySelector(".toolpick-name").getBoundingClientRect().left, label: ${SHEET}.querySelector(".list-pane-section .label").getBoundingClientRect().left, heights: [...l.children].map((e) => e.getBoundingClientRect().height) }; })()`);
+      const list = await value<{ border: number; radius: number; left: number; label: number; heights: number[] }>(`(() => { const l = ${SHEET}.querySelector(".toolpick"); const cs = getComputedStyle(l); return { border: parseFloat(cs.borderLeftWidth), radius: parseFloat(cs.borderTopLeftRadius), left: l.querySelector(".toolpick-name").getBoundingClientRect().left, label: ${head("Tools")}.querySelector(".value-row-name").getBoundingClientRect().left, heights: [...l.children].map((e) => e.getBoundingClientRect().height) }; })()`);
       expect([list.border, list.radius]).toEqual([0, 0]);
       expect(Math.abs(list.left - list.label)).toBeLessThan(1);
       expect(Math.min(...list.heights)).toBeGreaterThanOrEqual(44);
-      // Everything it can show at once: Auto with its spans and sessions, and every tool family.
-      await press(within("Auto"));
       await press(within("Tool families"));
       await until(`!!${toggle("files")}`, "the families");
-      const m = await value<{ small: string[]; wide: string[]; page: number }>(MEASURE);
-      expect(m.small).toEqual([]);
-      expect(m.wide).toEqual([]);
-      expect(m.page).toBeLessThanOrEqual(0);
-      // What it will change has a line of its own over the buttons, inside the sheet.
-      const foot = await value<{ note: number; save: number; right: number; w: number }>(`(() => { const s = ${within("Allow and save")}.getBoundingClientRect(); const nn = ${SHEET}.querySelector(".sheet-foot-note").getBoundingClientRect(); return { note: nn.bottom, save: s.top, right: s.right, w: innerWidth }; })()`);
-      expect(foot.note).toBeLessThanOrEqual(foot.save + 1);
-      expect(foot.right).toBeLessThanOrEqual(foot.w);
+      await fits();
     }, TEST_MS);
   }
 
   it("on a phone, a pull shuts it while nothing has changed, and never once a draft has", async () => {
     await open(390, 780, true);
+    await row("Tools");
     await press(toggle("Memory"));
     await until(`!!${SHEET}.querySelector("form[data-changed]")`, "the draft");
     await value(`(${SHEET}.querySelector(".drawer-body").scrollTo(0, 0), true)`);
+    await settled();
     await pull(420);
     await pause(700);
     await settled();
     expect(await value<string>(`document.getElementById("state").textContent`)).toBe("open");
-    expect(await value<boolean>(`!document.querySelector(".modal")`)).toBe(true);
-    // Its × asks; discarded, it shuts.
-    await press(`${SHEET}.querySelector('.sheet-head [aria-label="Close"]')`);
+    // Pulled or by its ×, it asks; discarded, it shuts.
+    if (!(await value<boolean>(`!!document.querySelector(".modal")`))) await press(`${SHEET}.querySelector('.sheet-head [aria-label="Close"]')`);
     await until(`!!document.querySelector(".modal")`, "the question");
+    // The question is a sheet against the window's foot, with no strip of the page under it.
+    await until(`Math.round(document.querySelector(".modal").getBoundingClientRect().bottom) === innerHeight`, "the question at the foot");
     await press(`[...document.querySelectorAll(".modal button")].find((b) => b.textContent.trim() === "Discard changes")`);
     await until(`document.getElementById("state").textContent === "shut" && !${SHEET}`, "the discard");
     expect(await value<number>(`window.posts.length`)).toBe(0);
     // Opened again it shows the chat as it is, and with nothing changed a pull shuts it.
     await value(`(document.getElementById("opener").click(), true)`);
-    await until(`!!${toggle("Memory")}`, "the sheet again");
+    await until(`${SHEET}?.textContent.includes("3 of 10 groups")`, "the sheet again");
     await settled();
-    expect(await value<string>(`${toggle("Memory")}.getAttribute("aria-checked")`)).toBe("true");
     await pull(420);
     await until(`document.getElementById("state").textContent === "shut"`, "the pull");
   }, TEST_MS);

@@ -3,7 +3,7 @@ import { AUTO_SESSIONS, AUTO_SPANS, errorWords, MODE_WORDS, slugWords, type Chat
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { api, ChatSettingsError, type Conversation } from "./api.js";
-import { changedParts, changeOf, changeWords, draftOf, heldWords, modeWords, offDefault, PART_WORDS, rebase, resetParts, settled, widenings, type ConfigDraft, type ConfigPart, type DraftMode, type DraftSpan } from "./chatdraft.js";
+import { changedParts, changeOf, changeWords, draftOf, elsewhereWords, heldWords, modeWords, offDefault, PART_WORDS, rebase, resetParts, settled, widenings, type ConfigDraft, type ConfigPart, type DraftMode, type DraftSpan } from "./chatdraft.js";
 import { modelRows, pickChangeWords, useModelsRead } from "./ChatConfigModel.js";
 import { DraftDrawer, LeaveButton, useOpening, type SheetAction } from "./DraftDrawer.js";
 import { MODELS_HREF } from "./chatmodel.js";
@@ -74,7 +74,7 @@ function Configure({ open, conversation, onEditBlob, onSaved, onClose }: ChatCon
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [refusal, setRefusal] = useState<{ part?: ConfigPart; words: string } | null>(null);
-  /** What changed elsewhere under the draft, said until the next change here. */
+  /** What changed elsewhere under the draft, said of what is changed here too until the next change here. */
   const [elsewhere, setElsewhere] = useState<readonly ConfigPart[]>([]);
   /** When the draft was last put over newer settings: a press landing just after was aimed at the button as it read before, and does not count. */
   const rebasedAt = useRef(0);
@@ -110,14 +110,14 @@ function Configure({ open, conversation, onEditBlob, onSaved, onClose }: ChatCon
   const takeIn = (fresh: ConfigDraft, freshVersion: number, refused = false): void => {
     const e = latestEdit.current;
     if (!e) return;
-    // A refused save is said, and the next press held a moment, whatever else: the read that brought its settings may have been taken in already.
-    if (refused) {
-      rebasedAt.current = Date.now();
-      setRefusal({ words: "Not saved: written elsewhere meanwhile." });
-    }
     // Older than what the draft is over: a read that was on its way. The same count with other settings is taken in too:
     // the count is the host's word that nothing was written, not this sheet's reason to show what is no longer so.
     const differs = changedParts(e.base, fresh);
+    // A refused save is said, and the next press held a moment, whatever else: the read that brought its settings may have been taken in already.
+    if (refused) {
+      rebasedAt.current = Date.now();
+      setRefusal({ words: `Not saved. ${differs.length > 0 ? elsewhereWords(differs, true) : "Written elsewhere meanwhile."}` });
+    }
     if (freshVersion < e.version || (freshVersion === e.version && differs.length === 0)) return;
     if (differs.length > 0) {
       rebasedAt.current = Date.now();
@@ -259,7 +259,7 @@ function Configure({ open, conversation, onEditBlob, onSaved, onClose }: ChatCon
       subtitle="Configure"
       actions={actions}
       changed={changed.map((part) => PART_WORDS[part])}
-      elsewhere={elsewhere.map((part) => PART_WORDS[part])}
+      elsewhere={refusal ? [] : elsewhere.filter((part) => changed.includes(part)).map((part) => PART_WORDS[part])}
       verbs={null}
       saving={saving}
       ready={held === undefined}

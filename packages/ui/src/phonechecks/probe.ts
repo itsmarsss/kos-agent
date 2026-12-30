@@ -455,10 +455,10 @@ export function facts(): PageFacts {
   return { ...measured, hiddenFocusable: toldHidden(found.hidden), shellHiddenFocusable: toldHidden(found.shellHidden) };
 }
 
-/** What is still read: how many reads are on their way, and the kit's places for what they bring. Not aria-busy, which a chat is through a whole turn, nor a folder's place: the made-up host has no list for some folders, and theirs stands. */
+/** What is still read: how many reads are on their way, and the kit's places for what they bring. Not aria-busy, which a chat is through a whole turn. */
 export function reading(): string {
   const reads = (window as { READING?: number }).READING;
-  const places = [...document.querySelectorAll("main .skeleton:not(.finder-reading *), [role='dialog'] .skeleton:not(.finder-reading *)")].map((e) => e.parentElement?.closest("[class]")?.className);
+  const places = [...document.querySelectorAll("main .skeleton, [role='dialog'] .skeleton")].map((e) => e.parentElement?.closest("[class]")?.className);
   return [...(reads ? [`${reads} reads`] : []), ...new Set(places)].join(", ");
 }
 

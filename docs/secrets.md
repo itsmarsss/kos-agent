@@ -819,7 +819,12 @@ change lets KOS do more; a save from a stale read is refused and the pane
 says what changed), the remembered sites, the last uses, and Delete behind
 a confirm. Edit in the pane's head changes
 the label and values, blank meaning unchanged. A new secret is the sheet
-(`SecretSheet.tsx`), also opened from a secret request and the composer.
+(`SecretSheet.tsx`), also opened from a secret request and the composer: its
+label, its kind and that kind's main values, then rows for where it may be
+used, when KOS asks and, behind More, what few need. A row says a value is
+typed, never the value. Leaving asks before what was typed is lost and names
+the fields alone; what is typed is in its field and nowhere else (no
+address, history entry, store or log) until Create sends it.
 While the vault is locked the list holds the env file's secrets alone: the
 vault's labels are encrypted with it, so no name is shown until it opens.
 

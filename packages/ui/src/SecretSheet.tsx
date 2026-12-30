@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } fro
 import { fieldErrorOf } from "./api.js";
 import { DraftDrawer, useOpening } from "./DraftDrawer.js";
 import { Select } from "./Select.js";
-import { ASK_CHOICES, askOptions, BillingFields, ChatPicks, FEW, REQUIRED, sentUse, SwitchLine, ValueFields, WhereFields, whereWords, type AskPolicy } from "./secretparts.js";
+import { ASK_CHOICES, askOptions, BillingFields, ChatPicks, FEW, NO_HOST, REQUIRED, sentUse, SwitchLine, UNATTENDED, ValueFields, WhereFields, whereWords, type AskPolicy } from "./secretparts.js";
 import { defaultPolicy, emptyUse, FIELD_LABEL, KINDS, refusal, secretsApi, valuesOf } from "./secrets.js";
 
 /** What the owner typed elsewhere (the composer) to start a new secret with; held by the opener, never in a URL. */
@@ -51,6 +51,8 @@ function NewSecretSheet({ open, takeSeed, asked, conversations = [], taken = [],
   const [row, setRow] = useState<string | null>(null);
   /** The fields that hold something, by name; what they hold is in no state. */
   const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
+  /** The field that came with what it holds: the owner's typing only once it is changed. */
+  const [given, setGiven] = useState(seedRef.current?.field);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [made, setMade] = useState<{ handle: string; label: string } | null>(null);
@@ -111,6 +113,7 @@ function NewSecretSheet({ open, takeSeed, asked, conversations = [], taken = [],
       label: "Used on",
       value: places.length ? places.join(", ") : "Nowhere yet",
       unset: places.length === 0,
+      ...(kind === "apikey" && use.http.hosts.length === 0 && !use.mcp?.servers.length ? { detail: NO_HOST } : {}),
       editor: <WhereFields kind={kind} use={use} onChange={setUse} />,
     },
     {
@@ -130,7 +133,7 @@ function NewSecretSheet({ open, takeSeed, asked, conversations = [], taken = [],
         editor: field === "billing" ? <BillingFields /> : <SecretField label={FIELD_LABEL[field]} name={field} plain {...(kind === "apikey" ? { placeholder: "Only for basic auth" } : {})} />,
       }),
     ),
-    { id: "unattended", label: "Use it when you're not there", rare: true, toggle: <Switch label="Use it when you're not there" on={policy.unattended} onChange={(unattended) => setPolicy({ ...policy, unattended })} />, ...(policy.unattended ? { note: "Nobody is there to say no." } : {}) },
+    { id: "unattended", label: "Use it when you're not there", rare: true, toggle: <Switch label="Use it when you're not there" on={policy.unattended} onChange={(unattended) => setPolicy({ ...policy, unattended })} />, ...(policy.unattended ? { note: UNATTENDED } : {}) },
     {
       id: "chats",
       label: "Chats",
@@ -148,7 +151,7 @@ function NewSecretSheet({ open, takeSeed, asked, conversations = [], taken = [],
   const usual = defaultPolicy();
   const changed = [
     ...(label !== (asked?.label ?? "") ? ["Label"] : []),
-    ...[...typed].map((name) => FIELD_LABEL[name as SecretFieldName]),
+    ...[...typed].filter((name) => name !== given).map((name) => FIELD_LABEL[name as SecretFieldName]),
     ...(places.length ? ["Used on"] : []),
     ...(policy.ask !== usual.ask ? ["KOS asks"] : []),
     ...(policy.unattended ? ["Use it when you're not there"] : []),
@@ -157,7 +160,10 @@ function NewSecretSheet({ open, takeSeed, asked, conversations = [], taken = [],
 
   return (
     <DraftDrawer open={open} title="New secret" changed={changed} isNew saving={saving} ready={!blocked} refused={labelError} error={error} onSave={() => void save()} after={made ? () => onSaved(made) : null} onClose={onClose}>
-      <div ref={fields} className="secret-new" onInput={look}>
+      <div ref={fields} className="secret-new" onInput={(e) => {
+          if (given && (e.target as HTMLInputElement).name === given) setGiven(undefined);
+          look();
+        }}>
         <div className="draft-new">
           <Field label="Label" required error={labelError}>
             <input
