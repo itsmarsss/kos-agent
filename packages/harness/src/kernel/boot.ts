@@ -551,10 +551,13 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           await options.notify({ ...kernelRef.caretaker.message(post.said), target: { kind: "owner" } });
         } catch (err) {
           if (err instanceof SurfaceDownError || refusedSend(err)) throw new ReminderNotSent(err.message);
+          // It may have gone out, or in part, so it is not sent again: left in the main chat too.
+          kernelRef.caretaker.record(post.kept);
           throw err;
         }
       },
-      halted: () => killSwitch.halted,
+      // Nothing is due to anyone until KOS is up: a reminder first tried then would tell no device.
+      halted: () => killSwitch.halted || !kernelRef,
       report: (message) => console.warn(`[calendar] ${message}`),
     });
   } catch (err) {
