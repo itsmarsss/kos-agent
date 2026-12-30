@@ -1,4 +1,4 @@
-import { ChipBar, type ChipOption, Chips, Count, EmptyState, Face, GroupHead, heldItems, Menu, NavIcon, NotFound, NewButton, PageBar, Row, RowsLoading, Skeleton, useHeldMenu, useSheetMode, When, type HeldMenu, Leaves } from "@kos/kit";
+import { ChipBar, type ChipOption, Chips, Count, EmptyState, Face, GroupHead, Menu, NavIcon, NotFound, NewButton, PageBar, Row, RowsLoading, Skeleton, useHeldMenu, useSheetMode, When, type HeldMenu, Leaves } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 import { AnimatePresence } from "motion/react";
@@ -12,9 +12,9 @@ import { VersionList } from "./PageHistory.js";
 import type { Route } from "./routes.js";
 import { Select, type SelectOption } from "./Select.js";
 import { ArtifactHead, ArtifactMenu, type MenuItem } from "./ArtifactHead.js";
-import { emptyWords, TrashNotice, useArtifactOps, type ArtifactChange } from "./ArtifactManage.js";
+import { artifactMenu, emptyWords, TrashNotice, useArtifactOps, type ArtifactChange } from "./ArtifactManage.js";
 import { TrashList } from "./ArtifactTrash.js";
-import { ConfirmButton, ConfirmRow } from "./kit.js";
+import { ConfirmButton } from "./kit.js";
 import { NewArtifactDialog, type NewArtifactProps } from "./NewArtifact.js";
 import { DeckPresenter } from "./DeckPresenter.js";
 import { openAudience, presentSession } from "./presentlink.js";
@@ -282,10 +282,12 @@ export function ArtifactsPage({
   // Redraw what has no capture, or an old one, one at a time, newest first,
   // and no more than REDRAW_MAX in a visit: each redraw updates the list,
   // which runs this again, so the count is kept across runs, not per run.
-  // What is in the trash is left as it was drawn.
+  // What is in the trash is left as it was drawn, and a phone, whose rows
+  // have no picture, asks for none.
+  const phone = useSheetMode();
   const redrawn = useRef(new Set<string>());
   useEffect(() => {
-    if (!list) return;
+    if (!list || phone) return;
     let stopped = false;
     const todo = list.filter((a) => isStale(a) && !redrawn.current.has(a.id));
     void (async () => {
@@ -299,7 +301,7 @@ export function ArtifactsPage({
     return () => {
       stopped = true;
     };
-  }, [list]);
+  }, [list, phone]);
 
   const inTrash = view === "trash";
   const source = inTrash ? trash : list;
@@ -353,19 +355,9 @@ export function ArtifactsPage({
     setQuery("");
   };
   // A phone: rows, and what a card's ⋯ holds is a long press away, the same items by the same calls.
-  const phone = useSheetMode();
   const held = useHeldMenu((id) => {
     const a = (source ?? []).find((each) => each.id === id);
-    if (!a) return undefined;
-    const verbs = ops.items(a);
-    const asks = verbs.filter((item) => item.confirm);
-    return {
-      label: a.title,
-      mark: <NavIcon name={a.artifactKind} />,
-      // While one is on its way no other is sent, as the card's own buttons hold.
-      items: heldItems([{ label: "Open", act: () => onOpen(a.id) }, ...verbs.filter((item) => !item.confirm && !item.danger).map((item) => ({ ...item, divided: false, disabled: ops.busy }))], { danger: verbs.filter((item) => !item.confirm && item.danger).map((item) => ({ ...item, disabled: ops.busy })) }),
-      rows: asks.map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} disabled={ops.busy} onConfirm={item.act} />),
-    };
+    return a && artifactMenu(a, ops, () => onOpen(a.id));
   });
   const card = (a: ArtifactSummary): ReactElement =>
     phone ? <ArtifactRow key={a.id} a={a} projects={projects} onOpen={() => onOpen(a.id)} held={held} /> : <ArtifactCard a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} menu={ops.items(a)} />;

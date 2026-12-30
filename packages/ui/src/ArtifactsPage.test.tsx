@@ -779,3 +779,39 @@ describe("leaving an artifact with its comments open", () => {
     }
   });
 });
+
+describe("Artifacts on a phone", () => {
+  const was = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = was;
+  });
+  const phone = (): void => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), addEventListener() {}, removeEventListener() {} })) as never;
+    vi.spyOn(api, "artifacts").mockResolvedValue(ART);
+    vi.spyOn(api, "trashedArtifacts").mockResolvedValue([]);
+  };
+
+  it("is rows, with no picture to redraw, a card's menu a long press away", async () => {
+    phone();
+    const check = vi.spyOn(api, "checkArtifact");
+    render(<ArtifactsPage projects={projects} onOpen={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^More for .*Spending board/ }));
+    expect(document.querySelector(".artifact-card")).toBeNull();
+    expect(check).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(expect.arrayContaining(["Open", "Rename…", "Duplicate", "Move to…", "Move to trash"]));
+  });
+
+  it("reaches the trash from the bar's menu, by name, and has Back out of it", async () => {
+    phone();
+    const onView = vi.fn();
+    render(<ArtifactsPage projects={projects} onOpen={() => undefined} onView={onView} />);
+    await screen.findByText("Spending board");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Trash/ }));
+    expect(onView).toHaveBeenCalledWith("trash");
+    cleanup();
+    render(<ArtifactsPage projects={projects} onOpen={() => undefined} trash onView={onView} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Back/ }));
+    expect(onView).toHaveBeenLastCalledWith("all");
+  });
+});

@@ -620,3 +620,45 @@ describe("the Secrets page", () => {
     expect([pass.selectionStart, pass.selectionEnd]).toEqual([0, "wrong one".length]);
   });
 });
+
+describe("a secret's long press, on a phone", () => {
+  const was = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), addEventListener() {}, removeEventListener() {} })) as never;
+  });
+  afterEach(() => {
+    window.matchMedia = was;
+  });
+  const items = (): string[] => screen.getAllByRole("menuitem").map((i) => i.textContent ?? "");
+
+  it("opens, edits and deletes it, and neither shows nor copies a value: those are its pane's, past the step-up", async () => {
+    serve("ready");
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: `More for ${login.label}` }));
+    expect(items()).toEqual(["Open", "Edit", "Delete"]);
+    expect(screen.getByRole("menu").textContent).not.toMatch(/reveal|copy|show|username|password|•/i);
+    expect(document.body.textContent).not.toContain("test-not-real-0001");
+    expect(calls.filter((c) => /reveal|step/.test(c.path))).toEqual([]);
+    // Delete asks first, in the pane's words.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(screen.getByText(`Delete ${login.label}? This cannot be undone.`)).toBeTruthy();
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+  });
+
+  it("goes from Edit straight to its label and values, blank as ever", async () => {
+    serve("ready");
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: `More for ${login.label}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const pane = await screen.findByRole("region", { name: `Edit ${login.label}` });
+    expect([...pane.querySelectorAll<HTMLInputElement>("[data-secret]")].map((f) => f.value)).toEqual(["", ""]);
+  });
+
+  it("is not there for one from the env file, which is only opened here", async () => {
+    serve("ready");
+    page();
+    await screen.findByText(env.label);
+    expect(screen.queryByRole("button", { name: `More for ${env.label}` })).toBeNull();
+    expect(screen.getByText(env.label).closest("li")?.hasAttribute("data-row-hold")).toBe(false);
+  });
+});

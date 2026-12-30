@@ -526,3 +526,43 @@ describe("the Notes sub-page's empty line", () => {
     expect(notesEmptyWords({ enabled: true, schedule: "0 4 * * *" })).toMatch(/^Memory: Tidy, every day at 4:00/i);
   });
 });
+
+describe("a long press in Notes and Conversations", () => {
+  const was = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), addEventListener() {}, removeEventListener() {} })) as never;
+  });
+  afterEach(() => {
+    window.matchMedia = was;
+  });
+  const more = (): string[] => screen.queryAllByRole("button", { name: /^More for / }).map((b) => b.getAttribute("aria-label")!);
+  const items = (): string[] => screen.getAllByRole("menuitem").map((i) => i.textContent ?? "");
+  const open = (tab: string): void => {
+    window.location.hash = `#/memory?tab=${tab}`;
+    render(<MemoryPage onChanged={() => undefined} projectNames={new Map([["bakery", "Bakery"]])} />);
+  };
+
+  it("reads a note's edits into memory, on the one that was edited alone", async () => {
+    vi.spyOn(api, "memoryReview").mockResolvedValue({ pending: [], recent: [], pages: [{ name: "bakery", path: "memory/bakery.md", updatedAt: now }, { name: "global", path: "memory/global.md", updatedAt: now }], edited: ["bakery"] } as never);
+    const read = vi.spyOn(api, "importMemoryPages").mockResolvedValue({ imported: [] } as never);
+    open("pages");
+    await screen.findByText("Everywhere");
+    expect(more()).toEqual(["More for Bakery"]);
+    fireEvent.click(screen.getByRole("button", { name: "More for Bakery" }));
+    expect(items()).toEqual(["Open", "Read its edits into memory"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Read its edits into memory" }));
+    expect(read).toHaveBeenCalledWith("bakery");
+  });
+
+  it("goes to the chat a line was said in, where there is one", async () => {
+    const said = { role: "owner", projectSlug: null, caller: "dashboard", trust: "owner", shadowed: false, ts: now };
+    vi.spyOn(api, "memoryLog").mockResolvedValue({ events: [{ ...said, id: 1, text: "Order flour", conversationId: "trains" }, { ...said, id: 2, text: "From an app", conversationId: "caller:resume" }] } as never);
+    open("log");
+    await screen.findByText("From an app");
+    expect(document.querySelectorAll("[data-row-hold]")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /^More for .*Order flour/ }));
+    expect(items()).toEqual(["Open", "Open the chat"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open the chat" }));
+    expect(window.location.hash).toBe("#/chats/trains");
+  });
+});

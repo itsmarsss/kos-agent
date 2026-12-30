@@ -133,7 +133,7 @@ export interface ProjectMode {
 /** The page scoped to one blob. See ChatsPageProps.agent. */
 export interface AgentMode {
   name: string;
-  /** Out of the agent, back to the list. */
+  /** Out of the agent, back to the list: a phone's Back. */
   onBack: () => void;
   /** An older widget page from its list, which opens on its own page. */
   onOpenPage: (id: string) => void;
@@ -3112,8 +3112,8 @@ export function ChatsPage({
     );
   };
 
-  /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
-  const projectBack = project && narrow ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goBack(hrefFor({ name: "project", slug: project.slug })) } : undefined;
+  /** On a phone a project's chat goes back to the project's own page, which lists its chats, and a blob's to Blobs: no list over the chat there. */
+  const phoneBack = !narrow ? undefined : agent ? { parents: [{ label: "Blobs", href: "#/blobs" }], label: "Back to Blobs", onBack: agent.onBack } : project ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goBack(hrefFor({ name: "project", slug: project.slug })) } : undefined;
   const deskHead = `chats-view-head${reach.down ? " is-away" : ""}`;
   /** The list's show/hide at a desk, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
@@ -3131,7 +3131,7 @@ export function ChatsPage({
   /** The head over a view that shows no chat: its title, and the way to the chats. */
   const viewHead = (title: string, crumbs: Crumb[] = []): ReactElement =>
     narrow ? (
-      <PhoneChatHead name={title} face={{ look: faceLookOf(kos) }} back={projectBack} {...(headChats ? { chats: headChats } : {})}>
+      <PhoneChatHead name={title} face={{ look: faceLookOf(kos) }} back={phoneBack} {...(headChats ? { chats: headChats } : {})}>
         {headChats && newChatButton}
       </PhoneChatHead>
     ) : (
@@ -3660,7 +3660,7 @@ export function ChatsPage({
                       }}
                       seed={active.role ?? undefined}
                       {...(active.role ? {} : { face: { look: faceLookOf(kos) } })}
-                      back={projectBack}
+                      back={phoneBack}
                       {...(headChats ? { chats: headChats } : {})}
                       onWaiting={() => showWaiting(boxRef.current)}
                       onTrust={() => void trust().then(() => toast.success(TRUSTED_AGAIN), (err: unknown) => toast.error(err))}

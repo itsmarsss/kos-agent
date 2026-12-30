@@ -15,7 +15,7 @@ import { GalleryView } from "./GalleryView.js";
 import { FILES_LAYOUT, PANEL_LAYOUT } from "./columns.js";
 import { ListView, type ListRow } from "./ListView.js";
 import { FinderMenu, type MenuItem } from "./Menu.js";
-import { freeName, namedTrail, nameOf, parentOf, rememberView, sortBy, sortEntries, stepFrom, topmost, trail, typeSelect, viewFor, within, type FinderView, type Sort, type SortKey } from "./model.js";
+import { freeName, namedTrail, nameOf, parentOf, rememberView, sortBy, sortEntries, stepFrom, topmost, trail, typeSelect, viewFor, within, type FinderView, type Sort } from "./model.js";
 import { MoveDialog } from "./MoveDialog.js";
 import { NewFolderDialog } from "./NewFolderDialog.js";
 import { useFinderOps } from "./ops.js";
@@ -122,7 +122,6 @@ const SEARCH_IN: readonly ChipOption<"names" | "contents">[] = [
   ["names", "Names"],
   ["contents", "Contents", "Search inside text files too"],
 ];
-const SORT_CHIPS: readonly ChipOption<SortKey>[] = SORT_CHOICES.map((c) => [c.value, c.label] as const);
 
 const narrowWindow = (): boolean => typeof window.matchMedia === "function" && window.matchMedia(`(max-width: ${NARROW_PX}px)`).matches;
 
@@ -1124,7 +1123,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     );
   };
 
-  /** Under the bar, one row at most: the bulk bar while rows are chosen, what a search looks in, a phone's sort. */
+  /** Under the bar, one row at most: the bulk bar while rows are chosen, what a search looks in. */
   const under = choosing ? (
     // The count is what the verbs will act on: a folder ticked with what it holds is one thing, moved or trashed whole.
     <BulkBar count={choice.chosen.size > 0 ? topmost(heldPaths).length : 0} noun={{ one: "item", many: "items" }} onClear={clearChoice}>
@@ -1147,8 +1146,6 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     </BulkBar>
   ) : query ? (
     <FilterBar chips={{ label: "Search in", value: contents ? "contents" : "names", onChange: (v) => setContents(v === "contents"), options: SEARCH_IN }} {...(found ? { tail: counted } : {})} />
-  ) : phone && inFolder && !opened && count > 0 ? (
-    <FilterBar chips={{ label: "Sort by", value: sort.key, onChange: (key) => setSort(sortBy(sort, key)), options: SORT_CHIPS }} tail={counted} />
   ) : null;
 
   const viewBox = opened ? (
@@ -1277,7 +1274,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
             ? []
             : [
               ...viewItems().map((item) => ({ ...item, narrow: true })),
-              ...(!phone && view !== "list" && listed ? divide(sortItems()) : []),
+              // A phone's list has no heads to sort by: its order is here in either view.
+              ...((phone || view !== "list") && listed && count > 0 ? divide(sortItems()) : []),
               ...(making ? [{ label: "New folder", act: () => void startNewFolder(), narrow: true, divided: true }, { label: "Upload", act: () => picker.current?.click(), narrow: true }] : []),
               ...(phone && order.length > 0 ? [{ label: "Select", act: () => setSelecting(true), divided: true }] : []),
               // What is shown is the folder's to say whatever is chosen in it.

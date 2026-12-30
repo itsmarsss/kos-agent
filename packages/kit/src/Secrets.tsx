@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRe
 
 import { Field } from "./Field.js";
 import { EyeIcon, EyeOffIcon } from "./icons.js";
-import { IconButton, Tag } from "./kit.js";
+import { Count, IconButton, Tag } from "./kit.js";
+import { useSheetMode } from "./sheetDrag.js";
 
 /**
  * The two pieces a secret is edited with. A secret's value goes one way:
@@ -271,13 +272,18 @@ export interface OriginListProps {
 /**
  * Where something may be used, as a list to add to and take from: each
  * entry a Tag with its ×, a field to add one checked as it is added, and
- * common ones as ticks.
+ * common ones as ticks: on a phone the ticked ones, and the rest a press
+ * away.
  */
 export function OriginList({ label, value, onChange, mode = "origin", presets = [], hint, disabled = false }: OriginListProps): ReactElement {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const preset = new Set(presets.map((p) => p.origin));
   const own = value.filter((v) => !preset.has(v));
+  const phone = useSheetMode();
+  /** The common ones drawn whole, kept as they were when it was asked so none goes as it is unticked. */
+  const [unfolded, setUnfolded] = useState(false);
+  const ticks = phone && !unfolded ? presets.filter((p) => value.includes(p.origin)) : presets;
 
   const add = (): void => {
     const checked = checkOrigin(draft, mode);
@@ -293,9 +299,9 @@ export function OriginList({ label, value, onChange, mode = "origin", presets = 
 
   return (
     <Field label={label} group hint={hint} error={error}>
-      {presets.length > 0 && (
+      {ticks.length > 0 && (
         <div className="origin-ticks">
-          {presets.map((p) => (
+          {ticks.map((p) => (
             <label key={p.origin} className="origin-tick">
               <input type="checkbox" className="kos-check" checked={value.includes(p.origin)} disabled={disabled} onChange={(e) => toggle(p.origin, e.target.checked)} />
               <span>{p.label}</span>
@@ -303,6 +309,11 @@ export function OriginList({ label, value, onChange, mode = "origin", presets = 
             </label>
           ))}
         </div>
+      )}
+      {ticks.length < presets.length && !disabled && (
+        <button type="button" className="btn btn--sm origin-more" aria-expanded={false} onClick={() => setUnfolded(true)}>
+          {ticks.length > 0 ? "All" : "Common ones"} <Count n={presets.length} />
+        </button>
       )}
       {own.length > 0 && (
         <div className="origin-items">

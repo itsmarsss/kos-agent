@@ -4,6 +4,7 @@ import {
   Count,
   EmptyState,
   FilterBar,
+  heldItems,
   hintWords,
   ListLayout,
   listState,
@@ -14,6 +15,7 @@ import {
   RowGroup,
   RowsLoading,
   toast,
+  useHeldMenu,
   useListKeys,
   usePageArrive,
   usePaneMode,
@@ -26,8 +28,9 @@ import type { SecretSummary, VaultStatus } from "@kos/shared";
 import { useBackCloses } from "./backcloses.js";
 import { useHashParam } from "./hashparams.js";
 import { hrefFor } from "./routes.js";
-import { SecretPane } from "./secretpane.js";
-import { KIND_LOOK } from "./secretparts.js";
+import { deleteSecret, deleteWords, SecretPane } from "./secretpane.js";
+import { ConfirmRow } from "./kit.js";
+import { KIND_LOOK, SecretMark } from "./secretparts.js";
 import { refusal, secretsApi, SecretsError } from "./secrets.js";
 import { SecretSheet } from "./SecretSheet.js";
 import { SetupForm } from "./VaultGate.js";
@@ -56,6 +59,8 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const [filter, setFilter] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState<string | null>(null);
+  /** Its pane opens on its label and values, asked for from its row's menu. */
+  const [toEdit, setToEdit] = useState(false);
   const [current, setCurrent] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   /** Opened from this page: the list arrives in the lock's place, rather than being there at once as on a visit. */
@@ -140,7 +145,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
     setCurrent,
     list,
     enabled: !(mode === "page" && open !== undefined),
-    onOpen: show,
+    onOpen: (id) => openRow(id),
     onPreview: (id) => (id === shown ? close() : show(id)),
     onEscape: () => {
       if (shown === null) return false;
@@ -224,6 +229,25 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       primary={ready && <NewButton label="New secret" onClick={() => setAdding(true)} />}
     />
   );
+  const openRow = (id: string, edit = false): void => {
+    setCurrent(id);
+    setToEdit(edit);
+    show(id);
+  };
+  /** A phone's long press, on one the vault keeps: what its pane can do, and no more. Its values are shown and copied in the pane alone, past the step-up it asks there. */
+  const held = useHeldMenu((id) => {
+    const s = all.find((one) => one.handle === id);
+    if (!s || s.source === "env") return undefined;
+    return {
+      label: s.label,
+      mark: <SecretMark kind={s.kind} />,
+      items: heldItems([
+        { label: "Open", act: () => openRow(id) },
+        { label: "Edit", act: () => openRow(id, true) },
+      ]),
+      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={deleteWords(s)} onConfirm={() => deleteSecret(s, deleted)} />,
+    };
+  });
   const row = (s: SecretSummary): ReactElement => (
     <Row
       key={s.handle}
@@ -240,10 +264,8 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       open={s.handle === shown}
       current={s.handle === keyAt}
       onFocus={setCurrent}
-      onOpen={(id) => {
-        setCurrent(id);
-        show(id);
-      }}
+      onOpen={(id) => openRow(id)}
+      {...(mode === "page" ? held.row(s.handle) : {})}
     />
   );
 
@@ -268,6 +290,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
               reread={refresh}
               onDeleted={deleted}
               leaving={leaving}
+              edit={toEdit}
             />
           )
         }
@@ -317,6 +340,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
               {vault.map(row)}
             </RowGroup>
           )}
+          {held.menu}
           {env.length > 0 && (
             <RowGroup title="From the env file" count={env.length} said={env.length === counts[filter]}>
               {env.map(row)}

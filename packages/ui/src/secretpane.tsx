@@ -8,6 +8,19 @@ import { AskFields, MAIN, SecretMark, sentUse, ValueFields, WhereFields, type As
 import { FIELD_LABEL, KINDS, refusal, secretsApi, SecretsError, SURFACE_WORDS, valuesOf, type SecretDraft } from "./secrets.js";
 import { askChangeWords, askWidens, inUse, placeChangeWords, placesAdded } from "./secretstate.js";
 
+/** Deletes a secret for good and says so: its pane's Delete, and a phone's row's. */
+export function deleteSecret(secret: Pick<SecretSummary, "handle" | "label">, onDeleted: (handle: string) => void): void {
+  void secretsApi.remove(secret.handle).then(
+    () => {
+      onDeleted(secret.handle);
+      toast.success(`Deleted ${secret.label}`);
+    },
+    (err: unknown) => toast.error(refusal(err)),
+  );
+}
+/** What each of them asks first. */
+export const deleteWords = (secret: Pick<SecretSummary, "label">): string => `Delete ${secret.label}? This cannot be undone.`;
+
 /** How long a revealed value stays on screen. */
 export const REVEAL_MS = 30_000;
 /** The uses a pane reads: the latest, enough to see a pattern. */
@@ -40,6 +53,8 @@ export interface SecretPaneProps {
    * over, to be done by `then` once the owner says to discard.
    */
   leaving: MutableRefObject<((then: () => void) => boolean) | null>;
+  /** Opened on its label and values to change (a row's Edit). */
+  edit?: boolean;
 }
 
 /**
@@ -50,7 +65,7 @@ export interface SecretPaneProps {
  * place. One from the env file is read here and changed there.
  */
 export function SecretPane(props: SecretPaneProps): ReactElement {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(props.edit === true);
   if (editing) return <EditPane {...props} onDone={() => setEditing(false)} />;
   return <ViewPane {...props} onEdit={() => setEditing(true)} />;
 }
@@ -63,15 +78,6 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
     if (!inUse(secret)) scrollInPane(where.current);
     // On opening only: adding a place keeps the pane where the owner is.
   }, [secret.handle]);
-  const remove = (): void => {
-    void secretsApi.remove(secret.handle).then(
-      () => {
-        onDeleted(secret.handle);
-        toast.success(`Deleted ${secret.label}`);
-      },
-      (err: unknown) => toast.error(refusal(err)),
-    );
-  };
   return (
     <DetailPane
       title={secret.label}
@@ -99,7 +105,7 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
             danger: (
               <>
                 <span>Removes it for good.</span>
-                <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${secret.label}? This cannot be undone.`} onConfirm={remove} />
+                <ConfirmButton label="Delete" confirmLabel="Delete for good" text={deleteWords(secret)} onConfirm={() => deleteSecret(secret, onDeleted)} />
               </>
             ),
           })}

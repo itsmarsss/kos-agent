@@ -698,3 +698,13 @@ describe("a chat's header", () => {
     expect(await screen.findByText("None yet")).toBeTruthy();
   });
 });
+
+describe("a blob's thread", () => {
+  it("has Back to Blobs in the menu button's place", () => {
+    const recap = chat("agent:recap", { kind: "agent", title: "Recap", role: "recap" });
+    const onBack = vi.fn();
+    page({ conversations: [...CHATS, recap], activeId: recap.id, agent: { name: "recap", onBack, onError: vi.fn(), onChanged: vi.fn(), onBar: vi.fn() } as unknown as NonNullable<ChatsPageProps["agent"]> });
+    fireEvent.click(screen.getByRole("button", { name: "Back to Blobs" }));
+    expect(onBack).toHaveBeenCalled();
+  });
+});

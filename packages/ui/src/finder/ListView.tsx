@@ -5,7 +5,7 @@ import { RowFold, RowGroup, Skeleton } from "@kos/kit";
 import type { DirEntry } from "../api.js";
 import { FILES_LAYOUT, useColumns, type ColumnLayout } from "./columns.js";
 import { sortBy, type Sort, type SortKey } from "./model.js";
-import { EntryRow, metaBits, type RowHandlers } from "./rows.js";
+import { EntryRow, sizeWords, type RowHandlers } from "./rows.js";
 
 /**
  * The list: the kit's rows, compact (34 px), under a head that sorts by any
@@ -75,7 +75,7 @@ export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = fal
           size={shape === "phone" ? "two" : "compact"}
           cells={cells}
           wrap={shape === "compact"}
-          {...(shape === "phone" ? { meta: match ? [match] : where ? [where.name, ...metaBits(entry)] : metaBits(entry) } : {})}
+          {...(shape === "phone" ? { meta: match ? [match] : where ? [where.name, sizeWords(entry)] : [sizeWords(entry)] } : {})}
           {...(shape !== "phone" && (match || where) ? { note: match ? { words: match } : { words: where!.name, title: where!.path } } : {})}
           {...(folds ? { fold: { open, controls: foldId(entry.path), label: open ? `Close ${entry.name}` : `Open ${entry.name} here`, onToggle } } : {})}
         />,

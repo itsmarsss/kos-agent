@@ -1193,6 +1193,8 @@ export function App(): React.ReactElement {
             onOpenFile={(path) => go({ name: "files", path })}
             onOpenArtifact={(id) => go({ name: "artifacts", id })}
             onEditCron={(job) => openCron(job ? { job } : { projectSlug: slug })}
+            onRunCron={(job) => void runCronNow(job.id, jobTitle(job.name))}
+            firing={firing}
             onDelete={deleteProject}
             onBack={() => goBack(hrefFor(record.type === "system" ? { name: "chats" } : { name: "projects" }))}
             onChanged={refresh}
@@ -1321,7 +1323,7 @@ export function App(): React.ReactElement {
         onOpenProject={(s) => go({ name: "project", slug: s })}
         agent={{
           name,
-          onBack: () => go({ name: "blobs" }),
+          onBack: () => goBack(hrefFor({ name: "blobs" })),
           onOpenPage: openPage,
           onOpenFile: (path) => go({ name: "files", path }),
           onError: (text) => toast.error(text),

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
-import { ChatIcon, ClockIcon, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, When, useSheetMode } from "@kos/kit";
+import { ChatIcon, ClockIcon, Face, faceLookOf, GroupHead, heldItems, type HeldMenuOf, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, type RowProps, SendIcon, StatusChip, toast, useCrumbsFolded, useHeldMenu, useKosLook, useListKeys, When, useSheetMode } from "@kos/kit";
 import { bytesWords, kindWord, momentWords, STATE_WORDS } from "@kos/shared";
 
 import { titleOf } from "./AgentEditor.js";
 import { api, type Conversation, type CronJob, type Project, type ProjectDetail } from "./api.js";
 import { useOwnedArtifacts } from "./ArtifactRail.js";
+import { artifactMenu, useArtifactOps } from "./ArtifactManage.js";
 import { ArtifactCard } from "./ArtifactsPage.js";
 import { FileIcon } from "./FileIcon.js";
+import { copyPaths } from "./finder/ops.js";
 import { withParams } from "./hashparams.js";
 import { KIND_WORD } from "./artifactowner.js";
 import { ConfirmButton } from "./kit.js";
@@ -41,6 +43,9 @@ export interface ProjectOverviewProps {
   onOpenArtifact: (id: string) => void;
   /** The editor on a job, or on a new one for this project. */
   onEditCron: (job?: CronJob) => void;
+  onRunCron: (job: CronJob) => void;
+  /** The schedule being run by hand, until the host has taken it. */
+  firing?: number | null;
   onDelete: (slug: string) => Promise<void>;
   onBack: () => void;
   onChanged: () => void | Promise<void>;
@@ -71,7 +76,7 @@ interface LastWords {
 /** The last words each project's page showed: over all the rest, so on Back they are there at once, and the page it is scrolled down is as tall as it was left. */
 const lastWords = new Map<string, LastWords | null>();
 
-export function ProjectOverview({ project, projects, conversations, loading = false, crons, onOpenChat, onOpenFile, onOpenArtifact, onEditCron, onDelete, onBack, onChanged, onError }: ProjectOverviewProps): ReactElement {
+export function ProjectOverview({ project, projects, conversations, loading = false, crons, onOpenChat, onOpenFile, onOpenArtifact, onEditCron, onRunCron, firing = null, onDelete, onBack, onChanged, onError }: ProjectOverviewProps): ReactElement {
   const { slug, name } = project;
   const own = project.type !== "system";
   const orchestratorId = `project:${slug}`;
@@ -97,7 +102,16 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
   const folded = useCrumbsFolded();
   // A phone keeps the name whole in its bar: New chat is in the bar's menu there.
   const phone = useSheetMode();
-  const artifacts = useOwnedArtifacts(useMemo(() => ({ project: slug }), [slug]));
+  const [managed, setManaged] = useState(0);
+  const artifacts = useOwnedArtifacts(useMemo(() => ({ project: slug }), [slug]), managed);
+  const artifactOps = useArtifactOps({
+    projects,
+    onChanged: (change) => {
+      setManaged((n) => n + 1);
+      if (change.op === "trash") toast.success(`Moved “${change.record.title}” to the trash`, { action: { label: "Undo", run: () => artifactOps.restore(change.record) } });
+    },
+    onError,
+  });
 
   useEffect(() => {
     let stale = false;
@@ -180,7 +194,44 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
     [onOpenChat, onOpenFile, onEditCron, jobs],
   );
   useListKeys({ ids, current, setCurrent, list, onOpen: open, enabled: !editing });
-  const keyed = (id: string): { id: string; current: boolean; onFocus: (id: string) => void; onOpen: (id: string) => void } => ({ id, current: keyAt === id, onFocus: setCurrent, onOpen: open });
+  const setArchived = async (c: Conversation, archived: boolean): Promise<void> => {
+    try {
+      await api.archiveConversation(c.id, archived);
+      await onChanged();
+      toast.success(`${archived ? "Archived" : "Unarchived"} “${c.title}”`, archived ? { action: { label: "Undo", run: () => void setArchived(c, false) } } : {});
+    } catch (err) {
+      onError(words(err));
+    }
+  };
+  /** A finger's long press on a row, by its list id: what can be done with it from here. The orchestrator's and a blob's threads are only opened, so they have none. */
+  const menuOf = (id: string): HeldMenuOf | undefined => {
+    const at = id.indexOf(":");
+    const rest = id.slice(at + 1);
+    const opened = { label: "Open", act: () => open(id) };
+    switch (id.slice(0, at)) {
+      case "chat": {
+        const c = chats.find((each) => each.id === rest);
+        return c && { label: c.title, mark: <ChatIcon size={18} />, items: heldItems([opened, { label: "Archive", act: () => void setArchived(c, true) }]) };
+      }
+      case "job": {
+        const job = everyJob.find((each) => String(each.id) === rest);
+        const chat = job?.conversationId;
+        return job && { label: jobTitle(job.name), mark: <ClockIcon size={18} />, items: heldItems([opened, { label: "Run now", act: () => onRunCron(job), disabled: firing === job.id || job.running === true }, Boolean(chat) && { label: "Open chat", act: () => onOpenChat(chat!) }]) };
+      }
+      case "file": {
+        const f = files.find((each) => each.path === rest);
+        return f && { label: f.name, mark: <FileIcon name={f.name} kind={f.kind} size={20} />, items: heldItems([opened, { label: "Copy path", act: () => copyPaths([f.path]) }]) };
+      }
+      case "artifact": {
+        const a = artifacts.find((each) => each.id === rest);
+        return a && artifactMenu(a, artifactOps, () => onOpenArtifact(a.id));
+      }
+      default:
+        return undefined;
+    }
+  };
+  const held = useHeldMenu(menuOf);
+  const keyed = (id: string): Pick<RowProps, "onHold" | "held"> & { id: string; current: boolean; onFocus: (id: string) => void; onOpen: (id: string) => void } => ({ id, current: keyAt === id, onFocus: setCurrent, onOpen: open, ...(phone ? held.row(id) : {}) });
 
   /** A chat for one piece of the project's work, opened empty, to be named by what is said in it. */
   const startChat = (): void => {
@@ -370,7 +421,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
               // On a phone's page of one project, an artifact is a row as its chats and files are: the kind's mark, its title, when.
               <ul className="list-rows">
                 {artifacts.slice(0, CARDS).map((a) => (
-                  <Row key={a.id} id={`artifact:${a.id}`} lead={<NavIcon name={a.artifactKind} />} tone="muted" title={a.title} meta={[a.kind === "html" ? KIND_WORD[a.artifactKind] : "Widget page"]} time={<When at={a.updatedAt} />} onOpen={() => onOpenArtifact(a.id)} />
+                  <Row key={a.id} id={`artifact:${a.id}`} lead={<NavIcon name={a.artifactKind} />} tone="muted" title={a.title} meta={[a.kind === "html" ? KIND_WORD[a.artifactKind] : "Widget page"]} time={<When at={a.updatedAt} />} onOpen={() => onOpenArtifact(a.id)} {...held.row(`artifact:${a.id}`)} />
                 ))}
               </ul>
             ) : (
@@ -434,6 +485,8 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
         </div>
       </div>
 
+      {held.menu}
+      {artifactOps.dialogs}
       <ProjectEdit project={editing ? project : null} taken={projects.map((p) => p.name)} onSave={ops.save} onClose={() => setEditing(false)} />
     </div>
   );
