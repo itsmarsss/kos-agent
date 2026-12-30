@@ -47,7 +47,7 @@ export const SHELL = "(shell)";
 const BOUND_MS = 20_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** Until the page is drawn with its reads in: the same count of elements and words twice running. */
+/** Until the page is drawn with its reads in: nothing said to be loading, and the same count of elements and words twice running. */
 async function settle(driver: Driver, what: string): Promise<void> {
   let last = "";
   for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(250)) {
@@ -55,7 +55,7 @@ async function settle(driver: Driver, what: string): Promise<void> {
     if (now && now === last) return;
     last = now;
   }
-  const state = await driver.evaluate<string>(`document.body.innerText.slice(0, 160) + " | reads with no made-up answer: " + (window.UNANSWERED ?? []).join(", ")`).catch(() => "");
+  const state = await driver.evaluate<string>(`document.body.innerText.slice(0, 160) + " | still read: " + window.phoneProbe?.reading() + " | reads with no made-up answer: " + (window.UNANSWERED ?? []).join(", ")`).catch(() => "");
   throw new Error(`${what} never settled (${last || "no page drawn"}): ${state}`);
 }
 
