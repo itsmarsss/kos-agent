@@ -256,7 +256,7 @@ describe("what New chat sends", () => {
   };
   /** A mode, from the box's plus, and the sheet shut again. */
   const pickAuto = (): Promise<void> => pick("Auto");
-  const pick = async (name: "Ask" | "Auto"): Promise<void> => {
+  const pick = async (name: string): Promise<void> => {
     const settle = () => act(() => new Promise((done) => setTimeout(done, BOX_SETTLE_MS + 50)));
     await settle();
     // In Auto the chip in the box opens it, and the plus no longer offers it.
@@ -548,6 +548,35 @@ describe("what New chat sends", () => {
     await act(async () => lose());
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(mode.mock.calls.map(([, to]) => to.mode)).toEqual(["auto", "ask"]);
+  });
+
+  it("sets how long Auto lasts where that is picked while Auto is being set, before any word goes", async () => {
+    make();
+    let set: () => void = () => undefined;
+    const mode = vi.spyOn(api, "setChatMode").mockReturnValueOnce(new Promise((done) => (set = () => done({} as never)))).mockResolvedValue({} as never);
+    page({ composing: true });
+    await pickAuto();
+    type("sort the photos");
+    await send();
+    await pick("For 1 hour");
+    expect(sent()).toEqual([]);
+    await act(async () => set());
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(mode.mock.calls.map(([id, to]) => [id, to.mode, typeof to.until])).toEqual([["c-new", "auto", "undefined"], ["c-new", "auto", "number"]]);
+  });
+
+  it("puts the chip back where the chat it made refuses a change", async () => {
+    vi.spyOn(api, "createProject").mockResolvedValue({ conversationId: "project:trip" } as never);
+    vi.spyOn(api, "setChatMode").mockResolvedValueOnce({} as never).mockRejectedValue(new Error("KOS is away"));
+    const { onOpen } = page({ composing: true });
+    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    await pickAuto();
+    type("A trip to the coast");
+    await send();
+    await waitFor(() => expect(onOpen).toHaveBeenCalled());
+    await pick("Ask");
+    expect(await screen.findByText("KOS is away")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Mode and model: Auto/ })).toBeTruthy();
   });
 
   it("gives a change to a project's chat made and not opened yet", async () => {

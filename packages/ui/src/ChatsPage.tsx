@@ -526,9 +526,9 @@ export function ChatsPage({
   const [editing, setEditing] = useState<{ id: string; open: boolean } | null>(null);
   /** A phone's rows and sheets, and a list with no ⋯ of its own on a row. */
   const phoneRows = useSheetMode();
-  /** New chat on a phone has the message box every chat has, and what is typed there is kept there. */
   /** The chat this page just had made and opened, which the list may not have yet: what was on screen stays until it does. */
   const madeHere = useRef<string>(undefined);
+  // New chat on a phone has the message box every chat has, and what is typed there is kept there.
   // Begun so it stays so until it is left, the phone turned on its side or not: its words are in that box.
   const boxedLanding = useRef(false);
   if (activeId ? activeId !== madeHere.current || conversations.some((c) => c.id === activeId) : !composing) boxedLanding.current = false;
@@ -696,10 +696,17 @@ export function ChatsPage({
   const [nextMode, setNextMode] = useState<ChatMode>(ASK);
   const nextModeNow = useRef(nextMode);
   const pickMode = (next: ChatMode): void => {
+    const was = nextModeNow.current;
     nextModeNow.current = next;
     setNextMode(next);
     // The chat is made and not in sight yet: it is that chat's to have, and never KOS's own.
-    if (freshHere.current) void api.setChatMode(freshHere.current, next).catch((err: unknown) => toast.error(err));
+    if (freshHere.current) void api.setChatMode(freshHere.current, next).catch((err: unknown) => {
+      toast.error(err);
+      // Refused, the chat is as it was, and the chip says so.
+      if (nextModeNow.current !== next) return;
+      nextModeNow.current = was;
+      setNextMode(was);
+    });
   };
   // New chat means a chat of the owner's own; opening Chats bare means KOS's front door.
   // A mode is picked for the one chat this New chat makes. Both stay as they are until that chat is in sight.
@@ -814,14 +821,14 @@ export function ChatsPage({
    * lost: so Ask picked by then is still set, and where that fails they do not.
    */
   const giveMode = async (id: string): Promise<void> => {
-    let has: ChatMode["mode"] = "ask";
-    while (nextModeNow.current.mode !== has) {
-      const next = nextModeNow.current;
-      has = next.mode;
+    let has: ChatMode = ASK;
+    // Each pick is its own: Auto for an hour is not the Auto before it.
+    for (let next = nextModeNow.current; next !== has && (next.mode === "auto" || has.mode === "auto"); next = nextModeNow.current) {
+      has = next;
       try {
         await api.setChatMode(id, next);
       } catch (err) {
-        if (has === "ask") throw err;
+        if (next.mode === "ask") throw err;
         toast.error(err);
       }
     }
