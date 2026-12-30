@@ -82,17 +82,13 @@
     "\"New chat\" (display-none)",
     "\"New project\" (display-none)",
     "\"Plan my week\" (display-none)",
-    "\"Recent\" (display-none)",
-    "\"Send\" (display-none)",
     "\"What needs me today?\" (display-none)",
     "\"What ran overnight?\" (display-none)"
   ],
   "/chats/new": [
-    "\"1\" (visibility-hidden)",
-    "\"Archived\" (visibility-hidden)",
     "\"Bakery\" (visibility-hidden)",
     "\"Chats\" (visibility-hidden)",
-    "\"Maintenance\" (visibility-hidden)",
+    "\"Main\" (visibility-hidden)",
     "\"Projects\" (visibility-hidden)",
     "\"now\" (visibility-hidden)"
   ],
