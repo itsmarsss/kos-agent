@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SurfaceDownError, type ChannelAdapter, type NotifyPayload } from "@kos/harness";
+import { SurfaceDownError, type ChannelAdapter, type NotifyPayload, type OutboundMessage } from "@kos/harness";
 
 import { dashboardUrlFor, hostNamesOf, ownHostsOf, PlaceNotifier, roomCursorsIn, scrubOutput, surfaceUp, unsentCards, waitForPortFree, type PlaceNotifierDeps } from "./host.js";
 import type { JobFacts } from "./saidpost.js";
@@ -137,6 +137,17 @@ describe("a scheduled run's message in its place", () => {
       { text: "<@222> Kickoff is failing." },
       { text: "Kickoff is working again.", silent: true },
       { text: "Call The Centre is working again.", silent: true },
+    ]);
+  });
+
+  it("leaves a notice's words as they are, and has the surface name the owner", async () => {
+    const said: OutboundMessage[] = [];
+    const { notifier } = placer({ postIn: async (_target, msg) => void said.push(msg) });
+    await notifier.say({ ...run("cron:2", "Kickoff failed"), literal: true, ping: true }, { text: "Kickoff failed", literal: true });
+    await notifier.say({ ...run("cron:2", "Kickoff works again"), literal: true, silent: true }, { text: "Kickoff works again", literal: true, silent: true });
+    expect(said).toEqual([
+      { text: "Kickoff failed", literal: true, ping: true },
+      { text: "Kickoff works again", literal: true, silent: true },
     ]);
   });
 

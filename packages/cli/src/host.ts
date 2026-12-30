@@ -35,7 +35,8 @@ import {
   createDashboardSocket,
   handleApiRequest,
   isContained,
-  secretAskElsewhere,
+  noticeMessage,
+  secretAskNotice,
   approvalRequest,
   SecretsRegistry,
   secretsRoutes,
@@ -290,7 +291,7 @@ export class PlaceNotifier {
         },
       );
     };
-    const placed = await postInPlace(payload.place, { ...msg, text: `${ping}${msg.text}` }, this.deps, alsoDm);
+    const placed = await postInPlace(payload.place, msg.literal ? { ...msg, ...(ping ? { ping: true } : {}) } : { ...msg, text: `${ping}${msg.text}` }, this.deps, alsoDm);
     if (!placed) return { dm: "this run has no place on Discord that took the post" };
     const pinging = ping ? ", pinging them" : "";
     if (placed === "held") {
@@ -521,6 +522,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
             ...(payload.silent ? { silent: true } : {}),
             ...(payload.noPreviews ? { noPreviews: true } : {}),
             ...(payload.fixed ? { fixed: true } : {}),
+            ...(payload.literal ? { literal: true } : {}),
             ...(payload.notice ? { notice: payload.notice } : {}),
           };
           // A scheduled run that named nowhere speaks in its own place on the
@@ -818,6 +820,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     features: [{ name: "computer", description: "Use a paired computer: its screen, pointer and keyboard" }],
     ...(notify ? { notify } : {}),
     onOwnerNotice: (notice) => webPush.told(notice),
+    dashboardUrl: dashboardUrlFor(options.host, options.port),
     // The server's channels as tools, so KOS opens or closes one when the
     // owner says so. The adapter is made after boot; these reach for it then.
     // With --no-discord there is no server: no tools for it, and no upkeep chat.
@@ -913,7 +916,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       const request = approvalRequest(kernel, action);
       // A secret's use is decided on the dashboard or a paired device: the chat surfaces are told, not asked.
       if (usesSecret(action.tool, JSON.parse(action.args))) {
-        const notice = { text: secretAskElsewhere(action.id, action.tool) };
+        const notice = noticeMessage(secretAskNotice(action.id, action.tool), dashboardUrlFor(options.host, options.port));
         if (adapter && creds) void adapter.send(creds.ownerId, notice).catch(() => undefined);
         if (smsAdapter && sms) void smsAdapter.send(sms.owner, notice).catch(() => undefined);
       } else {

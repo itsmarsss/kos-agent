@@ -15,7 +15,7 @@ export interface HostWebPush {
   routes: ApiExtension;
   /** A new ask: "Garden asks", its card's line, opening it in the Inbox. */
   asked(req: ApprovalRequest): void;
-  /** Something the owner is told: its words, opening the chat it is about. */
+  /** Something the owner is told: its words, opening what its button does, or the chat it is about. */
   told(notice: OwnerNotice): void;
 }
 
@@ -62,18 +62,20 @@ export function createHostWebPush(options: {
       send({ title: alert.alert.title, body: alert.alert.body, url: `/#/inbox/${encodeURIComponent(req.id)}`, tag: `ask-${req.id}`, urgency: "high", ...(ttl ? { ttl } : {}) });
     },
     told(notice) {
-      // The same words twice (a reminder tried again) replace one notification rather than stack.
-      const tag = `${notice.kind}-${createHash("sha256").update(notice.text).digest("base64url").slice(0, 16)}`;
-      send({
-        title: noticeTitle(notice),
-        body: notice.text,
-        url: notice.place ? `/#/chats/${encodeURIComponent(notice.place)}` : "/#/chats",
-        tag,
-      });
+      send(noticePush(notice));
     },
   };
 }
 
+
+/** One thing the owner is told, as a notification: it opens what its button does, else the chat it is about. */
+export const noticePush = (notice: OwnerNotice): PushNote => ({
+  title: noticeTitle(notice),
+  body: notice.text,
+  url: notice.open ? `/${notice.open}` : notice.place ? `/#/chats/${encodeURIComponent(notice.place)}` : "/#/chats",
+  // The same words twice (a reminder tried again) replace one notification rather than stack.
+  tag: `${notice.kind}-${createHash("sha256").update(`${notice.text}${notice.open ?? ""}`).digest("base64url").slice(0, 16)}`,
+});
 
 /** Who a notification says it is from: a reminder is one; words a turn wrote after reading outside text are its speaker's, never KOS's own. */
 export function noticeTitle(notice: OwnerNotice): string {
