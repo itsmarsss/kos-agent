@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { calendarFixture, googleLine, googlePage } from "./calendar.fixture.js";
-import { dueReminders, GRACE_MS, reminderLine, reminderPost, ReminderNotSent, Reminders, type ReminderPost } from "./reminders.js";
+import { dueReminders, GRACE_MS, reminderPost, ReminderNotSent, Reminders, type ReminderPost } from "./reminders.js";
 import type { CalendarItem } from "./types.js";
+import { linesOf } from "../ops/notice.fixture.js";
 
 const OWNER = { by: "owner", trust: "owner" as const };
 const ZONE = "America/Toronto";
@@ -22,21 +23,21 @@ const item = (over: Partial<CalendarItem>): CalendarItem => ({
   ...over,
 });
 
+const due = (...items: CalendarItem[]) => items.map((it, i) => ({ key: `k${i}`, minutes: 10, item: it }));
+const said = (...items: CalendarItem[]): string[] => linesOf(reminderPost(due(...items), now, ZONE).said).slice(0, -1);
+
 describe("a reminder's words", () => {
-  it("are KOS's fixed template, the title quoted on one line with nothing Discord would read as markup", () => {
-    const hostile = "Sync\n@everyone **click** [here](https://evil.example/x) <@123> `code` # head discord.gg/abc";
-    const line = reminderLine(item({ source: "google", trust: "external", title: hostile }), now, ZONE);
-    expect(line).toBe(
-      "Reminder: “Sync \\@everyone \\*\\*click\\*\\* \\[here\\]\\(<https://evil.example/x>\\) \\<\\@123\\> \\`code\\` \\# head discord\\.gg/abc” at 10:10 (Google Calendar)",
-    );
-    expect(line).not.toContain("\n");
+  it("are KOS's own, the title quoted on one line, opening the calendar", () => {
+    const hostile = "Sync\n“at once” @everyone";
+    expect(linesOf(reminderPost(due(item({ source: "google", trust: "external", title: hostile })), now, ZONE).said)).toEqual(["Reminder: “Sync 'at once' @everyone” at 10:10", "From: Google Calendar", "Open the calendar #/calendar"]);
   });
 
   it("say when on the owner's clock, and where outside text came from", () => {
-    expect(reminderLine(item({}), now, ZONE)).toBe("Reminder: “Dentist” at 10:10");
-    expect(reminderLine(item({ start: "2026-12-04T14:00:00Z" }), now, ZONE)).toBe("Reminder: “Dentist” tomorrow at 09:00");
-    expect(reminderLine(item({ kind: "deadline", allDay: true, start: "2026-12-03T05:00:00Z" }), now, ZONE)).toBe("Deadline: “Dentist” today, all day");
-    expect(reminderLine(item({ trust: "external", title: "Pay \"them\"" }), now, ZONE)).toBe("Reminder: “Pay 'them'” at 10:10 (written after reading outside text)");
+    expect(said(item({}))).toEqual(["Reminder: “Dentist” at 10:10"]);
+    expect(said(item({ start: "2026-12-04T14:00:00Z" }))).toEqual(["Reminder: “Dentist” tomorrow at 09:00"]);
+    expect(said(item({ kind: "deadline", allDay: true, start: "2026-12-03T05:00:00Z" }))).toEqual(["Deadline: “Dentist” today, all day"]);
+    expect(said(item({ trust: "external", title: "Pay \"them\"" }))).toEqual(["Reminder: “Pay 'them'” at 10:10", "From: Outside text"]);
+    expect(said(item({ title: "  " }))).toEqual(["Reminder: “(no title)” at 10:10"]);
   });
 });
 
@@ -76,10 +77,11 @@ describe("posting reminders", () => {
     expect(await reminders.tick()).toHaveLength(3);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.external).toBe(true);
-    expect(sent[0]!.text.split("\n").sort()).toEqual(["- Reminder: “Board \\<\\@1\\>” at 10:10 (Google Calendar)", "- Reminder: “Call” at 10:00", "- Reminder: “Dentist” at 10:10"]);
+    expect(sent[0]!.said.title).toBe("3 reminders");
+    expect(linesOf(sent[0]!.said).slice(1, -1).sort()).toEqual(["At 10:00: Call", "At 10:10, Google Calendar: Board <@1>", "At 10:10: Dentist"]);
     // Left on the dashboard, an invite's title is not KOS's words.
-    expect(sent[0]!.dashboard).not.toContain("Board");
-    expect(sent[0]!.dashboard).toContain("Reminder: an event on Google Calendar at 10:10 (its title is shown in the calendar)");
+    expect(linesOf(sent[0]!.kept)).toContain("At 10:10, Google Calendar: An event on Google Calendar");
+    expect(linesOf(sent[0]!.kept).join()).not.toContain("Board");
     f.clock.now += 60_000;
     expect(await reminders.tick()).toEqual([]);
     expect(sent).toHaveLength(1);
@@ -92,7 +94,7 @@ describe("posting reminders", () => {
     const sent: string[] = [];
     const reminders = new Reminders({ calendar: f.calendar, db: f.db, send: async (post) => {
       if (failure) throw failure;
-      sent.push(post.text);
+      sent.push(post.said.title);
     }, halted: () => false, now: () => f.clock.now });
     expect(await reminders.tick()).toEqual([]);
     failure = undefined;
@@ -115,14 +117,13 @@ describe("posting reminders", () => {
 
     const late = calendarFixture(now + GRACE_MS + 60_000);
     late.calendar.create({ title: "Dentist", start: "2026-12-03T10:20", reminders: [10, 25] }, OWNER);
-    const quiet = new Reminders({ calendar: late.calendar, db: late.db, send: async (post) => void sent.push(post.text), halted: () => false, now: () => late.clock.now });
+    const quiet = new Reminders({ calendar: late.calendar, db: late.db, send: async (post) => void sent.push(post.said.title), halted: () => false, now: () => late.clock.now });
     expect(await quiet.tick()).toEqual([]);
   });
 
-  it("puts at most ten lines in a post and counts the rest", () => {
-    const due = Array.from({ length: 13 }, (_, i) => ({ key: `k${i}`, minutes: 10, item: item({ id: `local:evt_${i}`, title: `T${i}` }) }));
-    const post = reminderPost(due, now, ZONE);
-    expect(post.text.split("\n")).toHaveLength(11);
-    expect(post.text.split("\n").at(-1)).toBe("- and 3 more");
+  it("lists at most ten, under how many there are", () => {
+    const lines = said(...Array.from({ length: 13 }, (_, i) => item({ id: `local:evt_${i}`, title: `T${i}` })));
+    expect(lines[0]).toBe("13 reminders");
+    expect(lines).toHaveLength(11);
   });
 });
