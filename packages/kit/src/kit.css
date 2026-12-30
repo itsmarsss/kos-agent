@@ -601,7 +601,7 @@ button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-h
 .value-row--control > .value-row-head > .value-row-name { padding-block: 14px; }
 .value-row--control .value-row-value > span { overflow: visible; }
 .value-row--control .sel { display: flex; width: 100%; max-width: none; }
-.value-row--control .sel-button { width: 100%; max-width: none; height: auto; min-height: 48px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: inherit; font-size: var(--text-md); }
+.value-row--control .sel-button { width: 100%; max-width: none; height: auto; min-height: max(48px, calc(28px + 1.35em)); padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: inherit; font-size: var(--text-md); }
 .value-row--control .value-row-detail { margin: -8px 0 12px; }
 /* Nothing opens it, so it says all of what it says. */
 .value-row--plain .value-row-words { display: block; overflow: visible; }
