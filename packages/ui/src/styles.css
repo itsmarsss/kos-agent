@@ -1589,6 +1589,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
      in. Where there is a home indicator (a phone, an iPad, a phone on its
      side) its inset is added to it, once, at any width (touch.css). */
   --foot-inset: 8px;
+  /* Under a message box that ends a column. A phone's is any foot's; wider, the block after this one gives it the gutter's room. */
+  --box-foot: var(--foot-inset);
   /* Under the last line of a phone's page that scrolls with the window, and under what sticks to its foot (the Ask bar). */
   --page-end: 0.75rem;
   /* The window's height, for what fills it (the shell, a full page, a
@@ -1610,6 +1612,10 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   /* A heading's weight: a page's (22), a workspace's head (18) and a sheet's.
      A card's or a panel's title is 600 (docs/design.md, Type). */
   --title-weight: 700;
+}
+/* Not a phone on its side, whose boxes stay a phone's. */
+@media (min-width: 641px) and (min-height: 501px), (min-width: 641px) and (pointer: fine) {
+  :root { --box-foot: 16px; }
 }
 /* After the tokens' own block, so each wins over it: a media query and a
    feature query weigh nothing, and the later of two equal rules is kept.
@@ -2701,7 +2707,7 @@ li:hover .chats-more,
 }
 /* A message's start, for Back to find it by: no height, and its own gap taken back, so the thread is spaced as without it. */
 .thread-anchor { display: block; height: 0; margin-top: calc(-1 * var(--thread-gap)); }
-.chats-composer { padding: 0.5rem 0.75rem var(--foot-inset); }
+.chats-composer { padding: 0.5rem 0.75rem var(--box-foot); }
 /* The ends of a long thread (ThreadEnds.tsx): Show earlier atop it, and Jump
    to latest floating over its foot, on the column's centre, taking no room. */
 .chat-earlier { display: flex; justify-content: center; padding-block: 0.25rem 0.5rem; }
@@ -6735,7 +6741,7 @@ html.has-presenter { overflow: hidden; }
 .artifact-view-notes { gap: 0.3rem; }
 .artifact-view-notes-count, .artifact-notes-count { min-width: 1.1rem; padding: 0 0.3rem; border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: var(--text-xs); line-height: 1.1rem; font-variant-numeric: tabular-nums; text-align: center; }
 /* The Ask KOS bar (ArtifactAsk.tsx): a composer held at the foot of the view, over the artifact as it scrolls. */
-.ask-bar { position: sticky; bottom: calc(var(--page-end) + var(--safe-bottom, 0px)); z-index: 5; display: flex; flex-direction: column; gap: 0.4rem; width: min(100%, 44rem); margin: auto auto 0; padding-top: 0.5rem; }
+.ask-bar { position: sticky; bottom: calc(max(var(--page-end), var(--box-foot)) + var(--safe-bottom, 0px)); z-index: 5; display: flex; flex-direction: column; gap: 0.4rem; width: min(100%, 44rem); margin: auto auto 0; padding-top: 0.5rem; }
 .ask-bar-box { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.4rem; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: var(--float); transition: border-color var(--hover), box-shadow var(--hover); }
 .ask-bar-box:focus-within { border-color: var(--accent); box-shadow: var(--float), 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .ask-bar-row { display: flex; align-items: flex-end; gap: 0.35rem; --ask-row-h: 1.875rem; }
