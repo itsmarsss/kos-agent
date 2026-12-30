@@ -67,7 +67,7 @@ export function speakerOf(m: ModelMessage, words: string): Speaker {
   return "owner";
 }
 
-/** What a turn's own message carried that the owner did not write, marked as the live turn marks it (`turnTaint`): a guest's words, room talk, a quoted page, a file. */
+/** What a message carried that its speaker did not write, marked as the live turn marks it (`turnTaint`): a guest's words, room talk, a quoted page, a file. */
 function carried(m: ModelMessage, speaker: Speaker): TaintSource[] {
   const out: TaintSource[] = [];
   if (speaker === "guest") out.push({ kind: "guest", ...(m.origin?.from?.name ? { where: m.origin.from.name } : {}) });
@@ -99,11 +99,12 @@ function readBy(messages: readonly ModelMessage[], context: ReadContext): TaintS
   return out;
 }
 
+/** What a turn's answers say, without what is quoted in one: a notice KOS left holds an error's words or a page's so. */
 function replyOf(messages: readonly ModelMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
     if (m.role !== "assistant") continue;
-    const text = m.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n").trim();
+    const text = m.content.filter((b) => b.type === "text" && !b.quote).map((b) => (b as { text: string }).text).join("\n").trim();
     if (text) return text;
   }
   return "";
@@ -129,7 +130,7 @@ export function turnsOf(messages: readonly ModelMessage[], context: ReadContext 
       speaker,
       words,
       reply: replyOf(body),
-      read: keptSources([...carried(opener, speaker), ...readBy([opener, ...body], context)]),
+      read: keptSources([...carried(opener, speaker), ...body.filter((m) => m.role === "assistant").flatMap((m) => carried(m, "kos")), ...readBy([opener, ...body], context)]),
     });
     i = end;
   }

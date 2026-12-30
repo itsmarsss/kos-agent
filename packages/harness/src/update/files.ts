@@ -223,12 +223,12 @@ function failure(said: string, from: string | null): NoticeFact[] {
   const stopped = (step: string): NoticeFact => ({ name: "Stopped at", value: sentence(step) });
   if (/^the build of \w+ failed$/.test(words)) return [stopped("the build"), ...running];
   const start = /^the new build does not start: (.+)$/.exec(words);
-  if (start) return [stopped("the start check"), ...running, { name: "Error", value: sentence(start[1]!), long: true }];
+  if (start) return [stopped("the start check"), ...running, { name: "Error", value: sentence(start[1]!), long: true, outside: true }];
   const row = /^not tried: (\d+) updates in a row failed while (.+)$/.exec(words);
   if (row) return [stopped(row[2]!), { name: "Failed", value: `${row[1]} in a row` }];
   const step = /^the updater stopped while (.+?)(?: \(exit \d+\))?$/.exec(words);
   if (step) return [stopped(step[1]!), ...running];
-  return [...running, { name: "Error", value: sentence(words) || "None given", long: true }];
+  return [...running, { name: "Error", value: sentence(words) || "None given", long: true, outside: true }];
 }
 
 /**
@@ -250,9 +250,9 @@ export function heldNotice(status: UpdateStatus | null, dir: string): KosNotice 
   }
   const why: NoticeFact[] =
     avail?.sha === sha && avail.held.length > 0
-      ? [{ name: "Changes", value: few(avail.held), code: true }]
+      ? [{ name: "Changes", value: few(avail.held), code: true, outside: true }]
       : last?.error
-        ? [{ name: "Reason", value: sentence(last.error.replace(/^needs a hand update: /, "")), long: true }]
+        ? [{ name: "Reason", value: sentence(last.error.replace(/^needs a hand update: /, "")), long: true, outside: true }]
         : [];
   return notice({ title: "Update needs you", tone: "needs-you", facts: [versionFact(sha), ...why], open: places.updates("Open the steps") });
 }
