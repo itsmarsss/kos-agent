@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
-import { EmptyState, GroupHead, heldItems, HoldMore, ListLayout, NewButton, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When, useSheetMode } from "@kos/kit";
+import { EmptyState, GroupHead, HoldMore, ListLayout, NewButton, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When, useSheetMode } from "@kos/kit";
 import { kindWord } from "@kos/shared";
 
 import { api, type Conversation, type CronJob, type PageSummary, type Project, type ProjectDetail } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
-import { useCreateParam } from "./hashparams.js";
-import { ConfirmRow } from "./kit.js";
+import { useCreateParam, useHashParam } from "./hashparams.js";
 import { NewProjectDialog, type NewProjectDialogProps } from "./NewProjectDialog.js";
 import { ProjectEdit } from "./ProjectEdit.js";
 import { markLetter, markStyle } from "./ProjectMark.js";
 import { useProjectOps } from "./projectops.js";
-import { deleteWords, ProjectPane } from "./ProjectPane.js";
+import { projectMenu } from "./projectmenu.js";
+import { ProjectPane } from "./ProjectPane.js";
 import { attentionOf, chatsOf, groupWords, lastMoved, projectGroups, statusChip, useFailingJobs } from "./projectstate.js";
 import { hrefFor } from "./routes.js";
-import { goTo } from "./navhistory.js";
+import { goBack } from "./navhistory.js";
 
 /**
  * Projects as cards, because each has a figure: the mark, the name over one
@@ -61,7 +61,10 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
   const mode = usePaneMode();
   const list = useRef<HTMLDivElement>(null);
   /** The project in the pane, the one being edited, and where the keys are. */
-  const [shown, setShown] = useState<string | null>(null);
+  /** The project whose details were asked for by the address (`#/projects?details=bakery`, a long press in the chats): the page was come to for them, so their Back leaves it. */
+  const [asked] = useHashParam("details");
+  const [shown, setShown] = useState<string | null>(asked ?? null);
+  useEffect(() => setShown(asked ?? null), [asked]);
   const [editing, setEditing] = useState<string | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
@@ -102,13 +105,14 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
     });
   }, []);
   const close = useCallback((): void => {
+    if (shown !== null && shown === asked) return goBack(hrefFor({ name: "projects" }));
     if (shown !== null) {
       setCurrent(shown);
       focusCard(shown);
     }
     setShown(null);
-  }, [shown, focusCard]);
-  useBackCloses(shownProject !== undefined && mode !== "beside", close);
+  }, [shown, asked, focusCard]);
+  useBackCloses(shownProject !== undefined && shown !== asked && mode !== "beside", close);
 
   useListKeys({
     ids,
@@ -143,21 +147,15 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
   const held = useHeldMenu((slug) => {
     const p = projects.find((each) => each.slug === slug);
     if (!p) return undefined;
-    const own = p.type !== "system";
-    const archived = p.status === "archived";
-    return {
-      label: p.name,
-      mark: <span className="hero-mark hero-mark--sm hero-mark--letter project-tile-mark" style={markStyle(p.slug, p.colour)}>{markLetter(p.name)}</span>,
-      items: heldItems([
-        { label: "Open", act: () => onOpen(p.slug) },
-        { label: "Details", act: () => setShown(p.slug) },
-        own && { label: "Edit", act: () => setEditing(p.slug) },
-        { label: "New schedule", act: () => onEditCron(undefined, p.slug) },
-        { label: "Open in Files", act: () => goTo(hrefFor({ name: "files", path: `projects/${p.slug}` })) },
-        own && { label: archived ? "Unarchive" : "Archive", act: () => void ops.setStatus(p, archived ? "active" : "archived") },
-      ]),
-      rows: own ? <ConfirmRow label="Delete project" confirmLabel="Delete for good" text={deleteWords(p.name)} onConfirm={() => remove(p.slug)} /> : null,
-    };
+    const mark = <span className="hero-mark hero-mark--sm hero-mark--letter project-tile-mark" style={markStyle(p.slug, p.colour)}>{markLetter(p.name)}</span>;
+    return projectMenu(p, mark, {
+      open: () => onOpen(p.slug),
+      details: () => setShown(p.slug),
+      edit: () => setEditing(p.slug),
+      schedule: () => onEditCron(undefined, p.slug),
+      status: (status) => void ops.setStatus(p, status),
+      remove: () => remove(p.slug),
+    });
   });
 
   const cardOf = (p: Project): ReactElement => {
