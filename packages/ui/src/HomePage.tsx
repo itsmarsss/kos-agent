@@ -79,6 +79,19 @@ const CATALOGUE: { kind: PanelKind; label: string }[] = [
   { kind: "note", label: "Note" },
 ];
 
+/** The Failed panel, asked about whether or not the owner keeps one. */
+const FAILED: HomePanel = { id: "failures", kind: "failures", span: "half" };
+
+/** The panels as arranged, with each one of `all` that was not drawn back behind the one it followed. */
+export function withUndrawn(all: readonly HomePanel[], arranged: readonly HomePanel[]): HomePanel[] {
+  const out = [...arranged];
+  all.forEach((panel, i) => {
+    if (out.some((p) => p.id === panel.id)) return;
+    out.splice(out.findIndex((p) => p.id === all[i - 1]?.id) + 1, 0, panel);
+  });
+  return out;
+}
+
 export function HomePage({
   onOpenChat,
   onGo,
@@ -100,6 +113,9 @@ export function HomePage({
   const home = useResource<HomeData>(HOME_KEY, api.home, { live: true });
   const data = home.data ?? null;
   const [layout, setLayout] = useState<HomeLayout | null>(() => peek<HomeData>(HOME_KEY)?.layout ?? null);
+  /** As it is when a drag ends, not as it was when it began. */
+  const layoutNow = useRef(layout);
+  layoutNow.current = layout;
   const [editing, setEditing] = useState(false);
   const phone = useSheetMode();
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -134,8 +150,10 @@ export function HomePage({
       });
   };
 
-  const arrange = (panels: HomePanel[], commit: boolean): void => {
+  const arrange = (carried: HomePanel[], commit: boolean): void => {
     dragging.current = !commit;
+    // Done pressed, or the window narrowed, while one is carried: the grid then holds only the panels a phone draws.
+    const panels = withUndrawn(layoutNow.current?.panels ?? [], carried);
     if (commit) save({ panels });
     else setLayout({ panels });
   };
@@ -218,7 +236,7 @@ export function HomePage({
 
       {drawn.length === 0 && (
         <EmptyState
-          title={layout.panels.length === 0 ? "Nothing here" : "All quiet"}
+          title={layout.panels.length > 0 && panelQuiet(FAILED, data, unread) ? "All quiet" : "Nothing here"}
           action={
             <button type="button" className="btn btn--sm" onClick={() => setEditing(true)}>
               Arrange

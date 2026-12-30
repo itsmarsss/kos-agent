@@ -4,7 +4,7 @@ import type { HomePanel } from "@kos/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type HomeData } from "./api.js";
-import { HomePage } from "./HomePage.js";
+import { HomePage, withUndrawn } from "./HomePage.js";
 import { keep } from "./resource.js";
 
 /** Overview's one column on a phone: only what has something to say, Failed back at once, and all of it in Arrange. A desk's grid draws every panel. */
@@ -83,6 +83,66 @@ describe("Overview on a phone", () => {
     await waitFor(() => expect(heads()).toContain("Failed"));
     expect(screen.queryByText("Everything is working.")).toBeNull();
     expect(screen.getByText("Not known")).toBeTruthy();
+  });
+});
+
+describe("Overview on a phone, one panel carried in Arrange", () => {
+  beforeEach(() => width(true));
+  const cell = (id: string): HTMLElement => document.querySelector<HTMLElement>(`.home-cell[data-id="${id}"]`)!;
+  const pointer = (at: Element | Window, type: string, x: number, y: number): void => void fireEvent(at, new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }));
+  const saved = (): string[] => vi.mocked(api.saveHome).mock.lastCall![0].panels.map((p) => p.id);
+  const lift = async (): Promise<void> => {
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Arrange" }));
+    pointer(cell("c"), "pointerdown", 100, 100);
+    pointer(window, "pointermove", 100, 140);
+  };
+
+  it("keeps the panels a phone leaves out when Done is pressed before it is let go", async () => {
+    await lift();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(heads()).toEqual(["Chats"]);
+    pointer(window, "pointerup", 100, 140);
+    expect([...saved()].sort()).toEqual(["c", "f", "s"]);
+  });
+
+  it("does not bring back one removed before it is let go", async () => {
+    await lift();
+    fireEvent.click(cell("s").querySelector<HTMLElement>('[aria-label^="Remove"]')!);
+    pointer(window, "pointerup", 100, 140);
+    expect([...saved()].sort()).toEqual(["c", "f"]);
+  });
+});
+
+describe("what was not drawn", () => {
+  it("goes back behind the panel it followed", () => {
+    const of = (ids: string): HomePanel[] => [...ids].map((id) => ({ id, kind: "note", span: "half" }));
+    const put = (all: string, arranged: string): string => withUndrawn(of(all), of(arranged)).map((p) => p.id).join("");
+    expect(put("abcde", "db")).toBe("adebc");
+    expect(put("abc", "")).toBe("abc");
+    expect(put("abc", "cab")).toBe("cab");
+  });
+});
+
+describe("a phone's Overview with nothing on it and no Failed panel", () => {
+  const bare = (over: Partial<HomeData> = {}): HomeData => answer({ layout: { panels: [{ id: "c", kind: "chats", span: "half" }] }, chats: [], ...over });
+  beforeEach(() => width(true));
+
+  it("says all is quiet only while it is", async () => {
+    vi.mocked(api.home).mockResolvedValue(bare());
+    page();
+    expect(await screen.findByText("All quiet")).toBeTruthy();
+    act(() => keep("home", bare({ health: { ok: false, failing: [FAILURE], recent: { total: 4, errors: 1, rate: 0.25 } } })));
+    expect(await screen.findByText("Nothing here")).toBeTruthy();
+    expect(screen.queryByText("All quiet")).toBeNull();
+  });
+
+  it("does not say so where the read failed", async () => {
+    keep("home", bare());
+    vi.mocked(api.home).mockRejectedValue(new Error("unreachable"));
+    page();
+    expect(await screen.findByText("Nothing here")).toBeTruthy();
+    expect(screen.queryByText("All quiet")).toBeNull();
   });
 });
 
