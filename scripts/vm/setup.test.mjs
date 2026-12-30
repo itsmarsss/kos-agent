@@ -82,9 +82,18 @@ sub=""; for a; do case "$a" in --version|version|image|inspect|tag|build|ps|up|c
 case "$sub" in
   " --version") echo "Docker version 99.0.0" ;;
   " version") [ -e "$state/pkg/docker-compose-plugin" ] ;;
-  # kos:local is <state>/image, its commit label <state>/image-rev (none unless a test says); KOS's container
-  # runs <state>/container-image. A build labels its image with the commit while <state>/labelled exists.
-  " image inspect") [ -e "$state/image" ] || exit 1; case "$*" in *.Id*) echo sha256:built ;; *Labels*) cat "$state/image-rev" 2>/dev/null ;; esac ;;
+  # <state>/tags/<tag> is the image kos:<tag> names; kos:local's commit label is <state>/image-rev (none unless a
+  # test says); KOS's container runs <state>/container-image. A build makes the image <state>/next-image says, and
+  # labels it with the commit while <state>/labelled exists. An image that loses its last name to a tag is in
+  # <state>/nameless, one removed in <state>/removed; the last name of <state>/used-image is refused.
+  " image inspect") for a; do ref="$a"; done; [ -e "$state/tags/\${ref#kos:}" ] || exit 1
+    case "$*" in *.Id*) cat "$state/tags/\${ref#kos:}" ;; *Labels*) cat "$state/image-rev" 2>/dev/null ;; esac ;;
+  " image rm") for a; do ref="$a"; done; f="$state/tags/\${ref#kos:}"; id=$(cat "$f") || exit 1
+    if [ "$(grep -lxF "$id" "$state"/tags/* | wc -l)" -eq 1 ]; then
+      [ "$id" != "$(cat "$state/used-image" 2>/dev/null)" ] || { echo "conflict: container is using it" >&2; exit 1; }
+      echo "$id" >>"$state/removed"
+    fi
+    rm "$f" ;;
   # The updater's throwaway container: up and answering unless <state>/boot-crashes.
   # It carries the updater's label once made; <state>/boot-foreign is somebody else's of that name.
   " inspect") case "$*" in *kos.own-compose*) echo "true " ;; *State.Running*) [ -e "$state/boot-crashes" ] && echo false || echo true ;;
@@ -94,8 +103,10 @@ case "$sub" in
   " run") touch "$state/boot-made" ;;
   " exec") [ ! -e "$state/boot-crashes" ] ;;
   " logs") echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '/app/packages/harness/node_modules/@kos/browser/index.js'" ;;
-  " tag") true ;;
-  " build") touch "$state/image"; [ ! -e "$state/labelled" ] || echo "$KOS_VERSION_SHA" >"$state/image-rev" ;;
+  " tag") id=$(cat "$state/tags/\${2#kos:}") || exit 1; f="$state/tags/\${3#kos:}"; old=$(cat "$f" 2>/dev/null)
+    echo "$id" >"$f"; [ -z "$old" ] || grep -qxF "$old" "$state"/tags/* || echo "$old" >>"$state/nameless" ;;
+  " build") [ ! -e "$state/build-fails" ] || exit 17
+    mkdir -p "$state/tags"; cat "$state/next-image" 2>/dev/null >"$state/tags/local" || echo sha256:built >"$state/tags/local"; [ ! -e "$state/labelled" ] || echo "$KOS_VERSION_SHA" >"$state/image-rev" ;;
   " ps") [ -e "$state/running" ] && echo c0ffee || true ;;
   " up") touch "$state/running" ;;
   # The installed kosc reads the real /srv/kos, not this root: the owner's own file is looked for here.
@@ -325,6 +336,105 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
       expect(planned(out).join("\n")).not.toContain("kos:previous");
     }
     expect(calls()).not.toMatch(/^docker tag /m);
+  });
+
+  describe("the image that was kos:previous", () => {
+    const stub = (name) => join(root, ".stub", name);
+    const put = (name, text) => writeFileSync(stub(name), `${text}\n`);
+    const read = (name) => (existsSync(stub(name)) ? readFileSync(stub(name), "utf8").trim() : null);
+    const run = (...args) => setup(["--yes", "--host", "kos.example.net", ...args]);
+    const move = (n) => {
+      put("git-remote", String(n).repeat(40));
+      put("next-image", `sha256:image-${n}`);
+    };
+
+    // KOS runs image 1, kos:previous is an older one, and the branch has moved.
+    beforeEach(() => {
+      put("next-image", "sha256:image-1");
+      expect(run().code).toBe(0);
+      put("container-image", "sha256:image-1");
+      put("tags/previous", "sha256:older");
+      move(2);
+    });
+
+    it("goes once the new image starts, by its name alone", () => {
+      const { code, out } = run();
+      expect(code, out).toBe(0);
+      expect(read("tags/local")).toBe("sha256:image-2");
+      expect(read("tags/previous")).toBe("sha256:image-1");
+      expect(read("tags/replaced")).toBeNull();
+      expect(read("removed")).toBe("sha256:older");
+      expect(read("nameless")).toBeNull();
+      expect(calls()).toMatch(/docker run -d [^\n]* kos:local\n[\s\S]*docker image rm kos:replaced\n/);
+      expect(calls().match(/^docker image rm .*$/gm)).toEqual(["docker image rm kos:replaced"]);
+      expect(calls()).not.toMatch(/prune/);
+    });
+
+    it("stays when another tag names it, or a container uses it", () => {
+      put("tags/keep", "sha256:older");
+      expect(run().code).toBe(0);
+      expect(read("tags/keep")).toBe("sha256:older");
+      expect(read("tags/replaced")).toBeNull();
+      expect(read("removed")).toBeNull();
+
+      put("container-image", "sha256:image-2");
+      put("used-image", "sha256:image-1");
+      move(3);
+      const { code, out } = run();
+      expect(code, out).toBe(0);
+      expect(out).toContain("kos:replaced stays: a container uses it");
+      expect(read("tags/replaced")).toBe("sha256:image-1");
+      expect(read("removed")).toBeNull();
+    });
+
+    it("is kos:previous again when the build fails", () => {
+      put("build-fails", "");
+      expect(run().code).toBe(17);
+      expect(read("tags/local")).toBe("sha256:image-1");
+      expect(read("tags/previous")).toBe("sha256:older");
+      expect(read("tags/replaced")).toBeNull();
+      expect(read("removed")).toBeNull();
+      expect(read("nameless")).toBeNull();
+    });
+
+    it("leaves kos:previous unset when there was none and the build fails", () => {
+      rmSync(stub("tags/previous"));
+      put("build-fails", "");
+      expect(run().code).toBe(17);
+      expect(read("tags/previous")).toBeNull();
+      expect(read("tags/local")).toBe("sha256:image-1");
+    });
+
+    it("waits under a name while the new image does not start, and goes once one does", () => {
+      put("boot-crashes", "");
+      expect(run().code).toBe(0);
+      expect(read("tags/previous")).toBe("sha256:image-1");
+      expect(read("tags/replaced")).toBe("sha256:older");
+      expect(read("removed")).toBeNull();
+
+      rmSync(stub("boot-crashes"));
+      move(3);
+      expect(run().code).toBe(0);
+      expect(read("tags/previous")).toBe("sha256:image-1");
+      expect(read("tags/replaced")).toBeNull();
+      expect(read("removed")).toBe("sha256:older");
+    });
+
+    it("waits when the new image was not checked, and goes once KOS runs that image", () => {
+      put("boot-foreign", "");
+      expect(run().code).toBe(0);
+      expect(read("tags/replaced")).toBe("sha256:older");
+      expect(read("removed")).toBeNull();
+
+      put("container-image", "sha256:image-2");
+      rmSync(stub("boot-foreign"));
+      move(3);
+      expect(run().code).toBe(0);
+      expect(read("tags/previous")).toBe("sha256:image-2");
+      expect(read("tags/replaced")).toBeNull();
+      expect(read("removed")).toBe("sha256:older\nsha256:image-1");
+      expect(read("nameless")).toBeNull();
+    });
   });
 
   it("builds when kos:local is another commit's image, whatever .built-commit says", () => {

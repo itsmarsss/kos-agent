@@ -227,7 +227,9 @@ folder of yours and name it in the entry's `MEMORY_FILE_PATH`.
 Nothing asks anew unless you let one outside.
 
 By hand: run the script again with the new `--ref` (it moves the checkout
-and rebuilds, keeping the image KOS runs as `kos:previous`), then
+and rebuilds, keeping the image KOS runs as `kos:previous`; the image that
+was `kos:previous` before waits as `kos:replaced` and goes once the new one
+starts, and a build that fails leaves the names as they were), then
 `kosc up -d` when no chat is mid-turn. It builds when `kos:local` is not
 this commit's image, by the image's own label
 (`org.opencontainers.image.revision`) as well as `/srv/kos/.built-commit`:

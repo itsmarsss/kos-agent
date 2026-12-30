@@ -833,6 +833,54 @@ record_built() {
   git -C "$SRC" rev-parse HEAD >"$BUILT_MARK"
 }
 
+# The name the image that was kos:previous keeps until the new one starts: an
+# image without a name is kept for ever by Docker's classic store, and
+# dropped at once by its containerd store.
+REPLACED_TAG=kos:replaced
+
+image_id() {
+  docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true
+}
+
+# drop_replaced: removes that name, and the image only with its last one.
+# Docker refuses while a container uses it.
+drop_replaced() {
+  [[ -n "$(image_id "$REPLACED_TAG")" ]] || return 0
+  docker image rm "$REPLACED_TAG" >/dev/null 2>&1 || note "$REPLACED_TAG stays: a container uses it"
+}
+
+# keep_running_image: the image KOS runs becomes kos:previous. One still
+# waiting as kos:replaced goes first: KOS runs an image newer than both.
+WAS_PREVIOUS=""
+KEPT=0
+keep_running_image() {
+  WAS_PREVIOUS="$(image_id kos:previous)"
+  [[ "$WAS_PREVIOUS" != "$(image_id kos:local)" ]] || return 0
+  if [[ -n "$WAS_PREVIOUS" ]]; then
+    drop_replaced
+    docker tag kos:previous "$REPLACED_TAG"
+  fi
+  docker tag kos:local kos:previous
+  KEPT=1
+}
+
+# build_image: a build that fails leaves the images' names as they were.
+build_image() {
+  local rc=0
+  compose build || rc=$?
+  [[ "$rc" -ne 0 ]] || return 0
+  if [[ "$KEPT" -eq 1 ]]; then
+    docker tag kos:previous kos:local
+    if [[ -n "$WAS_PREVIOUS" ]]; then
+      docker tag "$REPLACED_TAG" kos:previous
+      docker image rm "$REPLACED_TAG" >/dev/null
+    else
+      docker image rm kos:previous >/dev/null
+    fi
+  fi
+  exit "$rc"
+}
+
 want_rev="$(git_src rev-parse HEAD 2>/dev/null || echo new)"
 built_rev="$(cat "$BUILT_MARK" 2>/dev/null || true)"
 image_rev=""
@@ -851,12 +899,12 @@ else
   # Updates). One built and never started is not a way back: it never
   # takes that name from an image that ran.
   if runs_local; then
-    act "keep the image KOS runs as kos:previous" docker tag kos:local kos:previous
+    act "keep the image KOS runs as kos:previous (the one before goes once the new image starts)" keep_running_image
   elif image_exists; then
     note "kos:previous stays as it is: KOS's container does not run kos:local"
   fi
   export_version
-  act "build kos:local (kosc build; a few minutes the first time)" compose build
+  act "build kos:local (kosc build; a few minutes the first time)" build_image
   REBUILT=1
   act "check that kos:local starts (a throwaway container: no network, no volume, removed after)" check_boot
   if [[ "$BOOT" == fails ]]; then
@@ -865,6 +913,7 @@ else
   else
     [[ "$BOOT" != unchecked ]] || note "whether kos:local starts could not be checked (an update is running, a container named kos-boot-check is in the way, or the checkout's updater is older)"
     act "record the built commit in $KOS_DIR/.built-commit" record_built
+    [[ "$BOOT" != starts ]] || drop_replaced
   fi
 fi
 
