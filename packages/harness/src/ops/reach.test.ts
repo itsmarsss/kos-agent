@@ -136,12 +136,21 @@ describe("ModelReach", () => {
   });
 
   it("tells of one model's limit without counting the model as out of reach", async () => {
-    const { reach: r, told } = reach({ up: () => true });
+    const { reach: r, told, clock } = reach({ up: () => true });
     for (let i = 0; i < 4; i++) {
       r.unreachable("reasoning", "You've hit your Opus limit · resets 3pm (UTC)");
       r.reached("reasoning");
     }
     expect(told.map((t) => t.said[0])).toEqual(["Usage limit reached"]);
+    // A clock time comes round again the next day; a dated reset is the same one all week.
+    clock.now += 24 * 60 * MINUTE_MS;
+    r.unreachable("reasoning", "You've hit your Opus limit · resets 3pm (UTC)");
+    expect(told).toHaveLength(2);
+    for (let day = 0; day < 5; day++) {
+      r.unreachable("reasoning", "You've hit your Opus limit · resets Dec 8, 2pm (UTC)");
+      clock.now += 24 * 60 * MINUTE_MS;
+    }
+    expect(told).toHaveLength(3);
     r.stop();
   });
 

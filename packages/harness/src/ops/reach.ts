@@ -32,8 +32,8 @@ const DEFAULT_POLL_MS = 60_000;
 /** Runs in a row that fired and still did not reach the model, or how long they have, before the owner is told. */
 const RUNS_BEFORE_TOLD = 3;
 const RUNS_OUTAGE_AFTER_MS = 6 * 60 * 60_000;
-/** A limit worded the same within this long is the same time of it: a clock time alone comes round each day. */
-const LIMIT_TOLD_MS = 20 * 60 * 60_000;
+/** A limit worded the same within this long is the same time of it: a clock time comes round each day, a date ("Dec 8, 2pm") does not. */
+const sameLimitMs = (resets = ""): number => (/^[a-z]{3,9} \d/i.test(resets) ? 8 * 24 : 20) * 60 * 60_000;
 
 /** Why an endpoint cannot be reached, or null when it takes a connection. */
 export type Probe = (url: URL, timeoutMs: number) => Promise<string | null>;
@@ -129,7 +129,7 @@ export class ModelReach {
     const key = `${label} ${resets ?? ""}`;
     const now = this.now();
     const told = this.limits.get(key);
-    if (told !== undefined && now - told < LIMIT_TOLD_MS) return false;
+    if (told !== undefined && now - told < sameLimitMs(resets)) return false;
     this.limits.set(key, now);
     this.deps.tell(notice({ title: "Usage limit reached", tone: "failed", facts: [{ name: "Limit", value: label }, ...(resets ? [{ name: "Resets", value: resets }] : [])], open: places.usage() }), { ping: true });
     return true;
