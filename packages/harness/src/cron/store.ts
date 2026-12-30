@@ -21,6 +21,8 @@ export interface LimitHold {
   until?: number;
   /** No call before this ends the wait, so a limit met again is not tried over and over. */
   notBefore: number;
+  /** When its tries began to fail for something that may not end by itself. */
+  failingSince?: number;
   /** The job as it was: one edited since is owed nothing. */
   shape: string;
 }
