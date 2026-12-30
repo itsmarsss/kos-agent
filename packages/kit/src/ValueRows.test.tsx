@@ -72,7 +72,7 @@ it("has no More once all of them are set, and shows one that a refusal is about"
   row("Check first Nothing No such page.");
 });
 
-it("says what a refusal said under what was typed, once its row is open", () => {
+it("says what a refusal said over what was typed, once its row is open", () => {
   render(<Rows rows={[{ ...WHEN, problem: "Not a schedule." }]} starts="when" />);
   expect(screen.getByRole("alert").textContent).toBe("Not a schedule.");
   expect(row("When Every day").getAttribute("aria-expanded")).toBe("true");

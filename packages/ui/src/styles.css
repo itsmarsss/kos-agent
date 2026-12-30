@@ -4718,13 +4718,14 @@ a.health {
 .cron-extra { display: flex; gap: 0.4rem; }
 .cron-spend { margin: 0; font-size: var(--text-base); color: var(--muted); }
 /* A schedule's last run in its row, and why it failed. */
-.cron-last { display: inline-flex; align-items: center; gap: 0.6rem; }
-.cron-failed { color: var(--err); }
+.cron-last { display: flex; align-items: center; gap: 0.6rem; height: 1.35em; }
+.cron-failed { color: var(--danger); }
 .leave-button { align-self: flex-start; }
 .post-trust { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-right: 2px; cursor: pointer; font-size: var(--text-base); }
 /* A job's last runs: a pill, when, and why on a line of its own under them. */
-.cron-runs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.cron-run { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.6rem; row-gap: 0.15rem; }
+.cron-runs-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto 1fr; column-gap: 0.6rem; row-gap: 0.5rem; }
+.cron-run { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; row-gap: 0.15rem; }
+.cron-run > .pill { justify-self: start; }
 .cron-run-when { font-size: var(--text-sm); color: var(--muted); }
 .cron-run-why { grid-column: 2; font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
 

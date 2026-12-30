@@ -597,7 +597,8 @@ button.value-row-head:hover > .value-row-name, .value-row.is-open > .value-row-h
 .value-row-body { display: flex; flex-direction: column; gap: 0.75rem; padding: 2px 0 18px; }
 .value-row-body textarea.kos-input { width: 100%; box-sizing: border-box; resize: vertical; }
 /* Its value is the control, which fills its column to the row's edges and draws no box there. */
-.value-row--control > .value-row-head { grid-template-columns: 6.4rem minmax(0, 1fr); align-items: center; padding: 0; }
+.value-row--control > .value-row-head { grid-template-columns: 6.4rem minmax(0, 1fr); align-items: start; padding: 0; }
+.value-row--control > .value-row-head > .value-row-name { padding-block: 14px; }
 .value-row--control .value-row-value > span { overflow: visible; }
 .value-row--control .sel { display: flex; width: 100%; max-width: none; }
 .value-row--control .sel-button { width: 100%; max-width: none; height: auto; min-height: 48px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: inherit; font-size: var(--text-md); }

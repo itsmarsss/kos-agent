@@ -154,6 +154,28 @@ function useScripts(): SkillInfo[] | undefined {
   return found;
 }
 
+const CHANNEL = "discord:channel:";
+/** Where a post goes as a list says a place: "#puzzle-club" once the server's channels are read, and until then as it is stored. */
+function usePlaceWords(to: string): string {
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const channel = to.startsWith(CHANNEL);
+  useEffect(() => {
+    if (!channel) return undefined;
+    let gone = false;
+    void api.discordChannels().then(
+      (r) => {
+        if (!gone) setNames(new Map(r.channels.map((c) => [c.id, c.name])));
+      },
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [channel]);
+  const name = channel ? names.get(to.slice(CHANNEL.length)) : undefined;
+  return name ? `#${name}` : to;
+}
+
 /** The steps in a few words: "Run the script board, send a message". */
 function stepWords(text: string): string {
   try {
@@ -332,6 +354,7 @@ function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, o
     setEdits((was) => ({ ...was, ...next }));
     setProblems((was) => Object.fromEntries(Object.entries(was).filter(([part]) => !FIELDS[part as Part].some((f) => f in next))));
   };
+  const postsTo = usePlaceWords(draft.post.to.trim());
   // An old name past today's rules holds no other row's save.
   const nameProblem = touched.includes("name") ? checkName(draft.name, { noun: "schedule", taken })?.message : undefined;
   const held = nameProblem ? "Fix its name." : heldBy(draft);
@@ -449,7 +472,7 @@ function EditSchedule({ open, job, byAddress, projects, taken, hooks, running, o
             rare: !posts,
             unset: !posts,
             value: posts ? draft.post.text.trim() || "No words yet" : "None",
-            ...(posts && draft.post.to.trim() ? { detail: `To ${draft.post.to.trim()}${draft.post.trustRows ? ", never asks" : ""}` } : {}),
+            ...(posts && postsTo ? { detail: `To ${postsTo}${draft.post.trustRows ? ", never asks" : ""}` } : {}),
             types: true,
             editor: <FixedPost jobId={job.id} stored={job.postTemplate} draft={draft.post} onChange={(post) => set({ post })} />,
           }),

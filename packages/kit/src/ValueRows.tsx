@@ -30,7 +30,7 @@ export interface ValueRowSpec {
   rare?: boolean;
   /** Not saved yet: a dot after the name, said as "changed". */
   changed?: boolean;
-  /** Why its change was not taken: said on the row while it is shut, and under what is typed while it is open. */
+  /** Why its change was not taken: said on the row while it is shut, and at the head of what it opens, in sight however long that is. */
   problem?: string | null;
   /** Its value is this control (a select): there is nothing to open. */
   control?: ReactNode;
@@ -201,8 +201,8 @@ function ValueRow({ row, open, onToggle }: { row: ValueRowSpec; open: boolean; o
       )}
       {opens ? (
         <Editor id={`${id}e`} label={row.label} born={born} open={open} types={row.types === true}>
-          {row.editor}
           {said}
+          {row.editor}
         </Editor>
       ) : (
         <>

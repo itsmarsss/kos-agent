@@ -19,6 +19,7 @@ let scripts: unknown[];
 beforeEach(() => {
   scripts = [];
   vi.spyOn(api, "skills").mockImplementation(async () => ({ skills: scripts }) as unknown as Awaited<ReturnType<typeof api.skills>>);
+  vi.spyOn(api, "discordChannels").mockResolvedValue({ channels: [{ id: "42", name: "puzzle-club" }] });
   vi.spyOn(api, "cronTemplateMarks").mockResolvedValue({ marks: [] });
   vi.spyOn(api, "previewCronTemplate").mockResolvedValue({ text: "Daily 12", to: "discord:channel:42" });
 });
@@ -75,7 +76,7 @@ describe("a schedule opened", () => {
   it("gives what is set a row of its own, in its place", async () => {
     await show({ job: { ...JOB, check: "shelf", projectSlug: "garden", postTemplate: { ...POST, trustRows: true } } });
     expect(heads()).toEqual(["Last run", "What to do", "When", "Check first", "Model", "Project", "Fixed post"]);
-    expect(row("Fixed post").textContent).toContain("To discord:channel:42, never asks");
+    expect(row("Fixed post").textContent).toContain("To #puzzle-club, never asks");
   });
 
   it("swaps its verbs for Cancel and Save once something differs, and back", async () => {
