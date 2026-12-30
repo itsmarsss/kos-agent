@@ -108,22 +108,23 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
 
   /**
    * A call to the account's server. Its error is the server's words: a
-   * sign-in prompt (its address carrying the app's client id and the
+   * sign-in prompt, which may come as an answer too (its address carrying the app's client id and the
    * owner's address) becomes KOS's own and marks the account as needing a
    * sign-in; any other loses its addresses' queries.
    */
   async function callAs(account: AccountRecord, capability: Capability, tool: string, args: Record<string, unknown>): Promise<string> {
+    const provider = connections.providerOf(account);
+    let answer: string;
     try {
-      const answer = await deps.call(serverName(account.id), tool, args);
-      connections.lapse(account.id, false, capability);
-      return answer;
+      answer = await deps.call(serverName(account.id), tool, args);
     } catch (err) {
-      const said = err instanceof Error ? err.message : String(err);
-      const provider = connections.providerOf(account);
-      if (!provider.signedOut(said)) throw new Error(withoutQueries(said));
-      connections.lapse(account.id, true, capability);
-      throw new Error(provider.present(said));
+      answer = err instanceof Error ? err.message : String(err);
+      if (!provider.signedOut(answer)) throw new Error(withoutQueries(answer));
     }
+    const lapsed = provider.signedOut(answer);
+    connections.lapse(account.id, lapsed, capability);
+    if (lapsed) throw new Error(provider.present(answer));
+    return answer;
   }
 
   /** A provider's answer as the model reads it: who it is from in KOS's words, then the provider's text fenced. */
