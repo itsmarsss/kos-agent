@@ -206,7 +206,7 @@ describe("while the settings are read", () => {
   it("names each tab on a phone's list before its state is known", () => {
     vi.spyOn(api, "settings").mockImplementation(() => new Promise<SettingsPayload>(() => undefined));
     page();
-    expect([...document.querySelectorAll(".set-index-list .set-index-sub")].map((e) => e.textContent)).toEqual(TABS.map((t) => t.blurb));
+    expect([...document.querySelectorAll(".set-index-list .list-row-meta")].map((e) => e.textContent)).toEqual(TABS.map((t) => t.blurb));
   });
 });
 

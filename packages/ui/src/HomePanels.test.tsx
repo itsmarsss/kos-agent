@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentInfo, HomeData } from "./api.js";
 import { Unconfirmed } from "@kos/kit";
+import type { PanelKind } from "@kos/shared";
 
-import { agentSide, memoryNote, Panel, runTick } from "./HomePanels.js";
+import { agentSide, memoryNote, Panel, panelQuiet, runTick } from "./HomePanels.js";
 
 /**
  * The memory and modules panels, and the decisions line in Needs you.
@@ -393,5 +394,26 @@ describe("panels drawn from what an earlier visit kept", () => {
       expect(button.disabled, button.textContent ?? "").toBe(false);
       expect(button.hasAttribute("aria-busy")).toBe(false);
     }
+  });
+});
+
+describe("a panel with nothing to say", () => {
+  const quiet = (kind: PanelKind, d: HomeData, unread = false): boolean => panelQuiet({ id: kind, kind, span: "half" }, d, unread);
+  const calm = data({ health: { ok: true, failing: [], recent: { total: 4, errors: 0, rate: 0 } } });
+
+  it("is quiet for every kind but Memory's counts, and says so for no kind that has something", () => {
+    for (const kind of ["approvals", "agents", "standing", "failures", "pulse", "activity", "projects", "chats", "schedule", "spend", "modules", "note"] as const) expect(quiet(kind, calm), kind).toBe(true);
+    expect(quiet("memory", calm)).toBe(false);
+    expect(quiet("approvals", { ...calm, memory: { ...calm.memory, decisions: 1 } })).toBe(false);
+    expect(quiet("chats", { ...calm, chats: [{ id: "a" }] as HomeData["chats"] })).toBe(false);
+  });
+
+  it("never holds Failed back while anything failed, a job, a run or one step, or while it is not known", () => {
+    const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    const failure = { key: "cron:1", label: "Nightly", streak: 1, error: "boom", since: 0, lastAt: 0 };
+    expect(quiet("failures", { ...calm, health: { ...calm.health, failing: [failure] } })).toBe(false);
+    expect(quiet("failures", { ...calm, health: { ...calm.health, recent: { total: 4, errors: 1, rate: 0.25 } } })).toBe(false);
+    expect(quiet("failures", { ...calm, pulse: [{ hour, calls: 3, errors: 1 }] })).toBe(false);
+    expect(quiet("failures", calm, true)).toBe(false);
   });
 });

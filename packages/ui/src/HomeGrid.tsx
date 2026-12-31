@@ -63,6 +63,7 @@ type Listeners = { move: (e: PointerEvent) => void; up: (e: PointerEvent) => voi
 export function HomeGrid({
   panels,
   editing,
+  still = false,
   render,
   onChange,
   onRemove,
@@ -70,6 +71,8 @@ export function HomeGrid({
   panels: HomePanel[];
   /** Arrange mode: every panel drags, edges resize, and each has a remove. */
   editing: boolean;
+  /** A phone: one column, whose panels come and go with what they have to say. Nothing is a handle outside Arrange, since what is drawn is not the whole arrangement. */
+  still?: boolean;
   render: (panel: HomePanel) => ReactElement;
   /** A new arrangement; `commit` says the hand has let go and it should be kept. */
   onChange: (panels: HomePanel[], commit: boolean) => void;
@@ -89,6 +92,10 @@ export function HomeGrid({
     document.body.classList.toggle("is-arranging", lift !== null);
     return () => document.body.classList.remove("is-arranging");
   }, [lift]);
+
+  /** Drawn before: a panel that joins a phone's column later arrives, rather than being there at once as on a visit. */
+  const drawn = useRef(false);
+  useEffect(() => void (drawn.current = true), []);
 
   // A drag outlives nothing: leaving the page mid-drag drops the listeners.
   useEffect(() => () => unlisten(), []);
@@ -193,7 +200,7 @@ export function HomeGrid({
     if (target.closest(INTERACTIVE)) return;
     // Outside Arrange, only the panel's head is a handle, so text in a
     // panel still selects and a row still scrolls.
-    if (!editing && !target.closest(".panel-head")) return;
+    if (!editing && (still || !target.closest(".panel-head"))) return;
     // Otherwise the browser starts selecting text under the moving pointer.
     e.preventDefault();
     const cell = e.currentTarget;
@@ -264,6 +271,8 @@ export function HomeGrid({
           <m.section
             key={panel.id}
             layout
+            initial={still && drawn.current ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
             data-id={panel.id}
             className={`home-cell home-cell--${panel.span}${lift?.id === panel.id ? " is-lifted" : ""}`}
             transition={spring}

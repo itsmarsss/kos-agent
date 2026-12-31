@@ -75,8 +75,8 @@ describe("a phone's layout", () => {
     expect(kept.filter((one) => !named.some((n) => one.endsWith(n) || one.split(/[\s>]+/).at(-1)!.split(/(?=\.)/).includes(n)))).toEqual([]);
   });
 
-  it("keeps one gutter and the two surfaces' measures as tokens", () => {
+  it("keeps one gutter and the row's, the ask's and a state's measures as tokens", () => {
     const phone = /@media \(max-width: 640px\) \{\s*:root \{([^}]*)\}/.exec(rules(sheets["styles.css"]))?.[1] ?? "";
-    for (const token of ["--page-gutter: 1rem", "--sheet-x: 1rem", "--row-h: 64px", "--row-h-one: 52px", "--tile-pad: 14px", "--tile-gap: 12px", "--fill-inset: 8px"]) expect(phone).toContain(token);
+    for (const token of ["--page-gutter: 1rem", "--sheet-x: 1rem", "--row-h: 64px", "--row-h-one: 52px", "--ask-pad: 14px", "--fill-inset: 8px"]) expect(phone).toContain(token);
   });
 });

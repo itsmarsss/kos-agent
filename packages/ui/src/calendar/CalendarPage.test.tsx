@@ -6,7 +6,7 @@ import { api, HttpError } from "../api.js";
 import { CalendarPage } from "./CalendarPage.js";
 import { resetCalendarOn } from "./enabled.js";
 import { HomeStrip } from "./HomeStrip.js";
-import { MentionNames } from "@kos/kit";
+import { MentionNames, toast } from "@kos/kit";
 import type { CalendarAccountStatus, CalendarFeed, CalendarItem } from "@kos/shared/calendar";
 import { DashboardRefs } from "../refs.js";
 
@@ -388,6 +388,26 @@ describe("the calendar on a phone", () => {
     const school = within(screen.getByRole("group", { name: "What is shown" })).getByRole("button", { name: "School" });
     fireEvent.click(school);
     await waitFor(() => expect(document.querySelector('[aria-label^="Lecture"]')).toBeNull());
+  });
+
+  it("says why a long press's Delete was refused, with no sheet open to say it in", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([{ ...standup, id: "local:evt_000000000009", title: "Dentist", recurrence: undefined, occurrence: undefined, eventId: "evt_000000000009", start: at("2026-12-03T15:00"), end: at("2026-12-03T16:00") }]));
+    vi.spyOn(api, "calendarRemove").mockRejectedValue(new Error("the calendar is read only"));
+    const said = vi.spyOn(toast, "error");
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^More for .*Dentist/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(screen.getByText("Delete “Dentist” from the calendar?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/the calendar is read only/i)));
+  });
+
+  it("calls a blob's schedule by one name, in the list and in the hours", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([{ ...run, id: "cron:17@x", title: "blob.price-watch", jobId: 17, blob: "price-watch", start: at("2026-12-03T17:00") }]));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    await waitFor(() => expect(document.querySelector(".cal-agenda-title")?.textContent).toBe("Price watch"));
+    fireEvent.click(screen.getByRole("button", { name: "Show 3 days" }));
+    await waitFor(() => expect(document.querySelector(".cal-block .chip-ref--blob")?.textContent).toBe("Price watch"));
   });
 
   it("opens Home's strip on the list, a phone's calendar", async () => {

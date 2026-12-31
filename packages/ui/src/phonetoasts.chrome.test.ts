@@ -19,7 +19,7 @@ const CHAT = "/chats/primary%3Aowner";
 const CONFIGURE = `(async () => { document.querySelector(".chat-head .hold-more")?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click(); })()`;
 
 /** Where a page's own content begins: its first row, card, message, section or heading. */
-const CONTENT = "[data-row-id], [data-row-main], .list-rows, article, section, h2, .group-head, .turn, .settings-card, .chats-streams, .cal-allday, .tile";
+const CONTENT = "[data-row-id], [data-row-main], .list-rows, article, section, h2, .group-head, .turn, .settings-card, .chats-streams, .cal-allday";
 
 interface Lies {
   top: number;
@@ -98,7 +98,7 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
   });
 
   it("covers no control of either trash", async () => {
-    for (const [route, press, bar] of [["/files", `[...document.querySelectorAll(".finder a, .finder button")].find((e) => e.textContent.includes("Trash"))?.click()`, ".finder-trash-bar"], ["/artifacts", `document.querySelector(".artifacts-trash")?.click()`, ".artifacts.is-trash"]] as const) {
+    for (const [route, press, bar] of [["/files", `[...document.querySelectorAll(".finder a, .finder button")].find((e) => e.textContent.includes("Trash"))?.click()`, ".finder-trash-bar"], ["/artifacts", `(async () => { document.querySelector('.page-bar [aria-label="More"]').click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => /^Trash/.test(e.textContent)).click(); await window.__pass(300); })()`, ".artifacts.is-trash"]] as const) {
       await raise(route, press);
       expect.soft(await value(`!!document.querySelector("${bar}")?.checkVisibility()`), `${route}, in its trash`).toBe(true);
       const lies = await value<Lies>(LIES);

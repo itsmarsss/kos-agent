@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { DetailPane, ListLayout, PaneSection, type PaneMode } from "./DetailPane.js";
 import { BulkBar, ChipBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice } from "./List.js";
 import { useListKeys } from "./useListKeys.js";
+import { When } from "./When.js";
 
 beforeAll(() => {
   window.matchMedia ??= (() => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
@@ -840,5 +841,29 @@ describe("DetailPane", () => {
     );
     expect(container.querySelector(".the-list")).not.toBeNull();
     expect(container.querySelector(".list-pane")).toBeNull();
+  });
+});
+
+describe("a row's time on a phone", () => {
+  const at = (phone: boolean): void => void vi.stubGlobal("matchMedia", (media: string) => ({ matches: phone, media, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  afterEach(() => void vi.unstubAllGlobals());
+  const now = Date.now();
+  const drawn = (when: ReactElement): Element => render(<Row id="a" title="Alpha" meta={["b"]} time={when} />).container.querySelector(".list-row-time time")!;
+  const seen = (el: Element): string => [...el.childNodes].filter((n) => !(n instanceof Element && n.className === "sr-only")).map((n) => n.textContent).join("");
+
+  it("is an age alone to the eye and 5h ago to a screen reader; a desk says the whole of it", () => {
+    at(true);
+    const el = drawn(<When at={now - 5 * 3_600_000} />);
+    expect([seen(el), el.textContent]).toEqual(["5h", "5h ago"]);
+    cleanup();
+    expect(drawn(<When at={now} />).textContent).toBe("just now");
+    cleanup();
+    at(false);
+    expect(seen(drawn(<When at={now - 5 * 3_600_000} />))).toBe("5h ago");
+  });
+
+  it("leaves what is still to come, and a clock time, as they are", () => {
+    at(true);
+    expect(seen(drawn(<When at={now + 3 * 3_600_000 + 1000} />))).toBe("in 3h");
   });
 });

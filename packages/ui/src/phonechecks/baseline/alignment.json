@@ -1,9 +1,8 @@
 {
   "/artifacts": [
     "left x=60",
-    "left x=98",
-    "right x=386",
-    "right x=390"
+    "right x=372",
+    "right x=386"
   ],
   "/artifacts?view=trash": [
     "left x=60",
@@ -24,16 +23,12 @@
     "right x=386"
   ],
   "/builds": [
-    "left x=52",
     "left x=60",
     "right x=386"
   ],
   "/calendar": [
-    "left x=11",
-    "left x=37",
     "left x=60",
-    "right x=386",
-    "right x=390"
+    "right x=386"
   ],
   "/chats": [
     "left x=60",
@@ -63,8 +58,8 @@
     "right x=386"
   ],
   "/home": [
-    "left x=44",
-    "left x=60"
+    "left x=60",
+    "right x=386"
   ],
   "/inbox": [
     "left x=60",
@@ -94,7 +89,6 @@
   ],
   "/projects": [
     "left x=60",
-    "left x=74",
     "right x=386"
   ],
   "/schedule": [
@@ -111,14 +105,13 @@
   ],
   "/settings": [
     "left x=60",
-    "left x=74"
+    "right x=386"
   ],
   "/settings/behaviour": [
     "left x=60",
     "right x=367"
   ],
   "/settings/connections": [
-    "left x=25",
     "left x=60"
   ],
   "/settings/devices": [
@@ -127,7 +120,6 @@
     "right x=328"
   ],
   "/settings/extensions": [
-    "left x=25",
     "left x=253",
     "left x=60",
     "right x=309"

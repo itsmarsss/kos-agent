@@ -109,6 +109,8 @@ function answers({ chat, asks = 0, empty = false }: Scene): Record<string, unkno
     "/api/conversations": [of("primary:owner", "Main", 2, { kind: "orchestrator" }), of("c1", NAME, 6, chat), of("c2", "Watering schedule", 60, { unread: true }), of("c3", "Reading list", 200), of("c4", "Groceries", 2900)],
     "/api/conversations/c1/messages": { id: "c1", messages: [], events: empty ? [] : said, earlier: 0, ownerAbove: 0, pending: [] },
     "/api/undo/turns": { turns: [] },
+    // Eight days ago whatever the day: the fixture's own dates are fixed.
+    "/api/projects": (base["/api/projects"] as Record<string, unknown>[]).map((p) => ({ ...p, lastTouchedAt: now - 8 * 86_400_000 })),
   };
 }
 

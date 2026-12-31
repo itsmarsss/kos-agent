@@ -42,7 +42,7 @@ export { Countdown, QuoteLine, quoteSource, Card, Chips, Collapse, Count, type C
 export { Steps, type OpenRows, type StepsRow } from "./Steps.js";
 export { Figure } from "./Figure.js";
 export { EmptyState, listState, noMatchWords, type EmptyStateProps, type ListState } from "./EmptyState.js";
-export { When } from "./When.js";
+export { ShortTimes, When } from "./When.js";
 export { GrowMore, useGrowing } from "./grow.js";
 export { ChartLoading, PLACEHOLDER_DELAY_MS, PLACEHOLDER_MIN_MS, showAt, SLOW_MS, TilesLoading, TranscriptLoading, useHeld, useSlow, Unconfirmed, Waiting } from "./wait.js";
 export { useUnconfirmed } from "./unconfirmed.js";
@@ -53,7 +53,6 @@ export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
 export { viewerKeys } from "./viewerkeys.js";
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
-export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
 export { MenuMore } from "./MenuMore.js";
 export { PANE_ROOM, PaneRoom } from "./paneroom.js";

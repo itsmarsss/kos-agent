@@ -31,6 +31,14 @@ export interface FinderOps {
   say: (text: string) => void;
 }
 
+/** Paths on the clipboard, a line each, and said. */
+export function copyPaths(paths: readonly string[]): void {
+  void navigator.clipboard
+    .writeText(paths.join("\n"))
+    .then(() => void toast(paths.length === 1 ? "Copied the path" : `Copied ${paths.length} paths`))
+    .catch((err: unknown) => void toast.error(message(err)));
+}
+
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(dir === "." ? "" : dir, file) }: { onChanged: () => void; send?: (file: Attachment, dir: string) => Promise<unknown> }): FinderOps {
@@ -147,12 +155,7 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
         else if (paths.length > 1) say(`Downloaded ${paths.length} files`);
       })();
     },
-    copyPath: (paths) => {
-      void navigator.clipboard
-        .writeText(paths.join("\n"))
-        .then(() => void toast(paths.length === 1 ? "Copied the path" : `Copied ${paths.length} paths`))
-        .catch(fail);
-    },
+    copyPath: copyPaths,
     uploading,
     say: (text) => say(text),
   };

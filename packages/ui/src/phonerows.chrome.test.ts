@@ -22,10 +22,10 @@ const { raw, value, pass, until } = page;
 const GEOMETRY = `(() => {
   const seen = (e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none" && !e.closest(".drawer, .modal, .list-pane, .kos-pop, .sr-only"); };
   const all = (sel) => [...document.querySelectorAll(sel)].filter(seen);
-  const lefts = [...new Set(all(".ops-page :is(.tile, .group-head, .settings-card-title, .setting-row)").map((e) => Math.round(e.getBoundingClientRect().left)))];
+  const lefts = [...new Set(all(".ops-page :is(.group-head, .settings-card-title, .setting-row)").map((e) => Math.round(e.getBoundingClientRect().left)))];
   const filled = (cs) => cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent";
   const slabs = [];
-  for (const e of all(".list-row, .tile, .panel-row, .chats-item, .setting-row")) {
+  for (const e of all(".list-row, .panel-row, .chats-item, .setting-row")) {
     for (const pseudo of [null, "::before"]) {
       const cs = getComputedStyle(e, pseudo);
       if (pseudo && cs.content === "none") continue;
@@ -33,40 +33,32 @@ const GEOMETRY = `(() => {
       if (filled(cs) && w >= innerWidth - 1 && parseFloat(cs.borderTopLeftRadius) === 0) slabs.push(e.className.toString().split(" ")[0] + (pseudo ?? ""));
     }
   }
-  const gaps = [];
-  for (const list of all(".tiles")) {
-    const tiles = [...list.children].filter(seen).map((e) => e.getBoundingClientRect());
-    for (let i = 1; i < tiles.length; i++) gaps.push(Math.round(tiles[i].top - tiles[i - 1].bottom));
-  }
-  const tiles = all(".tile").map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), parseFloat(getComputedStyle(e).borderTopLeftRadius)].join("/"); });
   // A row's end is one thing, or in a row of one line its state and its time side by side; never a third.
   const trailing = all(".list-rows > .list-row").filter((row) => {
     const ends = [...row.querySelectorAll(":scope > .list-row-trail > *")].filter(seen).map((e) => e.getBoundingClientRect());
     return ends.length > (row.matches(".list-row--one") ? 2 : 1);
   }).map((row) => row.dataset.rowId);
-  const more = all(":is(.list-row, .tile, .chats-row) button").filter((b) => !b.matches("[data-row-main], .list-row-lead, .list-row-fold-btn, .tile-open") && !b.closest(".list-row-edit, .list-row-fold, .kos-ask")).map((b) => b.getAttribute("aria-label") || b.textContent);
+  const more = all(":is(.list-row, .chats-row) button").filter((b) => !b.matches("[data-row-main], .list-row-lead, .list-row-fold-btn") && !b.closest(".list-row-edit, .list-row-fold, .kos-ask")).map((b) => b.getAttribute("aria-label") || b.textContent);
   const small = [];
-  for (const row of all(".list-row, .tile")) {
+  for (const row of all(".list-row")) {
     const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       const el = node.parentElement;
       if (!node.textContent.trim() || !seen(el)) continue;
       const px = parseFloat(getComputedStyle(el).fontSize);
-      if (px < 13 && !el.closest(".project-mark, .face, .list-row-lead, .tile-lead")) small.push(node.textContent.trim().slice(0, 20) + " " + px);
+      if (px < 13 && !el.closest(".project-mark, .face, .list-row-lead")) small.push(node.textContent.trim().slice(0, 20) + " " + px);
     }
   }
   // Two hairlines with nothing between them: a row's own under one its group draws.
   const doubled = all(".list-rows > .list-row").filter((row) => parseFloat(getComputedStyle(row).borderBottomWidth) > 0 && getComputedStyle(row).backgroundImage !== "none").map((row) => row.dataset.rowId);
   // A time is never what a long line cuts.
   const cutTimes = all(".list-rows > .list-row .list-row-time").filter(seen).filter((t) => t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > innerWidth - 15).map((t) => t.textContent);
-  return { lefts, slabs, gaps: [...new Set(gaps)], tiles: [...new Set(tiles)], trailing, cutTimes, more: [...new Set(more)], small: [...new Set(small)], doubled, wide: document.documentElement.scrollWidth - innerWidth, rows: all(".list-row, .tile, .chats-row, .setting-row").length };
+  return { lefts, slabs, trailing, cutTimes, more: [...new Set(more)], small: [...new Set(small)], doubled, wide: document.documentElement.scrollWidth - innerWidth, rows: all(".list-row, .chats-row, .setting-row").length };
 })()`;
 
 interface Geometry {
   lefts: number[];
   slabs: string[];
-  gaps: number[];
-  tiles: string[];
   trailing: string[];
   cutTimes: string[];
   more: string[];
@@ -76,33 +68,37 @@ interface Geometry {
   rows: number;
 }
 
-/** The list pages, and whether each is of tiles. */
-const LISTS: Array<[string, string, boolean]> = [
-  ["Projects", "/projects", true],
-  ["a project", "/project/bakery", false],
-  ["Builds", "/builds", true],
-  ["Artifacts", "/artifacts", true],
-  ["Inbox", "/inbox", false],
-  ["Runs", "/runs", false],
-  ["Schedules", "/schedule", false],
-  ["Files' folder", "/files/.", false],
-  ["Memory", "/memory", false],
-  ["Blobs", "/blobs", false],
-  ["Secrets", "/secrets", false],
-  ["Settings, General", "/settings/general", false],
+/** The list pages. */
+const LISTS: Array<[string, string]> = [
+  ["Projects", "/projects"],
+  ["a project", "/project/bakery"],
+  ["Builds", "/builds"],
+  ["Artifacts", "/artifacts"],
+  ["Inbox", "/inbox"],
+  ["Runs", "/runs"],
+  ["Schedules", "/schedule"],
+  ["Files' folder", "/files/."],
+  ["Memory", "/memory"],
+  ["Blobs", "/blobs"],
+  ["Secrets", "/secrets"],
+  ["Settings, General", "/settings/general"],
 ];
 
-/** A row or tile a finger holds, what its menu starts with, and whether it offers Select. */
+/** A row a finger holds, what its menu starts with, and whether it offers Select. */
 const HELD: Array<[string, string, string, boolean]> = [
-  ["a project", "/projects", ".tile", false],
-  ["a build", "/builds", ".tile", false],
-  ["an artifact", "/artifacts", ".tile", false],
+  ["a project", "/projects", ".list-rows > .list-row", false],
+  ["a build", "/builds", ".list-rows > .list-row", false],
+  ["an artifact", "/artifacts", ".list-rows > .list-row", false],
   ["an ask", "/inbox", ".list-rows > .list-row", true],
   ["a run", "/runs", '.list-rows > .list-row[data-row-hold]', false],
   ["a schedule", "/schedule", ".list-rows > .list-row", false],
   ["a file", "/files/.", ".finder .list-row", true],
   ["a claim", "/memory", ".mem-rows .list-row", true],
   ["a blob", "/blobs", ".list-rows > .list-row", true],
+  ["a secret", "/secrets", ".secret-rows .list-row", false],
+  ["a place in Files", "/files", ".finder-places .list-row[data-row-hold]", false],
+  ["an artifact on a project's page", "/project/bakery", ".list-rows > .list-row[data-row-hold]", false],
+  ["an event", "/calendar", ".cal-agenda .list-row[data-row-hold]", false],
   ["a chat", "/chats", ".chats-list .list-row[data-row-hold]", false],
 ];
 
@@ -113,7 +109,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   const show = async (route: string, width = 390): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
     await go(route);
-    const rows = `document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row").length`;
+    const rows = `document.querySelectorAll(".list-row, .chats-row, .setting-row").length`;
     await until(`${rows} > 0`);
     await pass(700);
   };
@@ -332,7 +328,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     }
   });
 
-  for (const [what, route, tiled] of LISTS) {
+  for (const [what, route] of LISTS) {
     it(`${what}: one gutter, no square slab, nothing piled at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
       await show(route);
       const g = await value<Geometry>(GEOMETRY);
@@ -344,11 +340,6 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(g.more).toEqual([]);
       expect(g.small).toEqual([]);
       expect(g.doubled).toEqual([]);
-      if (tiled) {
-        // A tile: the gutter each side, rounded, 12 from the next.
-        expect(g.tiles).toEqual(["16/16/14"]);
-        expect(g.gaps.every((gap) => gap === 12)).toBe(true);
-      }
       await show(route, 360);
       expect((await value<Geometry>(GEOMETRY)).wide).toBe(0);
     }, 60_000);
@@ -408,6 +399,41 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).not.toBe(`${before}|0`);
     }, 60_000);
   }
+
+  // The calendar's hours and its month are the page: from the bar to the window's foot, edge to edge, scrolled in themselves.
+  const AREA = `(() => { const box = document.querySelector(".cal-grid-scroll, .cal-month-grid"); const r = box.getBoundingClientRect(); const heads = document.querySelector(".cal-grid-head, .cal-month-head").getBoundingClientRect(); const bar = document.querySelector(".page-bar").getBoundingClientRect(); const root = document.scrollingElement; return { left: r.left, right: innerWidth - r.right, foot: innerHeight - r.bottom, under: Math.round(heads.top - bar.bottom), heads: heads.top, room: box.scrollHeight - box.clientHeight, page: root.scrollHeight - root.clientHeight, top: Math.round(bar.top) }; })()`;
+  type Area = { left: number; right: number; foot: number; under: number; heads: number; room: number; page: number; top: number };
+  for (const width of [390, 320])
+    for (const view of ["day", "week", "month"])
+      it(`/calendar?view=${view} at ${width} px fills the window under the bar, and only the grid scrolls, its heads staying`, async () => {
+        await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+        await go(`/calendar?view=${view}`);
+        await until(`!!document.querySelector(".cal-grid-scroll, .cal-month-grid")`);
+        await pass(700);
+        const before = await value<Area>(AREA);
+        expect(before).toMatchObject({ left: 0, right: 0, foot: 0, page: 0, top: 0 });
+        expect(before.under).toBeLessThanOrEqual(9);
+        // To its end, where the day's last hour is drawn clear of the home bar's strip; the heads are where they were.
+        const after = await value<Area & { last: number }>(`(() => { const box = document.querySelector(".cal-grid-scroll, .cal-month-grid"); box.scrollTop = box.scrollHeight; const last = [...box.querySelectorAll(".cal-col, .cal-month-cell")].at(-1).getBoundingClientRect(); return { ...${AREA}, last: innerHeight - last.bottom }; })()`);
+        expect(after.heads).toBe(before.heads);
+        if (view !== "month") {
+          expect(before.room).toBeGreaterThan(200);
+          const midnight = await value<number>(`(() => { const box = document.querySelector(".cal-grid-scroll"); const col = box.querySelector(".cal-col").getBoundingClientRect(); const hour = parseFloat(getComputedStyle(box.querySelector(".cal-grid-body")).paddingBottom); return innerHeight - (col.bottom - hour); })()`);
+          expect(midnight).toBeGreaterThanOrEqual(34);
+        } else expect(after.last).toBeGreaterThanOrEqual(0);
+      });
+
+  // Chips and tabs are one distance under every page's bar, by their own box.
+  it("one gap under the bar on every page with chips or tabs", async () => {
+    const gaps: Record<string, number> = {};
+    for (const route of ["/chats", "/inbox", "/blobs", "/runs", "/builds", "/schedule", "/artifacts", "/memory", "/secrets", "/usage", "/settings/connections/accounts"]) {
+      await go(route);
+      await until(`!!document.querySelector(".page-bar") && !!document.querySelector(".chips > button, .list-pages")`, route);
+      await pass(700);
+      gaps[route] = await value<number>(`(() => { const bar = document.querySelector(".page-bar").getBoundingClientRect().bottom; const tops = [...document.querySelectorAll(".chips > button, .list-pages")].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect().top - bar).filter((y) => y >= 0); return Math.round(Math.min(...tops)); })()`);
+    }
+    expect(gaps).toEqual(Object.fromEntries(Object.keys(gaps).map((route) => [route, 8])));
+  }, 120_000);
 
   it("/chats: a filled row has no hairline on either side, open, chosen or held, and the rest keep theirs", async () => {
     await go("/chats");

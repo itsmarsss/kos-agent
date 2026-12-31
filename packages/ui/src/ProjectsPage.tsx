@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
-import { EmptyState, GroupHead, HoldMore, ListLayout, NewButton, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When, useSheetMode } from "@kos/kit";
+import { EmptyState, GroupHead, ListLayout, NewButton, PageBar, Row, RowsLoading, StatusChip, useHeldMenu, useListKeys, usePaneMode, When, useSheetMode } from "@kos/kit";
 import { kindWord } from "@kos/shared";
 
 import { api, type Conversation, type CronJob, type PageSummary, type Project, type ProjectDetail } from "./api.js";
@@ -24,9 +24,9 @@ import { goBack, replaceHash } from "./navhistory.js";
  * project; Details (or Space) opens the kit's pane beside the cards, and
  * the list's keys walk them.
  *
- * On a phone each is the kit's `Tile`: the mark, the name alone on its line,
- * one line of kind, what it holds and when it moved, and a third line only
- * when it wants the owner. What it is for and Details are a long press away
+ * On a phone each is the kit's `Row`: the mark, the name and when it moved,
+ * then what it holds (its kind while it holds nothing) or why it wants the
+ * owner, and its state. What it is for and Details are a long press away
  * (`useHeldMenu`), with the verbs the pane and a project's own ⋯ have.
  */
 
@@ -51,6 +51,13 @@ export interface ProjectsPageProps {
 
 /** How many of a thing, in words, or nothing when there are none. */
 const many = (n: number, one: string): string | null => (n > 0 ? `${n} ${n === 1 ? one : `${one}s`}` : null);
+
+/** A project's mark as a row's lead. */
+const markOf = (p: Project): ReactElement => (
+  <span className="hero-mark hero-mark--sm hero-mark--letter project-row-mark" aria-hidden="true" style={markStyle(p.slug, p.colour)}>
+    {markLetter(p.name)}
+  </span>
+);
 
 export function ProjectsPage({ projects, pagesByProject, conversations, crons, onOpen, onCreate, onDelete, onEditCron, onChanged, loading = false }: ProjectsPageProps): ReactElement {
   const [query, setQuery] = useState("");
@@ -156,8 +163,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
   const held = useHeldMenu((slug) => {
     const p = projects.find((each) => each.slug === slug);
     if (!p) return undefined;
-    const mark = <span className="hero-mark hero-mark--sm hero-mark--letter project-tile-mark" style={markStyle(p.slug, p.colour)}>{markLetter(p.name)}</span>;
-    return projectMenu(p, mark, {
+    return projectMenu(p, markOf(p), {
       open: () => onOpen(p.slug),
       details: () => setShown(p.slug),
       edit: () => setEditing(p.slug),
@@ -174,39 +180,26 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
     const holds = [many(chatsOf(conversations, p.slug).length, "chat"), many(p.tableCount ?? 0, "table"), many(live.length, "artifact")].filter(Boolean);
     const why = chip && "why" in chip ? chip.why : undefined;
     if (phone) {
-      // A state its group's head already says (Paused, Archived) is not said again on each tile.
+      // A state its group's head already says (Paused, Archived) is not said again on each row.
       const said = chip && (why || !several);
       return (
-        <Tile
+        <Row
           key={p.slug}
           id={p.slug}
           title={p.name}
           href={hrefFor({ name: "project", slug: p.slug })}
+          size="two"
           current={keyAt === p.slug}
           onFocus={setCurrent}
-          held={held.held === p.slug}
+          onOpen={onOpen}
+          {...held.row(p.slug)}
           quiet={p.status === "archived"}
-          lead={
-            <span className="hero-mark hero-mark--sm hero-mark--letter project-tile-mark" aria-hidden="true" style={markStyle(p.slug, p.colour)}>
-              {markLetter(p.name)}
-            </span>
-          }
-          meta={[kindWord(p.type), ...holds]}
+          bareLead
+          lead={markOf(p)}
+          meta={[why ?? (holds.length > 0 ? holds.join(", ") : kindWord(p.type))]}
+          status={said && <StatusChip tone={chip.tone} word={chip.word} quiet />}
           time={<When at={lastMoved(p, conversations)} />}
-          {...(said
-            ? {
-                tone: chip.tone === "failed" ? "danger" : chip.tone === "warn" || chip.tone === "needs" ? "warn" : "muted",
-                note: (
-                  <>
-                    <StatusChip tone={chip.tone} word={chip.word} quiet />
-                    {why && <span>{why}</span>}
-                  </>
-                ),
-              }
-            : {})}
-        >
-          <HoldMore id={p.slug} name={p.name} menu={held} />
-        </Tile>
+        />
       );
     }
     return (
@@ -289,7 +282,8 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
           )
         }
       >
-        {(phone && !loading ? shownCount === 0 && !query.trim() : owned.length === 0) && (
+        {phone && loading && <RowsLoading label="Projects" />}
+        {(phone ? !loading && shownCount === 0 && !query.trim() : owned.length === 0) && (
           <EmptyState loading={loading} shape="cards" title="No projects yet" />
         )}
         {query.trim() && groups.length === 0 && <EmptyState query={{ noun: "projects", onClear: () => setQuery("") }} />}
@@ -297,7 +291,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         {groups.map(([group, items]) => (
           <section key={group} className="projects-group" aria-label={group === "system" || several ? groupWords(group) : "Projects"}>
             {(several || group === "system") && <GroupHead title={groupWords(group)} count={items.length} said={items.length === barCount} />}
-            <ul className={`project-grid arrive${phone ? " tiles" : ""}`} style={grid} {...(phone ? held.area : {})}>
+            <ul className={phone ? "list-rows arrive" : "project-grid arrive"} {...(phone ? {} : { style: grid })}>
               {items.map(cardOf)}
             </ul>
           </section>

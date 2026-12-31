@@ -6,7 +6,7 @@ import { ACCOUNT_COLORS, type AccountColor, type AccountProvider } from "@kos/sh
 import { api, type AccountCapability, type AccountPatch, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
 import { FitName } from "./finder/names.js";
 import { CommandLine } from "./kit.js";
-import { FieldLine } from "./settings/rows.js";
+import { FieldLine, type Pressed, RowFace } from "./settings/rows.js";
 import { socket } from "./socket.js";
 
 /**
@@ -305,6 +305,7 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
   const [colouring, setColouring] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [at, setAt] = useState<Pressed>(undefined);
   const more = useRef<HTMLButtonElement>(null);
   const face = useRef<HTMLButtonElement>(null);
   // A phone's row is a mark, a name, one line and a state: every verb is in the menu a tap or a long press opens.
@@ -376,7 +377,15 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
         )}
       </div>
       {phone ? (
-        <button type="button" ref={face} className="setting-face" aria-haspopup="menu" aria-expanded={menu} aria-label={`${a.label}, ${state.word}: actions`} onClick={() => setMenu(true)} onContextMenu={(e) => e.preventDefault()} />
+        <RowFace
+          button={face}
+          open={menu}
+          label={`${a.label}, ${state.word}: actions`}
+          onOpen={(from) => {
+            setAt(from);
+            setMenu(true);
+          }}
+        />
       ) : (
         <div className="setting-ctl">
           {canSignIn && (
@@ -390,7 +399,7 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
           </IconButton>
         </div>
       )}
-      <Menu open={menu} onClose={() => setMenu(false)} anchor={phone ? face : more} label={`${a.label}'s actions`} about={{ name: a.label }} items={items.map((item) => ({ ...item, act: () => { setMenu(false); item.act(); } }))} />
+      <Menu open={menu} onClose={() => setMenu(false)} anchor={phone ? face : more} {...(phone && at ? { at } : {})} label={`${a.label}'s actions`} about={{ name: a.label }} items={items.map((item) => ({ ...item, act: () => { setMenu(false); item.act(); } }))} />
       <div className="setting-below">
         {colouring && (
           <div className="conn-colours" role="radiogroup" aria-label={`${a.label}'s colour`}>

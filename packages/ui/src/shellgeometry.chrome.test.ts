@@ -179,13 +179,13 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
   for (const [name, size] of [["a desk", DESK], ["a phone", PHONE]] as const) {
     it(`the Overview's Failed card on ${name}: rows, strip and foot on the card's edges, the action under the head's link, the trail's gap before it`, async () => {
       await frame(size);
-      await open("/home", ".panel .list-rows--bare > .list-row");
+      await open("/home", ".panel:has(.chart-ticks) .list-rows > .list-row");
       const m = await value<{ inner: [number, number]; link: number; rows: Array<{ words: number; action: number; gap: number; trail: number; line: [number, number] | null; acts: number }>; ticks: [number, number]; foot: [number, number]; footWords: string }>(`(() => {
-        const panel = document.querySelector(".panel .list-rows--bare").closest(".panel");
+        const panel = document.querySelector(".panel:has(.chart-ticks)");
         panel.scrollIntoView({ block: "center" });
         const cs = getComputedStyle(panel), p = panel.getBoundingClientRect();
         const ends = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; };
-        const rows = [...panel.querySelectorAll(".list-rows--bare > .list-row")].map((row) => {
+        const rows = [...panel.querySelectorAll(".list-rows > .list-row")].map((row) => {
           const trail = row.querySelector(".list-row-trail"), end = row.querySelector(".list-row-end"), action = row.querySelector(".list-row-action"), acts = row.querySelector(".list-row-acts");
           const line = getComputedStyle(row, "::after");
           const r = row.getBoundingClientRect();
@@ -217,7 +217,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       // The strip is the card's width, its ticks packed from the start: a bad patch reads as one.
       expect(m.ticks[0]).toBeCloseTo(left, 0);
       expect(m.ticks[1]).toBeCloseTo(right, 0);
-      const strip = `document.querySelector(".panel .list-rows--bare").closest(".panel")`;
+      const strip = `document.querySelector(".panel:has(.chart-ticks)")`;
       expect(await value<number>(`${strip}.querySelector(".chart-tick").getBoundingClientRect().left`)).toBeCloseTo(left, 0);
       expect(await value<string>(`getComputedStyle(${strip}.querySelector(".chart-ticks")).justifyContent`)).toBe("normal");
       // Under a finger the foot's Runs is a finger's box.
@@ -234,8 +234,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("a finger dismisses a failure from the card: a long press on its row opens the row's menu, Dismiss in it", async () => {
     await frame(PHONE);
-    await open("/home", ".panel .list-rows--bare > .list-row");
-    const at = await value<{ x: number; y: number }>(`(() => { const row = document.querySelectorAll(".panel .list-rows--bare > .list-row")[1]; row.scrollIntoView({ block: "center" }); const r = row.querySelector(".list-row-title").getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    await open("/home", ".panel:has(.chart-ticks) .list-rows > .list-row");
+    const at = await value<{ x: number; y: number }>(`(() => { const row = document.querySelectorAll(".panel:has(.chart-ticks) .list-rows > .list-row")[1]; row.scrollIntoView({ block: "center" }); const r = row.querySelector(".list-row-title").getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     // No control for it is drawn on the row: a phone's row keeps no column of icons.
     expect(await value<number>(`[...document.querySelectorAll(".panel .list-row-acts")].filter((e) => getComputedStyle(e).display !== "none").length`)).toBe(0);
     await touch("touchStart", at.x, at.y);

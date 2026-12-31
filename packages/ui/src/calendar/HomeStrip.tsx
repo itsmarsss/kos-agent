@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import { GroupHead, SourceDot } from "@kos/kit";
-import { daysOf, dayWords, todayIn, type CalendarFeed } from "@kos/shared/calendar";
+import { GroupHead, Row, RowGroup, SourceDot, useSheetMode } from "@kos/kit";
+import { daysOf, dayWords, titleWords, todayIn, type CalendarFeed, type CalendarItem } from "@kos/shared/calendar";
 
 import { api, HttpError } from "../api.js";
+import { goTo } from "../navhistory.js";
 import { keep, peek } from "../resource.js";
 import { ItemTitle } from "./bits.js";
 import { ItemHover } from "./facts.js";
 import { noteCalendarOn, useCalendarOn } from "./enabled.js";
-import { dayStrip, itemLabel, whenWords } from "./items.js";
+import { dayStrip, itemLabel, startWords, whenWords } from "./items.js";
 import { useNarrow } from "./narrow.js";
 import { placeHref } from "./range.js";
 
@@ -41,11 +42,12 @@ function keepHeight(h: number | undefined): void {
  * Today on Home, in one band over the panels: what is left of today and the
  * next thing after it, from the calendar's cache (never waiting on an account),
  * schedules' runs left out. Each opens its day on the calendar: as hours at
- * a desk, as the list (a phone's calendar) on a phone. Gone while the
- * calendar module is off.
+ * a desk, as the list (a phone's calendar) on a phone, where each is a row
+ * and an empty band is not drawn. Gone while the calendar module is off.
  */
 export function HomeStrip(): ReactElement | null {
   const on = useCalendarOn();
+  const phone = useSheetMode();
   const view = useNarrow() ? "agenda" : "day";
   // Kept between visits, so the strip is there at once on the way back.
   const [feed, setFeed] = useState<CalendarFeed | null>(() => peek<CalendarFeed>(STRIP_KEY) ?? null);
@@ -87,6 +89,24 @@ export function HomeStrip(): ReactElement | null {
   const today = todayIn(zone, now);
   const strip = dayStrip(feed.items, zone, now);
   const next = strip.next;
+  if (phone && strip.today.length === 0 && !next) return null;
+  const row = (item: CalendarItem, day: string, later: boolean): ReactElement => (
+    <Row
+      key={item.id}
+      id={item.id}
+      size="one"
+      label={`${later ? "Next: " : ""}${itemLabel(item, zone)}`}
+      title={
+        <span className="list-row-title-text">
+          <SourceDot source={item.source} color={item.color} />
+          {titleWords(item)}
+        </span>
+      }
+      time={startWords(item, zone, today, later)}
+      href={placeHref(view, day)}
+      onOpen={() => goTo(placeHref(view, day))}
+    />
+  );
   return (
     <section ref={box} className="panel cal-strip" aria-label="Today on the calendar">
       <header className="panel-head">
@@ -99,7 +119,13 @@ export function HomeStrip(): ReactElement | null {
           }
         />
       </header>
-      {strip.today.length === 0 ? (
+      {phone ? (
+        <RowGroup label="Today and next">
+          {strip.today.map((item) => row(item, today, false))}
+          {strip.more > 0 && <Row id="more" size="one" title={`${strip.more} more`} href={placeHref(view, today)} onOpen={() => goTo(placeHref(view, today))} />}
+          {next && row(next, daysOf(next, zone).first, true)}
+        </RowGroup>
+      ) : strip.today.length === 0 ? (
         <p className="cal-strip-empty">Nothing else today.</p>
       ) : (
         <ul className="cal-strip-list">
@@ -123,7 +149,7 @@ export function HomeStrip(): ReactElement | null {
           )}
         </ul>
       )}
-      {next && (
+      {next && !phone && (
         <ItemHover item={next} zone={zone}>
           <a className="cal-strip-next" href={placeHref(view, daysOf(next, zone).first)} aria-label={`Next: ${itemLabel(next, zone)}`}>
             <span className="cal-strip-label">Next</span>

@@ -1,11 +1,13 @@
 import type { DragEvent, ReactElement, ReactNode } from "react";
 
-import { ClockIcon, DownloadIcon, Face, NavIcon, Row, RowGroup, UploadIcon } from "@kos/kit";
+import { ClockIcon, DownloadIcon, Face, heldItems, NavIcon, Row, RowGroup, TrashIcon, UploadIcon, useHeldMenu } from "@kos/kit";
 import { slugWords } from "@kos/shared";
 
 import type { Project } from "../api.js";
 import { FileIcon } from "../FileIcon.js";
+import { goTo } from "../navhistory.js";
 import { ProjectMark } from "../ProjectMark.js";
+import { hrefFor } from "../routes.js";
 
 /**
  * Where to go, in one quiet list: the workspace and the places in it people
@@ -27,6 +29,8 @@ export interface PlaceItem {
   place: Place;
   label: string;
   icon: ReactNode;
+  /** Whose folder it is, by the name of the page that is theirs. */
+  whose?: { page: string; href: string; mark: ReactNode };
 }
 
 export interface PlaceGroup {
@@ -34,7 +38,7 @@ export interface PlaceGroup {
   items: PlaceItem[];
 }
 
-const folder = (path: string, label: string, icon: ReactNode): PlaceItem => ({ id: `f:${path}`, place: { kind: "folder", path }, label, icon });
+const folder = (path: string, label: string, icon: ReactNode, whose?: PlaceItem["whose"]): PlaceItem => ({ id: `f:${path}`, place: { kind: "folder", path }, label, icon, ...(whose ? { whose } : {}) });
 
 export const TRASH_PLACE: PlaceItem = { id: "trash", place: { kind: "trash" }, label: "Trash", icon: <NavIcon name="trash" /> };
 
@@ -49,8 +53,8 @@ export function placeGroups(top: readonly string[], projects: readonly Project[]
   // By name, as every list of projects is, KOS's own last as on the rail.
   const mine = [...projects]
     .sort((a, b) => Number(a.type === "system") - Number(b.type === "system") || a.name.localeCompare(b.name))
-    .map((p) => folder(`projects/${p.slug}`, p.name, <ProjectMark slug={p.slug} name={p.name} colour={p.colour} />));
-  const helpers = [...blobs].sort().map((slug) => folder(`blobs/${slug}`, slugWords(slug), <Face seed={slug} size={16} label="" />));
+    .map((p) => folder(`projects/${p.slug}`, p.name, <ProjectMark slug={p.slug} name={p.name} colour={p.colour} />, { page: "Open the project", href: hrefFor({ name: "project", slug: p.slug }), mark: <ProjectMark slug={p.slug} name={p.name} colour={p.colour} /> }));
+  const helpers = [...blobs].sort().map((slug) => folder(`blobs/${slug}`, slugWords(slug), <Face seed={slug} size={16} label="" />, { page: "Open its chat", href: hrefFor({ name: "blobs", blob: slug }), mark: <Face seed={slug} size={28} label="" /> }));
   return [
     { title: "Places", items: places },
     ...(mine.length ? [{ title: "Projects", items: mine }] : []),
@@ -97,25 +101,31 @@ export function PlacesSide({ groups, place, go, drop, over, dropOnTrash }: Place
   );
 }
 
-/** A phone's root: each place a row, pushed by a tap. */
+/** A phone's root: each place a row, pushed by a tap; a project's and a blob's folder have a long press, whose they are being a page of its own. */
 export function PlacesRows({ groups, go }: { groups: PlaceGroup[]; go: (place: Place) => void }): ReactElement {
   const byId = new Map([...groups.flatMap((g) => g.items), TRASH_PLACE].map((item) => [item.id, item]));
   const open = (id: string): void => {
     const item = byId.get(id);
     if (item) go(item.place);
   };
+  const held = useHeldMenu((id) => {
+    const item = byId.get(id);
+    const whose = item?.whose;
+    return whose && { label: item.label, mark: whose.mark, items: heldItems([{ label: "Open", act: () => go(item.place) }, { label: whose.page, act: () => goTo(whose.href) }]) };
+  });
   return (
     <div className="finder-places">
       {groups.map((g) => (
         <RowGroup key={g.title} title={g.title}>
           {g.items.map((item) => (
-            <Row key={item.id} id={item.id} size="one" title={item.label} lead={item.icon} bareLead onOpen={open} />
+            <Row key={item.id} id={item.id} size="one" title={item.label} {...(item.whose ? { lead: item.whose.mark, bareLead: true } : { lead: item.icon, tone: "accent" as const })} onOpen={open} {...held.row(item.id)} />
           ))}
         </RowGroup>
       ))}
       <RowGroup label="Trash">
-        <Row id={TRASH_PLACE.id} size="one" title={TRASH_PLACE.label} lead={TRASH_PLACE.icon} bareLead onOpen={open} />
+        <Row id={TRASH_PLACE.id} size="one" title={TRASH_PLACE.label} lead={<TrashIcon size={15} />} tone="muted" onOpen={open} />
       </RowGroup>
+      {held.menu}
     </div>
   );
 }

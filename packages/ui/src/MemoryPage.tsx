@@ -4,6 +4,7 @@ import {
   EmptyState,
   Facts,
   FilterBar,
+  heldItems,
   ListLayout,
   listState,
   PageBar,
@@ -15,6 +16,7 @@ import {
   RowGroup,
   RowsLoading,
   toast,
+  useHeldMenu,
   useListKeys,
   usePaneMode,
   When,
@@ -225,6 +227,23 @@ function MemoryNotes({ pages, menu, projectNames }: SubPageProps): ReactElement 
       )
       .finally(() => setBusy(false));
   };
+  // A finger's long press on a note the owner has edited: the one thing its pane can do. Any other has only its opening, a tap.
+  const held = useHeldMenu((name) =>
+    edited.includes(name)
+      ? {
+          label: titleOf(name),
+          mark: <PageIcon size={18} />,
+          items: heldItems([
+            { label: "Open", act: () => openRow(name) },
+            { label: "Read its edits into memory", act: () => readEdits(name), disabled: busy },
+          ]),
+        }
+      : undefined,
+  );
+  const openRow = (name: string): void => {
+    setCurrent(name);
+    setShown(name);
+  };
   const state = listState(notes !== null, notes?.length ?? 0);
   const open = shown !== null && text?.name === shown ? text : null;
   return (
@@ -301,14 +320,13 @@ function MemoryNotes({ pages, menu, projectNames }: SubPageProps): ReactElement 
                   open={n.name === shown}
                   current={n.name === keyAt}
                   onFocus={setCurrent}
-                  onOpen={(id) => {
-                    setCurrent(id);
-                    setShown(id);
-                  }}
+                  onOpen={openRow}
+                  {...held.row(n.name)}
                 />
               ))}
             </RowGroup>
           )}
+          {held.menu}
         </div>
       </ListLayout>
     </div>
@@ -404,6 +422,16 @@ function MemoryLog({ pages, menu, titles, projectNames }: SubPageProps & { title
   /** A KOS chat to open; an outside app's conversation is its own, with nothing here to open. */
   const chatOf = (e: LogEvent): string | null => (e.conversationId && !e.conversationId.startsWith("caller:") ? e.conversationId : null);
   const place = (slug: string): string => projectNames?.get(slug) ?? slugWords(slug);
+  const openRow = (id: string): void => {
+    setCurrent(id);
+    setShown(id);
+  };
+  // A finger's long press on a line said in a KOS chat: the way to that chat. One said elsewhere has only its opening, a tap.
+  const held = useHeldMenu((id) => {
+    const e = events?.find((x) => String(x.id) === id);
+    const chat = e && chatOf(e);
+    return e && chat ? { label: lineOf(e.text, 120), mark: <QuoteIcon size={18} />, items: heldItems([{ label: "Open", act: () => openRow(id) }, { label: "Open the chat", act: () => openChat(chat) }]) } : undefined;
+  });
   const state = listState(events !== null, query ? 1 : (events?.length ?? 0), events?.length ?? 0);
   return (
     <div className="mem">
@@ -490,14 +518,13 @@ function MemoryLog({ pages, menu, titles, projectNames }: SubPageProps & { title
                   open={String(e.id) === shown}
                   current={String(e.id) === keyAt}
                   onFocus={setCurrent}
-                  onOpen={(id) => {
-                    setCurrent(id);
-                    setShown(id);
-                  }}
+                  onOpen={openRow}
+                  {...held.row(String(e.id))}
                 />
               ))}
             </RowGroup>
           )}
+          {held.menu}
         </div>
       </ListLayout>
     </div>

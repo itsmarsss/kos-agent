@@ -229,4 +229,24 @@ describe("a list of origins", () => {
     expect(screen.getByText("PayPal")).toBeTruthy();
     expect(screen.getByText("*.braintreegateway.com")).toBeTruthy();
   });
+
+  it("folds the common ones on a phone: the ticked ones, and the rest a press away, none going as it is unticked", () => {
+    const was = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), addEventListener() {}, removeEventListener() {} })) as never;
+    try {
+      render(<Harness presets={[{ origin: "https://github.com", label: "GitHub" }, ...PAYMENT_FRAMES]} />);
+      expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+      // Unticked by a slip, it is there to tick again.
+      fireEvent.click(screen.getByRole("checkbox", { name: /GitHub/ }));
+      expect(screen.getByTestId("value").textContent).toBe("");
+      fireEvent.click(screen.getByRole("checkbox", { name: /GitHub/ }));
+      expect(screen.getByTestId("value").textContent).toBe("https://github.com");
+      fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+      expect(screen.getAllByRole("checkbox")).toHaveLength(PAYMENT_FRAMES.length + 1);
+      fireEvent.click(screen.getByRole("checkbox", { name: /GitHub/ }));
+      expect(screen.getAllByRole("checkbox")).toHaveLength(PAYMENT_FRAMES.length + 1);
+    } finally {
+      window.matchMedia = was;
+    }
+  });
 });

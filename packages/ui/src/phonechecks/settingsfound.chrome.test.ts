@@ -50,7 +50,7 @@ describe.skipIf(!CHROME)("the settings search on a phone", () => {
     for (const e of asked) {
       await driver.evaluate(`void (location.hash = "#/settings")`);
       const landed = await driver.evaluate<string | null>(`(async () => {
-        const field = await ${until(`return [...document.querySelectorAll(".set-search-input input, input.set-search-input")].find((i) => i.checkVisibility())`)};
+        const field = await ${until(`document.querySelector('.set-bar button[aria-label="Search settings"]')?.click(); return [...document.querySelectorAll(".set-bar .page-bar-search input, .set-bar input.page-bar-search")].find((i) => i.checkVisibility())`)};
         if (!field) return "no search field";
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(e.label)});
         field.dispatchEvent(new Event("input", { bubbles: true }));

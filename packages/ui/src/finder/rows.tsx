@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from "react";
 
-import { Row, Tooltip, type RowFoldControl, type RowSize, type RowTone } from "@kos/kit";
+import { Row, Tooltip, When, type RowFoldControl, type RowSize, type RowTone } from "@kos/kit";
 import { bytesWords, timeWords } from "@kos/shared";
 
 import type { DirEntry } from "../api.js";
@@ -57,9 +57,12 @@ export function toneOf(entry: Pick<DirEntry, "name" | "kind">): RowTone {
 export const stateClass = (entry: DirEntry, h: RowHandlers): string =>
   [h.over === entry.path && "is-drop", h.dragged.has(entry.path) && "is-dragged", entry.reserved && "is-reserved"].filter(Boolean).join(" ");
 
-/** A row's or a card's quiet line: how long ago it changed, then a file's size or that it is a folder. */
+/** A file's size, or that it is a folder. */
+export const sizeWords = (entry: Pick<DirEntry, "kind" | "size">): string => (entry.kind === "file" ? bytesWords(entry.size) : "Folder");
+
+/** A card's quiet line: how long ago it changed, then its size. */
 export function metaBits(entry: DirEntry): string[] {
-  return [entry.modifiedAt ? timeWords(entry.modifiedAt) : "", entry.kind === "file" ? bytesWords(entry.size) : "Folder"].filter(Boolean);
+  return [entry.modifiedAt ? timeWords(entry.modifiedAt) : "", sizeWords(entry)].filter(Boolean);
 }
 
 /** A column's words for a row. */
@@ -73,7 +76,7 @@ export interface EntryRowProps {
   size: RowSize;
   /** The columns after Name, by key, in order: each a cell at the row's trail. */
   cells?: readonly string[];
-  /** The faint line under the name, in a two-line row. */
+  /** The faint line under the name, in a phone's row of two lines, whose time ends its first. */
   meta?: readonly ReactNode[];
   /** Beside the name: the folder a search's row is in, or the line that matched. */
   note?: { words: string; title?: string };
@@ -88,7 +91,7 @@ export interface EntryRowProps {
 /** One file or folder as the kit's Row. */
 export function EntryRow({ entry, h, size, cells = [], meta, note, fold, wrap = false, trail, className }: EntryRowProps): ReactElement {
   const editing = h.editing === entry.path;
-  const facts = cells.length ? cells.map((key) => cellWords(key, entry)) : metaBits(entry);
+  const facts = cells.length ? cells.map((key) => cellWords(key, entry)) : size === "two" ? [sizeWords(entry)] : metaBits(entry);
   return (
     <Row
       id={entry.path}
@@ -107,6 +110,7 @@ export function EntryRow({ entry, h, size, cells = [], meta, note, fold, wrap = 
         </>
       }
       {...(meta ? { meta } : {})}
+      {...(size === "two" && entry.modifiedAt ? { time: <When at={entry.modifiedAt} /> } : {})}
       {...(cells.length
         ? {
             status: (

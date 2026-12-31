@@ -1,10 +1,10 @@
-import { Face, Field, NavIcon, type Place, PlacePicker, SheetFoot, toast } from "@kos/kit";
+import { Face, Field, heldItems, type HeldMenuOf, NavIcon, type Place, PlacePicker, SheetFoot, toast } from "@kos/kit";
 import { checkName, EXPORT_WORDS, KIND_EXPORTS, RENAME_DESCRIPTION_MAX, RENAME_TITLE_MAX, WORKSPACE_SCOPE, sheetDataOf, type ExportFormat, type HtmlPage, slugWords, timeWords } from "@kos/shared";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 
-import { api, fieldErrorOf, type PageSummary, type Project } from "./api.js";
+import { api, fieldErrorOf, type ArtifactSummary, type PageSummary, type Project } from "./api.js";
 import type { MenuItem } from "./ArtifactHead.js";
-import { ConfirmButton } from "./kit.js";
+import { ConfirmButton, ConfirmRow } from "./kit.js";
 import { Modal } from "./Modal.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { isCoarse } from "./touch.js";
@@ -128,6 +128,18 @@ export interface ArtifactOps {
   busy: boolean;
   /** The dialogs, drawn once by the view. */
   dialogs: ReactNode;
+}
+
+/** What a long press on an artifact offers, the same from Artifacts and from a project's page: what a card's ⋯ holds, by the same calls. While one is on its way no other is sent. */
+export function artifactMenu(a: ArtifactSummary, ops: ArtifactOps, open: () => void): HeldMenuOf {
+  const verbs = ops.items(a);
+  const of = (danger: boolean): MenuItem[] => verbs.filter((item) => !item.confirm && Boolean(item.danger) === danger).map((item) => ({ ...item, disabled: ops.busy }));
+  return {
+    label: a.title,
+    mark: <NavIcon name={a.artifactKind} />,
+    items: heldItems([{ label: "Open", act: open }, ...of(false).map((item) => ({ ...item, divided: false }))], { danger: of(true) }),
+    rows: verbs.filter((item) => item.confirm).map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} disabled={ops.busy} onConfirm={item.act} />),
+  };
 }
 
 export function useArtifactOps({ projects, onChanged, onError }: { projects: Project[]; onChanged: (change: ArtifactChange) => void; onError: (text: string) => void }): ArtifactOps {

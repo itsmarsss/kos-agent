@@ -1025,14 +1025,32 @@ describe("the finder", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
+  it("goes from a project's or a blob's folder to its own page by a long press, on a phone", async () => {
+    width(390);
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: /max-width: 640px/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined }));
+    render(<Finder page onNavigate={() => undefined} onUp={() => undefined} />);
+    await screen.findByRole("button", { name: "Garden" });
+    for (const [name, to, hash] of [["Garden", "Open the project", "#/project/garden"], ["Plant watcher", "Open its chat", "#/blobs/plant-watcher"]] as const) {
+      fireEvent.click(await screen.findByRole("button", { name: `More for ${name}` }));
+      expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open", to]);
+      fireEvent.click(screen.getByRole("menuitem", { name: to }));
+      expect(window.location.hash).toBe(hash);
+    }
+    window.location.hash = "";
+  });
+
   it("drills in on a phone: the places are the root, a folder is pushed, a file is its page, and back goes up", async () => {
     width(390);
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: /max-width: 640px/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined }));
     const onNavigate = vi.fn();
     const onUp = vi.fn();
     render(<Finder page onNavigate={onNavigate} onUp={onUp} />);
     // The root: the places as rows, no folder shown.
     expect(await screen.findByRole("button", { name: "Garden" })).toBeTruthy();
     expect(document.querySelector(".finder--phone")).toBeTruthy();
+    // A project's folder has a way to its project; a place that only opens has no menu.
+    expect(screen.getByRole("button", { name: "More for Garden" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "More for Trash" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Places" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Back/ })).toBeNull();
     tap(screen.getByRole("button", { name: "Garden" }));
@@ -1040,9 +1058,16 @@ describe("the finder", () => {
     await screen.findByText("a.md");
     expect(document.querySelector(".finder-list--phone")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "View as columns" })).toBeNull();
-    // A folder's facts under its name; sorting is the row under the bar.
+    // A folder's facts under its name; sorting is in the bar's menu, the order it is in ticked.
     expect(row(`${G}/beds`).textContent).toContain("Folder");
-    expect(screen.getByRole("group", { name: "Sort by" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Sort by" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const sorts = (): HTMLElement[] => screen.getAllByRole("menuitemradio").filter((i) => /^Sort by/.test(i.textContent ?? ""));
+    expect(sorts().find((i) => i.getAttribute("aria-checked") === "true")?.textContent).toMatch(/^Sort by Name/);
+    fireEvent.click(sorts().find((i) => /^Sort by Size/.test(i.textContent ?? ""))!);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(sorts().find((i) => i.getAttribute("aria-checked") === "true")?.textContent).toMatch(/^Sort by Size/);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.queryByRole("button", { name: "Open beds here" })).toBeNull();
     // A file tapped is the pane as the page, its pair at the thumb.
     tap(words(`${G}/a.md`));

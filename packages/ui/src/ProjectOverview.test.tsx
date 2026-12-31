@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import { api, type ArtifactSummary, type Conversation, type CronJob, type Project, type ProjectDetail } from "./api.js";
+import { jobTitle } from "./schedulewords.js";
 import { ProjectOverview, type ProjectOverviewProps } from "./ProjectOverview.js";
 
 /**
@@ -66,10 +67,10 @@ const ARTIFACTS: ArtifactSummary[] = [
   { id: "prices", projectSlug: "bakery", title: "Price list", path: "", updatedAt: now, kind: "html", artifactKind: "sheet" },
 ];
 
-type Handlers = { [K in "onOpenChat" | "onOpenFile" | "onOpenArtifact" | "onEditCron" | "onDelete" | "onBack" | "onChanged" | "onError"]: ReturnType<typeof vi.fn> };
+type Handlers = { [K in "onOpenChat" | "onOpenFile" | "onOpenArtifact" | "onEditCron" | "onRunCron" | "onDelete" | "onBack" | "onChanged" | "onError"]: ReturnType<typeof vi.fn> };
 
 function show(over: Partial<ProjectOverviewProps> = {}): Handlers & { rerender: () => void } {
-  const h: Handlers = { onOpenChat: vi.fn(), onOpenFile: vi.fn(), onOpenArtifact: vi.fn(), onEditCron: vi.fn(), onDelete: vi.fn().mockResolvedValue(undefined), onBack: vi.fn(), onChanged: vi.fn(), onError: vi.fn() };
+  const h: Handlers = { onOpenChat: vi.fn(), onOpenFile: vi.fn(), onOpenArtifact: vi.fn(), onEditCron: vi.fn(), onRunCron: vi.fn(), onDelete: vi.fn().mockResolvedValue(undefined), onBack: vi.fn(), onChanged: vi.fn(), onError: vi.fn() };
   const page = <ProjectOverview project={GARDEN} projects={[GARDEN, BAKERY, MAINTENANCE]} conversations={CONVERSATIONS} crons={[WATER, FROST, DAWN]} {...h} {...over} />;
   const view = render(page);
   return { ...h, rerender: () => view.rerender(page) };
@@ -358,15 +359,15 @@ describe("a project's own page", () => {
   });
 
   it("does not take the orchestrator for missing while the chats have not been read", () => {
-    const view = render(<ProjectOverview project={GARDEN} projects={[GARDEN]} conversations={[]} loading crons={[]} onOpenChat={() => undefined} onOpenFile={() => undefined} onOpenArtifact={() => undefined} onEditCron={() => undefined} onDelete={() => Promise.resolve()} onBack={() => undefined} onChanged={() => undefined} onError={() => undefined} />);
+    const view = render(<ProjectOverview project={GARDEN} projects={[GARDEN]} conversations={[]} loading crons={[]} onOpenChat={() => undefined} onOpenFile={() => undefined} onOpenArtifact={() => undefined} onEditCron={() => undefined} onRunCron={() => undefined} onDelete={() => Promise.resolve()} onBack={() => undefined} onChanged={() => undefined} onError={() => undefined} />);
     expect(stoodUp).not.toHaveBeenCalled();
     // Read, and it is there: nothing to stand up.
-    view.rerender(<ProjectOverview project={GARDEN} projects={[GARDEN]} conversations={[ORCHESTRATOR]} crons={[]} onOpenChat={() => undefined} onOpenFile={() => undefined} onOpenArtifact={() => undefined} onEditCron={() => undefined} onDelete={() => Promise.resolve()} onBack={() => undefined} onChanged={() => undefined} onError={() => undefined} />);
+    view.rerender(<ProjectOverview project={GARDEN} projects={[GARDEN]} conversations={[ORCHESTRATOR]} crons={[]} onOpenChat={() => undefined} onOpenFile={() => undefined} onOpenArtifact={() => undefined} onEditCron={() => undefined} onRunCron={() => undefined} onDelete={() => Promise.resolve()} onBack={() => undefined} onChanged={() => undefined} onError={() => undefined} />);
     expect(stoodUp).not.toHaveBeenCalled();
     cleanup();
     // Read, and there is none: then it is asked for.
-    const empty = render(<ProjectOverview project={GARDEN} projects={[GARDEN]} conversations={[]} loading crons={[]} onOpenChat={() => undefined} onOpenFile={() => undefined} onOpenArtifact={() => undefined} onEditCron={() => undefined} onDelete={() => Promise.resolve()} onBack={() => undefined} onChanged={() => undefined} onError={() => undefined} />);
-    empty.rerender(<ProjectOverview project={GARDEN} projects={[GARDEN]} conversations={[]} crons={[]} onOpenChat={() => undefined} onOpenFile={() => undefined} onOpenArtifact={() => undefined} onEditCron={() => undefined} onDelete={() => Promise.resolve()} onBack={() => undefined} onChanged={() => undefined} onError={() => undefined} />);
+    const empty = render(<ProjectOverview project={GARDEN} projects={[GARDEN]} conversations={[]} loading crons={[]} onOpenChat={() => undefined} onOpenFile={() => undefined} onOpenArtifact={() => undefined} onEditCron={() => undefined} onRunCron={() => undefined} onDelete={() => Promise.resolve()} onBack={() => undefined} onChanged={() => undefined} onError={() => undefined} />);
+    empty.rerender(<ProjectOverview project={GARDEN} projects={[GARDEN]} conversations={[]} crons={[]} onOpenChat={() => undefined} onOpenFile={() => undefined} onOpenArtifact={() => undefined} onEditCron={() => undefined} onRunCron={() => undefined} onDelete={() => Promise.resolve()} onBack={() => undefined} onChanged={() => undefined} onError={() => undefined} />);
     expect(stoodUp).toHaveBeenCalledTimes(1);
   });
 
@@ -458,5 +459,34 @@ describe("the page's bar", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
     await waitFor(() => expect(h.onOpenChat).toHaveBeenCalledWith("c-made"));
     expect(made).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a long press on a project's page, on a phone", () => {
+  const items = (): string[] => screen.getAllByRole("menuitem").map((i) => i.textContent ?? "");
+  const hold = (name: string): void => void fireEvent.click(screen.getByRole("button", { name: `More for ${name}` }));
+
+  it("holds what each row can do, and none on the orchestrator, which is only opened", async () => {
+    windowIs("phone");
+    const h = show();
+    await screen.findByText("Planting plan");
+    expect(screen.queryByRole("button", { name: "More for Orchestrator" })).toBeNull();
+    hold(jobTitle(WATER.name));
+    expect(items().slice(0, 2)).toEqual(["Open", "Run now"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Run now" }));
+    expect(h.onRunCron).toHaveBeenCalledWith(WATER);
+    hold("Planting plan");
+    expect(items()).toEqual(expect.arrayContaining(["Open", "Rename…", "Move to trash"]));
+  });
+
+  it("archives a chat, with Undo, by the same call the chats' own list makes", async () => {
+    windowIs("phone");
+    const archive = vi.spyOn(api, "archiveConversation").mockResolvedValue({} as never);
+    show();
+    const row = document.querySelector<HTMLElement>('.list-row[data-row-hold][data-row-id^="chat:"]')!;
+    fireEvent.click(row.querySelector(".list-row-more")!);
+    expect(items()).toEqual(["Open", "Archive"]);
+    await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Archive" })));
+    expect(archive).toHaveBeenCalledWith(row.dataset.rowId!.slice("chat:".length), true);
   });
 });

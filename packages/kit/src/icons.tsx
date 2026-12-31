@@ -574,6 +574,13 @@ export const KeyIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   </Glyph>
 );
 
+/** Angle brackets and a slash: code, a build of it. */
+export const CodeIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />
+  </Glyph>
+);
+
 /** A window: a running site, or an app's window. */
 export const WindowIcon = ({ size = 14 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>

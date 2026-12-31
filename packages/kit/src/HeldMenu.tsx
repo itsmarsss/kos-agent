@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
 import { PHONE_WIDTH } from "./formfactor.js";
-import { LONG_PRESS_MS, LONG_PRESS_SLOP } from "./List.js";
+import { LONG_PRESS_MS, LONG_PRESS_SLOP, type RowProps } from "./List.js";
 import { useSheetMode } from "./sheetDrag.js";
 import { Menu, type MenuItem } from "./Menu.js";
 
@@ -34,6 +34,8 @@ export interface HeldMenu {
   held: string | null;
   /** A `Row`'s `onHold`, and what any button of the page calls to open a row's menu at a point. */
   onHold: (id: string, at: { x: number; y: number }) => void;
+  /** What a `Row` takes for its menu: the long press and whether it is open; nothing at all for a row with no verbs, which then has no long press, no More and is never lit. */
+  row: (id: string) => Pick<RowProps, "onHold" | "held">;
   /**
    * For rows that are not the kit's `Row` (a tile, a rail's link, a setting):
    * spread on what holds them, each marked `data-hold-id`. A finger's long
@@ -182,7 +184,8 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
       {open ? shown.rows : null}
     </Menu>
   );
-  return { held: open && held ? held.id : null, onHold, area, menu, close };
+  const row: HeldMenu["row"] = (id) => (some(of(id)) ? { onHold, held: open && held?.id === id } : {});
+  return { held: open && held ? held.id : null, onHold, row, area, menu, close };
 }
 
 /**

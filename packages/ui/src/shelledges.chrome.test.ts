@@ -123,8 +123,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("an installed app's left edge under a long press: the row's menu stays open as the finger lifts, and nothing in it is chosen", async () => {
     await frame(PHONE, SAFE);
-    await open("/home", ".panel .list-rows--bare > .list-row", "light", 2);
-    const at = await value<{ x: number; y: number; left: number }>(`(() => { const row = document.querySelectorAll(".panel .list-rows--bare > .list-row")[1]; row.scrollIntoView({ block: "center" }); const r = row.getBoundingClientRect(); return { x: Math.max(r.left + 2, 20), y: r.top + r.height / 2, left: r.left }; })()`);
+    await open("/home", ".panel:has(.chart-ticks) .list-rows > .list-row", "light", 2);
+    const at = await value<{ x: number; y: number; left: number }>(`(() => { const row = document.querySelectorAll(".panel:has(.chart-ticks) .list-rows > .list-row")[1]; row.scrollIntoView({ block: "center" }); const r = row.getBoundingClientRect(); return { x: Math.max(r.left + 2, 20), y: r.top + r.height / 2, left: r.left }; })()`);
     // The row's left end is in the strip.
     expect(at.x).toBeLessThanOrEqual(24);
     const posted = await value<number>(`POSTED.length`);

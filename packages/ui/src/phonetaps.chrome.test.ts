@@ -224,7 +224,7 @@ const SCROLLERS = `(() => {
   const scrolls = (e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1;
   const name = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\\s+/)[0] : "");
   const two = new Set();
-  for (const row of document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row, .turn, .panel-row, .side-link, .kos-menu-row, .term-line, .drawer-row")) {
+  for (const row of document.querySelectorAll(".list-row, .chats-row, .setting-row, .turn, .panel-row, .side-link, .kos-menu-row, .term-line, .drawer-row")) {
     const box = row.getBoundingClientRect();
     if (box.width === 0 || box.right <= 0 || box.left >= innerWidth) continue;
     const path = [];

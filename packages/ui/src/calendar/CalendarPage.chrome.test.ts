@@ -306,8 +306,8 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
   it("keeps every part of the page inside a phone's window, not only no sideways scroll", async () => {
     for (const [view, width] of [["agenda", 390], ["week", 390], ["month", 390], ["agenda", 320], ["week", 320]] as const) {
       await open(view, width, 844);
-      // A row's meta line clips its own words with an ellipsis: the line is checked, not the words it cuts.
-      const out = await value<string[]>(`[...document.querySelectorAll(".cal-page *")].filter((n) => { if (n.parentElement?.closest(".list-row-meta")) return false; const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.left < -0.5 || r.right > innerWidth + 0.5); }).map((n) => n.className || n.tagName).slice(0, 5)`);
+      // A row's meta line clips its own words with an ellipsis: the line is checked, not the words it cuts. A row runs to the window's edge, where its More, a screen reader's alone, is clipped a pixel over it.
+      const out = await value<string[]>(`[...document.querySelectorAll(".cal-page *")].filter((n) => { if (n.parentElement?.closest(".list-row-meta") || n.matches(".sr-only")) return false; const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.left < -0.5 || r.right > innerWidth + 0.5); }).map((n) => n.className || n.tagName).slice(0, 5)`);
       expect(out, `${view} at ${width}`).toEqual([]);
       expect(await value<number>("document.documentElement.scrollWidth"), `${view} at ${width}`).toBeLessThanOrEqual(width);
       // The view's chips are whole, none cut by the bar.
@@ -350,8 +350,8 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     await mouse("mousePressed", (fri.l + fri.r) / 2, (fri.t + fri.b) / 2);
     await mouse("mouseReleased", (fri.l + fri.r) / 2, (fri.t + fri.b) / 2);
     await until(`document.querySelectorAll(".cal-week-day")[4].getAttribute("aria-pressed") === "true"`, "the day picked");
-    await until(`!![...document.querySelectorAll(".list-rows-section")].find((g) => g.textContent.includes("December 4, 2026"))`, "the list from Friday");
-    expect(await value<boolean>(`[...document.querySelectorAll(".list-rows-section")].some((g) => g.textContent.includes("December 3, 2026"))`)).toBe(false);
+    await until(`!![...document.querySelectorAll(".list-rows-section")].find((g) => g.textContent.includes("Fri, Dec 4"))`, "the list from Friday");
+    expect(await value<boolean>(`[...document.querySelectorAll(".list-rows-section")].some((g) => /Thu, Dec 3(?!\\d)/.test(g.textContent))`)).toBe(false);
   }, 60_000);
 
   it("opens a list row's hover card from anywhere on the row where there is a pointer that hovers", async () => {

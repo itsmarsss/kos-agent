@@ -1,10 +1,10 @@
 import { m } from "motion/react";
 import { marksOfLetters } from "@kos/shared";
-import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, PageBar, pointerMoved, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll, usePageArrive, usePagePush, useWindowMode } from "@kos/kit";
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { Count, ease, EmptyState, Marked, NavIcon, PageBar, pointerMoved, Row, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll, usePageArrive, usePagePush, useWindowMode } from "@kos/kit";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
-import { goBack } from "./navhistory.js";
+import { goBack, goTo } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { cardOf, innerOf, placeLabel, searchSettings, TABS, type InnerTab, type SettingHit, type SettingsTab } from "./settingsindex.js";
 import { SettingsProvider, useSettingsData, type SettingsData } from "./settings/data.js";
@@ -160,30 +160,25 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
 
   const meta = (id: SettingsTab): TabMeta | null => (data ? tabMeta(id, data) : null);
   const searching = query.trim() !== "";
-  const search = (
-    <SearchField
-      className="set-search-input"
-      noun="settings"
-      value={query}
-      onChange={(v) => {
-        setQuery(v);
-        setPicked(0);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          setPicked((p) => Math.max(0, Math.min(hits.length - 1, p + (e.key === "ArrowDown" ? 1 : -1))));
-        } else if (e.key === "Enter" && hits[picked]) {
-          e.preventDefault();
-          jump(hits[picked]!);
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          setQuery("");
-          e.currentTarget.blur();
-        }
-      }}
-    />
-  );
+  const ask = (v: string): void => {
+    setQuery(v);
+    setPicked(0);
+  };
+  /** The arrows walk what was found, Enter goes to it. */
+  const keys = (e: KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setPicked((p) => Math.max(0, Math.min(hits.length - 1, p + (e.key === "ArrowDown" ? 1 : -1))));
+    } else if (e.key === "Enter" && hits[picked]) {
+      e.preventDefault();
+      jump(hits[picked]!);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setQuery("");
+      e.currentTarget.blur();
+    }
+  };
+  const search = <SearchField className="set-search-input" noun="settings" value={query} onChange={ask} onKeyDown={keys} />;
   const results = (
     <div className="set-results" role="listbox" aria-label="Settings found">
       {hits.length === 0 && <EmptyState variant="inline" className="set-results-none">Nothing called that</EmptyState>}
@@ -212,30 +207,37 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
   /* The phone's list of tabs, the page itself until one is opened. */
   const index = (
     <div className="set-index">
-      <div className="set-search" data-heads="">{search}</div>
+      {/* A phone's search is the bar's. */}
+      {!phone && (
+        <div className="set-search" data-heads="">
+          {search}
+        </div>
+      )}
       {searching ? (
         <div className="set-index-found">{results}</div>
       ) : (
-        <nav className="settings-card set-index-list" aria-label="All settings">
-          {TABS.map((t) => {
-            const tm = meta(t.id);
-            return (
-              <a key={t.id} href={hrefFor({ name: "settings", section: t.id })}>
-                <span className="set-index-mark">
-                  <NavIcon name={`set-${t.id}`} />
-                </span>
-                <span className="set-index-words">
-                  <span className="set-index-name">{t.label}</span>
-                  {/* Unread, the tab's own line holds the row; its state takes the line's place. */}
-                  <span className="set-index-sub">{tm ? tm.line : t.blurb}</span>
-                </span>
-                <span className="set-index-meta">
-                  <RailMeta meta={tm} />
-                </span>
-                <ChevronRight size={14} title="" />
-              </a>
-            );
-          })}
+        <nav aria-label="All settings">
+          <ul className="list-rows set-index-list">
+            {TABS.map((t) => {
+              const tm = meta(t.id);
+              const href = hrefFor({ name: "settings", section: t.id });
+              return (
+                <Row
+                  key={t.id}
+                  id={t.id}
+                  size="two"
+                  title={t.label}
+                  href={href}
+                  lead={<NavIcon name={`set-${t.id}`} />}
+                  tone="accent"
+                  // Unread, the tab's own line holds the row; its state takes the line's place.
+                  meta={[tm ? tm.line : t.blurb]}
+                  status={(tm?.count || tm?.dot) && <RailMeta meta={tm} />}
+                  onOpen={() => goTo(href)}
+                />
+              );
+            })}
+          </ul>
         </nav>
       )}
     </div>
@@ -321,7 +323,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
     <div className={cls} ref={push.root}>
       {phone && stage !== "page" && (
         <div className="list-under" ref={push.under} {...(moving ? { inert: true, "aria-hidden": true } : {})}>
-          <PageBar className="set-bar" title="Settings" />
+          <PageBar className="set-bar" title="Settings" search={{ value: query, onChange: ask, noun: "settings", onKeyDown: keys }} />
           {index}
         </div>
       )}

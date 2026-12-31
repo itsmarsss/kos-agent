@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { HomeLayout, HomePanel, PanelKind } from "@kos/shared";
 
 import { AnimatePresence, m } from "motion/react";
-import { Unconfirmed, ChartLoading, ease, EmptyState, PageBar, RowsLoading, Skeleton, Waiting } from "@kos/kit";
+import { Unconfirmed, ChartLoading, ease, EmptyState, IconButton, NavIcon, PageBar, RowsLoading, Skeleton, useSheetMode, Waiting } from "@kos/kit";
 
 import { api, type FailingJob, type HomeData } from "./api.js";
 import { HomeStrip } from "./calendar/HomeStrip.js";
 import { HomeGrid } from "./HomeGrid.js";
-import { Panel } from "./HomePanels.js";
+import { Panel, panelQuiet } from "./HomePanels.js";
 import { peek, useResource } from "./resource.js";
 
 /** The Overview's read, as the dashboard keeps it between visits. */
@@ -79,6 +79,19 @@ const CATALOGUE: { kind: PanelKind; label: string }[] = [
   { kind: "note", label: "Note" },
 ];
 
+/** The Failed panel, asked about whether or not the owner keeps one. */
+const FAILED: HomePanel = { id: "failures", kind: "failures", span: "half" };
+
+/** The panels as arranged, with each one of `all` that was not drawn back behind the one it followed. */
+export function withUndrawn(all: readonly HomePanel[], arranged: readonly HomePanel[]): HomePanel[] {
+  const out = [...arranged];
+  all.forEach((panel, i) => {
+    if (out.some((p) => p.id === panel.id)) return;
+    out.splice(out.findIndex((p) => p.id === all[i - 1]?.id) + 1, 0, panel);
+  });
+  return out;
+}
+
 export function HomePage({
   onOpenChat,
   onGo,
@@ -100,7 +113,11 @@ export function HomePage({
   const home = useResource<HomeData>(HOME_KEY, api.home, { live: true });
   const data = home.data ?? null;
   const [layout, setLayout] = useState<HomeLayout | null>(() => peek<HomeData>(HOME_KEY)?.layout ?? null);
+  /** As it is when a drag ends, not as it was when it began. */
+  const layoutNow = useRef(layout);
+  layoutNow.current = layout;
   const [editing, setEditing] = useState(false);
+  const phone = useSheetMode();
   const [saveError, setSaveError] = useState<string | null>(null);
   /**
    * Arrangements in flight: a panel being carried, and saves not yet
@@ -133,8 +150,10 @@ export function HomePage({
       });
   };
 
-  const arrange = (panels: HomePanel[], commit: boolean): void => {
+  const arrange = (carried: HomePanel[], commit: boolean): void => {
     dragging.current = !commit;
+    // Done pressed, or the window narrowed, while one is carried: the grid then holds only the panels a phone draws.
+    const panels = withUndrawn(layoutNow.current?.panels ?? [], carried);
     if (commit) save({ panels });
     else setLayout({ panels });
   };
@@ -183,6 +202,9 @@ export function HomePage({
     );
   }
 
+  const unread = home.error !== undefined;
+  // A phone's one column has only what says something; Arrange has them all.
+  const drawn = phone && !editing ? layout.panels.filter((p) => !panelQuiet(p, data, unread)) : layout.panels;
   const used = new Set(layout.panels.map((p) => p.kind));
 
   return (
@@ -190,7 +212,11 @@ export function HomePage({
       <PageBar
         title="Overview"
         actions={
-          <button
+          phone && !editing ? (
+            <IconButton label="Arrange" onClick={() => setEditing(true)}>
+              <NavIcon name="home" />
+            </IconButton>
+          ) : <button
             type="button"
             className={`btn ${editing ? "btn--primary" : ""}`}
             onClick={() => setEditing((v) => !v)}
@@ -208,9 +234,9 @@ export function HomePage({
 
       <HomeStrip />
 
-      {layout.panels.length === 0 && (
+      {drawn.length === 0 && (
         <EmptyState
-          title="Nothing here"
+          title={layout.panels.length > 0 && panelQuiet(FAILED, data, unread) ? "All quiet" : "Nothing here"}
           action={
             <button type="button" className="btn btn--sm" onClick={() => setEditing(true)}>
               Arrange
@@ -222,7 +248,8 @@ export function HomePage({
       {/* Drawn from what was kept, the panels wait for KOS's answer before anything on them decides. */}
       <Unconfirmed when={home.stale} failed={home.error !== undefined} onRetry={home.reload}>
         <HomeGrid
-          panels={layout.panels}
+          panels={drawn}
+          still={phone}
           editing={editing}
           onChange={arrange}
           onRemove={remove}
@@ -230,6 +257,7 @@ export function HomePage({
             <Panel
               panel={panel}
               data={data}
+              unread={unread}
               editing={editing}
               onChange={(change) => update(panel.id, change)}
               onOpenChat={onOpenChat}
